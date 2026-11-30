@@ -108,6 +108,12 @@ jobs:
       - name: Build and start the Compose stack
         id: compose-up
         run: docker compose up --build --wait --wait-timeout 180
+      - name: Verify frontend runtime excludes npm tooling
+        run: >-
+          docker compose exec -T frontend node -e
+          "for (const path of ['/usr/local/lib/node_modules/npm', '/usr/local/bin/npm', '/usr/local/bin/npx']) {
+            if (require('node:fs').existsSync(path)) throw new Error('Unexpected npm runtime tooling: ' + path);
+          }"
       - name: Smoke-test frontend and API
         shell: bash
         # all curl args can be found at https://www.man7.org/linux/man-pages/man1/curl.1.html which explains the below
