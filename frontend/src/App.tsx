@@ -1,26 +1,113 @@
-import React from 'react';
-import logo from './logo.svg';
+import React, { useCallback, useEffect, useState } from 'react';
+import { initializeAuth, Auth } from './auth';
+import { request, download } from './api';
+import { all, Application, permits } from './context';
+import { Building, Profile, RuntimeConfig } from './types';
+import { ActionForm, ErrorMessage, Field, useLoad } from './ui';
+import { DashboardPage, PropertiesPage, ResidentsPage, AnnouncementsPage, NotificationsPage, AdministrationPage, AuditPage, SettingsPage } from './pages';
+import { MaintenancePage, WorkOrderPage } from './maintenance';
+import { BillingPage } from './billing';
 import './App.css';
 
 function App() {
-  return (
-    <div className="App">
-      <header className="App-header">
-        <img src={logo} className="App-logo" alt="logo" />
-        <p>
-          Edit <code>src/App.tsx</code> and save to reload.
-        </p>
-        <a
-          className="App-link"
-          href="https://reactjs.org"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Learn React
-        </a>
-      </header>
-    </div>
-  );
+  const [auth, setAuth] = useState<Auth>();
+  const [error, setError] = useState<unknown>();
+  useEffect(() => {
+    let active = true;
+    async function initialize() {
+      const response = await fetch('/config.json', { cache: 'no-store' });
+      if (!response.ok) throw new Error('Cannot load application configuration. Check the deployment.');
+      const config: RuntimeConfig = await response.json();
+      const value = await initializeAuth(config);
+      if (active) setAuth(value);
+    }
+    initialize().catch(reason => { if (active) setError(reason); });
+    return () => { active = false; };
+  }, []);
+  return !auth?.signedIn ? <main className="welcome">
+    <div className="brand-mark">BO</div><h1>Building Operations</h1>
+    <p>One place for your buildings, repairs, residents, and statements.</p>
+    <ErrorMessage error={error} />
+    {!auth && !error && <p role="status">Connecting...</p>}
+    {auth?.mode === 'Local' ? <ActionForm title="Sign in" submit="Sign in" onSubmit={async form => {
+      const session = await auth.signIn(String(form.get('userName')), String(form.get('password')));
+      setAuth({ ...auth, signedIn: true, name: session?.name || auth.name }); setError(undefined);
+    }}>
+      <Field label="Username"><input name="userName" autoComplete="username" required maxLength={64} defaultValue="admin" /></Field>
+      <Field label="Password"><input name="password" type="password" autoComplete="current-password" required maxLength={128} /></Field>
+    </ActionForm> : auth && <button className="primary" onClick={() => auth.signIn().catch(setError)}>Sign in with Microsoft</button>}
+    <p className="muted">Access is based on your assigned role and building.</p>
+  </main> : <Workspace auth={auth} onSignedOut={() => setAuth({ ...auth, signedIn: false, name: '' })} />;
 }
 
+function Workspace({ auth, onSignedOut }: { auth: Auth; onSignedOut: () => void }) {
+  const [revision, setRevision] = useState(0);
+  const [buildingId, setBuildingId] = useState('');
+  const [route, setRoute] = useState(window.location.hash.slice(1) || 'dashboard');
+  const [error, setError] = useState<unknown>();
+  const api = useCallback(async <T,>(path: string, method?: string, body?: unknown) =>
+    request<T>(await auth.token(), path, method, body), [auth]);
+  const saveFile = useCallback(async (path: string, name: string) => download(await auth.token(), path, name), [auth]);
+  const refresh = useCallback(() => setRevision(r => r + 1), []);
+  const profile = useLoad(() => api<Profile>('/me'), [api, revision], true);
+  const buildings = useLoad(() => all<Building>(api, '/buildings'), [api, revision], true);
+  useEffect(() => {
+    const change = () => setRoute(window.location.hash.slice(1) || 'dashboard');
+    window.addEventListener('hashchange', change);
+    return () => window.removeEventListener('hashchange', change);
+  }, []);
+  useEffect(() => {
+    if (buildings.data && !buildings.data.some(b => b.id === buildingId))
+      setBuildingId(buildings.data[0]?.id || '');
+  }, [buildings.data, buildingId]);
+  const links = [['dashboard', 'Overview'], ['properties', 'Properties'], ['work-orders', 'Maintenance'],
+    ['billing', 'Billing'], ['announcements', 'Announcements'], ['notifications', 'Notifications']];
+  if (profile.data && permits(profile.data, 'BuildingManager', buildingId)) {
+    links.push(['residents', 'Residents & leases'], ['audit', 'Audit & export']);
+  }
+  if (profile.data?.roles.some(r => r.role === 'Administrator'))
+    links.push(['administration', 'People & access'], ['settings', 'SLA settings']);
+  return <div className="workspace">
+    <a className="skip-link" href="#main-content" onClick={event => {
+      event.preventDefault(); document.getElementById('main-content')?.focus();
+    }}>Skip to content</a>
+    <aside><div className="brand">BO <span>Building Operations</span></div>
+      <nav aria-label="Main navigation">{links.map(([key, label]) =>
+        <a href={`#${key}`} aria-current={route.split('/')[0] === key ? 'page' : undefined} key={key}>{label}</a>)}</nav>
+      <p className="muted">Simulated payments only</p>
+    </aside>
+    <div className="workspace-content"><header className="topbar">
+      <label>Building<select value={buildingId} onChange={event => setBuildingId(event.target.value)} aria-label="Selected building">
+        {!buildings.data?.length && <option value="">No buildings assigned</option>}
+        {buildings.data?.map(b => <option value={b.id} key={b.id}>{b.name}</option>)}
+      </select></label>
+      <div><span>{auth.name}</span><button onClick={() => auth.signOut().then(onSignedOut).catch(setError)}>Sign out</button></div>
+    </header><main id="main-content" tabIndex={-1}>
+      <ErrorMessage error={error || profile.error || buildings.error} />
+      {!!profile.error && <p>Your identity may not have an enabled application account. An administrator must provision it and assign roles.
+        <button onClick={refresh}>Retry</button></p>}
+      {(profile.loading || buildings.loading) && !profile.data && <p role="status">Loading your workspace...</p>}
+      {profile.data && buildings.data && <Application.Provider value={{
+        api, profile: profile.data, buildings: buildings.data, buildingId, revision, refresh, download: saveFile,
+      }}><Route key={buildingId} route={route} /></Application.Provider>}
+    </main></div>
+  </div>;
+}
+
+function Route({ route }: { route: string }) {
+  const [page, id] = route.split('/');
+  switch (page) {
+    case 'dashboard': return <DashboardPage />;
+    case 'properties': return <PropertiesPage />;
+    case 'residents': return <ResidentsPage />;
+    case 'work-orders': return id ? <WorkOrderPage key={id} id={id} /> : <MaintenancePage />;
+    case 'billing': return <BillingPage />;
+    case 'announcements': return <AnnouncementsPage />;
+    case 'notifications': return <NotificationsPage />;
+    case 'administration': return <AdministrationPage />;
+    case 'audit': return <AuditPage />;
+    case 'settings': return <SettingsPage />;
+    default: return <section><h1>Page not found</h1><a href="#dashboard">Return to overview</a></section>;
+  }
+}
 export default App;

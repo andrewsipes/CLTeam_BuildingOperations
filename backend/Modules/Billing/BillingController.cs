@@ -1,0 +1,276 @@
+using System.ComponentModel.DataAnnotations;
+using BuildingOperations.Shared;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace BuildingOperations.Modules.Billing;
+
+[ApiController, Route("api/v1")]
+public sealed class BillingController(OperationsDbContext db, Access access, Changes changes, TimeProvider time) : ControllerBase
+{
+    [HttpPost("meters")]
+    public async Task<IActionResult> AddMeter(MeterRequest request, CancellationToken ct)
+    {
+        await access.RequireManagerAsync(request.BuildingId, ct);
+        if (!await db.Buildings.AnyAsync(b => b.Id == request.BuildingId, ct) ||
+            request.UnitId is { } unit && !await db.Units.AnyAsync(u => u.Id == unit && u.BuildingId == request.BuildingId, ct))
+            throw DomainException.NotFound();
+        var meter = new Meter { BuildingId = request.BuildingId, UnitId = request.UnitId, SerialNumber = request.SerialNumber.Trim(), Utility = request.Utility.Trim().ToLowerInvariant() };
+        db.Meters.Add(meter);
+        await changes.RecordAsync("meter.created", meter.Id, request.BuildingId, ct);
+        await changes.SaveAsync(ct);
+        return Created($"/api/v1/meters?buildingId={request.BuildingId}", meter);
+    }
+
+    [HttpGet("meters")]
+    public async Task<IActionResult> Meters(Guid buildingId, CancellationToken ct, int page = 1, int pageSize = 25)
+    {
+        await access.RequireManagerAsync(buildingId, ct);
+        return Ok(await db.Meters.AsNoTracking().Where(m => m.BuildingId == buildingId)
+            .OrderBy(m => m.SerialNumber).ThenBy(m => m.Id).PageAsync(page, pageSize, ct));
+    }
+
+    [HttpPost("meters/{id:guid}/readings")]
+    public async Task<IActionResult> Read(Guid id, ReadingRequest request, CancellationToken ct)
+    {
+        var meter = await db.Meters.FindAsync([id], ct) ?? throw DomainException.NotFound();
+        await access.RequireManagerAsync(meter.BuildingId, ct);
+        if (request.Date > access.Today) throw new DomainException(400, "future_reading", "Readings cannot be future dated.");
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockBuildingAsync(meter.BuildingId, ct);
+        if (await db.BillingRuns.AnyAsync(r => r.BuildingId == meter.BuildingId && r.Until >= request.Date, ct))
+            throw DomainException.Conflict("issued_period", "Readings at or before an issued boundary are immutable.");
+        var previous = await db.Readings.Where(r => r.MeterId == id && r.Date < request.Date)
+            .OrderByDescending(r => r.Date).FirstOrDefaultAsync(ct);
+        var next = await db.Readings.Where(r => r.MeterId == id && r.Date > request.Date)
+            .OrderBy(r => r.Date).FirstOrDefaultAsync(ct);
+        if (previous?.Value > request.Value || next?.Value < request.Value)
+            throw DomainException.Conflict("non_monotonic_reading", "The reading must not decrease across dates.");
+        var reading = new MeterReading { MeterId = id, Date = request.Date, Value = request.Value };
+        db.Readings.Add(reading);
+        await changes.RecordAsync("meter.reading_recorded", reading.Id, meter.BuildingId, ct);
+        await changes.SaveAsync(ct);
+        await tx.CommitAsync(ct);
+        return Ok(reading);
+    }
+
+    [HttpGet("meters/{id:guid}/readings")]
+    public async Task<IActionResult> Readings(Guid id, CancellationToken ct, int page = 1, int pageSize = 25)
+    {
+        var meter = await db.Meters.FindAsync([id], ct) ?? throw DomainException.NotFound();
+        await access.RequireManagerAsync(meter.BuildingId, ct);
+        return Ok(await db.Readings.AsNoTracking().Where(r => r.MeterId == id).OrderByDescending(r => r.Date)
+            .ThenBy(r => r.Id).PageAsync(page, pageSize, ct));
+    }
+
+    [HttpPost("tariffs")]
+    public async Task<IActionResult> AddTariff(TariffRequest request, CancellationToken ct)
+    {
+        await access.RequireManagerAsync(request.BuildingId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockBuildingAsync(request.BuildingId, ct);
+        if (await db.BillingRuns.AnyAsync(r => r.BuildingId == request.BuildingId && r.Until > request.EffectiveFrom, ct))
+            throw DomainException.Conflict("issued_period", "Cannot insert a tariff affecting an issued period.");
+        var tariff = new Tariff { BuildingId = request.BuildingId, Utility = request.Utility.Trim().ToLowerInvariant(), Rate = request.Rate, EffectiveFrom = request.EffectiveFrom };
+        db.Tariffs.Add(tariff);
+        await changes.RecordAsync("tariff.created", tariff.Id, tariff.BuildingId, ct);
+        await changes.SaveAsync(ct);
+        await tx.CommitAsync(ct);
+        return Ok(tariff);
+    }
+
+    [HttpGet("tariffs")]
+    public async Task<IActionResult> Tariffs(Guid buildingId, CancellationToken ct, int page = 1, int pageSize = 25)
+    {
+        await access.RequireManagerAsync(buildingId, ct);
+        return Ok(await db.Tariffs.AsNoTracking().Where(t => t.BuildingId == buildingId)
+            .OrderByDescending(t => t.EffectiveFrom).ThenBy(t => t.Id).PageAsync(page, pageSize, ct));
+    }
+
+    [HttpPost("billing-runs/preview")]
+    public async Task<IActionResult> Preview(BillingRequest request, CancellationToken ct)
+    {
+        await access.RequireManagerAsync(request.BuildingId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+        await LockBuildingAsync(request.BuildingId, ct);
+        var preview = await CalculateAsync(request, ct);
+        await tx.CommitAsync(ct);
+        return Ok(preview);
+    }
+
+    [HttpPost("billing-runs")]
+    public async Task<IActionResult> Issue(BillingRequest request, CancellationToken ct)
+    {
+        await access.RequireManagerAsync(request.BuildingId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+        await LockBuildingAsync(request.BuildingId, ct);
+        var existing = await db.BillingRuns.SingleOrDefaultAsync(r => r.BuildingId == request.BuildingId &&
+            r.From == request.From && r.Until == request.Until, ct);
+        if (existing != null)
+        {
+            if (existing.SharedCost != request.SharedCost || existing.Allocation != request.Allocation || existing.DueDate != request.DueDate)
+                throw DomainException.Conflict("billing_retry_mismatch", "The period was already issued with different inputs.");
+            return Ok(new { existing.Id, Replayed = true });
+        }
+        if (await db.BillingRuns.AnyAsync(r => r.BuildingId == request.BuildingId && r.From < request.Until && r.Until > request.From, ct))
+            throw DomainException.Conflict("billing_overlap", "The billing period overlaps an issued period.");
+        var preview = await CalculateAsync(request, ct);
+        if (request.ExpectedFingerprints is not null &&
+            !request.ExpectedFingerprints.SequenceEqual(preview.Select(p => p.Fingerprint)))
+            throw DomainException.Conflict("billing_preview_changed", "Charges changed since the preview. Preview again before issuing.");
+        var run = new BillingRun
+        {
+            BuildingId = request.BuildingId,
+            From = request.From,
+            Until = request.Until,
+            SharedCost = request.SharedCost,
+            Allocation = request.Allocation,
+            DueDate = request.DueDate,
+            IssuedAt = time.GetUtcNow()
+        };
+        db.BillingRuns.Add(run);
+        foreach (var item in preview)
+        {
+            var statement = new Statement { BillingRunId = run.Id, UnitId = item.UnitId, HouseholdId = item.HouseholdId, Total = item.Total };
+            db.Statements.Add(statement);
+            foreach (var line in item.Lines)
+                db.StatementLines.Add(new StatementLine { StatementId = statement.Id, Description = line.Description, Amount = line.Amount });
+            var recipients = await (from a in db.Accounts
+                                    join m in db.Members on a.PersonId equals m.PersonId
+                                    where a.Enabled && m.HouseholdId == item.HouseholdId && m.From <= request.From &&
+                                        (m.Until == null || m.Until >= request.Until)
+                                    select a.Id).Distinct().ToListAsync(ct);
+            foreach (var recipient in recipients) changes.Notify($"statement:{statement.Id}:{recipient}", "statement.issued", statement.Id, recipient);
+        }
+        await changes.RecordAsync("billing_run.issued", run.Id, run.BuildingId, ct);
+        await changes.SaveAsync(ct);
+        await tx.CommitAsync(ct);
+        return Created($"/api/v1/statements?buildingId={run.BuildingId}", new { run.Id, Replayed = false });
+    }
+
+    [HttpGet("statements")]
+    public async Task<IActionResult> Statements(CancellationToken ct, Guid? buildingId = null, int page = 1, int pageSize = 25)
+    {
+        var query = (await access.StatementsAsync(ct)).AsNoTracking();
+        if (buildingId is { } building) query = query.Where(s => db.BillingRuns.Any(r => r.Id == s.BillingRunId && r.BuildingId == building));
+        return Ok(await query.OrderBy(s => s.Id).PageAsync(page, pageSize, ct));
+    }
+
+    [HttpGet("statements/{id:guid}")]
+    public async Task<IActionResult> Statement(Guid id, CancellationToken ct)
+    {
+        var statement = await (await access.StatementsAsync(ct)).AsNoTracking().SingleOrDefaultAsync(s => s.Id == id, ct)
+            ?? throw DomainException.NotFound();
+        return Ok(new
+        {
+            Statement = statement,
+            Lines = await db.StatementLines.AsNoTracking().Where(l => l.StatementId == id).Select(l => new { l.Description, l.Amount }).ToListAsync(ct),
+            Paid = await db.Payments.Where(p => p.StatementId == id).SumAsync(p => (decimal?)p.Amount, ct) ?? 0m
+        });
+    }
+
+    [HttpPost("statements/{id:guid}/simulated-payments")]
+    public async Task<IActionResult> Pay(Guid id, PaymentRequest request, CancellationToken ct)
+    {
+        var statement = await (await access.StatementsAsync(ct)).SingleOrDefaultAsync(s => s.Id == id, ct)
+            ?? throw DomainException.NotFound();
+        var actor = await access.AccountAsync(ct);
+        if (request.Amount != BillingCalculator.Money(request.Amount) || request.IdempotencyKey == Guid.Empty)
+            throw new DomainException(400, "invalid_payment", "Use a positive two-decimal amount and a nonempty idempotency key.");
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT [Id] FROM [Accounts] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {actor.Id}", ct);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT [Id] FROM [Statements] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}", ct);
+        var existing = await db.Payments.SingleOrDefaultAsync(p => p.ActorId == actor.Id && p.IdempotencyKey == request.IdempotencyKey, ct);
+        if (existing != null)
+        {
+            if (existing.Amount != request.Amount || existing.StatementId != id)
+                throw DomainException.Conflict("payment_retry_mismatch", "The idempotency key belongs to a different payment.");
+            return Ok(new { existing.Id, Replayed = true, Simulated = true });
+        }
+        var paid = await db.Payments.Where(p => p.StatementId == id).SumAsync(p => (decimal?)p.Amount, ct) ?? 0m;
+        if (paid + request.Amount > statement.Total)
+            throw DomainException.Conflict("overpayment", "The payment exceeds the outstanding balance.");
+        var payment = new SimulatedPayment { StatementId = id, ActorId = actor.Id, Amount = request.Amount, IdempotencyKey = request.IdempotencyKey, At = time.GetUtcNow() };
+        db.Payments.Add(payment);
+        var run = await db.BillingRuns.SingleAsync(r => r.Id == statement.BillingRunId, ct);
+        await changes.RecordAsync("payment.simulated", payment.Id, run.BuildingId, ct);
+        changes.Notify($"payment:{payment.Id}", "payment.recorded", id, actor.Id);
+        await changes.SaveAsync(ct);
+        await tx.CommitAsync(ct);
+        return Ok(new { payment.Id, Replayed = false, Simulated = true });
+    }
+
+    private Task<int> LockBuildingAsync(Guid id, CancellationToken ct) => db.Database.ExecuteSqlInterpolatedAsync(
+        $"SELECT [Id] FROM [Buildings] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}", ct);
+
+    private async Task<List<StatementPreview>> CalculateAsync(BillingRequest request, CancellationToken ct)
+    {
+        if (request.Until <= request.From || request.Until > access.Today || request.Until.DayNumber - request.From.DayNumber > 366 ||
+            request.DueDate < request.Until ||
+            request.SharedCost != BillingCalculator.Money(request.SharedCost) || !Enum.IsDefined(request.Allocation))
+            throw new DomainException(400, "invalid_billing_period", "Use a completed period, due date on/after its end, valid allocation and two-decimal shared cost.");
+        var units = await db.Units.Where(u => u.BuildingId == request.BuildingId && !u.IsCommonSpace).OrderBy(u => u.Id).ToListAsync(ct);
+        if (units.Count == 0) throw DomainException.Conflict("no_units", "The building has no residential units.");
+        var leases = await db.Leases.Where(l => !l.Cancelled && units.Select(u => u.Id).Contains(l.UnitId) &&
+            l.From <= request.From && l.Until >= request.Until).ToListAsync(ct);
+        if (units.Any(u => leases.Count(l => l.UnitId == u.Id) != 1))
+            throw DomainException.Conflict("partial_occupancy", "Every unit needs exactly one lease covering the entire period. Partial-period billing requires a separately approved policy.");
+        var shared = BillingCalculator.Allocate(request.SharedCost,
+            units.ToDictionary(u => u.Id, u => request.Allocation == AllocationMethod.Equal ? 1m : u.Area));
+        var lines = units.ToDictionary(u => u.Id, u => new List<ChargeLine>
+        {
+            new("Rent", BillingCalculator.Rent(leases.Single(l => l.UnitId == u.Id).MonthlyRent, request.From, request.Until)),
+            new("Shared costs", shared[u.Id])
+        });
+        var meters = await db.Meters.Where(m => m.BuildingId == request.BuildingId).OrderBy(m => m.Id).ToListAsync(ct);
+        foreach (var meter in meters)
+        {
+            var readings = await db.Readings.Where(r => r.MeterId == meter.Id &&
+                (r.Date == request.From || r.Date == request.Until)).OrderBy(r => r.Date).ToListAsync(ct);
+            if (readings.Count != 2)
+                throw DomainException.Conflict("missing_readings", "Each meter requires readings on both billing boundaries.");
+            var tariffs = await db.Tariffs.Where(t => t.BuildingId == request.BuildingId && t.Utility == meter.Utility &&
+                t.EffectiveFrom < request.Until).OrderByDescending(t => t.EffectiveFrom).ToListAsync(ct);
+            var tariff = tariffs.FirstOrDefault(t => t.EffectiveFrom <= request.From)
+                ?? throw DomainException.Conflict("missing_tariff", "A tariff is required for every metered utility.");
+            if (tariffs.Any(t => t.EffectiveFrom > request.From))
+                throw DomainException.Conflict("tariff_changed", "Split the period at the tariff change and supply boundary readings.");
+            var amount = BillingCalculator.Money((readings[1].Value - readings[0].Value) * tariff.Rate);
+            if (meter.UnitId is { } unitId)
+            {
+                if (!lines.TryGetValue(unitId, out var unitLines))
+                    throw DomainException.Conflict("common_space_meter", "Common-space consumption must use a building-level shared meter.");
+                unitLines.Add(new ChargeLine(meter.Utility, amount));
+            }
+            else
+            {
+                var allocations = BillingCalculator.Allocate(amount,
+                    units.ToDictionary(u => u.Id, u => request.Allocation == AllocationMethod.Equal ? 1m : u.Area));
+                foreach (var unit in units) lines[unit.Id].Add(new ChargeLine($"Shared {meter.Utility}", allocations[unit.Id]));
+            }
+        }
+        return units.Select(u =>
+        {
+            var statement = new StatementPreview(u.Id, leases.Single(l => l.UnitId == u.Id).HouseholdId,
+                lines[u.Id].Sum(l => l.Amount), lines[u.Id]);
+            var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(statement)));
+            return statement with { Fingerprint = fingerprint };
+        }).ToList();
+    }
+}
+
+public sealed record MeterRequest(Guid BuildingId, Guid? UnitId, [Required, StringLength(60)] string SerialNumber,
+    [Required, StringLength(30)] string Utility);
+public sealed record ReadingRequest(DateOnly Date, [Range(typeof(decimal), "0", "1000000000")] decimal Value);
+public sealed record TariffRequest(Guid BuildingId, [Required, StringLength(30)] string Utility, DateOnly EffectiveFrom,
+    [Range(typeof(decimal), "0", "1000000")] decimal Rate);
+public sealed record BillingRequest(Guid BuildingId, DateOnly From, DateOnly Until,
+    [Range(typeof(decimal), "0", "100000000")] decimal SharedCost, AllocationMethod Allocation, DateOnly DueDate,
+    IReadOnlyList<string>? ExpectedFingerprints = null);
+public sealed record PaymentRequest(Guid IdempotencyKey, [Range(typeof(decimal), "0.01", "100000000")] decimal Amount);
+public sealed record ChargeLine(string Description, decimal Amount);
+public sealed record StatementPreview(Guid UnitId, Guid HouseholdId, decimal Total, IReadOnlyList<ChargeLine> Lines,
+    string? Fingerprint = null);

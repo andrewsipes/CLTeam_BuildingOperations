@@ -1,0 +1,427 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using BuildingOperations.Shared;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace BuildingOperations.Tests;
+
+public sealed class ApiTests : IAsyncLifetime
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
+    };
+    private ApiFactory factory = null!;
+    public async Task InitializeAsync()
+    {
+        // Each test owns a unique database; no shared or pre-existing database is dropped.
+        var baseConnection = Environment.GetEnvironmentVariable("TEST_SQL_CONNECTION")
+            ?? throw new InvalidOperationException("TEST_SQL_CONNECTION is required.");
+        var connection = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(baseConnection)
+        { InitialCatalog = $"BuildingOpsTest_{Guid.NewGuid():N}" };
+        Environment.SetEnvironmentVariable("TEST_SQL_CONNECTION", connection.ConnectionString);
+        factory = new ApiFactory();
+        await factory.InitializeAsync();
+        Environment.SetEnvironmentVariable("TEST_SQL_CONNECTION", baseConnection);
+    }
+
+    public async Task DisposeAsync()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        if (!db.Database.GetDbConnection().Database.StartsWith("BuildingOpsTest_", StringComparison.Ordinal))
+            throw new InvalidOperationException("Refusing to delete a non-test database.");
+        await db.Database.EnsureDeletedAsync();
+        await factory.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task AnonymousRequestsAreDeniedButHealthIsPublic()
+    {
+        using var client = factory.Client();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/buildings")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/ready")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/openapi/v1.json")).StatusCode);
+    }
+
+    [Fact]
+    public async Task UnprovisionedAndDisabledIdentitiesHaveNoApplicationAccess()
+    {
+        using var unprovisioned = factory.Client(Guid.NewGuid());
+        Assert.Equal(HttpStatusCode.Forbidden, (await unprovisioned.GetAsync("/api/v1/buildings")).StatusCode);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var account = await db.Accounts.SingleAsync(a => a.Id == factory.ResidentId);
+        account.Enabled = false;
+        await db.SaveChangesAsync();
+        using var disabled = factory.Client(ApiFactory.ResidentOid);
+        Assert.Equal(HttpStatusCode.Forbidden, (await disabled.GetAsync("/api/v1/statements")).StatusCode);
+    }
+
+    [Fact]
+    public async Task InvalidInputReturnsProblemDetailsAndTraceId()
+    {
+        using var client = factory.Client(ApiFactory.AdminOid);
+        var response = await client.PostAsJsonAsync("/api/v1/buildings", new { name = "", address = "" });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.True(response.Headers.Contains("X-Correlation-ID"));
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/v1/buildings?page=0")).StatusCode);
+    }
+
+    [Fact]
+    public async Task ManagerCannotReadOrChangeAnotherBuilding()
+    {
+        using var client = factory.Client(ApiFactory.ManagerOid);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/buildings/{factory.OtherBuildingId}")).StatusCode);
+        var update = await client.PutAsJsonAsync($"/api/v1/buildings/{factory.OtherBuildingId}", new { name = "Changed", address = "Example" });
+        Assert.Equal(HttpStatusCode.Forbidden, update.StatusCode);
+        using var resident = factory.Client(ApiFactory.ResidentOid);
+        Assert.Equal(HttpStatusCode.Forbidden, (await resident.GetAsync($"/api/v1/audit?buildingId={factory.BuildingId}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task AssignmentDirectoryAndRoleAdministrationEnforceBuildingAndAdminScopes()
+    {
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        using var resident = factory.Client(ApiFactory.ResidentOid);
+        using var admin = factory.Client(ApiFactory.AdminOid);
+        var technicians = await manager.GetFromJsonAsync<JsonElement>($"/api/v1/buildings/{factory.BuildingId}/technicians");
+        var technician = Assert.Single(technicians.GetProperty("items").EnumerateArray());
+        Assert.Equal(factory.TechnicianId, technician.GetProperty("id").GetGuid());
+        Assert.False(technician.TryGetProperty("objectId", out _));
+        Assert.Equal(HttpStatusCode.Forbidden, (await manager.GetAsync($"/api/v1/buildings/{factory.OtherBuildingId}/technicians")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await resident.GetAsync($"/api/v1/buildings/{factory.BuildingId}/technicians")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await manager.GetAsync($"/api/v1/accounts/{factory.TechnicianId}/roles")).StatusCode);
+        var roles = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/accounts/{factory.TechnicianId}/roles");
+        var role = Assert.Single(roles.EnumerateArray());
+        Assert.Equal("Technician", role.GetProperty("role").GetString());
+        Assert.NotEqual(Guid.Empty, role.GetProperty("id").GetGuid());
+        Assert.Equal(factory.BuildingId, role.GetProperty("buildingId").GetGuid());
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        (await db.Accounts.SingleAsync(a => a.Id == factory.TechnicianId)).Enabled = false;
+        await db.SaveChangesAsync();
+        var after = await manager.GetFromJsonAsync<JsonElement>($"/api/v1/buildings/{factory.BuildingId}/technicians");
+        Assert.Empty(after.GetProperty("items").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task MaintenanceLifecycleKeepsNotesPrivateAndRejectsStaleVersions()
+    {
+        using var resident = factory.Client(ApiFactory.ResidentOid);
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        using var technician = factory.Client(ApiFactory.TechnicianOid);
+        var created = await resident.PostAsJsonAsync("/api/v1/work-orders", new
+        { unitId = factory.UnitId, title = "Synthetic dripping tap", description = "Synthetic water leak" });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var work = await created.Content.ReadFromJsonAsync<WorkOrder>(Json) ?? throw new InvalidOperationException();
+        var stale = work.Version;
+        var invalid = await manager.PostAsJsonAsync($"/api/v1/work-orders/{work.Id}/transitions", new { status = "Resolved", version = work.Version });
+        Assert.Equal(HttpStatusCode.Conflict, invalid.StatusCode);
+        work = await Move(manager, work, "Triaged");
+        Assert.Equal(HttpStatusCode.NotFound, (await technician.GetAsync($"/api/v1/work-orders/{work.Id}")).StatusCode);
+        var assigned = await manager.PutAsJsonAsync($"/api/v1/work-orders/{work.Id}/assignment",
+            new { technicianId = factory.TechnicianId, version = work.Version });
+        assigned.EnsureSuccessStatusCode();
+        work = (await assigned.Content.ReadFromJsonAsync<WorkOrder>(Json))!;
+        work = await Move(manager, work, "Assigned");
+        var note = await technician.PostAsJsonAsync($"/api/v1/work-orders/{work.Id}/internal-notes", new { text = "Private synthetic staff note" });
+        note.EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Forbidden, (await resident.GetAsync($"/api/v1/work-orders/{work.Id}/internal-notes")).StatusCode);
+        Assert.DoesNotContain("Private synthetic", await resident.GetStringAsync($"/api/v1/work-orders/{work.Id}"));
+        Assert.Equal(HttpStatusCode.Conflict, (await technician.PostAsJsonAsync($"/api/v1/work-orders/{work.Id}/transitions",
+            new { status = "InProgress", version = stale })).StatusCode);
+        work = await Move(technician, work, "InProgress");
+        work = await Move(technician, work, "Resolved");
+        work = await Move(resident, work, "Closed");
+        Assert.Equal(WorkStatus.Closed, work.Status);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        Assert.Equal(6, await db.History.CountAsync(h => h.WorkOrderId == work.Id));
+        Assert.True(await db.Outbox.AnyAsync(o => o.ResourceId == work.Id));
+        Assert.True(await db.Audit.AnyAsync(a => a.ResourceId == work.Id));
+    }
+
+    [Fact]
+    public async Task ConcurrentLeasesAllowExactlyOneWinner()
+    {
+        using var client = factory.Client(ApiFactory.ManagerOid);
+        var from = DateOnly.FromDateTime(DateTime.UtcNow).AddYears(2);
+        var body = new { householdId = factory.HouseholdId, from, until = from.AddMonths(6), monthlyRent = 1000 };
+        var results = await Task.WhenAll(client.PostAsJsonAsync($"/api/v1/units/{factory.UnitId}/leases", body),
+            client.PostAsJsonAsync($"/api/v1/units/{factory.UnitId}/leases", body));
+        Assert.Single(results, r => r.StatusCode == HttpStatusCode.Created);
+        Assert.Single(results, r => r.StatusCode == HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task BillingIssueRejectsAChangedPreviewWithoutSavingStatements()
+    {
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var until = new DateOnly(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1);
+        var from = until.AddMonths(-1);
+        var dueDate = until.AddDays(14);
+        var response = await manager.PostAsJsonAsync("/api/v1/billing-runs/preview",
+            new { buildingId = factory.BuildingId, from, until, sharedCost = 10m, allocation = "Equal", dueDate });
+        response.EnsureSuccessStatusCode();
+        var preview = (await response.Content.ReadFromJsonAsync<List<JsonElement>>())!;
+        var expectedFingerprints = preview.Select(p => p.GetProperty("fingerprint").GetString()).ToArray();
+        Assert.All(expectedFingerprints, fingerprint => Assert.False(string.IsNullOrEmpty(fingerprint)));
+        var changed = await manager.PostAsJsonAsync("/api/v1/billing-runs", new
+        { buildingId = factory.BuildingId, from, until, sharedCost = 11m, allocation = "Equal", dueDate, expectedFingerprints });
+        Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
+        Assert.Contains("billing_preview_changed", await changed.Content.ReadAsStringAsync());
+        await using var scope = factory.Services.CreateAsyncScope();
+        Assert.Empty(await scope.ServiceProvider.GetRequiredService<OperationsDbContext>().Statements.ToListAsync());
+        var unchanged = await manager.PostAsJsonAsync("/api/v1/billing-runs", new
+        { buildingId = factory.BuildingId, from, until, sharedCost = 10m, allocation = "Equal", dueDate, expectedFingerprints });
+        Assert.Equal(HttpStatusCode.Created, unchanged.StatusCode);
+    }
+
+    [Fact]
+    public async Task BillingPreviewIssueAndConcurrentPaymentAreRetrySafe()
+    {
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        using var resident = factory.Client(ApiFactory.ResidentOid);
+        var until = new DateOnly(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1);
+        var body = new { buildingId = factory.BuildingId, from = until.AddMonths(-1), until, sharedCost = 10m, allocation = "Equal", dueDate = until.AddDays(14) };
+        var preview = await manager.PostAsJsonAsync("/api/v1/billing-runs/preview", body);
+        preview.EnsureSuccessStatusCode();
+        await using (var scope = factory.Services.CreateAsyncScope())
+            Assert.Empty(await scope.ServiceProvider.GetRequiredService<OperationsDbContext>().Statements.ToListAsync());
+        var issued = await manager.PostAsJsonAsync("/api/v1/billing-runs", body);
+        Assert.Equal(HttpStatusCode.Created, issued.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await manager.PostAsJsonAsync("/api/v1/billing-runs", body)).StatusCode);
+        var statements = await resident.GetFromJsonAsync<JsonElement>("/api/v1/statements");
+        var statement = statements.GetProperty("items")[0];
+        var id = statement.GetProperty("id").GetGuid();
+        var total = statement.GetProperty("total").GetDecimal();
+        var payment = new { idempotencyKey = Guid.NewGuid(), amount = total };
+        var results = await Task.WhenAll(resident.PostAsJsonAsync($"/api/v1/statements/{id}/simulated-payments", payment),
+            resident.PostAsJsonAsync($"/api/v1/statements/{id}/simulated-payments", payment));
+        Assert.All(results, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+        Assert.Equal(HttpStatusCode.Conflict, (await resident.PostAsJsonAsync($"/api/v1/statements/{id}/simulated-payments",
+            new { idempotencyKey = Guid.NewGuid(), amount = 0.01m })).StatusCode);
+        await using var checkScope = factory.Services.CreateAsyncScope();
+        var db = checkScope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        Assert.Equal(1, await db.Payments.CountAsync(p => p.StatementId == id));
+        using var outsider = factory.Client(ApiFactory.OutsiderOid);
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.GetAsync($"/api/v1/statements/{id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task AuditAndIssuedRecordsCannotBeModifiedEvenWithRawSql()
+    {
+        using var client = factory.Client(ApiFactory.AdminOid);
+        (await client.PostAsJsonAsync("/api/v1/buildings", new { name = "Synthetic third building", address = "Example" })).EnsureSuccessStatusCode();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var entry = await db.Audit.FirstAsync();
+        await Assert.ThrowsAsync<Microsoft.Data.SqlClient.SqlException>(() =>
+            db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [Audit] SET [Action] = 'tampered' WHERE [Id] = {entry.Id}"));
+        entry.Action = "tampered";
+        await Assert.ThrowsAsync<DomainException>(() => db.SaveChangesAsync());
+    }
+
+    [Fact]
+    public async Task ScheduledJobsAreIdempotentAndRespectAnnouncementAudience()
+    {
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var announcement = await manager.PostAsJsonAsync("/api/v1/announcements", new
+        {
+            buildingId = factory.BuildingId,
+            floorId = factory.FloorId,
+            targetRole = "Resident",
+            title = "Synthetic inspection",
+            body = "Synthetic notice",
+            publishAt = DateTimeOffset.UtcNow.AddMinutes(-1),
+            expiresAt = DateTimeOffset.UtcNow.AddDays(1)
+        });
+        announcement.EnsureSuccessStatusCode();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var work = await db.WorkOrders.SingleAsync(w => w.Id == factory.WorkOrderId);
+        work.DueAt = DateTimeOffset.UtcNow.AddDays(-1);
+        await db.SaveChangesAsync();
+        var jobs = scope.ServiceProvider.GetRequiredService<ScheduledOperations>();
+        await jobs.RunAsync(default);
+        var firstCount = await db.Notifications.CountAsync();
+        await jobs.RunAsync(default);
+        Assert.Equal(firstCount, await db.Notifications.CountAsync());
+        Assert.True(await db.Notifications.AnyAsync(n => n.UserAccountId == factory.ResidentId && n.Kind == "announcement.published"));
+        Assert.False(await db.Notifications.AnyAsync(n => n.UserAccountId == factory.TechnicianId && n.Kind == "announcement.published"));
+        using var resident = factory.Client(ApiFactory.ResidentOid);
+        var response = await resident.GetFromJsonAsync<JsonElement>("/api/v1/announcements");
+        Assert.Equal(1, response.GetProperty("total").GetInt32());
+    }
+
+    [Fact]
+    public async Task MapCacheIsInvalidatedAfterUnitCreation()
+    {
+        using var client = factory.Client(ApiFactory.ManagerOid);
+        var first = await client.GetFromJsonAsync<JsonElement>($"/api/v1/buildings/{factory.BuildingId}/map");
+        var added = await client.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/units",
+            new { floorId = factory.FloorId, number = "199", area = 70, x = 10, y = 10, width = 90, height = 80 });
+        added.EnsureSuccessStatusCode();
+        var second = await client.GetFromJsonAsync<JsonElement>($"/api/v1/buildings/{factory.BuildingId}/map");
+        Assert.Equal(first.GetProperty("units").GetArrayLength() + 1, second.GetProperty("units").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task DashboardCacheInvalidatesAndStaysScopedToTheCaller()
+    {
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        using var resident = factory.Client(ApiFactory.ResidentOid);
+        using var outsider = factory.Client(ApiFactory.OutsiderOid);
+        var before = await manager.GetFromJsonAsync<JsonElement>("/api/v1/dashboard");
+        (await resident.PostAsJsonAsync("/api/v1/work-orders", new
+        { unitId = factory.UnitId, title = "Synthetic second issue", description = "Synthetic report" })).EnsureSuccessStatusCode();
+        var after = await manager.GetFromJsonAsync<JsonElement>("/api/v1/dashboard");
+        Assert.Equal(before.GetProperty("openWorkOrders").GetInt32() + 1, after.GetProperty("openWorkOrders").GetInt32());
+        var other = await outsider.GetFromJsonAsync<JsonElement>("/api/v1/dashboard");
+        Assert.Equal(0, other.GetProperty("openWorkOrders").GetInt32());
+    }
+
+    [Fact]
+    public async Task ManagerMoveInCreatesCompleteOccupancyAndScopedDirectoryEntry()
+    {
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var unitResponse = await manager.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/units",
+            new { floorId = factory.FloorId, number = "198", area = 70, x = 10, y = 10, width = 90, height = 80 });
+        unitResponse.EnsureSuccessStatusCode();
+        var unit = await unitResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var response = await manager.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/residents", new
+        {
+            unitId = unit.GetProperty("id").GetGuid(),
+            displayName = "Synthetic moved-in resident",
+            householdName = "Synthetic moved-in household",
+            from = today,
+            until = today.AddMonths(3),
+            monthlyRent = 1200
+        });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var personId = result.GetProperty("personId").GetGuid();
+        var leaseId = result.GetProperty("leaseId").GetGuid();
+        var directory = await manager.GetFromJsonAsync<JsonElement>($"/api/v1/buildings/{factory.BuildingId}/residents");
+        Assert.Contains(directory.GetProperty("items").EnumerateArray(), p => p.GetProperty("id").GetGuid() == personId);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        Assert.True(await db.Members.AnyAsync(m => m.PersonId == personId));
+        Assert.True(await db.Occupancies.AnyAsync(o => o.LeaseId == leaseId && o.From == today));
+    }
+
+    [Fact]
+    public async Task ManagerMoveInIsAtomicWhenLeaseOverlaps()
+    {
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var people = await db.People.CountAsync();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var response = await manager.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/residents", new
+        {
+            unitId = factory.UnitId,
+            displayName = "Synthetic new resident",
+            householdName = "Synthetic new household",
+            from = today,
+            until = today.AddMonths(3),
+            monthlyRent = 1200
+        });
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(people, await db.People.CountAsync());
+        using var resident = factory.Client(ApiFactory.ResidentOid);
+        Assert.Equal(HttpStatusCode.Forbidden, (await resident.GetAsync($"/api/v1/buildings/{factory.BuildingId}/residents")).StatusCode);
+    }
+
+    [Fact]
+    public async Task AutoCloseExpiryLeaseReminderAndOverdueJobsAreRepeatable()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var now = DateTimeOffset.UtcNow;
+        var today = DateOnly.FromDateTime(now.UtcDateTime);
+        var work = await db.WorkOrders.SingleAsync(w => w.Id == factory.WorkOrderId);
+        work.Status = WorkStatus.Resolved;
+        work.ResolvedAt = now.AddDays(-5);
+        work.AutoCloseAt = now.AddDays(-2);
+        var lease = await db.Leases.SingleAsync(l => l.UnitId == factory.UnitId);
+        lease.Until = today.AddDays(10);
+        var run = new BillingRun { BuildingId = factory.BuildingId, From = today.AddDays(-60), Until = today.AddDays(-30), DueDate = today.AddDays(-10), IssuedAt = now.AddDays(-30) };
+        var statement = new Statement { BillingRunId = run.Id, UnitId = factory.UnitId, HouseholdId = factory.HouseholdId, Total = 100 };
+        db.BillingRuns.Add(run);
+        db.Statements.Add(statement);
+        var announcement = new Announcement
+        {
+            BuildingId = factory.BuildingId,
+            Title = "Expired synthetic notice",
+            Body = "Example",
+            PublishAt = now.AddDays(-5),
+            ExpiresAt = now.AddDays(-1),
+            Published = true
+        };
+        db.Announcements.Add(announcement);
+        await db.SaveChangesAsync();
+        var jobs = scope.ServiceProvider.GetRequiredService<ScheduledOperations>();
+        await jobs.RunAsync(default);
+        var count = await db.Outbox.CountAsync();
+        await jobs.RunAsync(default);
+        Assert.Equal(count, await db.Outbox.CountAsync());
+        Assert.Equal(WorkStatus.Closed, work.Status);
+        Assert.True(statement.Overdue);
+        Assert.True(announcement.Expired);
+        Assert.True(await db.Outbox.AnyAsync(o => o.Kind == "lease.expiring" && o.ResourceId == lease.Id));
+    }
+
+    [Fact]
+    public async Task DatabaseBackupRestoresOperationalDataAndAuditProtections()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var source = db.Database.GetDbConnection().Database;
+        var restored = $"BuildingOpsRestore_{Guid.NewGuid():N}";
+        var path = $"/var/opt/mssql/data/{source}.bak";
+        var builder = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(db.Database.GetConnectionString())
+        { InitialCatalog = "master" };
+        await using var connection = new Microsoft.Data.SqlClient.SqlConnection(builder.ConnectionString);
+        await connection.OpenAsync();
+        async Task Execute(string sql)
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandTimeout = 120;
+            command.CommandText = sql;
+            await command.ExecuteNonQueryAsync();
+        }
+        try
+        {
+            await Execute($"BACKUP DATABASE [{source}] TO DISK = N'{path}' WITH INIT, CHECKSUM");
+            await Execute($"RESTORE VERIFYONLY FROM DISK = N'{path}' WITH CHECKSUM");
+            await Execute($"""
+                RESTORE DATABASE [{restored}] FROM DISK = N'{path}' WITH
+                MOVE N'{source}' TO N'/var/opt/mssql/data/{restored}.mdf',
+                MOVE N'{source}_log' TO N'/var/opt/mssql/data/{restored}_log.ldf', CHECKSUM
+                """);
+            await using var check = connection.CreateCommand();
+            check.CommandText = $"SELECT COUNT(*) FROM [{restored}].[dbo].[Buildings]";
+            Assert.Equal(2, (int)(await check.ExecuteScalarAsync())!);
+            check.CommandText = $"SELECT COUNT(*) FROM [{restored}].sys.triggers WHERE [name] = 'TR_Audit_Immutable'";
+            Assert.Equal(1, (int)(await check.ExecuteScalarAsync())!);
+        }
+        finally
+        {
+            await Execute($"IF DB_ID(N'{restored}') IS NOT NULL BEGIN ALTER DATABASE [{restored}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{restored}]; END");
+        }
+    }
+
+    private static async Task<WorkOrder> Move(HttpClient client, WorkOrder work, string status)
+    {
+        var response = await client.PostAsJsonAsync($"/api/v1/work-orders/{work.Id}/transitions", new { status, version = work.Version });
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<WorkOrder>(Json))!;
+    }
+}

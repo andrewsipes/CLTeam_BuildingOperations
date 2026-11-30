@@ -1,26 +1,17 @@
 FROM node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS build
-
-RUN mkdir -p /usr/src/app
-WORKDIR /usr/src/app
-
+WORKDIR /app
 COPY package.json package-lock.json ./
-ARG NPM_REGISTRY
-RUN if [ -n "$NPM_REGISTRY" ]; then \
-    export NPM_CONFIG_REGISTRY="$NPM_REGISTRY"; \
-    fi; \
-    npm install --global npm@11.21.3 && \
-    npm ci && \
-    npm install --global pm2
-
-COPY . /usr/src/app
+ARG NPM_REGISTRY=https://packagefeedproxy.microsoft.io/npm/
+RUN npm ci --registry="$NPM_REGISTRY" --no-audit --fund=false
+COPY . .
+ENV INLINE_RUNTIME_CHUNK=false
 RUN npm run build
 
-FROM build AS production
-WORKDIR /usr/src/app
-COPY --from=build /usr/src/app/build .
-COPY --from=build /usr/src/app/entrypoint.sh .
-RUN chmod +x entrypoint.sh
-
+FROM node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS production
+ENV NODE_ENV=production PORT=8080
+WORKDIR /app
+COPY --from=build --chown=node:node /app/build ./build
+COPY --chown=node:node server.cjs ./
+USER node
 EXPOSE 8080
-
-ENTRYPOINT [ "/usr/src/app/entrypoint.sh" ] 
+CMD ["node", "server.cjs"]

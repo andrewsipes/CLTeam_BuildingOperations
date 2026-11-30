@@ -21,6 +21,7 @@ jobs:
         working-directory: frontend
     env:
       CI: 'true'
+      NPM_CONFIG_REGISTRY: 'https://packagefeedproxy.microsoft.io/npm/'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,11 +42,13 @@ jobs:
       - name: Run frontend tests
         # https://jestjs.io/docs/cli#--watchall - `false` will prevent interactive watching, and instead run once
         run: npm test -- --watchAll=false
+      - name: Test production website and API proxy
+        run: npm run test:server
       - name: Audit npm dependencies
         run: npm audit --audit-level=high
 
   backend:
-    name: API build and audit
+    name: API build, audit, and SQL integration tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -70,6 +73,12 @@ jobs:
       - name: Build API with analyzers
         # Run source code analysis at build time for .net: https://learn.microsoft.com/en-us/visualstudio/code-quality/disable-code-analysis?view=visualstudio
         run: dotnet build backend/backend.csproj --configuration Release --no-restore -p:RunAnalyzersDuringBuild=true
+      - name: Run domain, authorization, workflow, and real-SQL tests
+        shell: pwsh
+        run: ./scripts/Test-Backend.ps1 -KeepResults
+      - name: Verify Rancher-only local engine guard
+        shell: pwsh
+        run: ./scripts/Test-RancherGuard.ps1
 
   compose:
     name: Compose smoke test and image scans
@@ -77,17 +86,28 @@ jobs:
     timeout-minutes: 20
     env:
       COMPOSE_PROJECT_NAME: building-operations-ci
-      NPM_REGISTRY: ''
-      NUGET_SOURCE: ''
+      NPM_REGISTRY: 'https://packagefeedproxy.microsoft.io/npm/'
+      NUGET_SOURCE: 'https://packagefeedproxy.microsoft.io/nuget/v3/index.json'
+      ASPNETCORE_ENVIRONMENT: Development
+      AUTH_MODE: Entra
+      ENTRA_TENANT_ID: '20000000-0000-0000-0000-000000000001'
+      ENTRA_API_CLIENT_ID: '20000000-0000-0000-0000-000000000002'
+      ENTRA_SPA_CLIENT_ID: '20000000-0000-0000-0000-000000000003'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Validate Compose configuration
+        shell: bash
+        run: |
+          password="Ci!$(openssl rand -hex 24)aZ9"
+          echo "::add-mask::$password"
+          echo "MSSQL_SA_PASSWORD=$password" >> "$GITHUB_ENV"
+      - name: Check Compose configuration
         run: docker compose config --quiet
       - name: Build and start the Compose stack
         id: compose-up
-        run: docker compose up --build --wait --wait-timeout 60
+        run: docker compose up --build --wait --wait-timeout 180
       - name: Smoke-test frontend and API
         shell: bash
         # all curl args can be found at https://www.man7.org/linux/man-pages/man1/curl.1.html which explains the below
@@ -95,7 +115,11 @@ jobs:
           curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 2 --retry-max-time 45 --max-time 5 \
             --output /dev/null http://127.0.0.1:8090/
           curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 2 --retry-max-time 45 --max-time 5 \
-            http://127.0.0.1:8080/weatherforecast | jq -e 'type == "array" and length > 0' >/dev/null
+            http://127.0.0.1:8080/health/ready >/dev/null
+          curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8090/health/ready >/dev/null
+          curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8090/config.json |
+            python -c 'import json,sys; c=json.load(sys.stdin); assert c["clientId"] == "20000000-0000-0000-0000-000000000003"'
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8090/api/v1/me)" = "401"
       - name: Scan frontend image with Trivy
         if: ${{ !cancelled() && steps.compose-up.outcome == 'success' }}
         uses: aquasecurity/trivy-action@v0.36.0

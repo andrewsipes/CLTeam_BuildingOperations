@@ -1,0 +1,65 @@
+using BuildingOperations.Modules.Billing;
+using BuildingOperations.Modules.Maintenance;
+using BuildingOperations.Shared;
+using Xunit;
+
+namespace BuildingOperations.Tests;
+
+public sealed class DomainTests
+{
+    [Fact]
+    public void AllocationPreservesEveryCentAndUsesStableTieBreaking()
+    {
+        var a = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        var b = Guid.Parse("00000000-0000-0000-0000-000000000002");
+        var c = Guid.Parse("00000000-0000-0000-0000-000000000003");
+        var result = BillingCalculator.Allocate(10m, new Dictionary<Guid, decimal> { [c] = 1, [b] = 1, [a] = 1 });
+        Assert.Equal(10m, result.Values.Sum());
+        Assert.Equal(3.34m, result[a]);
+        Assert.Equal(3.33m, result[b]);
+    }
+
+    [Fact]
+    public void WeightedAllocationHandlesSmallTotals()
+    {
+        var weights = Enumerable.Range(1, 200).ToDictionary(_ => Guid.NewGuid(), i => (decimal)i);
+        var result = BillingCalculator.Allocate(0.03m, weights);
+        Assert.Equal(0.03m, result.Values.Sum());
+        Assert.All(result.Values, value => Assert.Equal(value, decimal.Round(value, 2)));
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    public void InvalidAllocationWeightsAreRejected(int weight) =>
+        Assert.Throws<DomainException>(() => BillingCalculator.Allocate(10, new Dictionary<Guid, decimal> { [Guid.NewGuid()] = weight }));
+
+    [Theory]
+    [InlineData(WorkStatus.Submitted, WorkStatus.Resolved, false)]
+    [InlineData(WorkStatus.Submitted, WorkStatus.Triaged, true)]
+    [InlineData(WorkStatus.Assigned, WorkStatus.InProgress, true)]
+    [InlineData(WorkStatus.Resolved, WorkStatus.InProgress, true)]
+    [InlineData(WorkStatus.Closed, WorkStatus.InProgress, false)]
+    public void MaintenanceTransitionsFollowLifecycle(WorkStatus from, WorkStatus to, bool allowed) =>
+        Assert.Equal(allowed, WorkOrderRules.CanTransition(from, to));
+
+    [Fact]
+    public async Task CachedReadsReloadAfterInvalidation()
+    {
+        var cache = new ReadCache(TimeProvider.System);
+        var loads = 0;
+        Task<int> Load() => Task.FromResult(++loads);
+        Assert.Equal(1, await cache.GetAsync("map", Load));
+        Assert.Equal(1, await cache.GetAsync("map", Load));
+        cache.Invalidate();
+        Assert.Equal(2, await cache.GetAsync("map", Load));
+    }
+
+    [Fact]
+    public void RentIsProratedAcrossCalendarMonthsWithoutDoubleCharging()
+    {
+        Assert.Equal(1000m, BillingCalculator.Rent(1000m, new DateOnly(2026, 2, 1), new DateOnly(2026, 3, 1)));
+        Assert.Equal(500m, BillingCalculator.Rent(1000m, new DateOnly(2026, 2, 1), new DateOnly(2026, 2, 15)));
+        Assert.Equal(2000m, BillingCalculator.Rent(1000m, new DateOnly(2026, 1, 1), new DateOnly(2026, 3, 1)));
+    }
+}
