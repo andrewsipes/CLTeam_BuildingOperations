@@ -1,0 +1,89 @@
+import React, { FormEvent, useEffect, useState } from 'react';
+import { ApiError } from './api';
+import { Api, Page } from './types';
+
+export function ErrorMessage({ error }: { error: unknown }) {
+  if (!error) return null;
+  return <div className="notice error" role="alert">
+    {error instanceof Error ? error.message : 'An unexpected error occurred.'}
+    {error instanceof ApiError && error.traceId && <small>Reference: {error.traceId}</small>}
+  </div>;
+}
+
+export function useLoad<T>(load: () => Promise<T>, dependencies: React.DependencyList, retainWhileRefreshing = false) {
+  const [data, setData] = useState<T>();
+  const [error, setError] = useState<unknown>();
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let active = true;
+    if (!retainWhileRefreshing) setData(undefined);
+    setError(undefined);
+    setLoading(true);
+    load().then(value => { if (active) setData(value); })
+      .catch(reason => { if (active) { setData(undefined); setError(reason); } })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+    // Callers supply the complete resource identity and mutation revision.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, dependencies);
+  return { data, error, loading };
+}
+
+export function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return <label className="field"><span>{label}</span>{children}</label>;
+}
+
+export function ActionForm({ title, children, onSubmit, submit = 'Save', onSuccess, onChange, destructive = false }: {
+  title: string; children: React.ReactNode; onSubmit: (data: FormData) => Promise<unknown>;
+  submit?: string; onSuccess?: (value: unknown) => void; onChange?: () => void; destructive?: boolean;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>();
+  const [saved, setSaved] = useState(false);
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    setBusy(true); setError(undefined); setSaved(false);
+    try { const result = await onSubmit(data); setSaved(true); onSuccess?.(result); }
+    catch (reason) { setError(reason); }
+    finally { setBusy(false); }
+  }
+  return <section className="card"><h3>{title}</h3><form onSubmit={send} aria-label={title} onChange={() => { setSaved(false); onChange?.(); }}>
+    <fieldset disabled={busy}>{children}<button className={destructive ? 'danger' : 'primary'} type="submit">
+      {busy ? 'Working...' : submit}</button></fieldset>
+    <ErrorMessage error={error} />
+    {saved && <p className="success" role="status">Completed successfully.</p>}
+  </form></section>;
+}
+
+export function Collection<T extends { id: string }>({ api, path, revision, children, columns }: {
+  api: Api; path: string; revision: number; children: (item: T) => React.ReactNode;
+  columns?: string[];
+}) {
+  const [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [path]);
+  const separator = path.includes('?') ? '&' : '?';
+  const { data, error, loading } = useLoad(() => api<Page<T>>(`${path}${separator}page=${page}&pageSize=25`), [api, path, page, revision]);
+  return <section className="collection">
+    <ErrorMessage error={error} />
+    {loading && <p role="status">Loading...</p>}
+    {data && <>
+      {data.items.length === 0 ? <p className="empty">No records found.</p> :
+        columns ? <div className="table-scroll"><table><thead><tr>{columns.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead>
+          <tbody>{data.items.map(item => <tr key={item.id}>{children(item)}</tr>)}</tbody></table></div> :
+          <div className="cards">{data.items.map(item => <React.Fragment key={item.id}>{children(item)}</React.Fragment>)}</div>}
+      <div className="pager">
+        <button disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Previous</button>
+        <span>Page {page} · {data.total} records</span>
+        <button disabled={page * data.pageSize >= data.total} onClick={() => setPage(p => p + 1)}>Next</button>
+      </div>
+    </>}
+  </section>;
+}
+
+export const text = (form: FormData, key: string) => String(form.get(key) || '');
+export const number = (form: FormData, key: string) => Number(text(form, key));
+export const optional = (form: FormData, key: string) => text(form, key) || null;
+export const date = (value: string) => new Date(value).toLocaleString();
+export const amount = (value: number) => value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const today = () => new Date().toISOString().slice(0, 10);

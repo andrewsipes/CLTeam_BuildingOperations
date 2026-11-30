@@ -1,0 +1,13 @@
+**/bin/
+**/obj/
+**/TestResults/
+**/node_modules/
+**/build/
+.env
+.env.*
+!.env.example
+.vs/
+*.user
+*.bak
+*.trx
+artifacts/

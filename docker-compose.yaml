@@ -1,22 +1,68 @@
 services:
   frontend:
-    build: 
+    build:
       context: ./frontend
       args:
-        # Only set this on development environments to the npm MSFT proxy feed
-        # For production, leave it empty to use the default npm registry
-        NPM_REGISTRY: ${NPM_REGISTRY:-}
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://packagefeedproxy.microsoft.io/npm/}
 
+    environment:
+      AUTH_MODE: ${AUTH_MODE:-Local}
+      ENTRA_TENANT_ID: ${ENTRA_TENANT_ID:-}
+      ENTRA_SPA_CLIENT_ID: ${ENTRA_SPA_CLIENT_ID:-}
+      ENTRA_API_CLIENT_ID: ${ENTRA_API_CLIENT_ID:-}
+      BACKEND_URL: http://backend:8080
     ports:
-      # Run the host map on 8090 since .net will be on 8080 already
-      - "8090:8080"
+      - "127.0.0.1:8090:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "server.cjs", "--health-check"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
 
   backend:
     build:
       context: ./backend
       args:
-        # Only set this on development environments to the nuget MSFT proxy feed
-        # For production, leave it empty to use the default NuGet sources
-        NUGET_SOURCE: ${NUGET_SOURCE:-}
+        NUGET_SOURCE: ${NUGET_SOURCE:-https://packagefeedproxy.microsoft.io/nuget/v3/index.json}
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      Auth__Mode: ${AUTH_MODE:-Local}
+      LocalAdmin__UserName: ${LOCAL_ADMIN_USERNAME:-admin}
+      LocalAdmin__Password: ${LOCAL_ADMIN_PASSWORD:-}
+      ConnectionStrings__Operations: "Server=sql;Database=BuildingOperations;User Id=sa;Password=${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD};Encrypt=true;TrustServerCertificate=true"
+      Entra__TenantId: ${ENTRA_TENANT_ID:-}
+      Entra__Audience: ${ENTRA_API_CLIENT_ID:-}
+      Bootstrap__AdminObjectId: ${BOOTSTRAP_ADMIN_OBJECT_ID:-}
+    depends_on:
+      sql:
+        condition: service_healthy
+    command: ["--migrate"]
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "dotnet", "backend.dll", "--health-check"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  sql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD}
+    volumes:
+      - operations-sql:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+volumes:
+  operations-sql:
