@@ -10,6 +10,7 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
     : ControllerBase
 {
     [HttpGet]
+    [ProducesResponseType<Page<Building>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> List(CancellationToken ct, int page = 1, int pageSize = 25, string? search = null)
     {
         var query = await access.BuildingsAsync(ct);
@@ -18,6 +19,7 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
     }
 
     [HttpPost]
+    [ProducesResponseType<Building>(StatusCodes.Status201Created, "application/json")]
     public async Task<IActionResult> Create(BuildingRequest request, CancellationToken ct)
     {
         await access.RequireAdminAsync(ct);

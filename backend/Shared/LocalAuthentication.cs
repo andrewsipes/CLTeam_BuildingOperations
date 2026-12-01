@@ -8,6 +8,8 @@ namespace BuildingOperations.Shared;
 public static class LocalAuthentication
 {
     public const string Scheme = "Local";
+    public const string CookieName = "buildingops.local";
+    public const string CsrfHeader = "X-CSRF-TOKEN";
 
     public static bool Enabled(IConfiguration configuration, IHostEnvironment environment)
     {
@@ -21,11 +23,11 @@ public static class LocalAuthentication
 
     public static void Configure(IServiceCollection services)
     {
-        services.AddAntiforgery(options => options.HeaderName = "X-CSRF-TOKEN");
+        services.AddAntiforgery(options => options.HeaderName = CsrfHeader);
         services.AddScoped<IPasswordHasher<LocalCredential>, PasswordHasher<LocalCredential>>();
         services.AddAuthentication(Scheme).AddCookie(Scheme, options =>
         {
-            options.Cookie.Name = "buildingops.local";
+            options.Cookie.Name = CookieName;
             options.Cookie.HttpOnly = true;
             options.Cookie.SameSite = SameSiteMode.Strict;
             options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
