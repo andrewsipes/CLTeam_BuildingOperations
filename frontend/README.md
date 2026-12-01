@@ -53,7 +53,11 @@ When changing dependencies, regenerate `package-lock.json` with the builder's
 npm version and verify with `npm ci` in a clean checkout. Older npm versions
 can omit entries for optional WASM dependencies even when installation succeeds.
 
-Run `npm run typecheck`, `npm test`, and `npm run build` before reviewing a
-production change. `npm run test:server` still tests the legacy host; the
+Run `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm test`,
+and `npm run build` before reviewing a production change. CI lints the entire
+frontend. The formatting check covers the App Router, proxy, and frontend
+configuration; formatting the inherited workspace is a separate change.
+Use `npm exec -- prettier --write <file>` to format a covered file.
+`npm run test:server` still tests the legacy host; the
 Next.js forwarding checks run under Vitest. The Entra browser flow needs
 separate verification before cutover; see [SEC-02 / ARC-05 (#131)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/131).

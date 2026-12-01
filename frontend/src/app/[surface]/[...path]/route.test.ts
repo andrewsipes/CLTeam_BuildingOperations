@@ -1,7 +1,9 @@
 // @vitest-environment node
 import { GET, POST } from "./route";
 
-const api = { params: Promise.resolve({ surface: "api", path: ["v1", "test"] }) };
+const api = {
+  params: Promise.resolve({ surface: "api", path: ["v1", "test"] }),
+};
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -18,11 +20,14 @@ test("forwards the query, body, session and CSRF, and keeps upstream status and 
     return new Response("conflict", { status: 409, headers });
   });
   vi.stubGlobal("fetch", fetchMock);
-  const response = await POST(new Request("http://frontend.test/api/v1/test?page=2", {
-    method: "POST",
-    body: '{"test":true}',
-    headers: { Cookie: "first=old", "X-CSRF-TOKEN": "test-token" },
-  }), api);
+  const response = await POST(
+    new Request("http://frontend.test/api/v1/test?page=2", {
+      method: "POST",
+      body: '{"test":true}',
+      headers: { Cookie: "first=old", "X-CSRF-TOKEN": "test-token" },
+    }),
+    api,
+  );
 
   const [url, options] = fetchMock.mock.calls[0];
   expect(url.href).toBe("http://backend.test:8080/api/v1/test?page=2");
@@ -32,7 +37,10 @@ test("forwards the query, body, session and CSRF, and keeps upstream status and 
   expect(response.status).toBe(409);
   expect(response.headers.get("x-correlation-id")).toBe("test-trace");
   expect(response.headers.get("cache-control")).toBe("no-store");
-  expect(response.headers.getSetCookie()).toEqual(["first=one; HttpOnly", "second=two; HttpOnly"]);
+  expect(response.headers.getSetCookie()).toEqual([
+    "first=one; HttpOnly",
+    "second=two; HttpOnly",
+  ]);
 });
 
 test("does not proxy unknown paths and returns 502 rather than HTML when the API fails", async () => {
@@ -43,7 +51,10 @@ test("does not proxy unknown paths and returns 502 rather than HTML when the API
   });
   expect(unknown.status).toBe(404);
   expect(fetchMock).not.toHaveBeenCalled();
-  const unavailable = await GET(new Request("http://frontend.test/api/v1/test"), api);
+  const unavailable = await GET(
+    new Request("http://frontend.test/api/v1/test"),
+    api,
+  );
   expect(unavailable.status).toBe(502);
   expect(await unavailable.text()).toContain("The backend is unavailable");
 });
