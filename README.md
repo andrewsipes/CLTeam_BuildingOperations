@@ -185,8 +185,19 @@ connectivity. API routes start at `/api/v1` on that same origin.
 The API is also available on loopback port 8080 for direct API testing.
 In Entra mode use `Authorization: Bearer <access-token>` for API calls; local
 mode uses the sign-in cookie. This also applies to `GET /openapi/v1.json`.
-There is no Swagger UI dependency; the OpenAPI JSON is
-the machine-readable contract.
+There is no Swagger UI dependency. The generated [OpenAPI v1 contract](docs/openapi/v1.json)
+is versioned with the source and documents both authentication modes. Use the
+security requirements for the mode your API runs in.
+
+After changing API metadata or payloads, regenerate the contract from the
+repository root with PowerShell 7 and the .NET 10 SDK:
+
+```powershell
+./scripts/Update-OpenApi.ps1
+```
+
+Export does not need SQL Server or Entra credentials. Include the generated
+JSON in the same change; the backend tests check it against the current generator.
 
 #### Verify a deployment
 
