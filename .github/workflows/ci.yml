@@ -34,6 +34,10 @@ jobs:
       - name: Install locked dependencies
         # `npm ci` is recommended for pipelines/CI - explaination is here: https://docs.npmjs.com/cli/v10/commands/npm-ci?v=true
         run: npm ci --no-audit
+      - name: Lint frontend
+        run: npm run lint
+      - name: Check frontend foundation formatting
+        run: npm run format:check
       - name: Type-check frontend
         # Run TypeScript type-checking for the frontend using the `typecheck` script defined in package.json
         run: npm run typecheck

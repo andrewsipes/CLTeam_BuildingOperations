@@ -43,7 +43,7 @@ function App() {
 
 function Workspace({ auth, onSignedOut }: { auth: Auth; onSignedOut: () => void }) {
   const [revision, setRevision] = useState(0);
-  const [buildingId, setBuildingId] = useState('');
+  const [selection, setSelection] = useState<{ buildings?: Building[]; id: string }>({ id: '' });
   const [route, setRoute] = useState(window.location.hash.slice(1) || 'dashboard');
   const [error, setError] = useState<unknown>();
   const api = useCallback(async <T,>(path: string, method?: string, body?: unknown) =>
@@ -52,15 +52,18 @@ function Workspace({ auth, onSignedOut }: { auth: Auth; onSignedOut: () => void 
   const refresh = useCallback(() => setRevision(r => r + 1), []);
   const profile = useLoad(() => api<Profile>('/me'), [api, revision], true);
   const buildings = useLoad(() => all<Building>(api, '/buildings'), [api, revision], true);
+  let buildingId = selection.id;
+  if (selection.buildings !== buildings.data) {
+    if (buildings.data && !buildings.data.some(b => b.id === buildingId)) {
+      buildingId = buildings.data[0]?.id ?? '';
+    }
+    setSelection({ buildings: buildings.data, id: buildingId });
+  }
   useEffect(() => {
     const change = () => setRoute(window.location.hash.slice(1) || 'dashboard');
     window.addEventListener('hashchange', change);
     return () => window.removeEventListener('hashchange', change);
   }, []);
-  useEffect(() => {
-    if (buildings.data && !buildings.data.some(b => b.id === buildingId))
-      setBuildingId(buildings.data[0]?.id || '');
-  }, [buildings.data, buildingId]);
   const links = [['dashboard', 'Overview'], ['properties', 'Properties'], ['work-orders', 'Maintenance'],
     ['billing', 'Billing'], ['announcements', 'Announcements'], ['notifications', 'Notifications']];
   if (profile.data && permits(profile.data, 'BuildingManager', buildingId)) {
@@ -78,7 +81,7 @@ function Workspace({ auth, onSignedOut }: { auth: Auth; onSignedOut: () => void 
       <p className="muted">Simulated payments only</p>
     </aside>
     <div className="workspace-content"><header className="topbar">
-      <label>Building<select value={buildingId} onChange={event => setBuildingId(event.target.value)} aria-label="Selected building">
+      <label>Building<select value={buildingId} onChange={event => setSelection({ buildings: buildings.data, id: event.target.value })} aria-label="Selected building">
         {!buildings.data?.length && <option value="">No buildings assigned</option>}
         {buildings.data?.map(b => <option value={b.id} key={b.id}>{b.name}</option>)}
       </select></label>

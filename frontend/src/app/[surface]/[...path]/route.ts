@@ -1,7 +1,13 @@
 const surfaces = new Set(["api", "health", "openapi"]);
 const hopByHop = [
-  "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
-  "te", "trailer", "transfer-encoding", "upgrade",
+  "connection",
+  "keep-alive",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
 ];
 
 function forwardedHeaders(source: Headers) {
@@ -26,8 +32,14 @@ async function forward(
   headers.set("accept-encoding", "identity");
   try {
     const target = new URL(process.env.BACKEND_URL ?? "http://127.0.0.1:8080");
-    if (!["http:", "https:"].includes(target.protocol) || target.username ||
-        target.password || target.pathname !== "/" || target.search || target.hash) {
+    if (
+      !["http:", "https:"].includes(target.protocol) ||
+      target.username ||
+      target.password ||
+      target.pathname !== "/" ||
+      target.search ||
+      target.hash
+    ) {
       throw new Error("BACKEND_URL must be an HTTP(S) origin.");
     }
     target.pathname = incoming.pathname;
@@ -48,17 +60,28 @@ async function forward(
     responseHeaders.delete("content-encoding");
     responseHeaders.delete("content-length");
     responseHeaders.set("cache-control", "no-store");
-    return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
+    return new Response(upstream.body, {
+      status: upstream.status,
+      headers: responseHeaders,
+    });
   } catch (error) {
     console.error("API forwarding failed:", error);
-    return new Response("The backend is unavailable. Check backend health and retry.", {
-      status: 502,
-      headers: { "Cache-Control": "no-store" },
-    });
+    return new Response(
+      "The backend is unavailable. Check backend health and retry.",
+      {
+        status: 502,
+        headers: { "Cache-Control": "no-store" },
+      },
+    );
   }
 }
 
 export {
-  forward as GET, forward as HEAD, forward as POST, forward as PUT,
-  forward as PATCH, forward as DELETE, forward as OPTIONS,
+  forward as GET,
+  forward as HEAD,
+  forward as POST,
+  forward as PUT,
+  forward as PATCH,
+  forward as DELETE,
+  forward as OPTIONS,
 };

@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint",
+    "lint": "eslint . --max-warnings=0",
+    "format:check": "prettier --check \"*.{mjs,ts}\" .prettierrc.json package.json tsconfig.json \"src/app/**/*.{css,ts,tsx}\" src/proxy.ts --ignore-path .gitignore",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:server": "node --test server.test.cjs"
@@ -28,6 +29,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "jsdom": "27.4.0",
+    "prettier": "3.10.1",
     "tailwindcss": "4.3.3",
     "typescript": "^5",
     "vitest": "4.1.12"

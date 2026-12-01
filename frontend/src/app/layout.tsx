@@ -8,7 +8,9 @@ export const metadata: Metadata = {
   description: "Manage buildings, repairs, residents, and statements.",
 };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default function RootLayout({
+  children,
+}: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
       <body>{children}</body>

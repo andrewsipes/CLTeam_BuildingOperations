@@ -36,7 +36,7 @@ export function MaintenancePage() {
     {buildingId && canSubmit && <ActionForm title="Report a repair" submit="Submit repair" onSuccess={refresh}
       onSubmit={f => api('/work-orders', 'POST', { unitId: text(f, 'unit'), title: text(f, 'title'), description: text(f, 'description') })}>
       <Field label="Unit or shared space"><select name="unit" required><UnitOptions /></select></Field>
-      <p className="muted">Residents can submit only for their current leased unit or their building's shared spaces.</p>
+      <p className="muted">Residents can submit only for their current leased unit or their building&apos;s shared spaces.</p>
       <Field label="Short title"><input name="title" required maxLength={160} /></Field>
       <Field label="What needs repair?"><textarea name="description" required maxLength={4000} /></Field>
     </ActionForm>}</>;
