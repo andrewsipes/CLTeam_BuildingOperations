@@ -1,6 +1,6 @@
 import { ApiError, request, resetCsrfToken } from './api';
 
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 beforeEach(() => { global.fetch = fetchMock; fetchMock.mockReset(); resetCsrfToken(); });
 test('cookie mutations share a CSRF initialization and refresh it when identity changes', async () => {
   fetchMock.mockImplementation(async (url: string) => ({

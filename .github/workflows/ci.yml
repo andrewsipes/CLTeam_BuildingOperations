@@ -21,14 +21,14 @@ jobs:
         working-directory: frontend
     env:
       CI: 'true'
-      NPM_CONFIG_REGISTRY: 'https://packagefeedproxy.microsoft.io/npm/'
+      NPM_CONFIG_REGISTRY: 'https://registry.npmjs.org/'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '24'
+          node-version: '24.22.3'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Install locked dependencies
@@ -37,11 +37,11 @@ jobs:
       - name: Type-check frontend
         # Run TypeScript type-checking for the frontend using the `typecheck` script defined in package.json
         run: npm run typecheck
-      - name: Build and lint
+      - name: Build frontend
         run: npm run build
       - name: Run frontend tests
         # https://jestjs.io/docs/cli#--watchall - `false` will prevent interactive watching, and instead run once
-        run: npm test -- --watchAll=false
+        run: npm test
       - name: Test production website and API proxy
         run: npm run test:server
       - name: Audit npm dependencies
@@ -86,7 +86,6 @@ jobs:
     timeout-minutes: 20
     env:
       COMPOSE_PROJECT_NAME: building-operations-ci
-      NPM_REGISTRY: 'https://packagefeedproxy.microsoft.io/npm/'
       NUGET_SOURCE: 'https://packagefeedproxy.microsoft.io/nuget/v3/index.json'
       ASPNETCORE_ENVIRONMENT: Development
       AUTH_MODE: Entra
@@ -110,7 +109,7 @@ jobs:
         run: docker compose up --build --wait --wait-timeout 180
       - name: Verify frontend runtime excludes npm tooling
         run: >-
-          docker compose exec -T frontend node -e
+          docker compose exec -T frontend /nodejs/bin/node -e
           "for (const path of ['/usr/local/lib/node_modules/npm', '/usr/local/bin/npm', '/usr/local/bin/npx']) {
             if (require('node:fs').existsSync(path)) throw new Error('Unexpected npm runtime tooling: ' + path);
           }"

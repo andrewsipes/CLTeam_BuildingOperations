@@ -1,51 +1,59 @@
-# Getting Started with Create React App
+# Building Operations frontend
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+The Next.js App Router hosts the workspace. The .NET API still owns
+authorization, business rules, and persistence. See the [root README](../README.md)
+for the Rancher Desktop deployment and application acceptance check.
 
-## Available Scripts
+## Local frontend development
 
-In the project directory, you can run:
+Use Node.js 24.22.3 with npm 11.19.1, matching the pinned Docker build image.
+The image build defaults to the public npm registry. Set `NPM_REGISTRY` for
+Compose if your environment requires a registry that mirrors the locked packages.
+An existing `.env` setting still overrides the default.
 
-### `npm start`
+### Run the Compose stack when Docker cannot reach npm
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in the browser.
+From the repository root in WSL or Linux, with Node.js, npm, and Docker Compose
+available and the usual Compose `.env` configured:
 
-The page will reload if you make edits.\
-You will also see any lint errors in the console.
+```bash
+bash scripts/build-frontend-offline.sh --up
+```
 
-### `npm test`
+The helper layers the offline frontend override onto `docker-compose.yaml`.
+It starts the frontend, API, and SQL in the foreground using the same ports,
+health checks, and volumes as normal Compose. Only the frontend npm install
+runs offline: the helper downloads the locked packages on the host into a
+temporary cache, and the image build checks their lockfile integrity.
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+The host needs access to a complete, approved npm registry. Set `NPM_REGISTRY`
+in the shell if needed; the default is public npm. The API build and image pulls
+still need their normal network access. Follow the [root README](../README.md)
+for first-time database bootstrap and seeding; `--up` does not run those steps.
+To build only the frontend image without starting anything, omit `--up`.
+CI and production continue to use the normal build.
 
-### `npm run typecheck`
+### Run the frontend without rebuilding the image
 
-Checks TypeScript using the project's strict configuration without emitting
-JavaScript. Pull request CI runs this check before the production build.
+With the API and SQL running and a local administrator already provisioned:
 
-### `npm run build`
+```powershell
+Set-Location frontend
+npm ci --no-audit
+$env:AUTH_MODE = 'Local'
+$env:BACKEND_URL = 'http://127.0.0.1:8080'
+npm run dev
+```
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+Open <http://localhost:3000>. The frontend forwards API calls to the specified
+backend at runtime. Use the same hostname for the page and its sign-in flow.
+Do not run bootstrap or seed against an existing initialized database.
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+When changing dependencies, regenerate `package-lock.json` with the builder's
+npm version and verify with `npm ci` in a clean checkout. Older npm versions
+can omit entries for optional WASM dependencies even when installation succeeds.
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
-
-### `npm run eject`
-
-**Note: this is a one-way operation. Once you `eject`, you can’t go back!**
-
-If you aren’t satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
-
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you’re on your own.
-
-You don’t have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn’t feel obligated to use this feature. However we understand that this tool wouldn’t be useful if you couldn’t customize it when you are ready for it.
-
-## Learn More
-
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
-
-To learn React, check out the [React documentation](https://reactjs.org/).
+Run `npm run typecheck`, `npm test`, and `npm run build` before reviewing a
+production change. `npm run test:server` still tests the legacy host; the
+Next.js forwarding checks run under Vitest. The Entra browser flow needs
+separate verification before cutover; see [SEC-02 / ARC-05 (#131)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/131).

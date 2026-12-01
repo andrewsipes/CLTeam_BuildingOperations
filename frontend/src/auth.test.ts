@@ -3,15 +3,17 @@ import { initializeAuth, validateConfig } from './auth';
 
 const mockAccount = { homeAccountId: 'synthetic-account', name: 'Synthetic resident' };
 const mockClient = {
-  initialize: jest.fn().mockResolvedValue(undefined), handleRedirectPromise: jest.fn().mockResolvedValue(null),
-  getAllAccounts: () => [mockAccount], getActiveAccount: () => mockAccount, setActiveAccount: jest.fn(),
-  acquireTokenSilent: jest.fn().mockResolvedValue({ accessToken: 'api-access-token' }),
+  initialize: vi.fn().mockResolvedValue(undefined), handleRedirectPromise: vi.fn().mockResolvedValue(null),
+  getAllAccounts: () => [mockAccount], getActiveAccount: () => mockAccount, setActiveAccount: vi.fn(),
+  acquireTokenSilent: vi.fn().mockResolvedValue({ accessToken: 'api-access-token' }),
 };
-jest.mock('@azure/msal-browser', () => ({ PublicClientApplication: jest.fn(() => mockClient), InteractionRequiredAuthError: class extends Error {} }));
+vi.mock('@azure/msal-browser', () => ({
+  PublicClientApplication: vi.fn(function () { return mockClient; }),
+  InteractionRequiredAuthError: class extends Error {},
+}));
 const config = { tenantId: '20000000-0000-0000-0000-000000000001',
   clientId: '20000000-0000-0000-0000-000000000002', apiScope: 'api://20000000-0000-0000-0000-000000000003/access_as_user' };
 beforeEach(() => {
-  (PublicClientApplication as jest.Mock).mockImplementation(() => mockClient);
   mockClient.initialize.mockResolvedValue(undefined);
   mockClient.handleRedirectPromise.mockResolvedValue(null);
   mockClient.acquireTokenSilent.mockResolvedValue({ accessToken: 'api-access-token' });

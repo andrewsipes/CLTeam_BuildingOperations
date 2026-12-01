@@ -1,0 +1,41 @@
+# ADR 006: Next.js frontend baseline
+
+- Status: Proposed
+- Requirement: [FE-C01 (#80)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/80)
+
+## Context
+
+The web app needs a framework that supports server-rendered routes, interactive
+client components, and a same-origin API boundary. Product rules, authorization,
+and persistence belong in the .NET API. The frontend foundation also needs
+reproducible checks that reviewers can run locally and in CI.
+
+## Decision
+
+Use Next.js 16+ App Router, React 19.2+, and strict TypeScript for the frontend.
+CI must run explicit lint and formatter checks in addition to type-checking,
+tests, and the production build. Use the supported Node.js version from the
+frontend build and keep dependencies locked.
+
+Keep React components that manage browser state or browser APIs behind client
+boundaries. Route data access through the .NET API, including calls made by
+Next.js server code. Do not persist access tokens in browser storage or cache
+authenticated responses in a shared cache. Treat deployment configuration as
+runtime input rather than baking environment-specific values into the image.
+
+## Trade-offs
+
+App Router gives us server and client components, nested layouts, and a
+standalone Node deployment in one framework. It also introduces browser/server
+boundaries, hydration, and caching behavior that must be checked explicitly.
+TanStack Start also meets the track requirements, but Next.js gives us an
+existing, tested App Router foundation to build on and avoids maintaining a
+second framework setup.
+
+This ADR does not prescribe a rendering strategy for every route, replace the
+typed API client, or choose the Entra session design. Those decisions are
+tracked in [FE-C02 (#88)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/88),
+[FE-C04 (#90)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/90),
+and [SEC-02 / ARC-05 (#131)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/131).
+See the [FE-C01 spec](../specs/fe-c01-frontend-foundation.md) for the adoption
+plan and behavior-parity checks.
