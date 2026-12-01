@@ -1,0 +1,59 @@
+# FE-C02: Frontend rendering strategy
+
+- Status: Proposed. This document does not add or change routes.
+- Requirement: [FE-C02 (#88)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/88)
+- Framework: [ADR 006: Next.js frontend baseline](../adr/006-nextjs-frontend.md)
+
+## Current behavior
+
+The only application page on `main` is [`/`](../../frontend/src/app/page.tsx).
+It renders a shell at request time, then the
+[client workspace](../../frontend/src/App.tsx) checks the session and selects
+the screen from the URL hash. The dashboard, map, and other workspace screens
+currently load their data in the browser; none is a separate SSR page.
+The [browser API client](../../frontend/src/api.ts) fetches with `no-store`.
+`/config.json`, `/api/*`, `/openapi/*`, and `/health/*` are request-time
+handlers, not pages. Leave their response and authorization behavior unchanged.
+
+## Proposed routes
+
+The paths below are proposed targets. **SSR** means rendered on the server for
+the current request. **CSR** means the browser renders the interactive screen
+or widget. A prerendered shell contains no account, session, or deployment data.
+
+| Screen today | Proposed path | Rendering and component boundary | Freshness and rationale |
+|---|---|---|---|
+| `/` | `/` | Request-time redirect to sign-in or dashboard once the server can determine the session. | Check the session per request; never cache the redirect across users. Preserve legacy hash links during routing work; only the browser can read the fragment. |
+| Signed-out `/` | `/sign-in` | Prerender the public introduction and form shell; a client component discovers sign-in mode, checks session state, and submits or redirects. | Shared HTML is safe because it contains no user data. Fetch deployment configuration and session state at runtime with `no-store`. |
+| `#dashboard` | `/dashboard` | Personalized SSR for role- and building-scoped counts and summaries. Client controls change the selected building and refresh. | Read authorized data per request with `no-store`; refresh after scope changes and relevant mutations. SSR puts the user's overview in the first response. |
+| `#properties` | `/properties` | Render the page shell on the server; render the floor map and its equivalent list in an interactive client component. | Fetch authorized geometry, occupancy, and work-order indicators after building or floor changes. Refresh on relevant mutations and manual refresh; show loading, empty, and error states. The interactive map and list share the same scoped data. |
+| `#work-orders` | `/work-orders` | Server-rendered page frame; CSR for the filters, pagination, list results, and repair form. | Read current results on filter, page, or building changes and refresh after mutations. Interactive filters don't need to rerender the whole page. |
+| `#work-orders/[id]` | `/work-orders/[id]` | Request-time SSR for the scoped detail and available data; client controls for transitions, notes, uploads, and downloads. | Fetch by ID per request; refresh after edits. Let the API authorize details and staff notes separately. |
+| `#residents` | `/residents` | Protected server-rendered frame with client lists, filters, and forms for residency and leases. | No shared cache; refetch on scope, page, and mutation changes because occupancy affects other workflows. |
+| `#billing` | `/billing` | Protected server-rendered frame; CSR for readings, tariffs, statement detail, and billing preview or payment forms. | Fetch scoped records when selection changes. Refresh balances after confirmed mutations; invalidate a billing preview when its inputs change. Do not cache balances or previews across users. |
+| `#announcements` | `/announcements` | Request-time SSR for the visible announcements; client controls for filters and management actions. | Read current audience and publication status from the API per request. Refresh after mutations; avoid shared caching because targeting and expiry vary. |
+| `#notifications` | `/notifications` | Protected server-rendered frame; CSR for the inbox, unread state, and mark-read actions. | Read by user with `no-store`, then refresh after mutations or manual refresh. Live updates are separate work. |
+| `#administration` | `/administration` | Protected server-rendered frame; CSR for directory search, account forms, and role grants. | Read current scoped data on demand and after changes. Never share administrative data in a frontend cache. |
+| `#audit` | `/audit` | Protected server-rendered frame; CSR for scoped filters and pagination. Downloads remain authorized API requests. | Query on filter, page, or building changes. Generate exports on request. |
+| `#settings` | `/settings` | Request-time SSR for SLA policies with a client edit form. | Read policies on entry and refresh after a saved change. Keep API authorization authoritative for both reads and writes. |
+
+## Implementation and verification
+
+- Implement protected SSR only after the server can authenticate the request
+  without relying on browser-stored tokens. Track session hardening in
+  [SEC-02 (#131)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/131)
+  and browser token storage in
+  [ARC-05 (#206)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/206).
+  Until then, retain the current client-authenticated flow. Neither a server
+  shell nor hiding a client control replaces backend authorization.
+- Start with ordinary SSR for the dashboard. Streaming SSR is not a baseline
+  requirement for every route. Measure it for independent dashboard widgets
+  under [FE-A01 (#160)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/160);
+  never stream protected data before checking access.
+- [FE-C03 (#89)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/89)
+  owns route structure and navigation. [FE-C04 (#90)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/90)
+  owns the typed API client and revalidation implementation.
+- When implemented, verify build output identifies the public shell as
+  prerendered; compare server responses for two differently scoped accounts on
+  the dashboard; and verify the map and its list remain in sync on scope changes
+  and refresh. This PR records the strategy, not those runtime results.

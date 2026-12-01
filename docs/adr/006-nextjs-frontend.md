@@ -36,6 +36,9 @@ This ADR does not prescribe a rendering strategy for every route, replace the
 typed API client, or choose the Entra session design. Those decisions are
 tracked in [FE-C02 (#88)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/88),
 [FE-C04 (#90)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/90),
-and [SEC-02 / ARC-05 (#131)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/131).
+[SEC-02 (#131)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/131),
+and [ARC-05 (#206)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/206).
+See the [FE-C02 rendering strategy](../architecture/frontend-rendering-strategy.md)
+for the proposed routes, component boundaries, and freshness rules.
 See the [FE-C01 spec](../specs/fe-c01-frontend-foundation.md) for the adoption
 plan and behavior-parity checks.
