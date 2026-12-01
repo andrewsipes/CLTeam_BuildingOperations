@@ -21,7 +21,7 @@ jobs:
         working-directory: frontend
     env:
       CI: 'true'
-      NPM_CONFIG_REGISTRY: 'https://packagefeedproxy.microsoft.io/npm/'
+      NPM_CONFIG_REGISTRY: 'https://registry.npmjs.org/'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
