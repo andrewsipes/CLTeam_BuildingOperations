@@ -1,0 +1,7 @@
+services:
+  frontend:
+    build:
+      args:
+        FRONTEND_NPM_OFFLINE: '1'
+      additional_contexts:
+        frontend-npm-cache: ${FRONTEND_NPM_CACHE_DIR:?Run scripts/build-frontend-offline.sh}

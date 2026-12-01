@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+case "${1-}:$#" in
+    :0) compose_args=(build frontend) ;;
+    --up:1) compose_args=(up --build) ;;
+    *) printf 'Usage: %s [--up]\n' "$0" >&2; exit 2 ;;
+esac
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$root"
+
+platform=${DOCKER_DEFAULT_PLATFORM:-$(docker info --format 'linux/{{.Architecture}}')}
+case "$platform" in
+    linux/amd64|linux/x86_64) cpu=x64 ;;
+    linux/arm64|linux/arm64/v8|linux/aarch64) cpu=arm64 ;;
+    *) printf 'Unsupported Docker platform for the frontend cache: %s\n' "$platform" >&2; exit 1 ;;
+esac
+
+registry=${NPM_REGISTRY:-https://registry.npmjs.org/}
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+
+cp frontend/package.json frontend/package-lock.json "$scratch/"
+(
+    cd "$scratch"
+    npm exec --yes --registry="$registry" --package=npm@11.19.1 -- \
+        npm ci --registry="$registry" --cache="$scratch/npm-cache" \
+        --os=linux --cpu="$cpu" --libc=glibc --ignore-scripts --no-audit --no-fund
+)
+
+# Only send the package data, not npm configuration, metadata indexes, or logs.
+mkdir "$scratch/dependencies"
+mv "$scratch/npm-cache/_cacache/content-v2" "$scratch/dependencies/"
+(
+    export FRONTEND_NPM_CACHE_DIR="$scratch/dependencies" NPM_REGISTRY="$registry"
+    # The second Compose file changes only the frontend build.
+    docker compose -f docker-compose.yaml -f docker-compose.frontend-offline.yaml "${compose_args[@]}"
+)

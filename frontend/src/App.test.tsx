@@ -3,11 +3,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 import { initializeAuth } from './auth';
 
-jest.mock('./auth', () => ({ initializeAuth: jest.fn() }));
-const initialize = initializeAuth as jest.MockedFunction<typeof initializeAuth>;
-const fetchMock = jest.fn();
+vi.mock('./auth', () => ({ initializeAuth: vi.fn() }));
+const initialize = vi.mocked(initializeAuth);
+const fetchMock = vi.fn();
 beforeEach(() => {
-  jest.clearAllMocks(); window.location.hash = '';
+  vi.clearAllMocks(); window.location.hash = '';
   global.fetch = fetchMock;
 });
 test('displays a deployment error instead of offering a nonfunctional sign-in', async () => {
@@ -18,8 +18,8 @@ test('displays a deployment error instead of offering a nonfunctional sign-in', 
 });
 test('uses Microsoft sign-in and reports redirect failures', async () => {
   fetchMock.mockResolvedValue({ ok: true, json: async () => ({}) });
-  const signIn = jest.fn().mockRejectedValue(new Error('Sign-in is unavailable.'));
-  initialize.mockResolvedValue({ signedIn: false, name: '', signIn, signOut: jest.fn(), token: jest.fn() });
+  const signIn = vi.fn().mockRejectedValue(new Error('Sign-in is unavailable.'));
+  initialize.mockResolvedValue({ signedIn: false, name: '', signIn, signOut: vi.fn(), token: vi.fn() });
   render(<App />);
   fireEvent.click(await screen.findByRole('button', { name: 'Sign in with Microsoft' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in is unavailable.');
@@ -27,8 +27,8 @@ test('uses Microsoft sign-in and reports redirect failures', async () => {
 });
 test('offers local username/password sign-in and shows a rejected password', async () => {
   fetchMock.mockResolvedValue({ ok: true, json: async () => ({ mode: 'Local' }) });
-  const signIn = jest.fn().mockRejectedValue(new Error('Invalid username or password.'));
-  initialize.mockResolvedValue({ mode: 'Local', signedIn: false, name: '', signIn, signOut: jest.fn(), token: async () => '' });
+  const signIn = vi.fn().mockRejectedValue(new Error('Invalid username or password.'));
+  initialize.mockResolvedValue({ mode: 'Local', signedIn: false, name: '', signIn, signOut: vi.fn(), token: async () => '' });
   render(<App />);
   fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'synthetic-password' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
@@ -42,8 +42,8 @@ test('local sign-in and sign-out update the workspace across repeated sessions',
       { id: 'admin', personId: 'person', roles: [{ role: 'Administrator' }] } :
       { items: [], total: 0, page: 1, pageSize: 100 },
   }));
-  const signIn = jest.fn().mockResolvedValue({ name: 'admin' });
-  const signOut = jest.fn().mockResolvedValue(undefined);
+  const signIn = vi.fn().mockResolvedValue({ name: 'admin' });
+  const signOut = vi.fn().mockResolvedValue(undefined);
   initialize.mockResolvedValue({ mode: 'Local', signedIn: false, name: '', signIn, signOut, token: async () => '' });
   render(<App />);
   for (let i = 0; i < 2; i++) {
@@ -64,7 +64,7 @@ test('keeps entered page state during a workspace refresh and clears it when bui
         { items: [], total: 0, page: 1, pageSize: 25 };
     return { ok: true, status: 200, json: async () => data };
   });
-  initialize.mockResolvedValue({ signedIn: true, name: 'Synthetic manager', signIn: jest.fn(), signOut: jest.fn(), token: async () => 'synthetic' });
+  initialize.mockResolvedValue({ signedIn: true, name: 'Synthetic manager', signIn: vi.fn(), signOut: vi.fn(), token: async () => 'synthetic' });
   window.location.hash = '#work-orders';
   render(<App />);
   const title = await screen.findByLabelText('Short title');

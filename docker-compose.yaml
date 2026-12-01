@@ -3,7 +3,7 @@ services:
     build:
       context: ./frontend
       args:
-        NPM_REGISTRY: ${NPM_REGISTRY:-https://packagefeedproxy.microsoft.io/npm/}
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org/}
 
     environment:
       AUTH_MODE: ${AUTH_MODE:-Local}
@@ -12,12 +12,12 @@ services:
       ENTRA_API_CLIENT_ID: ${ENTRA_API_CLIENT_ID:-}
       BACKEND_URL: http://backend:8080
     ports:
-      - "127.0.0.1:8090:8080"
+      - "8090:8080"
     depends_on:
       backend:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "node", "server.cjs", "--health-check"]
+      test: ["CMD", "/nodejs/bin/node", "-e", "fetch('http://127.0.0.1:8080/health/ready', {signal: AbortSignal.timeout(4000)}).then(r => { process.exitCode = r.ok ? 0 : 1 }).catch(() => { process.exitCode = 1 })"]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -42,7 +42,7 @@ services:
         condition: service_healthy
     command: ["--migrate"]
     ports:
-      - "127.0.0.1:8080:8080"
+      - "8080:8080"
     healthcheck:
       test: ["CMD", "dotnet", "backend.dll", "--health-check"]
       interval: 10s

@@ -4,21 +4,22 @@ import { Application } from './context';
 import { BillingPage, StatementView } from './billing';
 import { WorkOrderPage } from './maintenance';
 import { Role, WorkOrder } from './types';
+import type { Mock } from 'vitest';
 
 const work: WorkOrder = {
   id: 'repair', version: 'AAAAAAAAAAE=', buildingId: 'building', unitId: 'unit', title: 'Synthetic leak',
   description: 'Repair the tap', status: 'Resolved', priority: 'Normal', dueAt: '2026-11-01T10:00:00Z',
   reportedBy: 'resident', technicianId: 'technician', slaBreached: false,
 };
-function workspace(children: React.ReactNode, api: jest.Mock, role: Role, id = 'resident') {
+function workspace(children: React.ReactNode, api: Mock, role: Role, id = 'resident') {
   return render(<Application.Provider value={{
     api, profile: { id, personId: 'person', roles: [{ id: 'grant', role, buildingId: 'building' }] },
     buildings: [{ id: 'building', name: 'Synthetic building', address: 'Example', version: '' }],
-    buildingId: 'building', revision: 0, refresh: jest.fn(), download: jest.fn(),
+    buildingId: 'building', revision: 0, refresh: vi.fn(), download: vi.fn(),
   }}>{children}</Application.Provider>);
 }
 test('a resident can close their resolved repair but never fetches staff notes', async () => {
-  const api = jest.fn().mockImplementation(async (path: string) => path === '/work-orders/repair'
+  const api = vi.fn().mockImplementation(async (path: string) => path === '/work-orders/repair'
     ? { workOrder: work, history: [{ status: 'Resolved', at: work.dueAt }], comments: [], attachments: [] }
     : { units: [], floors: [] });
   workspace(<WorkOrderPage id="repair" />, api, 'Resident');
@@ -31,8 +32,8 @@ test('a resident can close their resolved repair but never fetches staff notes',
     { status: 'Closed', version: 'AAAAAAAAAAE=' }));
 });
 test('a simulated payment retry reuses its key after an uncertain network failure', async () => {
-  Object.defineProperty(window, 'crypto', { configurable: true, value: { randomUUID: jest.fn(() => '20000000-0000-0000-0000-000000000001') } });
-  const api = jest.fn().mockResolvedValue({ statement: { id: 'statement', total: 100 }, paid: 0, lines: [{ description: 'Rent', amount: 100 }] });
+  vi.spyOn(window.crypto, 'randomUUID').mockReturnValue('20000000-0000-0000-0000-000000000001');
+  const api = vi.fn().mockResolvedValue({ statement: { id: 'statement', total: 100 }, paid: 0, lines: [{ description: 'Rent', amount: 100 }] });
   api.mockImplementation(async (_path: string, method?: string) => {
     if (method === 'POST' && api.mock.calls.filter(([, verb]) => verb === 'POST').length === 1) throw new Error('Connection interrupted.');
     return { statement: { id: 'statement', total: 100 }, paid: 0, lines: [{ description: 'Rent', amount: 100 }] };
@@ -49,7 +50,7 @@ test('a simulated payment retry reuses its key after an uncertain network failur
   expect(posts[1][2].amount).toBe(100);
 });
 test('changing billing inputs invalidates a preview before statements can be issued', async () => {
-  const api = jest.fn().mockImplementation(async (path: string) => path.endsWith('/preview')
+  const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/preview')
     ? [{ unitId: 'unit', total: 100, lines: [{ description: 'Rent', amount: 100 }] }]
     : path.endsWith('/map') ? { units: [], floors: [] } : { items: [], total: 0, page: 1, pageSize: 25 });
   workspace(<BillingPage />, api, 'BuildingManager', 'manager');

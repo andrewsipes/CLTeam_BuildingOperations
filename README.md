@@ -9,8 +9,8 @@
 The backend is an ASP.NET Core **.NET 10** controller API, organized as a modular
 monolith. It uses **SQL Server**, Entity Framework Core migrations, and
 development-only local password sign-in or **Microsoft Entra ID delegated access
-tokens**. React must call the API; it must
-not connect to SQL Server. The React website includes both sign-in modes,
+tokens**. The Next.js web app calls the API and does not connect directly to
+SQL Server. The web app includes both sign-in modes,
 role-scoped navigation, dashboards, data-driven property maps, resident move-in
 and lease history, maintenance workflows and attachments, utility readings,
 billing previews and simulated payments, announcements, notifications, audit
@@ -20,14 +20,14 @@ The local deployment has three containers:
 
 ```text
 Browser: http://localhost:8090
-    -> React website + same-origin API proxy
+    -> Next.js web app + same-origin API
     -> ASP.NET Core API
     -> SQL Server (persistent named volume, no published database port)
 ```
 
 ### Current features
 
-These features are implemented in the React application and/or its backend API;
+These features are implemented in the web app or its backend API;
 the authorization and setup boundaries below still apply.
 
 | Feature | Current capability |
@@ -367,7 +367,7 @@ Set-Location frontend
 npm ci --no-audit
 npm run typecheck
 npm run build
-npm test -- --watchAll=false --runInBand
+npm test
 npm run test:server
 Set-Location ..
 ```

@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useCallback, useEffect, useState } from 'react';
 import { initializeAuth, Auth } from './auth';
 import { request, download } from './api';
@@ -7,7 +9,6 @@ import { ActionForm, ErrorMessage, Field, useLoad } from './ui';
 import { DashboardPage, PropertiesPage, ResidentsPage, AnnouncementsPage, NotificationsPage, AdministrationPage, AuditPage, SettingsPage } from './pages';
 import { MaintenancePage, WorkOrderPage } from './maintenance';
 import { BillingPage } from './billing';
-import './App.css';
 
 function App() {
   const [auth, setAuth] = useState<Auth>();
@@ -24,8 +25,8 @@ function App() {
     initialize().catch(reason => { if (active) setError(reason); });
     return () => { active = false; };
   }, []);
-  return !auth?.signedIn ? <main className="welcome">
-    <div className="brand-mark">BO</div><h1>Building Operations</h1>
+  return !auth?.signedIn ? <main className="mx-auto my-[10vh] max-w-[38rem] rounded-2xl bg-white px-8 py-12 text-center shadow-[0_12px_40px_#19374612]">
+    <div className="mx-auto mb-6 grid size-16 place-items-center rounded-2xl bg-[var(--accent)] text-[1.4rem] font-extrabold text-white">BO</div><h1>Building Operations</h1>
     <p>One place for your buildings, repairs, residents, and statements.</p>
     <ErrorMessage error={error} />
     {!auth && !error && <p role="status">Connecting...</p>}
