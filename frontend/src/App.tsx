@@ -9,8 +9,9 @@ import { ActionForm, ErrorMessage, Field, useLoad } from './ui';
 import { DashboardPage, PropertiesPage, ResidentsPage, AnnouncementsPage, NotificationsPage, AdministrationPage, AuditPage, SettingsPage } from './pages';
 import { MaintenancePage, WorkOrderPage } from './maintenance';
 import { BillingPage } from './billing';
+import { replaceSessionPage } from './session-navigation';
 
-function App() {
+function App({ signInPage = false }: { signInPage?: boolean }) {
   const [auth, setAuth] = useState<Auth>();
   const [error, setError] = useState<unknown>();
   useEffect(() => {
@@ -25,20 +26,29 @@ function App() {
     initialize().catch(reason => { if (active) setError(reason); });
     return () => { active = false; };
   }, []);
-  return !auth?.signedIn ? <main className="mx-auto my-[10vh] max-w-[38rem] rounded-2xl bg-white px-8 py-12 text-center shadow-[0_12px_40px_#19374612]">
+  const redirect = auth && auth.signedIn === signInPage;
+  useEffect(() => {
+    if (redirect) replaceSessionPage(`${signInPage ? '/' : '/sign-in'}${window.location.hash}`);
+  }, [redirect, signInPage]);
+
+  if (!signInPage && auth?.signedIn) {
+    return <Workspace auth={auth} onSignedOut={() => setAuth({ ...auth, signedIn: false, name: '' })} />;
+  }
+
+  return <main className="mx-auto my-[10vh] max-w-[38rem] rounded-2xl bg-white px-8 py-12 text-center shadow-[0_12px_40px_#19374612]">
     <div className="mx-auto mb-6 grid size-16 place-items-center rounded-2xl bg-[var(--accent)] text-[1.4rem] font-extrabold text-white">BO</div><h1>Building Operations</h1>
     <p>One place for your buildings, repairs, residents, and statements.</p>
     <ErrorMessage error={error} />
-    {!auth && !error && <p role="status">Connecting...</p>}
-    {auth?.mode === 'Local' ? <ActionForm title="Sign in" submit="Sign in" onSubmit={async form => {
+    {(!auth || redirect) && !error && <p role="status">Connecting...</p>}
+    {signInPage && auth && !auth.signedIn && (auth.mode === 'Local' ? <ActionForm title="Sign in" submit="Sign in" onSubmit={async form => {
       const session = await auth.signIn(String(form.get('userName')), String(form.get('password')));
       setAuth({ ...auth, signedIn: true, name: session?.name || auth.name }); setError(undefined);
     }}>
       <Field label="Username"><input name="userName" autoComplete="username" required maxLength={64} defaultValue="admin" /></Field>
       <Field label="Password"><input name="password" type="password" autoComplete="current-password" required maxLength={128} /></Field>
-    </ActionForm> : auth && <button className="primary" onClick={() => auth.signIn().catch(setError)}>Sign in with Microsoft</button>}
+    </ActionForm> : <button className="primary" onClick={() => auth.signIn().catch(setError)}>Sign in with Microsoft</button>)}
     <p className="muted">Access is based on your assigned role and building.</p>
-  </main> : <Workspace auth={auth} onSignedOut={() => setAuth({ ...auth, signedIn: false, name: '' })} />;
+  </main>;
 }
 
 function Workspace({ auth, onSignedOut }: { auth: Auth; onSignedOut: () => void }) {
