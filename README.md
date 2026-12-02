@@ -185,9 +185,27 @@ connectivity. API routes start at `/api/v1` on that same origin.
 The API is also available on loopback port 8080 for direct API testing.
 In Entra mode use `Authorization: Bearer <access-token>` for API calls; local
 mode uses the sign-in cookie. This also applies to `GET /openapi/v1.json`.
-There is no Swagger UI dependency. The generated [OpenAPI v1 contract](docs/openapi/v1.json)
-is versioned with the source and documents both authentication modes. Use the
-security requirements for the mode your API runs in.
+The generated [OpenAPI v1 contract](docs/openapi/v1.json) is versioned with the
+source and documents both authentication modes.
+
+#### Interactive API documentation
+
+With the local Compose app running in `Development` and `AUTH_MODE=Local`,
+sign in at **http://localhost:8090**, then open
+**http://localhost:8080/swagger** in the same browser. Use `localhost` for both
+URLs so the browser sends the existing local session cookie. Swagger UI and its
+OpenAPI document both require that session; no separate sign-in is needed. For
+local write requests, fetch a fresh token from `GET /api/v1/auth/csrf` after
+signing in and enter it under `LocalCsrf` in **Authorize**. The browser sends the
+cookies; do not paste a session cookie into the UI.
+
+Swagger UI is served only in the ASP.NET Core `Development` runtime environment,
+even when the container was built with `-c Release`. It is not served in
+`Production`, `Release`, or other runtime environments. In Entra mode, use a
+bearer-capable API client to retrieve `/openapi/v1.json`; opening Swagger in a
+browser tab does not provide an Entra token.
+
+#### Regenerate the API contract
 
 After changing API metadata or payloads, regenerate the contract from the
 repository root with PowerShell 7 and the .NET 10 SDK:

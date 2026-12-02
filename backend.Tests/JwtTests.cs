@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
@@ -57,6 +58,48 @@ public sealed class JwtTests
         client.DefaultRequestHeaders.Authorization = null;
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/openapi/v1.json")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/v1/auth/csrf")).StatusCode);
+    }
+
+    [Fact]
+    public async Task DevelopmentSwaggerUiAndItsDocumentRequireAuthentication()
+    {
+        using var key = RSA.Create(2048);
+        var signingKey = new RsaSecurityKey(key) { KeyId = "synthetic-validation-key" };
+        using var factory = new JwtFactory(signingKey, "Development");
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false
+        });
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/swagger/index.html")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/swagger/swagger-ui-bundle.js")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/openapi/v1.json")).StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", MakeToken(signingKey, ""));
+        var redirect = await client.GetAsync("/swagger");
+        Assert.Equal(HttpStatusCode.MovedPermanently, redirect.StatusCode);
+        var page = await client.GetAsync(redirect.Headers.Location);
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        Assert.Equal("text/html", page.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("index.js", await page.Content.ReadAsStringAsync());
+        Assert.Contains("../openapi/v1.json", await client.GetStringAsync("/swagger/index.js"));
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/swagger/swagger-ui-bundle.js")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/openapi/v1.json")).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Release")]
+    public async Task SwaggerUiIsNotServedOutsideDevelopment(string environment)
+    {
+        using var key = RSA.Create(2048);
+        var signingKey = new RsaSecurityKey(key) { KeyId = "synthetic-validation-key" };
+        using var factory = new JwtFactory(signingKey, environment);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", MakeToken(signingKey, ""));
+
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/swagger/index.html")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/swagger/swagger-ui-bundle.js")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/openapi/v1.json")).StatusCode);
     }
 
     [Fact]
@@ -128,16 +171,24 @@ public sealed class JwtTests
                 SecurityAlgorithms.RsaSha256)));
     }
 
-    private sealed class JwtFactory(SecurityKey key) : WebApplicationFactory<Program>
+    private sealed class JwtFactory(SecurityKey key, string environment = "Testing") : WebApplicationFactory<Program>
     {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        protected override IHost CreateHost(IHostBuilder builder)
         {
-            builder.UseEnvironment("Testing");
-            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
+            builder.ConfigureHostConfiguration(config => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Auth:Mode"] = "Entra",
                 ["Entra:TenantId"] = Tenant,
-                ["Entra:Audience"] = Audience,
+                ["Entra:Audience"] = Audience
+            }));
+            return base.CreateHost(builder);
+        }
+
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            builder.UseEnvironment(environment);
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
                 ["ConnectionStrings:Operations"] = "Server=unused;Database=unused;Integrated Security=true",
                 ["Jobs:Enabled"] = "false"
             }));
