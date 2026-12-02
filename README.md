@@ -374,8 +374,15 @@ in the resident-facing detail response.
 - Attachments are private, limited to 2 MiB, and checked for PNG/JPEG signatures.
   Downloads reauthorize the work order, use generated names and attachment
   disposition, and set `nosniff`. Original filenames are not persisted.
-- JSON logs exclude request bodies, tokens, and SQL exception messages.
-  `X-Correlation-ID` and ProblemDetails `traceId` identify a request.
+- Backend console logging stays at `Information` for application events by
+  default. EF Core's database command category is disabled so SQL statements
+  are not printed to the console. Request completion and API error JSON logs
+  include `State.CorrelationId`, which matches `X-Correlation-ID` and
+  ProblemDetails `traceId`. These log entries omit request bodies, tokens,
+  query text, and exception messages. Database failures log the application
+  error code, exception types, SQL error number when available, and stack frames
+  without source file paths. EF Core's duplicate save and query exception
+  events are suppressed because their messages can embed submitted values.
   `/health/live` checks the process; `/health/ready` checks SQL connectivity.
 - Authorized CSV export is bounded to 10,000 rows and escapes spreadsheet formulas.
 
