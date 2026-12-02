@@ -160,6 +160,58 @@ To rebuild and deploy source/configuration changes, or restart a stopped stack:
 .\scripts\Deploy-Rancher.ps1
 ```
 
+For repeatable `Development` deployments with `AUTH_MODE=Local`, opt in to
+initializing the local administrator after SQL and API readiness:
+
+```powershell
+.\scripts\Deploy-Rancher.ps1 -EnsureLocalAdmin
+```
+
+For Bash (for example, in WSL), use the same flow from the repository root:
+
+```bash
+bash scripts/deploy-rancher.sh --ensure-local-admin
+```
+
+The Bash launcher uses `curl` for readiness and Python 3 to validate the
+resolved Compose configuration when provisioning an administrator.
+
+If Docker cannot reach the npm registry (for example, because of a TLS error),
+add `-OfflineFrontend` in PowerShell or `--offline-frontend` in Bash:
+
+```powershell
+.\scripts\Deploy-Rancher.ps1 -OfflineFrontend -EnsureLocalAdmin
+```
+
+```bash
+bash scripts/deploy-rancher.sh --offline-frontend --ensure-local-admin
+```
+
+This fetches npm packages on the host via the offline build helper, then starts
+and waits for the same Compose project before provisioning. It does not rebuild
+the frontend a second time without the cache. The shell running the script must
+be able to reach npm. Set `NPM_REGISTRY` in that shell if it needs an alternative
+registry.
+
+Use the same `-ProjectName` (`--project-name` in Bash) on every run if you use a
+custom Compose project.
+On a fresh database this option uses your configured local username and password;
+on a database with an enabled local administrator it leaves the account,
+password, and any lockout unchanged. If an administrator exists but none is an
+enabled local account, it reports an error instead of granting another
+administrator access. Do not combine this option with `-Bootstrap`.
+
+Plain `docker compose up --build` applies migrations but does not initialize an
+administrator. A standalone `docker compose run --no-deps` command cannot reach
+`sql` if the chosen project's SQL service isn't running; the launcher starts and
+waits for the project services before running initialization.
+
+To build the frontend image offline inside the container build, run
+`.\scripts\Build-FrontendOffline.ps1` in PowerShell 7. Use `-Up` to build and
+start the full Compose stack instead. In Bash, use
+`bash scripts/build-frontend-offline.sh` with optional `--up`. Both scripts
+fetch npm packages on the host first, using `NPM_REGISTRY` if set.
+
 `-Seed` is optional, Development-only, repeatable, and creates no Entra users.
 The deployment uses the Compose project name `clteam-building-operations`.
 Keep Rancher Desktop running while using the application. To inspect, stop, or

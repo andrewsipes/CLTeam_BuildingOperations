@@ -1,11 +1,16 @@
 [CmdletBinding()]
 param(
     [switch]$Bootstrap,
+    [switch]$EnsureLocalAdmin,
     [switch]$Seed,
     [ValidatePattern('^[a-z0-9][a-z0-9_-]*$')]
-    [string]$ProjectName = 'clteam-building-operations'
+    [string]$ProjectName = 'clteam-building-operations',
+    [switch]$OfflineFrontend
 )
 $ErrorActionPreference = 'Stop'
+if ($Bootstrap -and $EnsureLocalAdmin) {
+    throw 'Choose either -Bootstrap or -EnsureLocalAdmin, not both.'
+}
 $root = Split-Path $PSScriptRoot -Parent
 $envFile = Join-Path $root '.env'
 if (-not (Test-Path -LiteralPath $envFile)) {
@@ -16,15 +21,23 @@ if (-not (Test-Path -LiteralPath $envFile)) {
 $composeArgs = @('compose', '--project-directory', $root, '--env-file', $envFile, '--project-name', $ProjectName)
 & docker @composeArgs config --quiet
 if ($LASTEXITCODE -ne 0) { throw 'Compose configuration is invalid. Correct .env and retry.' }
+if ($Bootstrap -or $EnsureLocalAdmin) {
+    $resolved = & docker @composeArgs config --format json
+    if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the Compose configuration. Correct .env and retry.' }
+    $backendEnvironment = ($resolved | ConvertFrom-Json).services.backend.environment
+    if ($EnsureLocalAdmin -and ($backendEnvironment.Auth__Mode -cne 'Local' -or
+        $backendEnvironment.ASPNETCORE_ENVIRONMENT -ne 'Development')) {
+        throw '-EnsureLocalAdmin requires AUTH_MODE=Local and ASPNETCORE_ENVIRONMENT=Development.'
+    }
+}
 if ($Bootstrap) {
-    $configuration = & docker @composeArgs config --format json | ConvertFrom-Json
-    if ($configuration.services.backend.environment.Auth__Mode -eq 'Local') {
-        $password = [string]$configuration.services.backend.environment.LocalAdmin__Password
+    if ($backendEnvironment.Auth__Mode -eq 'Local') {
+        $password = [string]$backendEnvironment.LocalAdmin__Password
         if ($password.Length -lt 12 -or $password.Length -gt 128) {
             throw 'Bootstrap requires LOCAL_ADMIN_PASSWORD with 12-128 characters in .env.'
         }
     } else {
-        $objectId = [string]$configuration.services.backend.environment.Bootstrap__AdminObjectId
+        $objectId = [string]$backendEnvironment.Bootstrap__AdminObjectId
         $id = [guid]::Empty
         if (-not [guid]::TryParse($objectId, [ref]$id) -or $id -eq [guid]::Empty) {
             throw 'Bootstrap requires BOOTSTRAP_ADMIN_OBJECT_ID in .env (the administrator user object ID).'
@@ -32,13 +45,22 @@ if ($Bootstrap) {
     }
 }
 Write-Host 'Building and starting the website, API, and SQL Server on Rancher Desktop...'
-& docker @composeArgs up --build --wait --wait-timeout 180
-if ($LASTEXITCODE -ne 0) {
-    throw "Deployment did not become healthy. Inspect: docker compose --project-name $ProjectName logs --tail 100"
+if ($OfflineFrontend) {
+    & (Join-Path $PSScriptRoot 'Build-FrontendOffline.ps1') -Up -Wait -ProjectName $ProjectName
+}
+else {
+    & docker @composeArgs up --build --wait --wait-timeout 180
+    if ($LASTEXITCODE -ne 0) {
+        throw "Deployment did not become healthy. Inspect: docker compose --project-name $ProjectName logs --tail 100"
+    }
 }
 if ($Bootstrap) {
     & docker @composeArgs run --rm --no-deps backend --bootstrap --exit
     if ($LASTEXITCODE -ne 0) { throw 'Administrator bootstrap failed. It refuses to overwrite an existing administrator; do not repeat -Bootstrap after successful initialization.' }
+}
+if ($EnsureLocalAdmin) {
+    & docker @composeArgs run --rm --no-deps backend --ensure-local-admin --exit
+    if ($LASTEXITCODE -ne 0) { throw 'Local administrator initialization failed. Review the backend command output above; the SQL volume was retained.' }
 }
 if ($Seed) {
     & docker @composeArgs run --rm --no-deps backend --seed --exit
