@@ -13,25 +13,10 @@ An existing `.env` setting still overrides the default.
 
 ### Run the Compose stack when Docker cannot reach npm
 
-From the repository root in WSL or Linux, with Node.js, npm, and Docker Compose
-available and the usual Compose `.env` configured:
-
-```bash
-bash scripts/build-frontend-offline.sh --up
-```
-
-The helper layers the offline frontend override onto `docker-compose.yaml`.
-It starts the frontend, API, and SQL in the foreground using the same ports,
-health checks, and volumes as normal Compose. Only the frontend npm install
-runs offline: the helper downloads the locked packages on the host into a
-temporary cache, and the image build checks their lockfile integrity.
-
-The host needs access to a complete, approved npm registry. Set `NPM_REGISTRY`
-in the shell if needed; the default is public npm. The API build and image pulls
-still need their normal network access. Follow the [root README](../README.md)
-for first-time database bootstrap and seeding; `--up` does not run those steps.
-To build only the frontend image without starting anything, omit `--up`.
-CI and production continue to use the normal build.
+See the [Rancher startup guide](../docs/rancher-startup.md#offline-frontend-helpers)
+for the offline launchers and standalone frontend build helpers. Only npm
+installation inside the Docker build is offline; CI and production continue
+to use the normal build.
 
 ### Run the frontend without rebuilding the image
 
