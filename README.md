@@ -313,9 +313,11 @@ Malformed JSON and invalid query values return `400` validation ProblemDetails
 with field errors, without echoing rejected values or parser details. A
 well-formed request can still return `422`, for example a future-dated meter
 reading (`future_reading`) or an end date at or before the start for membership,
-ownership, lease creation, or move-in (`invalid_dates` or `invalid_lease`).
-A conflict with stored data, such as a decreasing reading (`non_monotonic_reading`)
-or an overlapping lease (`lease_overlap`), returns `409`. Error responses use
+ownership, lease creation, move-in, or occupancy (`invalid_dates`, `invalid_lease`,
+or `invalid_occupancy`). A conflict with stored data, such as a decreasing reading
+(`non_monotonic_reading`), an overlapping lease (`lease_overlap`), leasing common
+space (`invalid_lease`), or recording occupancy against a cancelled lease or
+outside its period (`invalid_occupancy`), returns `409`. Error responses use
 `X-Correlation-ID` for support; when the client accepts ProblemDetails, its
 `traceId` matches that header. Stack traces and raw database exceptions are not
 part of the API response.

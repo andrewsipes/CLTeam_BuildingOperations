@@ -94,9 +94,12 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         var lease = await db.Leases.FindAsync([id], ct) ?? throw DomainException.NotFound();
         var unit = await db.Units.SingleAsync(u => u.Id == lease.UnitId, ct);
         await access.RequireManagerAsync(unit.BuildingId, ct);
-        if (lease.Cancelled || request.From < lease.From || request.From >= lease.Until ||
-            request.Until is { } end && (end <= request.From || end > lease.Until))
-            throw new DomainException(400, "invalid_occupancy", "Occupancy must be within the lease period.");
+        if (request.Until is { } end && end <= request.From)
+            throw DomainException.Unprocessable("invalid_occupancy", "Use an end date after the start.");
+        if (lease.Cancelled)
+            throw DomainException.Conflict("invalid_occupancy", "Occupancy cannot be recorded on a cancelled lease.");
+        if (request.From < lease.From || request.From >= lease.Until || request.Until > lease.Until)
+            throw DomainException.Conflict("invalid_occupancy", "Occupancy must be within the lease period.");
         var occupancy = new Shared.Occupancy { LeaseId = id, From = request.From, Until = request.Until };
         db.Occupancies.Add(occupancy);
         await changes.RecordAsync("occupancy.recorded", occupancy.Id, unit.BuildingId, ct);
