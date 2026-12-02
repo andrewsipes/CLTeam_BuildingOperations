@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-case "${1-}:$#" in
-    :0) compose_args=(build frontend) ;;
-    --up:1) compose_args=(up --build) ;;
-    *) printf 'Usage: %s [--up]\n' "$0" >&2; exit 2 ;;
+case "${1-}:${2-}:$#" in
+    ::0) compose_args=(build frontend) ;;
+    --up::1) compose_args=(up --build) ;;
+    --up:--wait:2) compose_args=(up --build --wait --wait-timeout 180) ;;
+    *) printf 'Usage: %s [--up [--wait]]\n' "$0" >&2; exit 2 ;;
 esac
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
+compose_options=()
+if [[ ${2-} == --wait && -f .env ]]; then
+    compose_options=(--env-file "$root/.env")
+fi
 
 platform=${DOCKER_DEFAULT_PLATFORM:-$(docker info --format 'linux/{{.Architecture}}')}
 case "$platform" in
@@ -35,5 +40,5 @@ mv "$scratch/npm-cache/_cacache/content-v2" "$scratch/dependencies/"
 (
     export FRONTEND_NPM_CACHE_DIR="$scratch/dependencies" NPM_REGISTRY="$registry"
     # The second Compose file changes only the frontend build.
-    docker compose -f docker-compose.yaml -f docker-compose.frontend-offline.yaml "${compose_args[@]}"
+    docker compose "${compose_options[@]}" -f docker-compose.yaml -f docker-compose.frontend-offline.yaml "${compose_args[@]}"
 )

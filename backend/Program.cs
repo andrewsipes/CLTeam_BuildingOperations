@@ -159,12 +159,23 @@ app.MapHealthChecks("/health/ready").AllowAnonymous();
 app.MapGet("/health/live", () => Results.Ok(new { status = "live" })).AllowAnonymous();
 app.MapOpenApi().RequireAuthorization();
 
-if (args.Contains("--migrate") || args.Contains("--seed") || args.Contains("--bootstrap"))
+var bootstrap = args.Contains("--bootstrap");
+var ensureLocalAdmin = args.Contains("--ensure-local-admin");
+if (bootstrap && ensureLocalAdmin)
+    throw new InvalidOperationException("Choose either --bootstrap or --ensure-local-admin, not both.");
+if (args.Contains("--migrate") || args.Contains("--seed") || bootstrap || ensureLocalAdmin)
 {
     await using var scope = app.Services.CreateAsyncScope();
     var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
     if (args.Contains("--migrate")) await db.Database.MigrateAsync();
-    if (args.Contains("--bootstrap")) await SeedData.BootstrapAsync(db, app.Configuration);
+    if (bootstrap) await SeedData.BootstrapAsync(db, app.Configuration);
+    if (ensureLocalAdmin)
+    {
+        if (await SeedData.EnsureLocalAdminAsync(db, app.Configuration, app.Environment))
+            app.Logger.LogInformation("Created the initial local administrator.");
+        else
+            app.Logger.LogInformation("An enabled local administrator already exists. Existing credentials and lockout state were left unchanged.");
+    }
     if (args.Contains("--seed"))
     {
         if (!app.Environment.IsDevelopment()) throw new InvalidOperationException("Synthetic seeding requires Development.");
