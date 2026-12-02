@@ -289,6 +289,54 @@ public sealed class ApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task OccupancyDistinguishesInvalidDatesFromLeaseStateConflicts()
+    {
+        using var client = factory.Client(ApiFactory.ManagerOid);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var lease = await db.Leases.SingleAsync(l => l.UnitId == factory.UnitId);
+        var path = $"/api/v1/leases/{lease.Id}/occupancy";
+        var originalCount = await db.Occupancies.CountAsync(o => o.LeaseId == lease.Id);
+
+        using var invalidDates = await client.PostAsJsonAsync(path, new { from = lease.From, until = lease.From });
+        Assert.Equal("invalid_occupancy",
+            (await ReadProblemAsync(invalidDates, HttpStatusCode.UnprocessableEntity)).GetProperty("title").GetString());
+        using var outsideLease = await client.PostAsJsonAsync(path, new { from = lease.From, until = lease.Until.AddDays(1) });
+        Assert.Equal("invalid_occupancy",
+            (await ReadProblemAsync(outsideLease, HttpStatusCode.Conflict)).GetProperty("title").GetString());
+
+        lease.Cancelled = true;
+        await db.SaveChangesAsync();
+        using var cancelled = await client.PostAsJsonAsync(path, new { from = lease.From, until = lease.Until });
+        Assert.Equal("invalid_occupancy",
+            (await ReadProblemAsync(cancelled, HttpStatusCode.Conflict)).GetProperty("title").GetString());
+        Assert.Equal(originalCount, await db.Occupancies.CountAsync(o => o.LeaseId == lease.Id));
+    }
+
+    [Fact]
+    public async Task LeaseAndMoveInConflictWithCommonSpaceUnits()
+    {
+        using var client = factory.Client(ApiFactory.ManagerOid);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var unit = await db.Units.SingleAsync(u => u.Id == factory.UnitId);
+        unit.IsCommonSpace = true;
+        await db.SaveChangesAsync();
+        var from = DateOnly.FromDateTime(DateTime.UtcNow).AddYears(2);
+        var until = from.AddMonths(1);
+
+        using var lease = await client.PostAsJsonAsync($"/api/v1/units/{unit.Id}/leases",
+            new { householdId = factory.HouseholdId, from, until, monthlyRent = 1000 });
+        using var moveIn = await client.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/residents",
+            new { unitId = unit.Id, displayName = "Synthetic resident", householdName = "Synthetic household", from, until, monthlyRent = 1000 });
+        foreach (var response in new[] { lease, moveIn })
+        {
+            var problem = await ReadProblemAsync(response, HttpStatusCode.Conflict);
+            Assert.Equal("invalid_lease", problem.GetProperty("title").GetString());
+        }
+    }
+
+    [Fact]
     public async Task ConcurrentLeasesAllowExactlyOneWinner()
     {
         using var client = factory.Client(ApiFactory.ManagerOid);

@@ -5,6 +5,14 @@
 - The Next.js App Router frontend calls the ASP.NET Core API. Keep domain
   rules, resource authorization, and SQL Server access in the backend.
   Follow the [frontend instructions](frontend/AGENTS.md) when editing Next.js.
+- For backend endpoints, reuse MVC request validation and the central
+  `ApiExceptionHandler` rather than formatting errors per controller. Use
+  `400` for binding or request-validation failures, `422` for well-formed
+  requests that violate a domain rule (such as reversed lease dates), and
+  `409` for conflicts with existing state (such as an overlapping lease).
+  Keep client-facing ProblemDetails free of rejected values, raw exception
+  messages, and stack traces. Cover changed error contracts with integration
+  tests, including the status, problem code, and correlation ID.
 - Follow the [project setup](README.md) for Compose and database bootstrap.
   Use synthetic development data. Never put secrets, access tokens, or real
   resident data in source, prompts, tool calls, or review evidence.

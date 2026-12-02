@@ -8,7 +8,7 @@ public static class LeaseRules
     public static void RequireValidRequest(Unit unit, DateOnly from, DateOnly until)
     {
         if (unit.IsCommonSpace)
-            throw new DomainException(400, "invalid_lease", "Use a residential unit.");
+            throw DomainException.Conflict("invalid_lease", "Use a residential unit.");
         if (until <= from)
             throw DomainException.Unprocessable("invalid_lease", "Use an end date after the start.");
     }
