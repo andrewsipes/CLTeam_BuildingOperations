@@ -15,6 +15,23 @@
   backend tests against isolated SQL. See the [frontend guide](frontend/README.md)
   for Node/npm versions and the local offline Compose build.
 
+## Start work from current main
+
+- Before creating a worktree, refresh and check `main` against `origin/main`.
+  Fast-forward a clean local `main` if using it; otherwise fetch and branch
+  directly from the refreshed `origin/main`. Verify the new worktree starts
+  at that commit. Do not disturb a dirty or conflicted checkout.
+- Before implementing or reviewing an agent or user change, check the
+  [project backlog](https://github.com/users/andrewsipes/projects/5/views/1)
+  for relevant **In progress** and **Done** items. Read their acceptance
+  criteria and check the merged code, tests, and linked PRs or commits.
+  If you cannot access the board, say so and ask for the relevant issues.
+- Preserve verified behavior and account for work already underway. If the
+  proposed change conflicts with a requirement or exposes a gap, flag it
+  before proceeding and agree on the scope with the user. For example, a
+  routing refactor should preserve verified sign-in behavior and its
+  regression checks rather than silently replacing them.
+
 ## Pull requests
 
 - Keep each PR to one coherent, independently reviewable change. Aim for
