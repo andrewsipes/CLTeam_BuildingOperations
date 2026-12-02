@@ -132,8 +132,7 @@ public sealed class OperationsWorker(IServiceScopeFactory scopes, IConfiguration
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception exception)
             {
-                logger.LogError("Scheduled processing failed ({ExceptionType}); transaction rolled back and will retry next tick.",
-                    exception.GetType().Name);
+                FailureLog.Write(logger, LogLevel.Error, "scheduled_processing_failed", exception);
             }
         }
     }

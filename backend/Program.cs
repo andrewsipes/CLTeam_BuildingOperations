@@ -4,6 +4,7 @@ using BuildingOperations.Shared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.RateLimiting;
@@ -34,7 +35,8 @@ builder.Services.AddControllers().AddJsonOptions(options =>
 builder.Services.AddOpenApi(ApiContract.Configure);
 builder.Services.AddDbContext<OperationsDbContext>(options => options.UseSqlServer(
     builder.Configuration.GetConnectionString("Operations")
-        ?? throw new InvalidOperationException("ConnectionStrings:Operations is required.")));
+        ?? throw new InvalidOperationException("ConnectionStrings:Operations is required."))
+    .ConfigureWarnings(warnings => warnings.Ignore(CoreEventId.SaveChangesFailed, CoreEventId.QueryIterationFailed)));
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<Access>();
 builder.Services.AddSingleton(TimeProvider.System);
@@ -110,16 +112,19 @@ builder.Services.AddRateLimiter(options =>
 });
 
 var app = builder.Build();
-app.UseExceptionHandler();
 app.Use(async (context, next) =>
 {
-    context.Response.Headers["X-Correlation-ID"] = context.TraceIdentifier;
-    context.Response.Headers["X-Content-Type-Options"] = "nosniff";
-    using var scope = app.Logger.BeginScope(new Dictionary<string, object>
-    { ["CorrelationId"] = context.TraceIdentifier });
+    context.Response.OnStarting(() =>
+    {
+        context.Response.Headers["X-Correlation-ID"] = context.TraceIdentifier;
+        context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return Task.CompletedTask;
+    });
     await next();
-    app.Logger.LogInformation("HTTP {Method} completed {StatusCode}", context.Request.Method, context.Response.StatusCode);
+    app.Logger.LogInformation("HTTP {Method} completed {StatusCode} ({CorrelationId})",
+        context.Request.Method, context.Response.StatusCode, context.TraceIdentifier);
 });
+app.UseExceptionHandler();
 app.UseStatusCodePages();
 if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))
 {
@@ -165,21 +170,31 @@ if (bootstrap && ensureLocalAdmin)
     throw new InvalidOperationException("Choose either --bootstrap or --ensure-local-admin, not both.");
 if (args.Contains("--migrate") || args.Contains("--seed") || bootstrap || ensureLocalAdmin)
 {
-    await using var scope = app.Services.CreateAsyncScope();
-    var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
-    if (args.Contains("--migrate")) await db.Database.MigrateAsync();
-    if (bootstrap) await SeedData.BootstrapAsync(db, app.Configuration);
-    if (ensureLocalAdmin)
+    try
     {
-        if (await SeedData.EnsureLocalAdminAsync(db, app.Configuration, app.Environment))
-            app.Logger.LogInformation("Created the initial local administrator.");
-        else
-            app.Logger.LogInformation("An enabled local administrator already exists. Existing credentials and lockout state were left unchanged.");
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        if (args.Contains("--migrate")) await db.Database.MigrateAsync();
+        if (bootstrap) await SeedData.BootstrapAsync(db, app.Configuration);
+        if (ensureLocalAdmin)
+        {
+            if (await SeedData.EnsureLocalAdminAsync(db, app.Configuration, app.Environment))
+                app.Logger.LogInformation("Created the initial local administrator.");
+            else
+                app.Logger.LogInformation("An enabled local administrator already exists. Existing credentials and lockout state were left unchanged.");
+        }
+        if (args.Contains("--seed"))
+        {
+            if (!app.Environment.IsDevelopment()) throw new InvalidOperationException("Synthetic seeding requires Development.");
+            await SeedData.SeedAsync(db);
+        }
     }
-    if (args.Contains("--seed"))
+    catch (Exception exception) when (FailureLog.IsDatabaseFailure(exception))
     {
-        if (!app.Environment.IsDevelopment()) throw new InvalidOperationException("Synthetic seeding requires Development.");
-        await SeedData.SeedAsync(db);
+        FailureLog.Write(app.Logger, LogLevel.Error, "database_initialization_failed", exception);
+        Environment.ExitCode = 1;
+        await app.DisposeAsync();
+        return;
     }
 }
 if (!args.Contains("--exit")) await app.RunAsync();

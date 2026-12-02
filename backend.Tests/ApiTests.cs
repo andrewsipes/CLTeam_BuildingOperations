@@ -1,9 +1,11 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using BuildingOperations.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace BuildingOperations.Tests;
@@ -43,6 +45,7 @@ public sealed class ApiTests : IAsyncLifetime
     {
         using var client = factory.Client();
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/buildings")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/live")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/ready")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/openapi/v1.json")).StatusCode);
     }
@@ -65,11 +68,72 @@ public sealed class ApiTests : IAsyncLifetime
     public async Task InvalidInputReturnsProblemDetailsAndTraceId()
     {
         using var client = factory.Client(ApiFactory.AdminOid);
-        var response = await client.PostAsJsonAsync("/api/v1/buildings", new { name = "", address = "" });
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        Assert.True(response.Headers.Contains("X-Correlation-ID"));
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/v1/buildings?page=0")).StatusCode);
+        using var validation = await client.PostAsJsonAsync("/api/v1/buildings", new { name = "", address = "" });
+        using var domainError = await client.GetAsync("/api/v1/buildings?page=0");
+        foreach (var response in new[] { validation, domainError })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+            var correlationId = Assert.Single(response.Headers.GetValues("X-Correlation-ID"));
+            Assert.False(string.IsNullOrWhiteSpace(correlationId));
+            Assert.Equal(correlationId, problem.GetProperty("traceId").GetString());
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DatabaseFailuresLogSafeDiagnosticsWithoutSubmittedValues(bool acceptsProblemDetails)
+    {
+        var logs = new FailureLogCapture();
+        factory.Services.GetRequiredService<ILoggerFactory>().AddProvider(logs);
+        using var client = factory.Client(ApiFactory.AdminOid);
+        if (!acceptsProblemDetails)
+            client.DefaultRequestHeaders.Accept.ParseAdd("text/plain");
+        var serial = $"synthetic-meter-{Guid.NewGuid():N}";
+        var meter = new { buildingId = factory.BuildingId, serialNumber = serial, utility = "water" };
+        using var created = await client.PostAsJsonAsync("/api/v1/meters", meter);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+
+        using var rejected = await client.PostAsJsonAsync("/api/v1/meters", meter);
+        Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+        var correlationId = Assert.Single(rejected.Headers.GetValues("X-Correlation-ID"));
+        var entry = Assert.Single(logs.Entries, item => item.State.Any(field =>
+            field.Key == "ErrorCode" && Equals(field.Value, "duplicate")));
+        var state = entry.State.ToDictionary();
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Equal(correlationId, state["CorrelationId"]);
+        Assert.Equal("DbUpdateException", state["ExceptionType"]);
+        Assert.Equal("SqlException", state["CauseType"]);
+        Assert.Contains((int)state["SqlErrorNumber"]!, new[] { 2601, 2627 });
+        Assert.Contains("AddMeter", Assert.IsType<string>(state["StackTrace"]));
+        Assert.DoesNotContain(logs.Entries, item => item.HasException || item.Message.Contains(serial, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task UnexpectedDatabaseReadFailureLogsSafeDiagnostics()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        await db.Database.ExecuteSqlRawAsync("EXEC sp_rename N'dbo.Meters', N'MetersOfflineForTest';");
+        var logs = new FailureLogCapture();
+        factory.Services.GetRequiredService<ILoggerFactory>().AddProvider(logs);
+        using var client = factory.Client(ApiFactory.AdminOid);
+        using var response = await client.GetAsync($"/api/v1/meters?buildingId={factory.BuildingId}");
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var correlationId = Assert.Single(response.Headers.GetValues("X-Correlation-ID"));
+        Assert.Equal(correlationId, problem.GetProperty("traceId").GetString());
+        var entry = Assert.Single(logs.Entries, item => item.State.Any(field =>
+            field.Key == "ErrorCode" && Equals(field.Value, "internal_error")));
+        var state = entry.State.ToDictionary();
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.Equal(correlationId, state["CorrelationId"]);
+        Assert.Equal(208, state["SqlErrorNumber"]);
+        Assert.Contains("Meters", Assert.IsType<string>(state["StackTrace"]));
+        Assert.DoesNotContain(logs.Entries, item => item.HasException || item.Message.Contains("Invalid object name", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -415,6 +479,23 @@ public sealed class ApiTests : IAsyncLifetime
         finally
         {
             await Execute($"IF DB_ID(N'{restored}') IS NOT NULL BEGIN ALTER DATABASE [{restored}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{restored}]; END");
+        }
+    }
+
+    private sealed class FailureLogCapture : ILoggerProvider, ILogger
+    {
+        public ConcurrentQueue<(LogLevel Level, string Message, bool HasException, KeyValuePair<string, object?>[] State)> Entries { get; } = new();
+        public ILogger CreateLogger(string categoryName) => this;
+        public bool IsEnabled(LogLevel level) => level >= LogLevel.Warning;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public void Dispose() { }
+
+        public void Log<TState>(LogLevel level, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (IsEnabled(level))
+                Entries.Enqueue((level, formatter(state, exception), exception is not null,
+                    state is IEnumerable<KeyValuePair<string, object?>> fields ? fields.ToArray() : []));
         }
     }
 
