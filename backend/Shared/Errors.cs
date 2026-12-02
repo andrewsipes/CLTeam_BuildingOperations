@@ -13,6 +13,7 @@ public sealed class DomainException(int status, string code, string message) : E
     public static DomainException NotFound() => new(404, "not_found", "The requested resource was not found.");
     public static DomainException Forbidden() => new(403, "forbidden", "You do not have permission for this operation.");
     public static DomainException Conflict(string code, string message) => new(409, code, message);
+    public static DomainException Unprocessable(string code, string message) => new(422, code, message);
 }
 
 internal static class FailureLog
@@ -71,7 +72,7 @@ public sealed class ApiExceptionHandler(IProblemDetailsService problems, ILogger
         else
             logger.LogWarning("Request rejected: {ErrorCode} ({CorrelationId})", code, context.TraceIdentifier);
         context.Response.StatusCode = status;
-        var written = await problems.TryWriteAsync(new ProblemDetailsContext
+        await problems.TryWriteAsync(new ProblemDetailsContext
         {
             HttpContext = context,
             ProblemDetails = new ProblemDetails
@@ -82,8 +83,8 @@ public sealed class ApiExceptionHandler(IProblemDetailsService problems, ILogger
                 Type = $"urn:building-operations:problem:{code}"
             }
         });
-        // A client that cannot accept ProblemDetails still gets the error status, not a second, raw exception log.
-        return written || databaseFailure;
+        // Keep the mapped status even when the client cannot accept a ProblemDetails body.
+        return true;
     }
 }
 

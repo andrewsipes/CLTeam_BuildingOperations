@@ -309,6 +309,17 @@ request schemas. Lists use `page` (default 1) and `pageSize` (default 25, maximu
 properties support `search`. Unsupported sort values and invalid pagination
 return ProblemDetails.
 
+Malformed JSON and invalid query values return `400` validation ProblemDetails
+with field errors, without echoing rejected values or parser details. A
+well-formed request can still return `422`, for example a future-dated meter
+reading (`future_reading`) or an end date at or before the start for membership,
+ownership, lease creation, or move-in (`invalid_dates` or `invalid_lease`).
+A conflict with stored data, such as a decreasing reading (`non_monotonic_reading`)
+or an overlapping lease (`lease_overlap`), returns `409`. Error responses use
+`X-Correlation-ID` for support; when the client accepts ProblemDetails, its
+`traceId` matches that header. Stack traces and raw database exceptions are not
+part of the API response.
+
 An administrator has global access. Building managers operate only in assigned
 buildings. Technicians see only work assigned to them in an authorized building.
 Residents report issues for current leased units or their building's common
