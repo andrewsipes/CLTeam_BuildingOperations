@@ -60,13 +60,16 @@ requirements. See the requirements section for the remaining decisions.
 
 ### Start locally
 
-Prerequisites: a checkout containing this implementation, **PowerShell 7**,
+Run the quick start from **PowerShell 7 on the Windows host**.
+
+Prerequisites: a checkout containing this implementation,
 **Rancher Desktop** with the **dockerd (moby)** container engine, and available
 loopback ports **8090** (website) and **8080** (API). Run the commands below from
 the repository root. Do not use Docker Desktop for this project.
-No local Node.js or .NET SDK installation is required for container deployment;
-the build containers provide both. Builds need network access to the configured
-CFS package feeds and the container registries.
+Normal container builds do not need a local Node.js or .NET SDK installation;
+the build containers provide both. Builds need access to the configured package
+feeds and container registries. See the [Rancher startup guide](docs/rancher-startup.md)
+for help choosing a script, offline frontend builds, and Bash equivalents.
 
 In Rancher Desktop, open **Preferences > Container Engine > General** and select
 **dockerd (moby)**. This engine provides the Docker API used by the existing
@@ -160,57 +163,16 @@ To rebuild and deploy source/configuration changes, or restart a stopped stack:
 .\scripts\Deploy-Rancher.ps1
 ```
 
-For repeatable `Development` deployments with `AUTH_MODE=Local`, opt in to
-initializing the local administrator after SQL and API readiness:
+For `Development` with `AUTH_MODE=Local`, use this repeatable command to
+initialize a missing local administrator without resetting an existing one:
 
 ```powershell
 .\scripts\Deploy-Rancher.ps1 -EnsureLocalAdmin
 ```
 
-For Bash (for example, in WSL), use the same flow from the repository root:
-
-```bash
-bash scripts/deploy-rancher.sh --ensure-local-admin
-```
-
-The Bash launcher uses `curl` for readiness and Python 3 to validate the
-resolved Compose configuration when provisioning an administrator.
-
-If Docker cannot reach the npm registry (for example, because of a TLS error),
-add `-OfflineFrontend` in PowerShell or `--offline-frontend` in Bash:
-
-```powershell
-.\scripts\Deploy-Rancher.ps1 -OfflineFrontend -EnsureLocalAdmin
-```
-
-```bash
-bash scripts/deploy-rancher.sh --offline-frontend --ensure-local-admin
-```
-
-This fetches npm packages on the host via the offline build helper, then starts
-and waits for the same Compose project before provisioning. It does not rebuild
-the frontend a second time without the cache. The shell running the script must
-be able to reach npm. Set `NPM_REGISTRY` in that shell if it needs an alternative
-registry.
-
-Use the same `-ProjectName` (`--project-name` in Bash) on every run if you use a
-custom Compose project.
-On a fresh database this option uses your configured local username and password;
-on a database with an enabled local administrator it leaves the account,
-password, and any lockout unchanged. If an administrator exists but none is an
-enabled local account, it reports an error instead of granting another
-administrator access. Do not combine this option with `-Bootstrap`.
-
-Plain `docker compose up --build` applies migrations but does not initialize an
-administrator. A standalone `docker compose run --no-deps` command cannot reach
-`sql` if the chosen project's SQL service isn't running; the launcher starts and
-waits for the project services before running initialization.
-
-To build the frontend image offline inside the container build, run
-`.\scripts\Build-FrontendOffline.ps1` in PowerShell 7. Use `-Up` to build and
-start the full Compose stack instead. In Bash, use
-`bash scripts/build-frontend-offline.sh` with optional `--up`. Both scripts
-fetch npm packages on the host first, using `NPM_REGISTRY` if set.
+Do not combine `-EnsureLocalAdmin` with `-Bootstrap`. For Bash equivalents,
+the combined offline deployment command, and standalone build helpers, see the
+[Rancher startup guide](docs/rancher-startup.md).
 
 `-Seed` is optional, Development-only, repeatable, and creates no Entra users.
 The deployment uses the Compose project name `clteam-building-operations`.
