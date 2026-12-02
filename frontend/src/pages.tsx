@@ -195,8 +195,9 @@ export function NotificationsPage() {
   return <><h1>Notifications</h1><button onClick={refresh}>Refresh inbox</button><ErrorMessage error={error} />
     <Collection<Notification> api={api} revision={revision} path="/notifications">
       {n => <article className={`card ${n.read ? '' : 'unread'}`}><h2>{n.kind.replaceAll('.', ' ')}</h2><p>{date(n.at)}</p>
-        {n.kind.startsWith('work_order.') && <a href={`#work-orders/${n.resourceId}`}>Open repair</a>}
-        {n.kind === 'statement.issued' && <a href="#billing">View statements</a>}
+        {n.kind.startsWith('work_order.') && <a href={`/#work-orders/${n.resourceId}`}>Open repair</a>}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Native navigation replaces the legacy workspace hash. */}
+        {n.kind === 'statement.issued' && <a href="/#billing">View statements</a>}
         <p><small>Record: {n.resourceId}</small></p>
         {!n.read && <button onClick={async () => {
           try { await api(`/notifications/${n.id}/read`, 'POST'); refresh(); }

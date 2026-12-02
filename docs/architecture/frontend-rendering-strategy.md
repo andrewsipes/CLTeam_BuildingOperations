@@ -6,13 +6,15 @@
 
 ## Current behavior
 
-[`/`](../../frontend/src/app/page.tsx) and
-[`/sign-in`](../../frontend/src/app/sign-in/page.tsx) render a shell at request
+[`/`](../../frontend/src/app/page.tsx),
+[`/sign-in`](../../frontend/src/app/sign-in/page.tsx), and
+[`/notifications`](../../frontend/src/app/notifications/page.tsx) render a shell at request
 time so the existing Content Security Policy can supply a per-response nonce.
 The [client workspace](../../frontend/src/App.tsx) checks the session before
 switching between these routes, preserving existing `/#...` bookmarks.
-The dashboard, map, and other workspace screens still use URL hashes and
-load their data in the browser; none is a separate SSR page.
+The inbox now also has a dedicated route with client-side session checks
+and data loading. `/#notifications` still opens the same inbox. The other
+workspace screens still use URL hashes and load their data in the browser.
 The [browser API client](../../frontend/src/api.ts) fetches with `no-store`.
 `/config.json`, `/api/*`, `/openapi/*`, and `/health/*` are request-time
 handlers, not pages. Leave their response and authorization behavior unchanged.
@@ -34,7 +36,7 @@ or widget. A prerendered shell contains no account, session, or deployment data.
 | `#residents` | `/residents` | Protected server-rendered frame with client lists, filters, and forms for residency and leases. | No shared cache; refetch on scope, page, and mutation changes because occupancy affects other workflows. |
 | `#billing` | `/billing` | Protected server-rendered frame; CSR for readings, tariffs, statement detail, and billing preview or payment forms. | Fetch scoped records when selection changes. Refresh balances after confirmed mutations; invalidate a billing preview when its inputs change. Do not cache balances or previews across users. |
 | `#announcements` | `/announcements` | Request-time SSR for the visible announcements; client controls for filters and management actions. | Read current audience and publication status from the API per request. Refresh after mutations; avoid shared caching because targeting and expiry vary. |
-| `#notifications` | `/notifications` | Protected server-rendered frame; CSR for the inbox, unread state, and mark-read actions. | Read by user with `no-store`, then refresh after mutations or manual refresh. Live updates are separate work. |
+| `/notifications` or `#notifications` | `/notifications` | Request-rendered shell with a client session check; CSR for the inbox, unread state, and mark-read actions. | Read by user with `no-store`, then refresh after mutations or manual refresh. Live updates are separate work. |
 | `#administration` | `/administration` | Protected server-rendered frame; CSR for directory search, account forms, and role grants. | Read current scoped data on demand and after changes. Never share administrative data in a frontend cache. |
 | `#audit` | `/audit` | Protected server-rendered frame; CSR for scoped filters and pagination. Downloads remain authorized API requests. | Query on filter, page, or building changes. Generate exports on request. |
 | `#settings` | `/settings` | Request-time SSR for SLA policies with a client edit form. | Read policies on entry and refresh after a saved change. Keep API authorization authoritative for both reads and writes. |

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 // proxy.ts (or.js) is Next.js modern version of middleware
 // see: https://nextjs.org/docs/app/getting-started/proxy
-// This applies to all requests matched by the config below (/, and /sign-in)
+// The matcher below lists the pages that use a per-request nonce.
 export function proxy(request: NextRequest) {
   const nonce = randomBytes(16).toString("base64");
   const devScripts =
@@ -26,4 +26,4 @@ export function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ["/", "/sign-in"] };
+export const config = { matcher: ["/", "/sign-in", "/notifications"] };
