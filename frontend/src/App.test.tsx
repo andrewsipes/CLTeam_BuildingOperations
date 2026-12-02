@@ -1,10 +1,13 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
+import NotificationsRoute from './app/notifications/page';
+import SignInPage from './app/sign-in/page';
 import { initializeAuth } from './auth';
 import { replaceSessionPage } from './session-navigation';
 
 vi.mock('./auth', () => ({ initializeAuth: vi.fn() }));
+vi.mock('next/server', () => ({ connection: vi.fn() }));
 vi.mock('./session-navigation', () => ({ replaceSessionPage: vi.fn() }));
 const navigate = vi.mocked(replaceSessionPage);
 const initialize = vi.mocked(initializeAuth);
@@ -74,6 +77,45 @@ test('routes to sign-in after the local session is signed out', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
   await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sign-in'));
   expect(signOut).toHaveBeenCalledTimes(1);
+});
+test('returns a signed-out inbox visitor to the dedicated route after signing in', async () => {
+  const signIn = vi.fn().mockResolvedValue({ name: 'admin' });
+  fetchMock.mockResolvedValue({ ok: true, json: async () => ({ mode: 'Local' }) });
+  initialize.mockResolvedValue({ mode: 'Local', signedIn: false, name: '', signIn, signOut: vi.fn(), token: async () => '' });
+  const notifications = render(await NotificationsRoute());
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sign-in?next=notifications'));
+  expect(screen.queryByRole('heading', { name: 'Notifications' })).not.toBeInTheDocument();
+  notifications.unmount();
+
+  render(await SignInPage({ searchParams: Promise.resolve({ next: 'notifications' }), params: Promise.resolve({}) }));
+  fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'synthetic-password' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  await waitFor(() => expect(navigate).toHaveBeenLastCalledWith('/notifications'));
+});
+test('ignores a sign-in return target other than the inbox', async () => {
+  fetchMock.mockResolvedValue({ ok: true, json: async () => ({}) });
+  initialize.mockResolvedValue({ signedIn: true, name: 'admin', signIn: vi.fn(), signOut: vi.fn(), token: vi.fn() });
+  render(await SignInPage({ searchParams: Promise.resolve({ next: '//example.test' }), params: Promise.resolve({}) }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledExactlyOnceWith('/'));
+});
+test.each(['/', '/notifications'])('keeps inbox and destination links working from %s', async path => {
+  const notifications = { items: [
+    { id: 'notice-1', kind: 'work_order.created', resourceId: 'repair', read: true, at: '2026-12-01T10:00:00Z' },
+    { id: 'notice-2', kind: 'statement.issued', resourceId: 'statement', read: true, at: '2026-12-01T10:00:00Z' },
+  ], total: 2, page: 1, pageSize: 25 };
+  fetchMock.mockImplementation(async (url: string) => Response.json(url.endsWith('/me') ?
+    { id: 'resident', personId: 'person', roles: [] } : url.startsWith('/api/v1/notifications?') ?
+      notifications : { items: [], total: 0, page: 1, pageSize: 100 }));
+  initialize.mockResolvedValue({ signedIn: true, name: 'Resident', signIn: vi.fn(), signOut: vi.fn(), token: vi.fn() });
+  if (path === '/') window.location.hash = '#notifications';
+  render(path === '/' ? <App /> : await NotificationsRoute());
+
+  expect(await screen.findByRole('heading', { name: 'Notifications' })).toBeVisible();
+  const inbox = screen.getByRole('link', { name: 'Notifications' });
+  expect(inbox).toHaveAttribute('href', '/notifications');
+  expect(inbox).toHaveAttribute('aria-current', 'page');
+  expect(await screen.findByRole('link', { name: 'Open repair' })).toHaveAttribute('href', '/#work-orders/repair');
+  expect(screen.getByRole('link', { name: 'View statements' })).toHaveAttribute('href', '/#billing');
 });
 test('keeps entered page state during a workspace refresh and clears it when building changes', async () => {
   fetchMock.mockImplementation(async (url: string) => {

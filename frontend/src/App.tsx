@@ -11,7 +11,11 @@ import { MaintenancePage, WorkOrderPage } from './maintenance';
 import { BillingPage } from './billing';
 import { replaceSessionPage } from './session-navigation';
 
-function App({ signInPage = false }: { signInPage?: boolean }) {
+type WorkspacePath = '/' | '/notifications';
+
+function App({ signInPage = false, workspacePath = '/' }: {
+  signInPage?: boolean; workspacePath?: WorkspacePath;
+}) {
   const [auth, setAuth] = useState<Auth>();
   const [error, setError] = useState<unknown>();
   useEffect(() => {
@@ -28,11 +32,17 @@ function App({ signInPage = false }: { signInPage?: boolean }) {
   }, []);
   const redirect = auth && auth.signedIn === signInPage;
   useEffect(() => {
-    if (redirect) replaceSessionPage(`${signInPage ? '/' : '/sign-in'}${window.location.hash}`);
-  }, [redirect, signInPage]);
+    if (!redirect) return;
+    if (workspacePath === '/notifications') {
+      replaceSessionPage(signInPage ? workspacePath : '/sign-in?next=notifications');
+    } else {
+      replaceSessionPage(`${signInPage ? '/' : '/sign-in'}${window.location.hash}`);
+    }
+  }, [redirect, signInPage, workspacePath]);
 
   if (!signInPage && auth?.signedIn) {
-    return <Workspace auth={auth} onSignedOut={() => setAuth({ ...auth, signedIn: false, name: '' })} />;
+    return <Workspace auth={auth} workspacePath={workspacePath}
+      onSignedOut={() => setAuth({ ...auth, signedIn: false, name: '' })} />;
   }
 
   return <main className="mx-auto my-[10vh] max-w-[38rem] rounded-2xl bg-white px-8 py-12 text-center shadow-[0_12px_40px_#19374612]">
@@ -51,10 +61,13 @@ function App({ signInPage = false }: { signInPage?: boolean }) {
   </main>;
 }
 
-function Workspace({ auth, onSignedOut }: { auth: Auth; onSignedOut: () => void }) {
+function Workspace({ auth, onSignedOut, workspacePath }: {
+  auth: Auth; onSignedOut: () => void; workspacePath: WorkspacePath;
+}) {
   const [revision, setRevision] = useState(0);
   const [selection, setSelection] = useState<{ buildings?: Building[]; id: string }>({ id: '' });
-  const [route, setRoute] = useState(window.location.hash.slice(1) || 'dashboard');
+  const [legacyRoute, setLegacyRoute] = useState(() => window.location.hash.slice(1) || 'dashboard');
+  const route = workspacePath === '/' ? legacyRoute : 'notifications';
   const [error, setError] = useState<unknown>();
   const api = useCallback(async <T,>(path: string, method?: string, body?: unknown) =>
     request<T>(await auth.token(), path, method, body), [auth]);
@@ -70,10 +83,11 @@ function Workspace({ auth, onSignedOut }: { auth: Auth; onSignedOut: () => void 
     setSelection({ buildings: buildings.data, id: buildingId });
   }
   useEffect(() => {
-    const change = () => setRoute(window.location.hash.slice(1) || 'dashboard');
+    if (workspacePath !== '/') return;
+    const change = () => setLegacyRoute(window.location.hash.slice(1) || 'dashboard');
     window.addEventListener('hashchange', change);
     return () => window.removeEventListener('hashchange', change);
-  }, []);
+  }, [workspacePath]);
   const links = [['dashboard', 'Overview'], ['properties', 'Properties'], ['work-orders', 'Maintenance'],
     ['billing', 'Billing'], ['announcements', 'Announcements'], ['notifications', 'Notifications']];
   if (profile.data && permits(profile.data, 'BuildingManager', buildingId)) {
@@ -87,7 +101,8 @@ function Workspace({ auth, onSignedOut }: { auth: Auth; onSignedOut: () => void 
     }}>Skip to content</a>
     <aside><div className="brand">BO <span>Building Operations</span></div>
       <nav aria-label="Main navigation">{links.map(([key, label]) =>
-        <a href={`#${key}`} aria-current={route.split('/')[0] === key ? 'page' : undefined} key={key}>{label}</a>)}</nav>
+        <a href={key === 'notifications' ? '/notifications' : `${workspacePath === '/' ? '' : '/'}#${key}`}
+          aria-current={route.split('/')[0] === key ? 'page' : undefined} key={key}>{label}</a>)}</nav>
       <p className="muted">Simulated payments only</p>
     </aside>
     <div className="workspace-content"><header className="topbar">
