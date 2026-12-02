@@ -6,11 +6,13 @@
 
 ## Current behavior
 
-The only application page on `main` is [`/`](../../frontend/src/app/page.tsx).
-It renders a shell at request time, then the
-[client workspace](../../frontend/src/App.tsx) checks the session and selects
-the screen from the URL hash. The dashboard, map, and other workspace screens
-currently load their data in the browser; none is a separate SSR page.
+[`/`](../../frontend/src/app/page.tsx) and
+[`/sign-in`](../../frontend/src/app/sign-in/page.tsx) render a shell at request
+time so the existing Content Security Policy can supply a per-response nonce.
+The [client workspace](../../frontend/src/App.tsx) checks the session before
+switching between these routes, preserving existing `/#...` bookmarks.
+The dashboard, map, and other workspace screens still use URL hashes and
+load their data in the browser; none is a separate SSR page.
 The [browser API client](../../frontend/src/api.ts) fetches with `no-store`.
 `/config.json`, `/api/*`, `/openapi/*`, and `/health/*` are request-time
 handlers, not pages. Leave their response and authorization behavior unchanged.
@@ -24,7 +26,7 @@ or widget. A prerendered shell contains no account, session, or deployment data.
 | Screen today | Proposed path | Rendering and component boundary | Freshness and rationale |
 |---|---|---|---|
 | `/` | `/` | Request-time redirect to sign-in or dashboard once the server can determine the session. | Check the session per request; never cache the redirect across users. Preserve legacy hash links during routing work; only the browser can read the fragment. |
-| Signed-out `/` | `/sign-in` | Prerender the public introduction and form shell; a client component discovers sign-in mode, checks session state, and submits or redirects. | Shared HTML is safe because it contains no user data. Fetch deployment configuration and session state at runtime with `no-store`. |
+| `/sign-in` | `/sign-in` | Currently request-rendered for the CSP nonce. Prerender the public introduction and form shell only once the CSP can remain strict without a per-response nonce. A client component checks session state and submits or redirects. | Fetch deployment configuration and session state at runtime with `no-store`. A future shared shell must contain no user or deployment data. |
 | `#dashboard` | `/dashboard` | Personalized SSR for role- and building-scoped counts and summaries. Client controls change the selected building and refresh. | Read authorized data per request with `no-store`; refresh after scope changes and relevant mutations. SSR puts the user's overview in the first response. |
 | `#properties` | `/properties` | Render the page shell on the server; render the floor map and its equivalent list in an interactive client component. | Fetch authorized geometry, occupancy, and work-order indicators after building or floor changes. Refresh on relevant mutations and manual refresh; show loading, empty, and error states. The interactive map and list share the same scoped data. |
 | `#work-orders` | `/work-orders` | Server-rendered page frame; CSR for the filters, pagination, list results, and repair form. | Read current results on filter, page, or building changes and refresh after mutations. Interactive filters don't need to rerender the whole page. |
