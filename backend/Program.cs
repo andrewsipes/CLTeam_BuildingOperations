@@ -30,8 +30,18 @@ builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = 
     context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier;
 });
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
-builder.Services.AddControllers().AddJsonOptions(options =>
-    options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
+builder.Services.AddControllers(options =>
+{
+    var messages = options.ModelBindingMessageProvider;
+    messages.SetAttemptedValueIsInvalidAccessor((_, field) => $"Enter a valid value for {field}.");
+    messages.SetNonPropertyAttemptedValueIsInvalidAccessor(_ => "Enter a valid value.");
+    messages.SetValueIsInvalidAccessor(_ => "Enter a valid value.");
+    messages.SetValueMustNotBeNullAccessor(_ => "A value is required.");
+}).AddJsonOptions(options =>
+{
+    options.AllowInputFormatterExceptionMessages = false;
+    options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
+});
 builder.Services.AddOpenApi(ApiContract.Configure);
 builder.Services.AddDbContext<OperationsDbContext>(options => options.UseSqlServer(
     builder.Configuration.GetConnectionString("Operations")

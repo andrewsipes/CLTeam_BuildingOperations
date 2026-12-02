@@ -24,7 +24,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     {
         await access.RequireAdminAsync(ct);
         if (request.Until is { } end && end <= request.From)
-            throw new DomainException(400, "invalid_dates", "Until must be after From; periods use an exclusive end.");
+            throw DomainException.Unprocessable("invalid_dates", "Until must be after From; periods use an exclusive end.");
         if (!await db.Households.AnyAsync(h => h.Id == id, ct) || !await db.People.AnyAsync(p => p.Id == request.PersonId, ct))
             throw DomainException.NotFound();
         var member = new HouseholdMember { HouseholdId = id, PersonId = request.PersonId, From = request.From, Until = request.Until };
@@ -40,7 +40,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         var unit = await db.Units.FindAsync([id], ct) ?? throw DomainException.NotFound();
         await access.RequireManagerAsync(unit.BuildingId, ct);
         if (request.Until is { } end && end <= request.From)
-            throw new DomainException(400, "invalid_dates", "Until must be after From.");
+            throw DomainException.Unprocessable("invalid_dates", "Until must be after From.");
         if (!await db.People.AnyAsync(p => p.Id == request.PersonId, ct)) throw DomainException.NotFound();
         var owner = new UnitOwnership { UnitId = id, PersonId = request.PersonId, From = request.From, Until = request.Until };
         db.Ownerships.Add(owner);
@@ -54,8 +54,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     {
         var unit = await db.Units.FindAsync([id], ct) ?? throw DomainException.NotFound();
         await access.RequireManagerAsync(unit.BuildingId, ct);
-        if (unit.IsCommonSpace || request.Until <= request.From)
-            throw new DomainException(400, "invalid_lease", "Lease a residential unit with Until after From.");
+        LeaseRules.RequireValidRequest(unit, request.From, request.Until);
         if (!await db.Households.AnyAsync(h => h.Id == request.HouseholdId, ct)) throw DomainException.NotFound();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await LeaseRules.RequireAvailableAsync(db, id, request.From, request.Until, ct);
