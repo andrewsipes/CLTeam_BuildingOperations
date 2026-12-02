@@ -146,6 +146,14 @@ if (localAuthentication)
     });
 }
 app.UseAuthorization();
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwaggerUI(options =>
+    {
+        options.SwaggerEndpoint("../openapi/v1.json", "Building Operations API v1");
+        options.ConfigObject.ValidatorUrl = "none";
+    });
+}
 app.MapControllers();
 app.MapHealthChecks("/health/ready").AllowAnonymous();
 app.MapGet("/health/live", () => Results.Ok(new { status = "live" })).AllowAnonymous();
