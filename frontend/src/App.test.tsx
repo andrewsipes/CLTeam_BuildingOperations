@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 import NotificationsRoute from './app/notifications/page';
 import SignInPage from './app/sign-in/page';
+import WorkOrdersRoute from './app/work-orders/page';
 import { initializeAuth } from './auth';
 import { replaceSessionPage } from './session-navigation';
 
@@ -78,25 +79,56 @@ test('routes to sign-in after the local session is signed out', async () => {
   await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sign-in'));
   expect(signOut).toHaveBeenCalledTimes(1);
 });
-test('returns a signed-out inbox visitor to the dedicated route after signing in', async () => {
+test.each([
+  { route: 'notifications', heading: 'Notifications', Page: NotificationsRoute, fragment: '' },
+  { route: 'work-orders', heading: 'Maintenance', Page: WorkOrdersRoute, fragment: '' },
+  { route: 'work-orders', heading: 'Repair details', Page: WorkOrdersRoute, fragment: '#work-orders/repair' },
+])('returns a signed-out visitor to /$route$fragment after signing in', async ({ route, heading, Page, fragment }) => {
   const signIn = vi.fn().mockResolvedValue({ name: 'admin' });
   fetchMock.mockResolvedValue({ ok: true, json: async () => ({ mode: 'Local' }) });
   initialize.mockResolvedValue({ mode: 'Local', signedIn: false, name: '', signIn, signOut: vi.fn(), token: async () => '' });
-  const notifications = render(await NotificationsRoute());
-  await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sign-in?next=notifications'));
-  expect(screen.queryByRole('heading', { name: 'Notifications' })).not.toBeInTheDocument();
-  notifications.unmount();
+  window.location.hash = fragment;
+  const workspace = render(await Page());
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith(`/sign-in?next=${route}${fragment}`));
+  expect(screen.queryByRole('heading', { name: heading })).not.toBeInTheDocument();
+  workspace.unmount();
 
-  render(await SignInPage({ searchParams: Promise.resolve({ next: 'notifications' }), params: Promise.resolve({}) }));
+  render(await SignInPage({ searchParams: Promise.resolve({ next: route }), params: Promise.resolve({}) }));
   fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'synthetic-password' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-  await waitFor(() => expect(navigate).toHaveBeenLastCalledWith('/notifications'));
+  await waitFor(() => expect(navigate).toHaveBeenLastCalledWith(`/${route}${fragment}`));
 });
-test('ignores a sign-in return target other than the inbox', async () => {
+test('ignores a sign-in return target outside the fixed workspace routes', async () => {
   fetchMock.mockResolvedValue({ ok: true, json: async () => ({}) });
   initialize.mockResolvedValue({ signedIn: true, name: 'admin', signIn: vi.fn(), signOut: vi.fn(), token: vi.fn() });
   render(await SignInPage({ searchParams: Promise.resolve({ next: '//example.test' }), params: Promise.resolve({}) }));
   await waitFor(() => expect(navigate).toHaveBeenCalledExactlyOnceWith('/'));
+});
+test('opens a repair from the dedicated list without dropping the selected building', async () => {
+  const workOrder = {
+    id: 'repair', title: 'Synthetic leak', status: 'Resolved', priority: 'Normal',
+    dueAt: '2026-12-01T10:00:00Z', buildingId: 'two', unitId: 'unit', reportedBy: 'other-resident',
+  };
+  fetchMock.mockImplementation(async (url: string) => Response.json(url.endsWith('/me') ?
+    { id: 'tech', personId: 'person', roles: [] } : url.includes('/buildings?') ?
+      { items: [{ id: 'one', name: 'One' }, { id: 'two', name: 'Two' }], total: 2, page: 1, pageSize: 100 } :
+      url.endsWith('/work-orders/repair') ? { workOrder, history: [], comments: [], attachments: [] } :
+        url.includes('/map') ? { units: [], floors: [] } : { items: [workOrder], total: 1, page: 1, pageSize: 25 }));
+  initialize.mockResolvedValue({ signedIn: true, name: 'Technician', signIn: vi.fn(), signOut: vi.fn(), token: vi.fn() });
+  render(await WorkOrdersRoute());
+
+  const building = await screen.findByLabelText('Selected building');
+  await screen.findByRole('option', { name: 'Two' });
+  fireEvent.change(building, { target: { value: 'two' } });
+  const repair = await screen.findByRole('link', { name: 'Synthetic leak' });
+  expect(repair).toHaveAttribute('href', '#work-orders/repair');
+  fireEvent.click(repair);
+  expect(await screen.findByRole('heading', { name: 'Synthetic leak' })).toBeVisible();
+  expect(building).toHaveValue('two');
+
+  fireEvent.click(screen.getByRole('link', { name: 'Back to maintenance' }));
+  expect(await screen.findByRole('heading', { name: 'Maintenance' })).toBeVisible();
+  expect(building).toHaveValue('two');
 });
 test.each(['/', '/notifications'])('keeps inbox and destination links working from %s', async path => {
   const notifications = { items: [
