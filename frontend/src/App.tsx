@@ -11,7 +11,13 @@ import { MaintenancePage, WorkOrderPage } from './maintenance';
 import { BillingPage } from './billing';
 import { replaceSessionPage } from './session-navigation';
 
-type WorkspacePath = '/' | '/notifications';
+type WorkspacePath = '/' | '/notifications' | '/work-orders';
+
+function workspaceHref(key: string, workspacePath: WorkspacePath) {
+  if (key === 'notifications') return '/notifications';
+  if (key === 'work-orders') return workspacePath === '/work-orders' ? '#work-orders' : '/work-orders';
+  return `${workspacePath === '/' ? '' : '/'}#${key}`;
+}
 
 function App({ signInPage = false, workspacePath = '/' }: {
   signInPage?: boolean; workspacePath?: WorkspacePath;
@@ -33,11 +39,11 @@ function App({ signInPage = false, workspacePath = '/' }: {
   const redirect = auth && auth.signedIn === signInPage;
   useEffect(() => {
     if (!redirect) return;
-    if (workspacePath === '/notifications') {
-      replaceSessionPage(signInPage ? workspacePath : '/sign-in?next=notifications');
-    } else {
-      replaceSessionPage(`${signInPage ? '/' : '/sign-in'}${window.location.hash}`);
-    }
+    const hash = window.location.hash;
+    const fragment = workspacePath === '/' ||
+      (workspacePath === '/work-orders' && hash.startsWith('#work-orders/')) ? hash : '';
+    const signInPath = workspacePath === '/' ? '/sign-in' : `/sign-in?next=${workspacePath.slice(1)}`;
+    replaceSessionPage(`${signInPage ? workspacePath : signInPath}${fragment}`);
   }, [redirect, signInPage, workspacePath]);
 
   if (!signInPage && auth?.signedIn) {
@@ -67,7 +73,9 @@ function Workspace({ auth, onSignedOut, workspacePath }: {
   const [revision, setRevision] = useState(0);
   const [selection, setSelection] = useState<{ buildings?: Building[]; id: string }>({ id: '' });
   const [legacyRoute, setLegacyRoute] = useState(() => window.location.hash.slice(1) || 'dashboard');
-  const route = workspacePath === '/' ? legacyRoute : 'notifications';
+  const route = workspacePath === '/' ||
+    (workspacePath === '/work-orders' && legacyRoute.startsWith('work-orders/'))
+    ? legacyRoute : workspacePath.slice(1);
   const [error, setError] = useState<unknown>();
   const api = useCallback(async <T,>(path: string, method?: string, body?: unknown) =>
     request<T>(await auth.token(), path, method, body), [auth]);
@@ -83,7 +91,7 @@ function Workspace({ auth, onSignedOut, workspacePath }: {
     setSelection({ buildings: buildings.data, id: buildingId });
   }
   useEffect(() => {
-    if (workspacePath !== '/') return;
+    if (workspacePath === '/notifications') return;
     const change = () => setLegacyRoute(window.location.hash.slice(1) || 'dashboard');
     window.addEventListener('hashchange', change);
     return () => window.removeEventListener('hashchange', change);
@@ -101,7 +109,7 @@ function Workspace({ auth, onSignedOut, workspacePath }: {
     }}>Skip to content</a>
     <aside><div className="brand">BO <span>Building Operations</span></div>
       <nav aria-label="Main navigation">{links.map(([key, label]) =>
-        <a href={key === 'notifications' ? '/notifications' : `${workspacePath === '/' ? '' : '/'}#${key}`}
+        <a href={workspaceHref(key, workspacePath)}
           aria-current={route.split('/')[0] === key ? 'page' : undefined} key={key}>{label}</a>)}</nav>
       <p className="muted">Simulated payments only</p>
     </aside>

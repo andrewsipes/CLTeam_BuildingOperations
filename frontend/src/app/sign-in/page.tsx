@@ -9,7 +9,9 @@ export default async function SignInPage({
   return (
     <App
       signInPage
-      workspacePath={next === "notifications" ? "/notifications" : "/"}
+      workspacePath={
+        next === "notifications" || next === "work-orders" ? `/${next}` : "/"
+      }
     />
   );
 }

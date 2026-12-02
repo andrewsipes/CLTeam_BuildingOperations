@@ -7,14 +7,16 @@
 ## Current behavior
 
 [`/`](../../frontend/src/app/page.tsx),
-[`/sign-in`](../../frontend/src/app/sign-in/page.tsx), and
-[`/notifications`](../../frontend/src/app/notifications/page.tsx) render a shell at request
-time so the existing Content Security Policy can supply a per-response nonce.
+[`/sign-in`](../../frontend/src/app/sign-in/page.tsx),
+[`/notifications`](../../frontend/src/app/notifications/page.tsx), and
+[`/work-orders`](../../frontend/src/app/work-orders/page.tsx) render a shell
+at request time so the existing Content Security Policy can supply a per-response nonce.
 The [client workspace](../../frontend/src/App.tsx) checks the session before
 switching between these routes, preserving existing `/#...` bookmarks.
-The inbox now also has a dedicated route with client-side session checks
-and data loading. `/#notifications` still opens the same inbox. The other
-workspace screens still use URL hashes and load their data in the browser.
+The inbox and maintenance list have dedicated routes with client-side session
+checks and data loading. `/#notifications` and `/#work-orders` still work.
+Repair details still use `#work-orders/[id]` from either `/` or `/work-orders`;
+the dedicated detail route is future work.
 The [browser API client](../../frontend/src/api.ts) fetches with `no-store`.
 `/config.json`, `/api/*`, `/openapi/*`, and `/health/*` are request-time
 handlers, not pages. Leave their response and authorization behavior unchanged.
@@ -31,7 +33,7 @@ or widget. A prerendered shell contains no account, session, or deployment data.
 | `/sign-in` | `/sign-in` | Currently request-rendered for the CSP nonce. Prerender the public introduction and form shell only once the CSP can remain strict without a per-response nonce. A client component checks session state and submits or redirects. | Fetch deployment configuration and session state at runtime with `no-store`. A future shared shell must contain no user or deployment data. |
 | `#dashboard` | `/dashboard` | Personalized SSR for role- and building-scoped counts and summaries. Client controls change the selected building and refresh. | Read authorized data per request with `no-store`; refresh after scope changes and relevant mutations. SSR puts the user's overview in the first response. |
 | `#properties` | `/properties` | Render the page shell on the server; render the floor map and its equivalent list in an interactive client component. | Fetch authorized geometry, occupancy, and work-order indicators after building or floor changes. Refresh on relevant mutations and manual refresh; show loading, empty, and error states. The interactive map and list share the same scoped data. |
-| `#work-orders` | `/work-orders` | Server-rendered page frame; CSR for the filters, pagination, list results, and repair form. | Read current results on filter, page, or building changes and refresh after mutations. Interactive filters don't need to rerender the whole page. |
+| `/work-orders` or `#work-orders` | `/work-orders` | Request-rendered shell with a client session check; CSR for the filters, pagination, list results, and repair form. | Read current results on filter, page, or building changes and refresh after mutations. Interactive filters don't need to rerender the whole page. |
 | `#work-orders/[id]` | `/work-orders/[id]` | Request-time SSR for the scoped detail and available data; client controls for transitions, notes, uploads, and downloads. | Fetch by ID per request; refresh after edits. Let the API authorize details and staff notes separately. |
 | `#residents` | `/residents` | Protected server-rendered frame with client lists, filters, and forms for residency and leases. | No shared cache; refetch on scope, page, and mutation changes because occupancy affects other workflows. |
 | `#billing` | `/billing` | Protected server-rendered frame; CSR for readings, tariffs, statement detail, and billing preview or payment forms. | Fetch scoped records when selection changes. Refresh balances after confirmed mutations; invalidate a billing preview when its inputs change. Do not cache balances or previews across users. |
