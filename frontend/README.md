@@ -46,6 +46,11 @@ Run `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm test`,
 frontend. The formatting check covers the App Router, proxy, and frontend
 configuration; formatting the inherited workspace is a separate change.
 Use `npm exec -- prettier --write <file>` to format a covered file.
+CI audits the complete npm lockfile with pinned Trivy, including development
+dependencies, instead of calling the rate-limited CFS npm audit API. Package
+downloads still use the configured feed. High and critical findings remain
+blocking, including unfixed vulnerabilities; no advisory exceptions are applied.
+Scanner or vulnerability-database failures also fail the check.
 `npm run test:server` tests the HTTPS front door and legacy hosting compatibility;
 the Next.js forwarding checks run under Vitest. The Entra browser flow needs
 separate verification before cutover; see [SEC-02 / ARC-05 (#131)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/131).

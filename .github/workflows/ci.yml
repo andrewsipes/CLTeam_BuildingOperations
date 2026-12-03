@@ -48,9 +48,23 @@ jobs:
       - name: Test production website and API proxy
         run: npm run test:server
       - name: Audit npm dependencies
-        run: |
-          node --test ../scripts/audit-npm.test.mjs
-          node ../scripts/audit-npm.mjs
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_INCLUDE_DEV_DEPS: 'true'
+          TRIVY_IGNOREFILE: /dev/null
+          TRIVY_OFFLINE_SCAN: 'true'
+        with:
+          version: 'v0.70.0'
+          scan-type: 'fs'
+          scan-ref: '${{ github.workspace }}/frontend'
+          skip-dirs: '${{ github.workspace }}/frontend/node_modules,${{ github.workspace }}/frontend/.next'
+          scanners: 'vuln'
+          vuln-type: 'library'
+          severity: 'CRITICAL,HIGH'
+          ignore-unfixed: 'false'
+          exit-code: '1'
+          format: 'table'
+          timeout: '5m'
 
   backend:
     name: API build, audit, and SQL integration tests
