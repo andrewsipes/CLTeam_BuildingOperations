@@ -5,7 +5,17 @@ namespace BuildingOperations.Shared;
 
 public static class SeedData
 {
-    public static async Task BootstrapAsync(OperationsDbContext db, IConfiguration config)
+    public static async Task BootstrapAsync(OperationsDbContext db, IConfiguration config) =>
+        _ = await BootstrapAdminAsync(db, config, ensureLocal: false);
+
+    public static Task<bool> EnsureLocalAdminAsync(OperationsDbContext db, IConfiguration config, IHostEnvironment environment)
+    {
+        if (!environment.IsDevelopment() || config["Auth:Mode"] != "Local")
+            throw new InvalidOperationException("Ensuring a local administrator requires Development and Local authentication.");
+        return BootstrapAdminAsync(db, config, ensureLocal: true);
+    }
+
+    private static async Task<bool> BootstrapAdminAsync(OperationsDbContext db, IConfiguration config, bool ensureLocal)
     {
         var local = config["Auth:Mode"] == "Local";
         var oid = Guid.NewGuid();
@@ -13,12 +23,22 @@ public static class SeedData
             throw new InvalidOperationException("Bootstrap:AdminObjectId must be an Entra user object ID.");
         var password = config["LocalAdmin:Password"];
         var userName = config["LocalAdmin:UserName"] ?? "admin";
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        var administrators = db.Roles.Where(r => r.Role == Role.Administrator);
+        if (await administrators.AnyAsync())
+        {
+            if (!ensureLocal)
+                throw new InvalidOperationException("An administrator already exists. Use the authorized accounts API.");
+            if (!await db.LocalCredentials.AnyAsync(c =>
+                db.Accounts.Any(a => a.Id == c.UserAccountId && a.Enabled) &&
+                administrators.Any(r => r.UserAccountId == c.UserAccountId)))
+                throw new InvalidOperationException("An administrator exists, but none has an enabled local account. No administrator was created or changed.");
+            await tx.CommitAsync();
+            return false;
+        }
         if (local && (string.IsNullOrWhiteSpace(password) || password.Length < 12 || password.Length > 128 ||
             string.IsNullOrWhiteSpace(userName) || userName.Length > 64))
             throw new InvalidOperationException("Local bootstrap requires LocalAdmin:Password (12-128 characters) and a username of 1-64 characters.");
-        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
-        if (await db.Roles.AnyAsync(r => r.Role == Role.Administrator))
-            throw new InvalidOperationException("An administrator already exists. Use the authorized accounts API.");
         var person = new Person { DisplayName = "Initial administrator" };
         var account = new UserAccount { ObjectId = oid, PersonId = person.Id };
         db.People.Add(person);
@@ -38,6 +58,7 @@ public static class SeedData
         db.Audit.Add(new AuditEntry { ActorId = account.Id, Action = "administrator.bootstrapped", ResourceId = account.Id, At = DateTimeOffset.UtcNow, CorrelationId = "bootstrap" });
         await db.SaveChangesAsync();
         await tx.CommitAsync();
+        return true;
     }
 
     public static async Task SeedAsync(OperationsDbContext db)

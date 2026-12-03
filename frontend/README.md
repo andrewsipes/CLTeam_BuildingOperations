@@ -1,51 +1,75 @@
-# Getting Started with Create React App
+# Building Operations frontend
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+The Next.js App Router hosts the workspace. The .NET API still owns
+authorization, business rules, and persistence. See the [root README](../README.md)
+for the Rancher Desktop deployment and application acceptance check.
 
-## Available Scripts
+## Local frontend development
 
-In the project directory, you can run:
+Use Node.js 24.22.3 with npm 11.19.1, matching the pinned Docker build image.
+Use the configured package-manager feed/proxy. The image defaults to the CFS
+proxy; pass `NPM_REGISTRY` from your environment when another feed is configured.
+An existing `.env` setting still overrides the default. The `ws`, `tldts`, and LRU cache
+overrides pin feed-available versions published more than seven days ago because
+the incoming lockfile referenced versions unavailable from CFS.
 
-### `npm start`
+### Run the Compose stack when Docker cannot reach npm
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in the browser.
+See the [Rancher startup guide](../docs/rancher-startup.md#offline-frontend-helpers)
+for the offline launchers and standalone frontend build helpers. Only npm
+installation inside the Docker build is offline; CI and production continue
+to use the normal build.
 
-The page will reload if you make edits.\
-You will also see any lint errors in the console.
+### Run the frontend without rebuilding the image
 
-### `npm test`
+With the API and SQL running and a local administrator already provisioned:
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+```powershell
+Set-Location frontend
+npm ci --no-audit
+$env:AUTH_MODE = 'Local'
+$env:BACKEND_URL = 'https://localhost:8443'
+$env:NODE_EXTRA_CA_CERTS = '<absolute path to trusted local CA certificate>'
+npm run dev -- --experimental-https
+```
 
-### `npm run typecheck`
+Open <https://localhost:3000>. The frontend forwards API calls to the specified
+backend at runtime. Use the same hostname for the page and its sign-in flow.
+Do not run bootstrap or seed against an existing initialized database.
 
-Checks TypeScript using the project's strict configuration without emitting
-JavaScript. Pull request CI runs this check before the production build.
+When changing dependencies, regenerate `package-lock.json` with the builder's
+npm version and verify with `npm ci` in a clean checkout. Older npm versions
+can omit entries for optional WASM dependencies even when installation succeeds.
 
-### `npm run build`
+Run `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm test`,
+`npm run test:server`, and `npm run build` before reviewing a production change. CI lints the entire
+frontend. The formatting check covers the App Router, proxy, and frontend
+configuration; formatting the inherited workspace is a separate change.
+Use `npm exec -- prettier --write <file>` to format a covered file.
+`npm run test:server` tests the HTTPS front door and legacy hosting compatibility;
+the Next.js forwarding checks run under Vitest. The Entra browser flow needs
+separate verification before cutover; see [SEC-02 / ARC-05 (#131)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/131).
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+## Production HTTPS and cookie sessions
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+The standalone image runs `server.cjs`, which terminates TLS on port 8080 and
+streams requests to the generated Next.js standalone server bound only to
+loopback. Set `TLS_CERT_FILE` and `TLS_KEY_FILE` to mounted PEM files readable by
+UID 65532, `BACKEND_URL=https://backend:8443`, and
+`NODE_EXTRA_CA_CERTS=/certs/localhost.pem` to trust the backend and local frontend
+certificate. Certificate SANs must cover `localhost` and `backend` as appropriate.
+Only port 8080 is published. Do not expose the internal Next.js port (3000).
+Compose can check readiness with `/nodejs/bin/node server.cjs --health-check`;
+this calls `https://localhost:8080/health/ready` with certificate verification.
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+Public `/config.json` returns exactly `{ "mode": "Local" }` or
+`{ "mode": "Entra" }`. Microsoft sign-in is a backend redirect; no MSAL,
+browser access tokens, client secret, or application-registration configuration
+belongs in the frontend. Requests use Secure/HttpOnly cookies and CSRF headers.
+The backend owns authorization and the repair reopening deadline; the UI
+consumes `canReopen` and `reopenUntil` rather than calculating seven days locally.
 
-### `npm run eject`
-
-**Note: this is a one-way operation. Once you `eject`, you can’t go back!**
-
-If you aren’t satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
-
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you’re on your own.
-
-You don’t have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn’t feel obligated to use this feature. However we understand that this tool wouldn’t be useful if you couldn’t customize it when you are ready for it.
-
-## Learn More
-
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
-
-To learn React, check out the [React documentation](https://reactjs.org/).
+CI/offline builders must install this lockfile and copy `server.cjs` and
+`runtime-config.cjs` beside standalone `server.js`, along with `.next/static`
+and `public`. The Dockerfile does this automatically. Regenerate any offline npm
+cache after these dependency changes.

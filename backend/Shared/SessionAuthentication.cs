@@ -21,6 +21,7 @@ public static class SessionAuthentication
 {
     public const string Scheme = "Session";
     public const string CookieName = "__Host-buildingops.session";
+    public const string CsrfHeader = "X-CSRF-TOKEN";
     public const string SessionClaim = "buildingops_session";
     public const string ExpiryHeader = "X-Session-Expires-At";
 
@@ -30,7 +31,7 @@ public static class SessionAuthentication
         services.AddScoped<SessionService>();
         services.AddAntiforgery(options =>
         {
-            options.HeaderName = "X-CSRF-TOKEN";
+            options.HeaderName = CsrfHeader;
             options.Cookie.Name = "__Host-buildingops.csrf";
             options.Cookie.HttpOnly = true;
             options.Cookie.SecurePolicy = CookieSecurePolicy.Always;

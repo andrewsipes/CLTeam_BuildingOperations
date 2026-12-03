@@ -4,6 +4,7 @@ using BuildingOperations.Shared;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -28,12 +29,23 @@ builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = 
     context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier;
 });
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
-builder.Services.AddControllers().AddJsonOptions(options =>
-    options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
-builder.Services.AddOpenApi();
+builder.Services.AddControllers(options =>
+{
+    var messages = options.ModelBindingMessageProvider;
+    messages.SetAttemptedValueIsInvalidAccessor((_, field) => $"Enter a valid value for {field}.");
+    messages.SetNonPropertyAttemptedValueIsInvalidAccessor(_ => "Enter a valid value.");
+    messages.SetValueIsInvalidAccessor(_ => "Enter a valid value.");
+    messages.SetValueMustNotBeNullAccessor(_ => "A value is required.");
+}).AddJsonOptions(options =>
+{
+    options.AllowInputFormatterExceptionMessages = false;
+    options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
+});
+builder.Services.AddOpenApi(ApiContract.Configure);
 builder.Services.AddDbContext<OperationsDbContext>(options => options.UseSqlServer(
     builder.Configuration.GetConnectionString("Operations")
-        ?? throw new InvalidOperationException("ConnectionStrings:Operations is required.")));
+        ?? throw new InvalidOperationException("ConnectionStrings:Operations is required."))
+    .ConfigureWarnings(warnings => warnings.Ignore(CoreEventId.SaveChangesFailed, CoreEventId.QueryIterationFailed)));
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<Access>();
 builder.Services.AddSingleton(TimeProvider.System);
@@ -72,22 +84,27 @@ builder.Services.AddRateLimiter(options =>
 });
 
 var app = builder.Build();
-app.UseExceptionHandler();
 app.Use(async (context, next) =>
 {
+    context.Response.OnStarting(() =>
+    {
+        context.Response.Headers["X-Correlation-ID"] = context.TraceIdentifier;
+        context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return Task.CompletedTask;
+    });
+    using var scope = app.Logger.BeginScope(new Dictionary<string, object>
+    { ["CorrelationId"] = context.TraceIdentifier });
     if (!context.Request.IsHttps && !context.Request.Path.StartsWithSegments("/health"))
     {
         context.Response.StatusCode = 400;
         await context.Response.WriteAsJsonAsync(new { title = "HTTPS is required." });
         return;
     }
-    context.Response.Headers["X-Correlation-ID"] = context.TraceIdentifier;
-    context.Response.Headers["X-Content-Type-Options"] = "nosniff";
-    using var scope = app.Logger.BeginScope(new Dictionary<string, object>
-    { ["CorrelationId"] = context.TraceIdentifier });
     await next();
-    app.Logger.LogInformation("HTTP {Method} completed {StatusCode}", context.Request.Method, context.Response.StatusCode);
+    app.Logger.LogInformation("HTTP {Method} completed {StatusCode} ({CorrelationId})",
+        context.Request.Method, context.Response.StatusCode, context.TraceIdentifier);
 });
+app.UseExceptionHandler();
 app.UseStatusCodePages();
 if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))
 {
@@ -114,26 +131,55 @@ if (localAuthentication || !app.Environment.IsEnvironment("Testing"))
     });
 }
 app.UseAuthorization();
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwaggerUI(options =>
+    {
+        options.SwaggerEndpoint("../openapi/v1.json", "Building Operations API v1");
+        options.ConfigObject.ValidatorUrl = "none";
+    });
+}
 app.MapControllers();
 app.MapHealthChecks("/health/ready").AllowAnonymous();
 app.MapGet("/health/live", () => Results.Ok(new { status = "live" })).AllowAnonymous();
 app.MapOpenApi().RequireAuthorization();
 
-if (args.Contains("--migrate") || args.Contains("--seed") || args.Contains("--bootstrap") || args.Contains("--seed-role-tests"))
+var bootstrap = args.Contains("--bootstrap");
+var ensureLocalAdmin = args.Contains("--ensure-local-admin");
+if (bootstrap && ensureLocalAdmin)
+    throw new InvalidOperationException("Choose either --bootstrap or --ensure-local-admin, not both.");
+if (args.Contains("--migrate") || args.Contains("--seed") || bootstrap || ensureLocalAdmin || args.Contains("--seed-role-tests"))
 {
-    await using var scope = app.Services.CreateAsyncScope();
-    var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
-    if (args.Contains("--migrate")) await db.Database.MigrateAsync();
-    if (args.Contains("--bootstrap")) await SeedData.BootstrapAsync(db, app.Configuration);
-    if (args.Contains("--seed"))
+    try
     {
-        if (!app.Environment.IsDevelopment()) throw new InvalidOperationException("Synthetic seeding requires Development.");
-        await SeedData.SeedAsync(db);
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        if (args.Contains("--migrate")) await db.Database.MigrateAsync();
+        if (bootstrap) await SeedData.BootstrapAsync(db, app.Configuration);
+        if (ensureLocalAdmin)
+        {
+            if (await SeedData.EnsureLocalAdminAsync(db, app.Configuration, app.Environment))
+                app.Logger.LogInformation("Created the initial local administrator.");
+            else
+                app.Logger.LogInformation("An enabled local administrator already exists. Existing credentials and lockout state were left unchanged.");
+        }
+        if (args.Contains("--seed"))
+        {
+            if (!app.Environment.IsDevelopment()) throw new InvalidOperationException("Synthetic seeding requires Development.");
+            await SeedData.SeedAsync(db);
+        }
+        if (args.Contains("--seed-role-tests"))
+        {
+            await RoleTestData.SeedAsync(db, app.Configuration, app.Environment, app.Services.GetRequiredService<TimeProvider>());
+            app.Logger.LogInformation("Four local role-test accounts are ready in Role Test Building.");
+        }
     }
-    if (args.Contains("--seed-role-tests"))
+    catch (Exception exception) when (FailureLog.IsDatabaseFailure(exception))
     {
-        await RoleTestData.SeedAsync(db, app.Configuration, app.Environment, app.Services.GetRequiredService<TimeProvider>());
-        app.Logger.LogInformation("Four local role-test accounts are ready in Role Test Building.");
+        FailureLog.Write(app.Logger, LogLevel.Error, "database_initialization_failed", exception);
+        Environment.ExitCode = 1;
+        await app.DisposeAsync();
+        return;
     }
 }
 if (!args.Contains("--exit")) await app.RunAsync();

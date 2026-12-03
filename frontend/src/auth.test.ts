@@ -1,13 +1,13 @@
 export {};
-beforeEach(() => { jest.resetModules(); });
+beforeEach(() => { vi.resetModules(); });
 
 test('rejects unknown cookie authentication modes', async () => {
   const { validateConfig } = await import('./auth');
   expect(() => validateConfig({ mode: 'invalid' as 'Local' })).toThrow('Deployment configuration');
 });
 test('Microsoft sign-in initializes a cookie session without browser tokens or storage', async () => {
-  const storage = jest.spyOn(Storage.prototype, 'setItem');
-  const fetchMock = jest.fn().mockResolvedValue({
+  const storage = vi.spyOn(Storage.prototype, 'setItem');
+  const fetchMock = vi.fn().mockResolvedValue({
     ok: true, status: 200, headers: { get: () => null }, json: async () => ({ signedIn: true, name: 'Synthetic resident' }),
   });
   global.fetch = fetchMock;
@@ -23,7 +23,7 @@ test('Microsoft sign-in initializes a cookie session without browser tokens or s
   storage.mockRestore();
 });
 test('local sign-in and sign-out use only cookie requests and CSRF protection', async () => {
-  const fetchMock = jest.fn().mockImplementation(async (url: string) => ({
+  const fetchMock = vi.fn().mockImplementation(async (url: string) => ({
     ok: true, status: url.endsWith('/logout') ? 204 : 200, headers: { get: () => null },
     json: async () => url.endsWith('/csrf') ? { token: 'csrf' } : { signedIn: false, name: 'Test' },
   }));

@@ -2,7 +2,6 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const fs = require('node:fs/promises');
-const os = require('node:os');
 const path = require('node:path');
 const { createServer, environmentConfig } = require('./server.cjs');
 
@@ -15,7 +14,7 @@ async function close(server) {
   await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
 }
 test('static hosting, public runtime configuration, and authenticated proxy use one origin', async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'building-operations-web-'));
+  const directory = await fs.mkdtemp(path.join(__dirname, '.server-test-'));
   const root = path.join(directory, 'build');
   await fs.mkdir(path.join(root, 'static'), { recursive: true });
   await fs.writeFile(path.join(root, 'index.html'), '<title>Building Operations</title>');
@@ -89,4 +88,28 @@ test('an unreachable backend returns an explicit 502 rather than the SPA page', 
   const result = await fetch(`${origin}/api/v1/me`);
   assert.equal(result.status, 502);
   assert.match(await result.text(), /backend is unavailable/);
+});
+test('the production front door streams Next routes and preserves its nonce policy and cookies', async t => {
+  const next = http.createServer((request, response) => {
+    response.writeHead(200, {
+      'Content-Security-Policy': "script-src 'nonce-synthetic'",
+      'Set-Cookie': ['first=one; HttpOnly; Secure', 'second=two; HttpOnly; Secure'],
+    });
+    response.end(JSON.stringify({ url: request.url, host: request.headers.host,
+      forwardedHost: request.headers['x-forwarded-host'], protocol: request.headers['x-forwarded-proto'],
+      cookie: request.headers.cookie, csrf: request.headers['x-csrf-token'] }));
+  });
+  const nextOrigin = await listen(next);
+  const server = createServer({ nextOrigin, backend: 'https://backend:8443' });
+  const origin = await listen(server);
+  t.after(async () => { await close(server); await close(next); });
+  const result = await fetch(`${origin}/work-orders?page=2`, {
+    headers: { Cookie: 'synthetic=session', 'X-CSRF-TOKEN': 'csrf',
+      'X-Forwarded-Proto': 'untrusted', 'X-Forwarded-Host': 'untrusted.test' },
+  });
+  assert.equal(result.headers.get('content-security-policy'), "script-src 'nonce-synthetic'");
+  assert.equal(result.headers.getSetCookie().length, 2);
+  assert.deepEqual(await result.json(), { url: '/work-orders?page=2',
+    host: new URL(origin).host, forwardedHost: new URL(origin).host, protocol: 'http',
+    cookie: 'synthetic=session', csrf: 'csrf' });
 });

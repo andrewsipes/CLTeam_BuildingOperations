@@ -1,0 +1,95 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using BuildingOperations.Modules.Identity;
+using BuildingOperations.Modules.Properties;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.OpenApi;
+using Microsoft.OpenApi;
+
+namespace BuildingOperations.Shared;
+
+internal static class ApiContract
+{
+    private const string Cookie = "Session";
+    private const string Csrf = "Csrf";
+    private static readonly JsonSerializerOptions ExampleJson = new(JsonSerializerDefaults.Web);
+
+    public static void Configure(OpenApiOptions options)
+    {
+        options.AddDocumentTransformer((document, _, _) =>
+        {
+            document.Info.Title = "Building Operations API";
+            document.Info.Description = "Server-side Microsoft Entra sign-in and Development/Testing-only Local sign-in "
+                + "both use revocable secure cookie sessions. Bearer tokens are not accepted. Building and role permissions still apply.";
+            document.Components ??= new();
+            document.Components.SecuritySchemes = new Dictionary<string, IOpenApiSecurityScheme>
+            {
+                [Cookie] = new OpenApiSecurityScheme
+                {
+                    Type = SecuritySchemeType.ApiKey, In = ParameterLocation.Cookie, Name = SessionAuthentication.CookieName,
+                    Description = "HttpOnly, Secure, SameSite=Strict cookie issued by local login or server-side Microsoft sign-in."
+                },
+                [Csrf] = new OpenApiSecurityScheme
+                {
+                    Type = SecuritySchemeType.ApiKey, In = ParameterLocation.Header, Name = SessionAuthentication.CsrfHeader,
+                    Description = "In either sign-in mode, get a request token from GET /api/v1/auth/csrf and send it with "
+                        + "the antiforgery cookie from that response. Get a fresh token after signing in."
+                }
+            };
+            return Task.CompletedTask;
+        });
+
+        options.AddOperationTransformer((operation, context, _) =>
+        {
+            var action = context.Description.ActionDescriptor;
+            var method = context.Description.HttpMethod;
+            var needsCsrf = method is not ("GET" or "HEAD" or "OPTIONS");
+            if (action is ControllerActionDescriptor controller &&
+                controller.ControllerTypeInfo.AsType() == typeof(LocalAuthController) &&
+                controller.ActionName == nameof(LocalAuthController.Login))
+            {
+                operation.Description = "Available only in Local mode.";
+            }
+            if (!action.EndpointMetadata.OfType<IAllowAnonymous>().Any())
+            {
+                operation.Security = [needsCsrf ? Requirement(context.Document, Cookie, Csrf) : Requirement(context.Document, Cookie)];
+            }
+            else if (needsCsrf)
+                operation.Security = [Requirement(context.Document, Csrf)];
+            return Task.CompletedTask;
+        });
+
+        options.AddSchemaTransformer((schema, context, _) =>
+        {
+            var type = context.JsonTypeInfo.Type;
+            if (type == typeof(BuildingRequest))
+                schema.Examples = [Example(new BuildingRequest("Example Apartments", "100 Sample Street"))];
+            else if (type == typeof(Building) || type == typeof(Page<Building>))
+            {
+                var building = new Building
+                {
+                    Id = Guid.Parse("10000000-0000-0000-0000-000000000001"),
+                    Name = "Example Apartments",
+                    Address = "100 Sample Street",
+                    Version = [0, 0, 0, 0, 0, 0, 0, 1]
+                };
+                schema.Examples = [type == typeof(Building)
+                    ? Example(building)
+                    : Example(new Page<Building>([building], 1, 25, 1))];
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    private static JsonNode Example<T>(T value) where T : notnull =>
+        JsonSerializer.SerializeToNode(value, ExampleJson) ?? throw new InvalidOperationException("OpenAPI example must not be null.");
+
+    private static OpenApiSecurityRequirement Requirement(OpenApiDocument? document, params string[] schemes)
+    {
+        var requirement = new OpenApiSecurityRequirement();
+        foreach (var scheme in schemes)
+            requirement.Add(new OpenApiSecuritySchemeReference(scheme, document), []);
+        return requirement;
+    }
+}

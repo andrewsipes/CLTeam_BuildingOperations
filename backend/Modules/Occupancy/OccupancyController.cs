@@ -59,7 +59,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         if (!await access.BuildingPeople(building).AnyAsync(p => p.Id == request.PersonId, ct))
             throw DomainException.Forbidden();
         if (request.Until is { } end && end <= request.From)
-            throw new DomainException(400, "invalid_dates", "Until must be after From; periods use an exclusive end.");
+            throw DomainException.Unprocessable("invalid_dates", "Until must be after From; periods use an exclusive end.");
         if (!await db.Households.AnyAsync(h => h.Id == id, ct) || !await db.People.AnyAsync(p => p.Id == request.PersonId, ct))
             throw DomainException.NotFound();
         var member = new HouseholdMember { HouseholdId = id, PersonId = request.PersonId, From = request.From, Until = request.Until };
@@ -89,7 +89,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         var unit = await db.Units.FindAsync([id], ct) ?? throw DomainException.NotFound();
         await access.RequireManagerAsync(unit.BuildingId, ct);
         if (request.Until is { } end && end <= request.From)
-            throw new DomainException(400, "invalid_dates", "Until must be after From.");
+            throw DomainException.Unprocessable("invalid_dates", "Until must be after From.");
         if (!await db.People.AnyAsync(p => p.Id == request.PersonId, ct)) throw DomainException.NotFound();
         if (!await access.BuildingPeople(unit.BuildingId).AnyAsync(p => p.Id == request.PersonId, ct))
             throw DomainException.Forbidden();
@@ -105,8 +105,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     {
         var unit = await db.Units.FindAsync([id], ct) ?? throw DomainException.NotFound();
         await access.RequireManagerAsync(unit.BuildingId, ct);
-        if (unit.IsCommonSpace || request.Until <= request.From)
-            throw new DomainException(400, "invalid_lease", "Lease a residential unit with Until after From.");
+        LeaseRules.RequireValidRequest(unit, request.From, request.Until);
         if (!await db.Households.AnyAsync(h => h.Id == request.HouseholdId, ct)) throw DomainException.NotFound();
         if (!await db.Households.AnyAsync(h => h.Id == request.HouseholdId &&
             (h.BuildingId == unit.BuildingId || h.BuildingId == null && db.Leases.Any(l => l.HouseholdId == h.Id &&
@@ -222,9 +221,12 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
 
     private static void ValidateOccupancy(Lease lease, DateOnly from, DateOnly? until)
     {
-        if (lease.Cancelled || from < lease.From || from >= lease.Until ||
-            until is { } end && (end <= from || end > lease.Until))
-            throw new DomainException(400, "invalid_occupancy", "Occupancy must be within the lease period.");
+        if (until is { } end && end <= from)
+            throw DomainException.Unprocessable("invalid_occupancy", "Use an end date after the start.");
+        if (lease.Cancelled)
+            throw DomainException.Conflict("invalid_occupancy", "Occupancy cannot be recorded on a cancelled lease.");
+        if (from < lease.From || from >= lease.Until || until > lease.Until)
+            throw DomainException.Conflict("invalid_occupancy", "Occupancy must be within the lease period.");
     }
 
     [HttpGet("units/{id:guid}/occupancy")]
@@ -254,7 +256,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         var unit = await db.Units.SingleAsync(u => u.Id == lease.UnitId, ct);
         await access.RequireManagerAsync(unit.BuildingId, ct);
         if (request.Until <= request.From)
-            throw new DomainException(400, "invalid_lease", "The lease end must be after its start.");
+            throw DomainException.Unprocessable("invalid_lease", "The lease end must be after its start.");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT [Id] FROM [Buildings] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {unit.BuildingId}", ct);
@@ -298,7 +300,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         await access.RequireManagerAsync(unit.BuildingId, ct);
         var owner = await db.Ownerships.SingleOrDefaultAsync(o => o.Id == id && o.UnitId == unitId, ct) ?? throw DomainException.NotFound();
         if (request.Until <= request.From)
-            throw new DomainException(400, "invalid_dates", "Until must be after From.");
+            throw DomainException.Unprocessable("invalid_dates", "Until must be after From.");
         db.Entry(owner).Property(o => o.Version).OriginalValue = request.Version;
         owner.From = request.From;
         owner.Until = request.Until;
@@ -332,7 +334,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         await access.RequireManagerAsync(building, ct);
         var member = await db.Members.SingleOrDefaultAsync(m => m.Id == id && m.HouseholdId == householdId, ct) ?? throw DomainException.NotFound();
         if (request.Until <= request.From)
-            throw new DomainException(400, "invalid_dates", "Until must be after From.");
+            throw DomainException.Unprocessable("invalid_dates", "Until must be after From.");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT [Id] FROM [Buildings] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {building}", ct);

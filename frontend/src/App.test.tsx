@@ -1,59 +1,153 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
+import NotificationsRoute from './app/notifications/page';
+import SignInPage from './app/sign-in/page';
+import WorkOrdersRoute from './app/work-orders/page';
 import { initializeAuth } from './auth';
+import { replaceSessionPage } from './session-navigation';
 
-jest.mock('./auth', () => ({ initializeAuth: jest.fn() }));
-const initialize = initializeAuth as jest.MockedFunction<typeof initializeAuth>;
-const fetchMock = jest.fn();
+vi.mock('./auth', () => ({ initializeAuth: vi.fn() }));
+vi.mock('next/server', () => ({ connection: vi.fn() }));
+vi.mock('./session-navigation', () => ({ replaceSessionPage: vi.fn() }));
+const navigate = vi.mocked(replaceSessionPage);
+const initialize = vi.mocked(initializeAuth);
+const fetchMock = vi.fn();
 beforeEach(() => {
-  jest.clearAllMocks(); window.location.hash = '';
+  vi.clearAllMocks(); window.location.hash = '';
   global.fetch = fetchMock;
 });
 test('displays a deployment error instead of offering a nonfunctional sign-in', async () => {
   fetchMock.mockResolvedValue({ ok: false });
-  render(<App />);
+  render(<App signInPage />);
   expect(await screen.findByRole('alert')).toHaveTextContent('Cannot load application configuration');
   expect(screen.queryByRole('button', { name: /Sign in/ })).not.toBeInTheDocument();
 });
 test('uses Microsoft sign-in and reports redirect failures', async () => {
   fetchMock.mockResolvedValue({ ok: true, json: async () => ({}) });
-  const signIn = jest.fn().mockRejectedValue(new Error('Sign-in is unavailable.'));
-  initialize.mockResolvedValue({ signedIn: false, name: '', signIn, signOut: jest.fn() });
-  render(<App />);
+  const signIn = vi.fn().mockRejectedValue(new Error('Sign-in is unavailable.'));
+  initialize.mockResolvedValue({ signedIn: false, name: '', signIn, signOut: vi.fn() });
+  render(<App signInPage />);
   fireEvent.click(await screen.findByRole('button', { name: 'Sign in with Microsoft' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in is unavailable.');
   expect(signIn).toHaveBeenCalledTimes(1);
 });
 test('offers local username/password sign-in and shows a rejected password', async () => {
   fetchMock.mockResolvedValue({ ok: true, json: async () => ({ mode: 'Local' }) });
-  const signIn = jest.fn().mockRejectedValue(new Error('Invalid username or password.'));
-  initialize.mockResolvedValue({ mode: 'Local', signedIn: false, name: '', signIn, signOut: jest.fn() });
-  render(<App />);
+  const signIn = vi.fn().mockRejectedValue(new Error('Invalid username or password.'));
+  initialize.mockResolvedValue({ mode: 'Local', signedIn: false, name: '', signIn, signOut: vi.fn() });
+  render(<App signInPage />);
   fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'synthetic-password' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Invalid username or password.');
   expect(signIn).toHaveBeenCalledWith('admin', 'synthetic-password');
   expect(screen.queryByRole('button', { name: 'Sign in with Microsoft' })).not.toBeInTheDocument();
 });
-test('local sign-in and sign-out update the workspace across repeated sessions', async () => {
+test('preserves a workspace bookmark when opening sign-in and returning after login', async () => {
+  const signIn = vi.fn().mockResolvedValue({ name: 'admin' });
+  fetchMock.mockResolvedValue({ ok: true, json: async () => ({ mode: 'Local' }) });
+  initialize.mockResolvedValue({ mode: 'Local', signedIn: false, name: '', signIn, signOut: vi.fn() });
+  window.location.hash = '#work-orders/repair';
+  const home = render(<App />);
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sign-in#work-orders/repair'));
+  expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+  home.unmount();
+
+  render(<App signInPage />);
+  fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'synthetic-password' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  await waitFor(() => expect(navigate).toHaveBeenLastCalledWith('/#work-orders/repair'));
+  expect(signIn).toHaveBeenCalledWith('admin', 'synthetic-password');
+});
+test('returns an already signed-in user from sign-in to the workspace', async () => {
+  fetchMock.mockResolvedValue({ ok: true, json: async () => ({}) });
+  initialize.mockResolvedValue({ signedIn: true, name: 'admin', signIn: vi.fn(), signOut: vi.fn() });
+  render(<App signInPage />);
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith('/'));
+  expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+});
+test('routes to sign-in after the local session is signed out', async () => {
   fetchMock.mockImplementation(async (url: string) => ({
     ok: true, status: 200, json: async () => url.endsWith('/me') ?
       { id: 'admin', personId: 'person', roles: [{ role: 'Administrator' }] } :
       { items: [], total: 0, page: 1, pageSize: 100 },
   }));
-  const signIn = jest.fn().mockResolvedValue({ name: 'admin' });
-  const signOut = jest.fn().mockResolvedValue(undefined);
-  initialize.mockResolvedValue({ mode: 'Local', signedIn: false, name: '', signIn, signOut });
+  const signOut = vi.fn().mockResolvedValue(undefined);
+  initialize.mockResolvedValue({ mode: 'Local', signedIn: true, name: 'admin', signIn: vi.fn(), signOut });
   render(<App />);
-  for (let i = 0; i < 2; i++) {
-    fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'synthetic-password' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
-    await screen.findByLabelText('Password');
-  }
-  expect(signIn).toHaveBeenCalledTimes(2);
-  expect(signOut).toHaveBeenCalledTimes(2);
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sign-in'));
+  expect(signOut).toHaveBeenCalledTimes(1);
+});
+test.each([
+  { route: 'notifications', heading: 'Notifications', Page: NotificationsRoute, fragment: '' },
+  { route: 'work-orders', heading: 'Maintenance', Page: WorkOrdersRoute, fragment: '' },
+  { route: 'work-orders', heading: 'Repair details', Page: WorkOrdersRoute, fragment: '#work-orders/repair' },
+])('returns a signed-out visitor to /$route$fragment after signing in', async ({ route, heading, Page, fragment }) => {
+  const signIn = vi.fn().mockResolvedValue({ name: 'admin' });
+  fetchMock.mockResolvedValue({ ok: true, json: async () => ({ mode: 'Local' }) });
+  initialize.mockResolvedValue({ mode: 'Local', signedIn: false, name: '', signIn, signOut: vi.fn() });
+  window.location.hash = fragment;
+  const workspace = render(await Page());
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith(`/sign-in?next=${route}${fragment}`));
+  expect(screen.queryByRole('heading', { name: heading })).not.toBeInTheDocument();
+  workspace.unmount();
+
+  render(await SignInPage({ searchParams: Promise.resolve({ next: route }), params: Promise.resolve({}) }));
+  fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'synthetic-password' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  await waitFor(() => expect(navigate).toHaveBeenLastCalledWith(`/${route}${fragment}`));
+});
+test('ignores a sign-in return target outside the fixed workspace routes', async () => {
+  fetchMock.mockResolvedValue({ ok: true, json: async () => ({}) });
+  initialize.mockResolvedValue({ signedIn: true, name: 'admin', signIn: vi.fn(), signOut: vi.fn() });
+  render(await SignInPage({ searchParams: Promise.resolve({ next: '//example.test' }), params: Promise.resolve({}) }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledExactlyOnceWith('/'));
+});
+test('opens a repair from the dedicated list without dropping the selected building', async () => {
+  const workOrder = {
+    id: 'repair', title: 'Synthetic leak', status: 'Resolved', priority: 'Normal',
+    dueAt: '2026-12-01T10:00:00Z', buildingId: 'two', unitId: 'unit', reportedBy: 'other-resident',
+  };
+  fetchMock.mockImplementation(async (url: string) => Response.json(url.endsWith('/me') ?
+    { id: 'tech', personId: 'person', roles: [{ role: 'Technician', buildingId: 'one' }, { role: 'Technician', buildingId: 'two' }] } : url.includes('/buildings?') ?
+      { items: [{ id: 'one', name: 'One' }, { id: 'two', name: 'Two' }], total: 2, page: 1, pageSize: 100 } :
+      url.endsWith('/work-orders/repair') ? { workOrder, history: [], comments: [], attachments: [] } :
+        url.includes('/map') ? { units: [], floors: [] } : { items: [workOrder], total: 1, page: 1, pageSize: 25 }));
+  initialize.mockResolvedValue({ signedIn: true, name: 'Technician', signIn: vi.fn(), signOut: vi.fn() });
+  render(await WorkOrdersRoute());
+
+  const building = await screen.findByLabelText('Selected building');
+  await screen.findByRole('option', { name: 'Two' });
+  fireEvent.change(building, { target: { value: 'two' } });
+  const repair = await screen.findByRole('link', { name: 'Synthetic leak' });
+  expect(repair).toHaveAttribute('href', '#work-orders/repair');
+  fireEvent.click(repair);
+  expect(await screen.findByRole('heading', { name: 'Synthetic leak' })).toBeVisible();
+  expect(building).toHaveValue('two');
+
+  fireEvent.click(screen.getByRole('link', { name: 'Back to maintenance' }));
+  expect(await screen.findByRole('heading', { name: 'Maintenance' })).toBeVisible();
+  expect(building).toHaveValue('two');
+});
+test.each(['/', '/notifications'])('keeps inbox and destination links working from %s', async path => {
+  const notifications = { items: [
+    { id: 'notice-1', kind: 'work_order.created', resourceId: 'repair', read: true, at: '2026-12-01T10:00:00Z' },
+    { id: 'notice-2', kind: 'statement.issued', resourceId: 'statement', read: true, at: '2026-12-01T10:00:00Z' },
+  ], total: 2, page: 1, pageSize: 25 };
+  fetchMock.mockImplementation(async (url: string) => Response.json(url.endsWith('/me') ?
+    { id: 'resident', personId: 'person', roles: [] } : url.startsWith('/api/v1/notifications?') ?
+      notifications : { items: [], total: 0, page: 1, pageSize: 100 }));
+  initialize.mockResolvedValue({ signedIn: true, name: 'Resident', signIn: vi.fn(), signOut: vi.fn() });
+  if (path === '/') window.location.hash = '#notifications';
+  render(path === '/' ? <App /> : await NotificationsRoute());
+
+  expect(await screen.findByRole('heading', { name: 'Notifications' })).toBeVisible();
+  const inbox = screen.getByRole('link', { name: 'Notifications' });
+  expect(inbox).toHaveAttribute('href', '/notifications');
+  expect(inbox).toHaveAttribute('aria-current', 'page');
+  expect(await screen.findByRole('link', { name: 'Open repair' })).toHaveAttribute('href', '/work-orders#work-orders/repair');
+  expect(screen.getByRole('link', { name: 'View statements' })).toHaveAttribute('href', '/#billing');
 });
 test('keeps entered page state during a workspace refresh and clears it when building changes', async () => {
   fetchMock.mockImplementation(async (url: string) => {
@@ -65,7 +159,7 @@ test('keeps entered page state during a workspace refresh and clears it when bui
         { items: [], total: 0, page: 1, pageSize: 25 };
     return { ok: true, status: 200, json: async () => data };
   });
-  initialize.mockResolvedValue({ signedIn: true, name: 'Synthetic manager', signIn: jest.fn(), signOut: jest.fn() });
+  initialize.mockResolvedValue({ signedIn: true, name: 'Synthetic manager', signIn: vi.fn(), signOut: vi.fn() });
   window.location.hash = '#work-orders';
   render(<App />);
   const title = await screen.findByLabelText('Short title');
@@ -81,13 +175,21 @@ test('session expiration removes protected screens and explains that sign-in is 
       { id: 'admin', personId: 'person', roles: [{ role: 'Administrator' }] } :
       { items: [], total: 0, page: 1, pageSize: 100 },
   }));
-  initialize.mockResolvedValue({ mode: 'Local', signedIn: true, name: 'Test', signIn: jest.fn(), signOut: jest.fn() });
+  initialize.mockResolvedValue({ mode: 'Local', signedIn: true, name: 'Test', signIn: vi.fn(), signOut: vi.fn() });
   render(<App />);
   await screen.findByRole('button', { name: 'Sign out' });
   act(() => { window.dispatchEvent(new Event('buildingops:session-expired')); });
   expect(await screen.findByRole('alert')).toHaveTextContent('Your session expired. Sign in again.');
-  expect(screen.getByLabelText('Password')).toBeInTheDocument();
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sign-in?expired=1'));
+  expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
   expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+});
+test('the sign-in route retains the session expiration explanation after navigation', async () => {
+  fetchMock.mockResolvedValue({ ok: true, json: async () => ({ mode: 'Local' }) });
+  initialize.mockResolvedValue({ mode: 'Local', signedIn: false, name: '', signIn: vi.fn(), signOut: vi.fn() });
+  render(await SignInPage({ searchParams: Promise.resolve({ expired: '1' }), params: Promise.resolve({}) }));
+  expect(await screen.findByLabelText('Password')).toBeInTheDocument();
+  expect(screen.getByRole('alert')).toHaveTextContent('Your session expired. Sign in again.');
 });
 test.each(['Resident', 'Technician'])('%s navigation hides property management and blocks its direct route', async role => {
   fetchMock.mockImplementation(async (url: string) => ({
@@ -96,7 +198,7 @@ test.each(['Resident', 'Technician'])('%s navigation hides property management a
       url.includes('/buildings?') ? { items: [{ id: 'building', name: 'Own building' }], total: 1 } :
         { items: [], total: 0 },
   }));
-  initialize.mockResolvedValue({ signedIn: true, name: `Synthetic ${role}`, signIn: jest.fn(), signOut: jest.fn() });
+  initialize.mockResolvedValue({ signedIn: true, name: `Synthetic ${role}`, signIn: vi.fn(), signOut: vi.fn() });
   window.location.hash = '#properties';
   render(<App />);
   expect(await screen.findByRole('alert')).toHaveTextContent('Your role does not have access to this page.');

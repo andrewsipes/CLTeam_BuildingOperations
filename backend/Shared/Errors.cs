@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
@@ -12,6 +13,38 @@ public sealed class DomainException(int status, string code, string message) : E
     public static DomainException NotFound() => new(404, "not_found", "The requested resource was not found.");
     public static DomainException Forbidden() => new(403, "forbidden", "You do not have permission for this operation.");
     public static DomainException Conflict(string code, string message) => new(409, code, message);
+    public static DomainException Unprocessable(string code, string message) => new(422, code, message);
+}
+
+internal static class FailureLog
+{
+    public static bool IsDatabaseFailure(Exception exception) => exception is DbUpdateException || FindSqlException(exception) is not null;
+
+    public static void Write(ILogger logger, LogLevel level, string code, Exception exception, string? correlationId = null)
+    {
+        var sql = FindSqlException(exception);
+        // Never pass the exception object or message to the logger: SQL errors can embed submitted values.
+        var exceptionType = exception.GetType().Name;
+        var causeType = (sql ?? exception.InnerException)?.GetType().Name;
+        var message = $"Failure {code} ({exceptionType}; cause {causeType}; SQL {sql?.Number}), correlation {correlationId}";
+        KeyValuePair<string, object?>[] state =
+        [
+            new("ErrorCode", code),
+            new("ExceptionType", exceptionType),
+            new("CauseType", causeType),
+            new("SqlErrorNumber", sql?.Number),
+            new("CorrelationId", correlationId),
+            new("StackTrace", new StackTrace(exception, fNeedFileInfo: false).ToString())
+        ];
+        logger.Log(level, default, state, null, (_, _) => message);
+    }
+
+    private static SqlException? FindSqlException(Exception? exception)
+    {
+        for (var cause = exception; cause is not null; cause = cause.InnerException)
+            if (cause is SqlException sql) return sql;
+        return null;
+    }
 }
 
 public sealed class ApiExceptionHandler(IProblemDetailsService problems, ILogger<ApiExceptionHandler> logger)
@@ -31,11 +64,15 @@ public sealed class ApiExceptionHandler(IProblemDetailsService problems, ILogger
                 (409, "immutable_record", "Historical and issued records cannot be changed."),
             _ => (500, "internal_error", "An unexpected error occurred. Use the trace ID when reporting it.")
         };
-        // SQL exception messages can contain submitted values. Never log the exception body.
-        if (status == 500) logger.LogError("Unhandled failure {ExceptionType}", exception.GetType().Name);
-        else logger.LogWarning("Request rejected: {ErrorCode}", code);
+        var databaseFailure = FailureLog.IsDatabaseFailure(exception);
+        if (databaseFailure)
+            FailureLog.Write(logger, status == 500 ? LogLevel.Error : LogLevel.Warning, code, exception, context.TraceIdentifier);
+        else if (status == 500)
+            logger.LogError("Unhandled failure {ExceptionType} ({CorrelationId})", exception.GetType().Name, context.TraceIdentifier);
+        else
+            logger.LogWarning("Request rejected: {ErrorCode} ({CorrelationId})", code, context.TraceIdentifier);
         context.Response.StatusCode = status;
-        return await problems.TryWriteAsync(new ProblemDetailsContext
+        await problems.TryWriteAsync(new ProblemDetailsContext
         {
             HttpContext = context,
             ProblemDetails = new ProblemDetails
@@ -46,6 +83,8 @@ public sealed class ApiExceptionHandler(IProblemDetailsService problems, ILogger
                 Type = $"urn:building-operations:problem:{code}"
             }
         });
+        // Keep the mapped status even when the client cannot accept a ProblemDetails body.
+        return true;
     }
 }
 

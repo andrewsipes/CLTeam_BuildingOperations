@@ -213,7 +213,11 @@ export function ResidentsPage() {
   const [created, setCreated] = useState<{ personId: string; householdId: string; leaseId: string }>();
   const [existingHousehold, setExistingHousehold] = useState('');
   const [createdHousehold, setCreatedHousehold] = useState<Household>();
-  useEffect(() => { setCreated(undefined); setCreatedHousehold(undefined); setExistingHousehold(''); }, [buildingId]);
+  const [householdBuilding, setHouseholdBuilding] = useState(buildingId);
+  if (householdBuilding !== buildingId) {
+    setHouseholdBuilding(buildingId);
+    setCreated(undefined); setCreatedHousehold(undefined); setExistingHousehold('');
+  }
   const manager = permits(profile, 'BuildingManager', buildingId);
   const people = useLoad(() => buildingId && manager ? all<Person>(api, `/buildings/${buildingId}/people`) : Promise.resolve([]),
     [api, buildingId, manager, revision]);
@@ -404,8 +408,10 @@ export function NotificationsPage() {
   return <><h1>Notifications</h1><button onClick={refresh}>Refresh inbox</button><ErrorMessage error={error} />
     <Collection<Notification> api={api} revision={revision} path="/notifications">
       {n => <article className={`card ${n.read ? '' : 'unread'}`}><h2>{n.kind.replaceAll('.', ' ')}</h2><p>{date(n.at)}</p>
-        {n.kind.startsWith('work_order.') && <a href={`#work-orders/${n.resourceId}`}>Open repair</a>}
-        {n.kind === 'statement.issued' && <a href="#billing">View statements</a>}
+        {n.kind.startsWith('work_order.') && <a href={`/work-orders#work-orders/${n.resourceId}`}>Open repair</a>}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Native navigation replaces the legacy workspace hash. */}
+        {n.kind === 'statement.issued' && <a href="/#billing">View statements</a>}
+        <p><small>Record: {n.resourceId}</small></p>
         {!n.read && <button onClick={async () => {
           try { await api(`/notifications/${n.id}/read`, 'POST'); refresh(); }
           catch (reason) { setError(reason); }

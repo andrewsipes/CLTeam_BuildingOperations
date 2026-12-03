@@ -10,23 +10,32 @@ export function ErrorMessage({ error }: { error: unknown }) {
   </div>;
 }
 
+function sameResource(left: React.DependencyList, right: React.DependencyList) {
+  return left.length === right.length && left.every((value, index) => Object.is(value, right[index]));
+}
+
 export function useLoad<T>(load: () => Promise<T>, dependencies: React.DependencyList, retainWhileRefreshing = false) {
-  const [data, setData] = useState<T>();
-  const [error, setError] = useState<unknown>();
-  const [loading, setLoading] = useState(true);
+  const [state, setState] = useState<{
+    dependencies: React.DependencyList; data?: T; error?: unknown; loading: boolean;
+  }>({ dependencies, loading: true });
+  let result = state;
+  if (!sameResource(state.dependencies, dependencies)) {
+    result = { dependencies, loading: true, data: retainWhileRefreshing ? state.data : undefined };
+    setState(result);
+  }
+
   useEffect(() => {
     let active = true;
-    if (!retainWhileRefreshing) setData(undefined);
-    setError(undefined);
-    setLoading(true);
-    load().then(value => { if (active) setData(value); })
-      .catch(reason => { if (active) { setData(undefined); setError(reason); } })
-      .finally(() => { if (active) setLoading(false); });
+    function settle(response: { data?: T; error?: unknown }) {
+      if (active) setState(current => sameResource(current.dependencies, dependencies) ?
+        { dependencies, loading: false, ...response } : current);
+    }
+    load().then(data => settle({ data }), error => settle({ error }));
     return () => { active = false; };
     // Callers supply the complete resource identity and mutation revision.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, dependencies);
-  return { data, error, loading };
+  return { data: result.data, error: result.error, loading: result.loading };
 }
 
 export function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -60,8 +69,9 @@ export function Collection<T extends { id: string }>({ api, path, revision, chil
   api: Api; path: string; revision: number; children: (item: T) => React.ReactNode;
   columns?: string[];
 }) {
-  const [page, setPage] = useState(1);
-  useEffect(() => setPage(1), [path]);
+  const [pagination, setPagination] = useState({ path, page: 1 });
+  const page = pagination.path === path ? pagination.page : 1;
+  if (pagination.path !== path) setPagination({ path, page });
   const separator = path.includes('?') ? '&' : '?';
   const { data, error, loading } = useLoad(() => api<Page<T>>(`${path}${separator}page=${page}&pageSize=25`), [api, path, page, revision]);
   return <section className="collection">
@@ -73,9 +83,9 @@ export function Collection<T extends { id: string }>({ api, path, revision, chil
           <tbody>{data.items.map(item => <tr key={item.id}>{children(item)}</tr>)}</tbody></table></div> :
           <div className="cards">{data.items.map(item => <React.Fragment key={item.id}>{children(item)}</React.Fragment>)}</div>}
       <div className="pager">
-        <button disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Previous</button>
+        <button disabled={page <= 1} onClick={() => setPagination({ path, page: page - 1 })}>Previous</button>
         <span>Page {page} · {data.total} records</span>
-        <button disabled={page * data.pageSize >= data.total} onClick={() => setPage(p => p + 1)}>Next</button>
+        <button disabled={page * data.pageSize >= data.total} onClick={() => setPagination({ path, page: page + 1 })}>Next</button>
       </div>
     </>}
   </section>;

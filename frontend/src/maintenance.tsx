@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { all, permits, readsBuilding, useApplication } from './context';
 import { Person, TextEntry, Unit, WorkDetail, WorkOrder, WorkStatus } from './types';
 import { ActionForm, Collection, date, ErrorMessage, Field, text, useLoad } from './ui';
@@ -37,7 +37,11 @@ export function MaintenancePage() {
   const [sort, setSort] = useState('newest');
   const [search, setSearch] = useState('');
   const [reportUnit, setReportUnit] = useState('');
-  useEffect(() => setReportUnit(''), [buildingId]);
+  const [reportBuilding, setReportBuilding] = useState(buildingId);
+  if (reportBuilding !== buildingId) {
+    setReportBuilding(buildingId);
+    setReportUnit('');
+  }
   const path = `/work-orders?${new URLSearchParams({ ...(buildingId ? { buildingId } : {}), ...(status ? { status } : {}), sort, search })}`;
   const canSubmit = readsBuilding(profile, buildingId) || permits(profile, 'Resident', buildingId);
   const units = useLoad(() => buildingId && canSubmit ? all<Unit>(api, `/buildings/${buildingId}/maintenance-units`) : Promise.resolve([]),
@@ -71,7 +75,7 @@ export function MaintenancePage() {
       <Field label="Maintenance category"><select name="category"><option value="">Uncategorized</option>
         {categories.data?.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
       </select></Field>
-      <p className="muted">Residents can submit only for their current leased unit or their building's shared spaces.</p>
+      <p className="muted">Residents can submit only for their current leased unit or their building&apos;s shared spaces.</p>
       {!units.loading && units.data?.length === 0 && <p role="status">No eligible units. A building manager must record your current household membership and lease first.</p>}
       <Field label="Short title"><input name="title" required maxLength={160} /></Field>
       <Field label="What needs repair?"><textarea name="description" required maxLength={4000} /></Field>

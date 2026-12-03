@@ -76,7 +76,8 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
     {
         var meter = await db.Meters.FindAsync([id], ct) ?? throw DomainException.NotFound();
         await access.RequireMeterReaderAsync(meter, ct, writing: true);
-        if (request.Date > access.Today) throw new DomainException(400, "future_reading", "Readings cannot be future dated.");
+        if (request.Date > access.Today)
+            throw DomainException.Unprocessable("future_reading", "Readings cannot be future dated.");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await LockBuildingAsync(meter.BuildingId, ct);
         await db.Entry(meter).ReloadAsync(ct);

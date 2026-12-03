@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { permits, readsBuilding, useApplication } from './context';
 import { BillingRun, CatalogEntry, Meter, Preview, Reading, Statement, StatementDetail, Tariff } from './types';
 import { ActionForm, amount, Collection, ErrorMessage, Field, number, optional, text, today, useLoad } from './ui';
@@ -14,10 +14,12 @@ export function BillingPage() {
   const [error, setError] = useState<unknown>();
   const [issuing, setIssuing] = useState(false);
   const [issued, setIssued] = useState(false);
-  useEffect(() => {
+  const [billingBuilding, setBillingBuilding] = useState(buildingId);
+  if (billingBuilding !== buildingId) {
+    setBillingBuilding(buildingId);
     setStatementId(''); setMeterId(''); setEditingMeter(undefined); setPreview(undefined);
     setIssueBody(undefined); setError(undefined); setIssued(false);
-  }, [buildingId]);
+  }
   const map = useMap();
   const manager = !!buildingId && permits(profile, 'BuildingManager', buildingId);
   const reader = !!buildingId && readsBuilding(profile, buildingId);

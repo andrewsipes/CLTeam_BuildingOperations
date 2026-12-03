@@ -1,9 +1,12 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using BuildingOperations.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace BuildingOperations.Tests;
@@ -43,6 +46,7 @@ public sealed partial class ApiTests : IAsyncLifetime
     {
         using var client = factory.Client();
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/buildings")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/live")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/ready")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/openapi/v1.json")).StatusCode);
     }
@@ -65,11 +69,120 @@ public sealed partial class ApiTests : IAsyncLifetime
     public async Task InvalidInputReturnsProblemDetailsAndTraceId()
     {
         using var client = factory.Client(ApiFactory.AdminOid);
-        var response = await client.PostAsJsonAsync("/api/v1/buildings", new { name = "", address = "" });
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        Assert.True(response.Headers.Contains("X-Correlation-ID"));
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/v1/buildings?page=0")).StatusCode);
+        using var validation = await client.PostAsJsonAsync("/api/v1/buildings", new { name = "", address = "" });
+        using var domainError = await client.GetAsync("/api/v1/buildings?page=0");
+        foreach (var response in new[] { validation, domainError })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+            var correlationId = Assert.Single(response.Headers.GetValues("X-Correlation-ID"));
+            Assert.False(string.IsNullOrWhiteSpace(correlationId));
+            Assert.Equal(correlationId, problem.GetProperty("traceId").GetString());
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MalformedInputReturnsFieldErrorsWithoutInternalDetails(bool jsonBody)
+    {
+        const string rejectedValue = "synthetic-invalid-value";
+        using var client = factory.Client(ApiFactory.AdminOid);
+        using var body = new StringContent(
+            $$"""{"name":{"value":"{{rejectedValue}}"},"address":"Example"}""", Encoding.UTF8, "application/json");
+        using var response = jsonBody
+            ? await client.PostAsync("/api/v1/buildings", body)
+            : await client.GetAsync($"/api/v1/buildings?page={rejectedValue}");
+
+        var problem = await ReadProblemAsync(response, HttpStatusCode.BadRequest);
+        var field = jsonBody ? "$.name" : "page";
+        Assert.NotEmpty(problem.GetProperty("errors").GetProperty(field).EnumerateArray());
+        var content = problem.GetRawText();
+        Assert.DoesNotContain(rejectedValue, content, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("System.String", content);
+        Assert.DoesNotContain("BytePositionInLine", content);
+    }
+
+    [Fact]
+    public async Task MeterReadingsDistinguishInvalidDatesFromStateConflicts()
+    {
+        using var client = factory.Client(ApiFactory.ManagerOid);
+        using var created = await client.PostAsJsonAsync("/api/v1/meters",
+            new { buildingId = factory.BuildingId, serialNumber = "synthetic-validation-meter", utility = "water" });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var meter = await created.Content.ReadFromJsonAsync<Meter>(Json);
+        var path = $"/api/v1/meters/{meter!.Id}/readings";
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+
+        using var initial = await client.PostAsJsonAsync(path, new { date = today.AddDays(-2), value = 10 });
+        Assert.Equal(HttpStatusCode.OK, initial.StatusCode);
+        using var future = await client.PostAsJsonAsync(path, new { date = today.AddDays(2), value = 12 });
+        Assert.Equal("future_reading", (await ReadProblemAsync(future, HttpStatusCode.UnprocessableEntity)).GetProperty("title").GetString());
+        using var decreasing = await client.PostAsJsonAsync(path, new { date = today.AddDays(-1), value = 8 });
+        Assert.Equal("non_monotonic_reading", (await ReadProblemAsync(decreasing, HttpStatusCode.Conflict)).GetProperty("title").GetString());
+
+        client.DefaultRequestHeaders.Accept.ParseAdd("text/plain");
+        using var plain = await client.PostAsJsonAsync(path, new { date = today.AddDays(2), value = 12 });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, plain.StatusCode);
+        Assert.Empty(await plain.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DatabaseFailuresLogSafeDiagnosticsWithoutSubmittedValues(bool acceptsProblemDetails)
+    {
+        var logs = new FailureLogCapture();
+        factory.Services.GetRequiredService<ILoggerFactory>().AddProvider(logs);
+        using var client = factory.Client(ApiFactory.ManagerOid);
+        if (!acceptsProblemDetails)
+            client.DefaultRequestHeaders.Accept.ParseAdd("text/plain");
+        var serial = $"synthetic-meter-{Guid.NewGuid():N}";
+        var meter = new { buildingId = factory.BuildingId, serialNumber = serial, utility = "water" };
+        using var created = await client.PostAsJsonAsync("/api/v1/meters", meter);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+
+        using var rejected = await client.PostAsJsonAsync("/api/v1/meters", meter);
+        Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+        var correlationId = Assert.Single(rejected.Headers.GetValues("X-Correlation-ID"));
+        var entry = Assert.Single(logs.Entries, item => item.State.Any(field =>
+            field.Key == "ErrorCode" && Equals(field.Value, "duplicate")));
+        var state = entry.State.ToDictionary();
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Equal(correlationId, state["CorrelationId"]);
+        Assert.Equal("DbUpdateException", state["ExceptionType"]);
+        Assert.Equal("SqlException", state["CauseType"]);
+        Assert.Contains((int)state["SqlErrorNumber"]!, new[] { 2601, 2627 });
+        Assert.Contains("AddMeter", Assert.IsType<string>(state["StackTrace"]));
+        Assert.DoesNotContain(logs.Entries, item => item.HasException || item.Message.Contains(serial, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task UnexpectedDatabaseReadFailureLogsSafeDiagnostics()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        await db.Database.ExecuteSqlRawAsync("EXEC sp_rename N'dbo.Meters', N'MetersOfflineForTest';");
+        var logs = new FailureLogCapture();
+        factory.Services.GetRequiredService<ILoggerFactory>().AddProvider(logs);
+        using var client = factory.Client(ApiFactory.AdminOid);
+        using var response = await client.GetAsync($"/api/v1/meters?buildingId={factory.BuildingId}");
+
+        var problem = await ReadProblemAsync(response, HttpStatusCode.InternalServerError);
+        Assert.Equal("internal_error", problem.GetProperty("title").GetString());
+        Assert.Equal("An unexpected error occurred. Use the trace ID when reporting it.", problem.GetProperty("detail").GetString());
+        Assert.DoesNotContain("SqlException", problem.GetRawText());
+        Assert.DoesNotContain("StackTrace", problem.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        var correlationId = Assert.Single(response.Headers.GetValues("X-Correlation-ID"));
+        var entry = Assert.Single(logs.Entries, item => item.State.Any(field =>
+            field.Key == "ErrorCode" && Equals(field.Value, "internal_error")));
+        var state = entry.State.ToDictionary();
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.Equal(correlationId, state["CorrelationId"]);
+        Assert.Equal(208, state["SqlErrorNumber"]);
+        Assert.Contains("Meters", Assert.IsType<string>(state["StackTrace"]));
+        Assert.DoesNotContain(logs.Entries, item => item.HasException || item.Message.Contains("Invalid object name", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -147,6 +260,83 @@ public sealed partial class ApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task MembershipOwnershipAndLeaseDateRulesReturnUnprocessable()
+    {
+        using var client = factory.Client(ApiFactory.ManagerOid);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var personId = await db.Accounts.Where(a => a.Id == factory.ResidentId).Select(a => a.PersonId).SingleAsync();
+        var from = DateOnly.FromDateTime(DateTime.UtcNow);
+        var until = from.AddDays(-1);
+        var period = new { personId, from, until };
+        (string Path, object Body, string Code)[] cases =
+        [
+            ($"/api/v1/households/{factory.HouseholdId}/members", period, "invalid_dates"),
+            ($"/api/v1/units/{factory.UnitId}/owners", period, "invalid_dates"),
+            ($"/api/v1/units/{factory.UnitId}/leases", new { householdId = factory.HouseholdId, from, until, monthlyRent = 1000 }, "invalid_lease"),
+            ($"/api/v1/buildings/{factory.BuildingId}/residents", new
+            {
+                unitId = factory.UnitId, displayName = "Synthetic resident", householdName = "Synthetic household",
+                from, until, monthlyRent = 1000
+            }, "invalid_lease")
+        ];
+        foreach (var (path, body, code) in cases)
+        {
+            using var response = await client.PostAsJsonAsync(path, body);
+            var problem = await ReadProblemAsync(response, HttpStatusCode.UnprocessableEntity);
+            Assert.Equal(code, problem.GetProperty("title").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task OccupancyDistinguishesInvalidDatesFromLeaseStateConflicts()
+    {
+        using var client = factory.Client(ApiFactory.ManagerOid);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var lease = await db.Leases.SingleAsync(l => l.UnitId == factory.UnitId);
+        var path = $"/api/v1/leases/{lease.Id}/occupancy";
+        var originalCount = await db.Occupancies.CountAsync(o => o.LeaseId == lease.Id);
+
+        using var invalidDates = await client.PostAsJsonAsync(path, new { from = lease.From, until = lease.From });
+        Assert.Equal("invalid_occupancy",
+            (await ReadProblemAsync(invalidDates, HttpStatusCode.UnprocessableEntity)).GetProperty("title").GetString());
+        using var outsideLease = await client.PostAsJsonAsync(path, new { from = lease.From, until = lease.Until.AddDays(1) });
+        Assert.Equal("invalid_occupancy",
+            (await ReadProblemAsync(outsideLease, HttpStatusCode.Conflict)).GetProperty("title").GetString());
+
+        lease.Cancelled = true;
+        await db.SaveChangesAsync();
+        using var cancelled = await client.PostAsJsonAsync(path, new { from = lease.From, until = lease.Until });
+        Assert.Equal("invalid_occupancy",
+            (await ReadProblemAsync(cancelled, HttpStatusCode.Conflict)).GetProperty("title").GetString());
+        Assert.Equal(originalCount, await db.Occupancies.CountAsync(o => o.LeaseId == lease.Id));
+    }
+
+    [Fact]
+    public async Task LeaseAndMoveInConflictWithCommonSpaceUnits()
+    {
+        using var client = factory.Client(ApiFactory.ManagerOid);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var unit = await db.Units.SingleAsync(u => u.Id == factory.UnitId);
+        unit.IsCommonSpace = true;
+        await db.SaveChangesAsync();
+        var from = DateOnly.FromDateTime(DateTime.UtcNow).AddYears(2);
+        var until = from.AddMonths(1);
+
+        using var lease = await client.PostAsJsonAsync($"/api/v1/units/{unit.Id}/leases",
+            new { householdId = factory.HouseholdId, from, until, monthlyRent = 1000 });
+        using var moveIn = await client.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/residents",
+            new { unitId = unit.Id, displayName = "Synthetic resident", householdName = "Synthetic household", from, until, monthlyRent = 1000 });
+        foreach (var response in new[] { lease, moveIn })
+        {
+            var problem = await ReadProblemAsync(response, HttpStatusCode.Conflict);
+            Assert.Equal("invalid_lease", problem.GetProperty("title").GetString());
+        }
+    }
+
+    [Fact]
     public async Task ConcurrentLeasesAllowExactlyOneWinner()
     {
         using var client = factory.Client(ApiFactory.ManagerOid);
@@ -155,7 +345,9 @@ public sealed partial class ApiTests : IAsyncLifetime
         var results = await Task.WhenAll(client.PostAsJsonAsync($"/api/v1/units/{factory.UnitId}/leases", body),
             client.PostAsJsonAsync($"/api/v1/units/{factory.UnitId}/leases", body));
         Assert.Single(results, r => r.StatusCode == HttpStatusCode.Created);
-        Assert.Single(results, r => r.StatusCode == HttpStatusCode.Conflict);
+        using var conflict = Assert.Single(results, r => r.StatusCode == HttpStatusCode.Conflict);
+        var problem = await ReadProblemAsync(conflict, HttpStatusCode.Conflict);
+        Assert.Equal("lease_overlap", problem.GetProperty("title").GetString());
     }
 
     [Fact]
@@ -417,6 +609,33 @@ public sealed partial class ApiTests : IAsyncLifetime
         finally
         {
             await Execute($"IF DB_ID(N'{restored}') IS NOT NULL BEGIN ALTER DATABASE [{restored}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{restored}]; END");
+        }
+    }
+
+    private static async Task<JsonElement> ReadProblemAsync(HttpResponseMessage response, HttpStatusCode status)
+    {
+        Assert.Equal(status, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal((int)status, problem.GetProperty("status").GetInt32());
+        Assert.Equal(Assert.Single(response.Headers.GetValues("X-Correlation-ID")), problem.GetProperty("traceId").GetString());
+        return problem;
+    }
+
+    private sealed class FailureLogCapture : ILoggerProvider, ILogger
+    {
+        public ConcurrentQueue<(LogLevel Level, string Message, bool HasException, KeyValuePair<string, object?>[] State)> Entries { get; } = new();
+        public ILogger CreateLogger(string categoryName) => this;
+        public bool IsEnabled(LogLevel level) => level >= LogLevel.Warning;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public void Dispose() { }
+
+        public void Log<TState>(LogLevel level, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (IsEnabled(level))
+                Entries.Enqueue((level, formatter(state, exception), exception is not null,
+                    state is IEnumerable<KeyValuePair<string, object?>> fields ? fields.ToArray() : []));
         }
     }
 

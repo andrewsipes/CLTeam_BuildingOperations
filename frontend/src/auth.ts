@@ -22,7 +22,12 @@ async function createAuth(config: RuntimeConfig): Promise<Auth> {
   return {
     mode: config.mode, signedIn: session.signedIn, name: session.name,
     signIn: async (userName, password) => {
-      if (config.mode === 'Entra') { window.location.assign('/api/v1/auth/microsoft'); return; }
+      if (config.mode === 'Entra') {
+        // The backend OAuth challenge requires full document navigation, not a Next page transition.
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+        window.location.assign('/api/v1/auth/microsoft');
+        return;
+      }
       const result = await request<{ name: string }>('/auth/login', 'POST', { userName, password });
       resetCsrfToken();
       return result;

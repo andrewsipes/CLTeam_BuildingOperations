@@ -9,8 +9,8 @@
 The backend is an ASP.NET Core **.NET 10** controller API, organized as a modular
 monolith. It uses **SQL Server**, Entity Framework Core migrations, and
 development-only local password sign-in or **server-side Microsoft Entra ID sign-in**.
-Both use revocable, secure cookie sessions. React must call the API; it must
-not connect to SQL Server. The React website includes both sign-in modes,
+Both use revocable, secure cookie sessions. The Next.js web app calls the API
+and does not connect directly to SQL Server. The web app includes both sign-in modes,
 role-scoped navigation, dashboards, data-driven property maps, resident move-in
 and lease history, maintenance workflows and attachments, utility readings,
 billing previews and simulated payments, announcements, notifications, audit
@@ -20,14 +20,14 @@ The local deployment has three containers:
 
 ```text
 Browser: https://localhost:8090
-    -> HTTPS React website + same-origin API proxy
+    -> HTTPS Next.js web app + same-origin API proxy
     -> HTTPS ASP.NET Core API
     -> SQL Server (persistent named volume, no published database port)
 ```
 
 ### Current features
 
-These features are implemented in the React application and/or its backend API;
+These features are implemented in the web app or its backend API;
 the authorization and setup boundaries below still apply.
 
 | Feature | Current capability |
@@ -59,13 +59,16 @@ requirements. See the requirements section for the remaining decisions.
 
 ### Start locally
 
-Prerequisites: a checkout containing this implementation, **PowerShell 7.5+**,
+Run the quick start from **PowerShell 7.5+ on the Windows host**, not inside WSL.
+
+Prerequisites: a checkout containing this implementation,
 **Rancher Desktop** with the **dockerd (moby)** container engine, and available
 loopback ports **8090** (website) and **8080** (API). Run the commands below from
 the repository root. Do not use Docker Desktop for this project.
-No local Node.js or .NET SDK installation is required for container deployment;
-the build containers provide both. Builds need network access to the configured
-CFS package feeds and the container registries.
+Normal container builds do not need a local Node.js or .NET SDK installation;
+the build containers provide both. Builds need access to the configured package
+feeds and container registries. See the [Rancher startup guide](docs/rancher-startup.md)
+for help choosing a script, offline frontend builds, and Bash equivalents.
 
 In Rancher Desktop, open **Preferences > Container Engine > General** and select
 **dockerd (moby)**. This engine provides the Docker API used by the existing
@@ -296,6 +299,17 @@ To rebuild and deploy source/configuration changes, or restart a stopped stack:
 .\scripts\Deploy-Rancher.ps1
 ```
 
+For `Development` with `AUTH_MODE=Local`, use this repeatable command to
+initialize a missing local administrator without resetting an existing one:
+
+```powershell
+.\scripts\Deploy-Rancher.ps1 -EnsureLocalAdmin
+```
+
+Do not combine `-EnsureLocalAdmin` with `-Bootstrap`. For Bash equivalents,
+the combined offline deployment command, and standalone build helpers, see the
+[Rancher startup guide](docs/rancher-startup.md).
+
 `-Seed` is optional, Development-only, repeatable, and creates no Entra users.
 The deployment uses the Compose project name `clteam-building-operations`.
 Keep Rancher Desktop running while using the application. To inspect, stop, or
@@ -326,8 +340,36 @@ connectivity. API routes start at `/api/v1` on that same origin.
 The API is also available at `https://localhost:8080` for direct API testing.
 Both modes require the sign-in cookie; bearer tokens are not accepted.
 This also applies to `GET /openapi/v1.json`.
-There is no Swagger UI dependency; the OpenAPI JSON is
-the machine-readable contract.
+The generated [OpenAPI v1 contract](docs/openapi/v1.json) is versioned with the
+source and documents the cookie session shared by both sign-in modes.
+
+#### Interactive API documentation
+
+With the local Compose app running in `Development`,
+sign in at **https://localhost:8090**, then open
+**https://localhost:8080/swagger** in the same browser. Use `localhost` for both
+URLs so the browser sends the existing session cookie. Swagger UI and its
+OpenAPI document both require that session; no separate sign-in is needed. For
+write requests, fetch a fresh token from `GET /api/v1/auth/csrf` after
+signing in and enter it under `Csrf` in **Authorize**. The browser sends the
+cookies; do not paste a session cookie into the UI.
+
+Swagger UI is served only in the ASP.NET Core `Development` runtime environment,
+even when the container was built with `-c Release`. It is not served in
+`Production`, `Release`, or other runtime environments. Microsoft sign-in also
+uses the session cookie; API access tokens are not exposed to the browser.
+
+#### Regenerate the API contract
+
+After changing API metadata or payloads, regenerate the contract from the
+repository root with PowerShell 7 and the .NET 10 SDK:
+
+```powershell
+.\scripts\Update-OpenApi.ps1
+```
+
+Export does not need SQL Server or Entra credentials. Include the generated
+JSON in the same change; the backend tests check it against the current generator.
 
 #### Verify a deployment
 
@@ -415,6 +457,19 @@ request schemas. Lists use `page` (default 1) and `pageSize` (default 25, maximu
 100). Work orders support `buildingId`, `status`, `search`, and `sort=newest|due`;
 properties support `search`. Unsupported sort values and invalid pagination
 return ProblemDetails.
+
+Malformed JSON and invalid query values return `400` validation ProblemDetails
+with field errors, without echoing rejected values or parser details. A
+well-formed request can still return `422`, for example a future-dated meter
+reading (`future_reading`) or an end date at or before the start for membership,
+ownership, lease creation, move-in, or occupancy (`invalid_dates`, `invalid_lease`,
+or `invalid_occupancy`). A conflict with stored data, such as a decreasing reading
+(`non_monotonic_reading`), an overlapping lease (`lease_overlap`), leasing common
+space (`invalid_lease`), or recording occupancy against a cancelled lease or
+outside its period (`invalid_occupancy`), returns `409`. Error responses use
+`X-Correlation-ID` for support; when the client accepts ProblemDetails, its
+`traceId` matches that header. Stack traces and raw database exceptions are not
+part of the API response.
 
 Roles are additive, not hierarchical: Administrator is **not** a manager,
 resident, or technician. Administrator has global read access but can write
@@ -550,8 +605,15 @@ in the resident-facing detail response.
 - Attachments are private, limited to 2 MiB, and checked for PNG/JPEG signatures.
   Downloads reauthorize the work order, use generated names and attachment
   disposition, and set `nosniff`. Original filenames are not persisted.
-- JSON logs exclude request bodies, tokens, and SQL exception messages.
-  `X-Correlation-ID` and ProblemDetails `traceId` identify a request.
+- Backend console logging stays at `Information` for application events by
+  default. EF Core's database command category is disabled so SQL statements
+  are not printed to the console. Request completion and API error JSON logs
+  include `State.CorrelationId`, which matches `X-Correlation-ID` and
+  ProblemDetails `traceId`. These log entries omit request bodies, tokens,
+  query text, and exception messages. Database failures log the application
+  error code, exception types, SQL error number when available, and stack frames
+  without source file paths. EF Core's duplicate save and query exception
+  events are suppressed because their messages can embed submitted values.
   `/health/live` checks the process; `/health/ready` checks SQL connectivity.
 - Authorized CSV export is bounded to 10,000 rows and escapes spreadsheet formulas.
 
@@ -584,9 +646,11 @@ Frontend checks (Node.js and the configured CFS npm feed required):
 ```powershell
 Set-Location frontend
 npm ci --no-audit
+npm run lint
+npm run format:check
 npm run typecheck
 npm run build
-npm test -- --watchAll=false --runInBand
+npm test
 npm run test:server
 Set-Location ..
 ```
@@ -598,10 +662,9 @@ refresh/scope changes. Server tests exercise static hosting, the public runtime
 configuration, API cookie/CSRF/query forwarding, health proxying, failed-backend
 responses, and path/target confinement. These use synthetic data and mocked
 identity/API responses; they are not real-tenant browser end-to-end evidence.
-Four existing transitive lockfile versions unavailable from CFS were replaced
-with older feed-visible `node-releases`, `electron-to-chromium`, `colord`, and
-`caniuse-lite` versions. React type definitions were pinned to feed-visible
-19.3.0; installs must continue using the configured feed.
+The earlier CRA lockfile required CFS-visible transitive versions. The merged
+Next.js lockfile is validated separately; installs must continue using the
+configured feed.
 
 Validate the local runtime guard without starting containers:
 
@@ -654,7 +717,8 @@ not Rancher acceptance evidence. An earlier **39-test backend suite passed on
 Rancher Desktop on 2026-11-30**, including real SQL concurrency, backup/restore,
 technician-directory/role-list authorization, billing-preview consistency, and
 local password/cookie/CSRF/lockout/disabled-account protection. Local mode is also
-verified to reject Production; Entra mode does not expose local-auth endpoints.
+verified to reject Production; Entra mode rejects local password sign-in while
+retaining the shared session and CSRF endpoints.
 Results are retained under `artifacts/tests`. Initial CFS package-download TLS
 errors recovered through NuGet retries without a feed bypass or cache workaround.
 That local-mode deployment and live HTTP sign-in check also passed.

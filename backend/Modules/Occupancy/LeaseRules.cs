@@ -5,6 +5,14 @@ namespace BuildingOperations.Modules.Occupancy;
 
 public static class LeaseRules
 {
+    public static void RequireValidRequest(Unit unit, DateOnly from, DateOnly until)
+    {
+        if (unit.IsCommonSpace)
+            throw DomainException.Conflict("invalid_lease", "Use a residential unit.");
+        if (until <= from)
+            throw DomainException.Unprocessable("invalid_lease", "Use an end date after the start.");
+    }
+
     public static async Task RequireAvailableAsync(OperationsDbContext db, Guid unitId,
         DateOnly from, DateOnly until, CancellationToken ct, Guid? excludingLeaseId = null)
     {

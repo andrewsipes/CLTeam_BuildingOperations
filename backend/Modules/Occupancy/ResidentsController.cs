@@ -54,8 +54,7 @@ public sealed class ResidentsController(OperationsDbContext db, Access access, C
         await access.RequireManagerAsync(buildingId, ct);
         var unit = await db.Units.SingleOrDefaultAsync(u => u.Id == request.UnitId && u.BuildingId == buildingId, ct)
             ?? throw DomainException.NotFound();
-        if (unit.IsCommonSpace || request.Until <= request.From)
-            throw new DomainException(400, "invalid_lease", "Use a residential unit and an end date after the start.");
+        LeaseRules.RequireValidRequest(unit, request.From, request.Until);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await LeaseRules.RequireAvailableAsync(db, unit.Id, request.From, request.Until, ct);
         var person = new Person { DisplayName = request.DisplayName.Trim(), BuildingId = buildingId };

@@ -1,8 +1,8 @@
 import { ApiError, request, resetCsrfToken, clearSessionExpiry } from './api';
 
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 beforeEach(() => { global.fetch = fetchMock; fetchMock.mockReset(); resetCsrfToken(); clearSessionExpiry(); });
-afterEach(() => { clearSessionExpiry(); jest.useRealTimers(); });
+afterEach(() => { clearSessionExpiry(); vi.useRealTimers(); });
 test('cookie mutations share a CSRF initialization and refresh it when identity changes', async () => {
   fetchMock.mockImplementation(async (url: string) => ({
     ok: true, status: url.endsWith('/csrf') ? 200 : 204, json: async () => ({ token: 'synthetic-csrf' }),
@@ -36,30 +36,30 @@ test('preserves ProblemDetails and the request reference for a failed mutation',
     new ApiError(409, 'The repair changed. Reload it.', 'reference'));
 });
 test('leaves multipart boundaries to the browser and handles a no-content response', async () => {
-  fetchMock.mockImplementation(async (url: string) => ({ ok: true, status: 204, json: async () => ({ token: 'csrf' }) }));
+  fetchMock.mockImplementation(async () => ({ ok: true, status: 204, json: async () => ({ token: 'csrf' }) }));
   const body = new FormData(); body.set('file', new Blob(['image']), 'example.png');
   await expect(request('/work-orders/one/attachments', 'POST', body)).resolves.toBeUndefined();
   expect(fetchMock.mock.calls[1][1].headers).toEqual({ 'X-CSRF-TOKEN': 'csrf' });
   expect(fetchMock.mock.calls[1][1].body).toBe(body);
 });
 test('server expiration updates the deadline and an expired session returns to sign-in', async () => {
-  jest.useFakeTimers();
-  const expired = jest.fn();
+  vi.useFakeTimers();
+  const expired = vi.fn();
   window.addEventListener('buildingops:session-expired', expired);
   fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({}),
     headers: { get: () => new Date(Date.now() + 1000).toISOString() } });
   await request('/me');
-  jest.advanceTimersByTime(900);
+  vi.advanceTimersByTime(900);
   expect(expired).not.toHaveBeenCalled();
   await request('/me');
-  jest.advanceTimersByTime(900);
+  vi.advanceTimersByTime(900);
   expect(expired).not.toHaveBeenCalled();
-  jest.advanceTimersByTime(100);
+  vi.advanceTimersByTime(100);
   expect(expired).toHaveBeenCalledTimes(1);
   window.removeEventListener('buildingops:session-expired', expired);
 });
 test('an API 401 expires the session but a rejected password does not', async () => {
-  const expired = jest.fn();
+  const expired = vi.fn();
   window.addEventListener('buildingops:session-expired', expired);
   fetchMock.mockImplementation(async (url: string) => url.endsWith('/csrf') ? {
     ok: true, status: 200, json: async () => ({ token: 'csrf' }),

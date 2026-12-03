@@ -14,18 +14,18 @@ const work: WorkOrder = {
   description: 'Synthetic repair', status: 'Resolved', priority: 'Normal', dueAt: '2026-12-01',
   reportedBy: 'Resident', technicianId: 'Technician', slaBreached: false,
 };
-function workspace(children: React.ReactNode, api: jest.Mock, role: Role, overrides: Partial<Profile> = {}) {
+function workspace(children: React.ReactNode, api: import('vitest').Mock, role: Role, overrides: Partial<Profile> = {}) {
   function Workspace() {
     const [revision, setRevision] = useState(0);
     return <Application.Provider value={{
       api, profile: { ...profile(role), ...overrides }, buildings: [{ id: 'building', name: 'Synthetic building', address: 'Example', version: '' }],
-      buildingId: 'building', revision, refresh: () => setRevision(r => r + 1), download: jest.fn(),
+      buildingId: 'building', revision, refresh: () => setRevision(r => r + 1), download: vi.fn(),
     }}>{children}</Application.Provider>;
   }
   return render(<Workspace />);
 }
   test('repair selector uses authorized units rather than every unit in the map', async () => {
-    const api = jest.fn().mockImplementation(async (path: string) => path.startsWith('/buildings/building/maintenance-units')
+    const api = vi.fn().mockImplementation(async (path: string) => path.startsWith('/buildings/building/maintenance-units')
       ? { items: [{ id: 'own', number: '101' }, { id: 'lobby', number: 'Lobby', isCommonSpace: true }], total: 2 }
       : path === '/maintenance-categories' ? [] : { items: [], total: 0 });
     workspace(<MaintenancePage />, api, 'Resident');
@@ -42,7 +42,7 @@ function workspace(children: React.ReactNode, api: jest.Mock, role: Role, overri
     }));
   });
   test('administrator can create a development login with a password field', async () => {
-    const api = jest.fn().mockImplementation(async (path: string) => path.startsWith('/people')
+    const api = vi.fn().mockImplementation(async (path: string) => path.startsWith('/people')
       ? { items: [{ id: 'newperson', displayName: 'New person' }], total: 1 } : { items: [], total: 0 });
     workspace(<AdministrationPage />, api, 'Administrator', { localAccountsEnabled: true });
     const form = await screen.findByRole('form', { name: 'Create local login' });
@@ -60,7 +60,7 @@ function workspace(children: React.ReactNode, api: jest.Mock, role: Role, overri
   test('manager can edit and cancel a lease using its current version', async () => {
     const lease = { id: 'lease', householdId: 'household', householdName: 'Household', unitId: 'unit',
       from: '2026-01-01', until: '2027-01-01', monthlyRent: 1000, version: 'lease-version', cancelled: false };
-    const api = jest.fn().mockImplementation(async (path: string) => path.endsWith('/map')
+    const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/map')
       ? { floors: [], units: [{ id: 'unit', number: '101' }], occupiedUnitIds: [], openWorkOrderUnitIds: [] }
       : path.includes('/units/unit/leases?') ? { items: [lease], total: 1 } : { items: [], total: 0 });
     workspace(<PropertiesPage />, api, 'BuildingManager');
@@ -79,7 +79,7 @@ function workspace(children: React.ReactNode, api: jest.Mock, role: Role, overri
     const notice = { id: 'notice', buildingId: 'building', floorId: null, targetRole: 'Resident',
       title: 'Water notice', body: 'Original', publishAt: '2026-12-01T10:00:00Z', expiresAt: '2099-12-01T10:00:00Z',
       version: 'notice-version', published: true, expired: false };
-    const api = jest.fn().mockImplementation(async (path: string) => path.endsWith('/map') ? { units: [], floors: [] }
+    const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/map') ? { units: [], floors: [] }
       : path.startsWith('/announcements?') ? { items: [notice], total: 1 } : {});
     const view = workspace(<AnnouncementsPage />, api, 'BuildingManager');
     fireEvent.click(await screen.findByText('Edit or withdraw announcement'));
@@ -99,7 +99,7 @@ function workspace(children: React.ReactNode, api: jest.Mock, role: Role, overri
   });
   test('manager can save meter retirement without deleting readings', async () => {
     const meter = { id: 'meter', serialNumber: 'Meter A', utility: 'water', unitId: null, version: 'meter-version' };
-    const api = jest.fn().mockImplementation(async (path: string) => path.endsWith('/map') ? { units: [], floors: [] }
+    const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/map') ? { units: [], floors: [] }
       : path === '/settings/catalog' ? [{ id: 'utility', kind: 'UtilityType', name: 'water', enabled: true }]
         : path.startsWith('/meters?') ? { items: [meter], total: 1 } : { items: [], total: 0 });
     workspace(<BillingPage />, api, 'BuildingManager');
@@ -143,13 +143,13 @@ test('property management respects additive building-scoped roles', () => {
   expect(canVisit(mixed, 'properties', 'other')).toBe(true);
 });
 test('resident property component is blocked without fetching the management data', () => {
-  const api = jest.fn();
+  const api = vi.fn();
   workspace(<PropertiesPage />, api, 'Resident');
   expect(screen.getByRole('alert')).toHaveTextContent('does not have access to property management');
   expect(api).not.toHaveBeenCalled();
 });
 test('resident floor map is read-only and excludes the property inventory and lease controls', async () => {
-  const api = jest.fn().mockResolvedValue({
+  const api = vi.fn().mockResolvedValue({
     floors: [{ id: 'floor', number: 1, name: 'First floor' }],
     units: [{ id: 'unit', floorId: 'floor', number: '101', area: 70, x: 0, y: 0, width: 90, height: 90 }],
     occupiedUnitIds: null, openWorkOrderUnitIds: ['unit'],
@@ -172,7 +172,7 @@ test('work-order actions distinguish triage, assigned execution, hold, and resid
   expect(availableTransitions({ ...work, status: 'Triaged', technicianId: null }, true, false, false)).toEqual(['Cancelled']);
 });
 test('administrator sees private notes read-only and no comment, payment, or execution forms', async () => {
-  const api = jest.fn().mockImplementation(async (path: string) => path === '/work-orders/repair'
+  const api = vi.fn().mockImplementation(async (path: string) => path === '/work-orders/repair'
     ? { workOrder: work, history: [], comments: [], attachments: [] }
     : path.includes('internal-notes') ? { items: [{ id: 'note', text: 'Private synthetic note', at: '2026-12-01' }], total: 1 }
       : path.includes('technicians') ? { items: [], total: 0 } : { floors: [], units: [] });
@@ -185,13 +185,13 @@ test('administrator sees private notes read-only and no comment, payment, or exe
   expect(screen.queryByRole('form', { name: 'Attach a repair image' })).not.toBeInTheDocument();
 });
 test('administrator cannot simulate payment through the UI', async () => {
-  const api = jest.fn().mockResolvedValue({ statement: { id: 'statement', total: 100 }, paid: 0, lines: [] });
+  const api = vi.fn().mockResolvedValue({ statement: { id: 'statement', total: 100 }, paid: 0, lines: [] });
   workspace(<StatementView id="statement" />, api, 'Administrator');
   expect(await screen.findByText('Statement details')).toBeInTheDocument();
   expect(screen.queryByRole('form', { name: 'Record simulated payment' })).not.toBeInTheDocument();
 });
 test('manager configuration is read-only while administrator can manage catalogs', async () => {
-  const api = jest.fn().mockImplementation(async (path: string) => path.endsWith('sla')
+  const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('sla')
     ? [{ priority: 'Normal', hours: 72, autoCloseHours: 72 }]
     : [{ id: 'water', kind: 'UtilityType', name: 'water', enabled: true }]);
   workspace(<SettingsPage />, api, 'BuildingManager');
@@ -200,7 +200,7 @@ test('manager configuration is read-only while administrator can manage catalogs
   expect(screen.queryByRole('button', { name: 'Disable water' })).not.toBeInTheDocument();
 });
 test('resident directory renders without manager mutation forms', async () => {
-  const api = jest.fn().mockImplementation(async (path: string) => path.endsWith('/map') ? { units: [], floors: [] }
+  const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/map') ? { units: [], floors: [] }
     : { items: [{ id: 'person', displayName: 'Own person' }], total: 1 });
   workspace(<ResidentsPage />, api, 'Resident');
   expect((await screen.findAllByText('Own person')).length).toBeGreaterThan(0);
@@ -208,7 +208,7 @@ test('resident directory renders without manager mutation forms', async () => {
   expect(screen.getByLabelText('View leases for unit')).toBeInTheDocument();
 });
 test('resident can view own meter readings and submit a reading without accessing tariffs', async () => {
-  const api = jest.fn().mockImplementation(async (path: string) => path.endsWith('/map') ? { units: [], floors: [] }
+  const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/map') ? { units: [], floors: [] }
     : path.startsWith('/meters?') ? { items: [{ id: 'meter', serialNumber: 'Own water meter', utility: 'water', unitId: 'unit' }], total: 1 }
       : { items: [], total: 0 });
   workspace(<BillingPage />, api, 'Resident');
@@ -222,7 +222,7 @@ test('resident can view own meter readings and submit a reading without accessin
   expect(screen.queryByRole('form', { name: 'Add meter' })).not.toBeInTheDocument();
 });
 test('manager can edit floor and unit layouts through the scoped API', async () => {
-  const api = jest.fn().mockResolvedValue({
+  const api = vi.fn().mockResolvedValue({
     floors: [{ id: 'floor', number: 1, name: 'First floor' }],
     units: [{ id: 'unit', floorId: 'floor', number: '101', area: 70, x: 0, y: 0, width: 90, height: 90, isCommonSpace: false }],
     occupiedUnitIds: [], openWorkOrderUnitIds: [],
@@ -243,7 +243,7 @@ test('manager can edit floor and unit layouts through the scoped API', async () 
   expect(screen.queryByRole('form', { name: 'Create building' })).not.toBeInTheDocument();
 });
 test('manager can create a scoped household and attach a person', async () => {
-  const api = jest.fn().mockImplementation(async (path: string) => path === '/households'
+  const api = vi.fn().mockImplementation(async (path: string) => path === '/households'
     ? { id: 'new-household', name: 'New household' } : path.endsWith('/map') ? { floors: [], units: [] }
       : path.includes('/people?') ? { items: [{ id: 'person', displayName: 'Synthetic person' }], total: 1 } : { items: [], total: 0 });
   workspace(<ResidentsPage />, api, 'BuildingManager');
@@ -277,7 +277,7 @@ describe('named-user role editor', () => {
   function roleApi(failLoad = false) {
     let grants = [{ id: 'resident-grant', role: 'Resident', buildingId: 'building' as string | null, version: 'AAAAAAAAAAE=' }];
     let enabled = true;
-    return jest.fn().mockImplementation(async (path: string, method?: string, body?: { role: string; buildingId: string | null; version?: string; enabled?: boolean }) => {
+    return vi.fn().mockImplementation(async (path: string, method?: string, body?: { role: string; buildingId: string | null; version?: string; enabled?: boolean }) => {
       if (path.startsWith('/people?')) return { items: [
         { id: 'resident-person', displayName: 'Test Resident' }, { id: 'person', displayName: 'Test Administrator' },
       ], total: 2 };
@@ -301,7 +301,7 @@ describe('named-user role editor', () => {
     });
   }
   test('Manage roles opens a named dialog, grants scoped/global access, revokes, and closes without displaying IDs', async () => {
-    jest.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     const api = roleApi();
     workspace(<AdministrationPage />, api, 'Administrator');
     fireEvent.click(await screen.findByRole('button', { name: 'Manage roles for Test Resident' }));
@@ -329,7 +329,7 @@ describe('named-user role editor', () => {
     expect(await screen.findByRole('button', { name: 'Revoke Administrator for Global' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
   test('role lookup failures are visible in the dialog and are not represented as an empty role list', async () => {
     workspace(<AdministrationPage />, roleApi(true), 'Administrator');
@@ -355,7 +355,7 @@ describe('named-user role editor', () => {
     expect(within(dialog).getByRole('status')).toHaveTextContent('Role changes saved.');
   });
   test('administrator can disable and re-enable a listed account without removing roles, but not their own account', async () => {
-    jest.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     const api = roleApi();
     workspace(<AdministrationPage />, api, 'Administrator');
     fireEvent.click(await screen.findByRole('button', { name: 'Disable account for Test Resident' }));
@@ -370,12 +370,12 @@ describe('named-user role editor', () => {
     expect(await screen.findByText("Test Resident's account is now enabled.")).toBeInTheDocument();
     expect(api).toHaveBeenCalledWith('/accounts/resident-account/status', 'PUT', { enabled: true, version: 'AAAAAAAAAAI=' });
     expect(await screen.findByRole('button', { name: 'Disable account for Test Resident' })).toBeEnabled();
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
   test('a cancelled disable does not write and a failed disable remains visible without claiming success', async () => {
-    const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const original = roleApi();
-    const api = jest.fn().mockImplementation((path: string, method?: string, body?: unknown) =>
+    const api = vi.fn().mockImplementation((path: string, method?: string, body?: unknown) =>
       path.endsWith('/status') ? Promise.reject(new Error('Account status could not be saved.')) : original(path, method, body));
     workspace(<AdministrationPage />, api, 'Administrator');
     fireEvent.click(await screen.findByRole('button', { name: 'Disable account for Test Resident' }));
@@ -385,11 +385,11 @@ describe('named-user role editor', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Account status could not be saved.');
     expect(screen.queryByText("Test Resident's account is now disabled.")).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Disable account for Test Resident' })).toBeEnabled();
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 });
 test('administrator can create and disable configuration without changing a catalog identity', async () => {
-  const api = jest.fn().mockImplementation(async (path: string) => path.endsWith('sla') ? []
+  const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('sla') ? []
     : [{ id: 'water', kind: 'UtilityType', name: 'water', enabled: true }]);
   workspace(<SettingsPage />, api, 'Administrator');
   fireEvent.click(await screen.findByRole('button', { name: 'Disable water' }));

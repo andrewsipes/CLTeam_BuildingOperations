@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useCallback, useEffect, useState } from 'react';
 import { initializeAuth, Auth } from './auth';
 import { request, download } from './api';
@@ -7,14 +9,26 @@ import { ActionForm, ErrorMessage, Field, useLoad } from './ui';
 import { DashboardPage, PropertiesPage, BuildingMapPage, ResidentsPage, AnnouncementsPage, NotificationsPage, AdministrationPage, AuditPage, SettingsPage } from './pages';
 import { MaintenancePage, WorkOrderPage } from './maintenance';
 import { BillingPage } from './billing';
-import './App.css';
+import { replaceSessionPage } from './session-navigation';
 
-function App() {
+type WorkspacePath = '/' | '/notifications' | '/work-orders';
+
+function workspaceHref(key: string, workspacePath: WorkspacePath) {
+  if (key === 'notifications') return '/notifications';
+  if (key === 'work-orders') return workspacePath === '/work-orders' ? '#work-orders' : '/work-orders';
+  return `${workspacePath === '/' ? '' : '/'}#${key}`;
+}
+
+function App({ signInPage = false, workspacePath = '/', sessionExpired = false }: {
+  signInPage?: boolean; workspacePath?: WorkspacePath; sessionExpired?: boolean;
+}) {
   const [auth, setAuth] = useState<Auth>();
-  const [error, setError] = useState<unknown>();
+  const [expiredSession, setExpiredSession] = useState(sessionExpired);
+  const [error, setError] = useState<unknown>(() => sessionExpired ? new Error('Your session expired. Sign in again.') : undefined);
   useEffect(() => {
     const expired = () => {
       setAuth(current => current ? { ...current, signedIn: false, name: '' } : current);
+      setExpiredSession(true);
       setError(new Error('Your session expired. Sign in again.'));
     };
     window.addEventListener('buildingops:session-expired', expired);
@@ -32,26 +46,49 @@ function App() {
     initialize().catch(reason => { if (active) setError(reason); });
     return () => { active = false; };
   }, []);
-  return !auth?.signedIn ? <main className="welcome">
-    <div className="brand-mark">BO</div><h1>Building Operations</h1>
+  const redirect = auth && auth.signedIn === signInPage;
+  useEffect(() => {
+    if (!redirect) return;
+    const hash = window.location.hash;
+    const fragment = workspacePath === '/' ||
+      (workspacePath === '/work-orders' && hash.startsWith('#work-orders/')) ? hash : '';
+    const query = new URLSearchParams();
+    if (workspacePath !== '/') query.set('next', workspacePath.slice(1));
+    if (expiredSession) query.set('expired', '1');
+    const signInPath = `/sign-in${query.size ? `?${query}` : ''}`;
+    replaceSessionPage(`${signInPage ? workspacePath : signInPath}${fragment}`);
+  }, [redirect, signInPage, workspacePath, expiredSession]);
+
+  if (!signInPage && auth?.signedIn) {
+    return <Workspace auth={auth} workspacePath={workspacePath}
+      onSignedOut={() => setAuth({ ...auth, signedIn: false, name: '' })} />;
+  }
+
+  return <main className="mx-auto my-[10vh] max-w-[38rem] rounded-2xl bg-white px-8 py-12 text-center shadow-[0_12px_40px_#19374612]">
+    <div className="mx-auto mb-6 grid size-16 place-items-center rounded-2xl bg-[var(--accent)] text-[1.4rem] font-extrabold text-white">BO</div><h1>Building Operations</h1>
     <p>One place for your buildings, repairs, residents, and statements.</p>
     <ErrorMessage error={error} />
-    {!auth && !error && <p role="status">Connecting...</p>}
-    {auth?.mode === 'Local' ? <ActionForm title="Sign in" submit="Sign in" onSubmit={async form => {
+    {(!auth || redirect) && !error && <p role="status">Connecting...</p>}
+    {signInPage && auth && !auth.signedIn && (auth.mode === 'Local' ? <ActionForm title="Sign in" submit="Sign in" onSubmit={async form => {
       const session = await auth.signIn(String(form.get('userName')), String(form.get('password')));
       setAuth({ ...auth, signedIn: true, name: session?.name || auth.name }); setError(undefined);
     }}>
       <Field label="Username"><input name="userName" autoComplete="username" required maxLength={64} defaultValue="admin" /></Field>
       <Field label="Password"><input name="password" type="password" autoComplete="current-password" required maxLength={128} /></Field>
-    </ActionForm> : auth && <button className="primary" onClick={() => auth.signIn().catch(setError)}>Sign in with Microsoft</button>}
+    </ActionForm> : <button className="primary" onClick={() => auth.signIn().catch(setError)}>Sign in with Microsoft</button>)}
     <p className="muted">Access is based on your assigned role and building.</p>
-  </main> : <Workspace auth={auth} onSignedOut={() => setAuth({ ...auth, signedIn: false, name: '' })} />;
+  </main>;
 }
 
-function Workspace({ auth, onSignedOut }: { auth: Auth; onSignedOut: () => void }) {
+function Workspace({ auth, onSignedOut, workspacePath }: {
+  auth: Auth; onSignedOut: () => void; workspacePath: WorkspacePath;
+}) {
   const [revision, setRevision] = useState(0);
-  const [buildingId, setBuildingId] = useState('');
-  const [route, setRoute] = useState(window.location.hash.slice(1) || 'dashboard');
+  const [selection, setSelection] = useState<{ buildings?: Building[]; id: string }>({ id: '' });
+  const [legacyRoute, setLegacyRoute] = useState(() => window.location.hash.slice(1) || 'dashboard');
+  const route = workspacePath === '/' ||
+    (workspacePath === '/work-orders' && legacyRoute.startsWith('work-orders/'))
+    ? legacyRoute : workspacePath.slice(1);
   const [error, setError] = useState<unknown>();
   const api = useCallback(async <T,>(path: string, method?: string, body?: unknown) =>
     request<T>(path, method, body), []);
@@ -59,16 +96,20 @@ function Workspace({ auth, onSignedOut }: { auth: Auth; onSignedOut: () => void 
   const refresh = useCallback(() => setRevision(r => r + 1), []);
   const profile = useLoad(() => api<Profile>('/me'), [api, revision], true);
   const buildings = useLoad(() => all<Building>(api, '/buildings'), [api, revision], true);
+  let buildingId = selection.id;
+  if (selection.buildings !== buildings.data) {
+    if (buildings.data && !(buildingId === '' && profile.data && permits(profile.data, 'Administrator')) &&
+        !buildings.data.some(b => b.id === buildingId)) {
+      buildingId = buildings.data[0]?.id ?? '';
+    }
+    setSelection({ buildings: buildings.data, id: buildingId });
+  }
   useEffect(() => {
-    const change = () => setRoute(window.location.hash.slice(1) || 'dashboard');
+    if (workspacePath === '/notifications') return;
+    const change = () => setLegacyRoute(window.location.hash.slice(1) || 'dashboard');
     window.addEventListener('hashchange', change);
     return () => window.removeEventListener('hashchange', change);
-  }, []);
-  useEffect(() => {
-    if (buildings.data && !(buildingId === '' && profile.data && permits(profile.data, 'Administrator')) &&
-        !buildings.data.some(b => b.id === buildingId))
-      setBuildingId(buildings.data[0]?.id || '');
-  }, [buildings.data, buildingId, profile.data]);
+  }, [workspacePath]);
   const links = [['dashboard', 'Overview'], ['properties', 'Properties'], ['map', 'Floor map'], ['work-orders', 'Maintenance'],
     ['billing', 'Billing'], ['residents', 'Residents & leases'], ['announcements', 'Announcements'],
     ['notifications', 'Notifications'], ['audit', 'Audit & export'], ['administration', 'People & access'],
@@ -80,11 +121,12 @@ function Workspace({ auth, onSignedOut }: { auth: Auth; onSignedOut: () => void 
     }}>Skip to content</a>
     <aside><div className="brand">BO <span>Building Operations</span></div>
       <nav aria-label="Main navigation">{links.map(([key, label]) =>
-        <a href={`#${key}`} aria-current={route.split('/')[0] === key ? 'page' : undefined} key={key}>{label}</a>)}</nav>
+        <a href={workspaceHref(key, workspacePath)}
+          aria-current={route.split('/')[0] === key ? 'page' : undefined} key={key}>{label}</a>)}</nav>
       <p className="muted">Simulated payments only</p>
     </aside>
     <div className="workspace-content"><header className="topbar">
-      <label>Building<select value={buildingId} onChange={event => setBuildingId(event.target.value)} aria-label="Selected building">
+      <label>Building<select value={buildingId} onChange={event => setSelection({ buildings: buildings.data, id: event.target.value })} aria-label="Selected building">
         {profile.data && permits(profile.data, 'Administrator') && <option value="">All buildings</option>}
         {!buildings.data?.length && <option value="">No buildings assigned</option>}
         {buildings.data?.map(b => <option value={b.id} key={b.id}>{b.name}</option>)}
