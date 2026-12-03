@@ -81,10 +81,8 @@ function Workspace({ auth, onSignedOut, workspacePath }: {
     request<T>(await auth.token(), path, method, body), [auth]);
   const saveFile = useCallback(async (path: string, name: string) => download(await auth.token(), path, name), [auth]);
   const refresh = useCallback(() => setRevision(r => r + 1), []);
-  const notificationCount = useLoad(() => api<{ count: number }>('/notifications/unread-count'), [api, revision]);
   const profile = useLoad(() => api<Profile>('/me'), [api, revision], true);
   const buildings = useLoad(() => all<Building>(api, '/buildings'), [api, revision], true);
-  const unreadCount = notificationCount.data?.count ?? 0;
   let buildingId = selection.id;
   if (selection.buildings !== buildings.data) {
     if (buildings.data && !buildings.data.some(b => b.id === buildingId)) {
@@ -112,10 +110,7 @@ function Workspace({ auth, onSignedOut, workspacePath }: {
     <aside><div className="brand">BO <span>Building Operations</span></div>
       <nav aria-label="Main navigation">{links.map(([key, label]) =>
         <a href={workspaceHref(key, workspacePath)}
-            aria-current={route.split('/')[0] === key ? 'page' : undefined}
-            aria-label={key === 'notifications' && unreadCount > 0 ? `Notifications, ${unreadCount} unread` : undefined}
-            key={key}>{label}{key === 'notifications' && unreadCount > 0 &&
-              <span className="badge" aria-hidden="true">{unreadCount > 99 ? '99+' : unreadCount}</span>}</a>)}</nav>
+          aria-current={route.split('/')[0] === key ? 'page' : undefined} key={key}>{label}</a>)}</nav>
       <p className="muted">Simulated payments only</p>
     </aside>
     <div className="workspace-content"><header className="topbar">
@@ -125,12 +120,12 @@ function Workspace({ auth, onSignedOut, workspacePath }: {
       </select></label>
       <div><span>{auth.name}</span><button onClick={() => auth.signOut().then(onSignedOut).catch(setError)}>Sign out</button></div>
     </header><main id="main-content" tabIndex={-1}>
-      <ErrorMessage error={error || profile.error || buildings.error || notificationCount.error} />
+      <ErrorMessage error={error || profile.error || buildings.error} />
       {!!profile.error && <p>Your identity may not have an enabled application account. An administrator must provision it and assign roles.
         <button onClick={refresh}>Retry</button></p>}
       {(profile.loading || buildings.loading) && !profile.data && <p role="status">Loading your workspace...</p>}
       {profile.data && buildings.data && <Application.Provider value={{
-        api, profile: profile.data, buildings: buildings.data, buildingId, revision, unreadCount, refresh, download: saveFile,
+        api, profile: profile.data, buildings: buildings.data, buildingId, revision, refresh, download: saveFile,
       }}><Route key={buildingId} route={route} /></Application.Provider>}
     </main></div>
   </div>;

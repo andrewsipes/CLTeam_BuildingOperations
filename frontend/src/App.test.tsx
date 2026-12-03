@@ -66,19 +66,6 @@ test('returns an already signed-in user from sign-in to the workspace', async ()
   await waitFor(() => expect(navigate).toHaveBeenCalledWith('/'));
   expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
 });
-test('reports unread notification count failures', async () => {
-  fetchMock.mockImplementation(async (url: string) => {
-    if (url.endsWith('/config.json')) return Response.json({});
-    if (url.endsWith('/me')) return Response.json({ id: 'resident', personId: 'person', roles: [] });
-    if (url.endsWith('/notifications/unread-count'))
-      return Response.json({ detail: 'Unread notification count unavailable.' }, { status: 503 });
-    return Response.json({ items: [], total: 0, page: 1, pageSize: 100 });
-  });
-  initialize.mockResolvedValue({ signedIn: true, name: 'Resident', signIn: vi.fn(), signOut: vi.fn(), token: vi.fn() });
-  window.location.hash = '#notifications';
-  render(<App />);
-  expect(await screen.findByRole('alert')).toHaveTextContent('Unread notification count unavailable.');
-});
 test('routes to sign-in after the local session is signed out', async () => {
   fetchMock.mockImplementation(async (url: string) => ({
     ok: true, status: 200, json: async () => url.endsWith('/me') ?
@@ -145,63 +132,22 @@ test('opens a repair from the dedicated list without dropping the selected build
 });
 test.each(['/', '/notifications'])('keeps inbox and destination links working from %s', async path => {
   const notifications = { items: [
-    { id: 'notice-1', kind: 'work_order.created', resourceId: 'repair', read: false, at: '2026-12-01T10:00:00Z' },
+    { id: 'notice-1', kind: 'work_order.created', resourceId: 'repair', read: true, at: '2026-12-01T10:00:00Z' },
     { id: 'notice-2', kind: 'statement.issued', resourceId: 'statement', read: true, at: '2026-12-01T10:00:00Z' },
   ], total: 2, page: 1, pageSize: 25 };
   fetchMock.mockImplementation(async (url: string) => Response.json(url.endsWith('/me') ?
-    { id: 'resident', personId: 'person', roles: [] } : url.endsWith('/notifications/unread-count') ?
-      { count: 1 } : url.startsWith('/api/v1/notifications?') ? notifications :
-        { items: [], total: 0, page: 1, pageSize: 100 }));
+    { id: 'resident', personId: 'person', roles: [] } : url.startsWith('/api/v1/notifications?') ?
+      notifications : { items: [], total: 0, page: 1, pageSize: 100 }));
   initialize.mockResolvedValue({ signedIn: true, name: 'Resident', signIn: vi.fn(), signOut: vi.fn(), token: vi.fn() });
   if (path === '/') window.location.hash = '#notifications';
   render(path === '/' ? <App /> : await NotificationsRoute());
 
   expect(await screen.findByRole('heading', { name: 'Notifications' })).toBeVisible();
-  const inbox = screen.getByRole('link', { name: 'Notifications, 1 unread' });
+  const inbox = screen.getByRole('link', { name: 'Notifications' });
   expect(inbox).toHaveAttribute('href', '/notifications');
   expect(inbox).toHaveAttribute('aria-current', 'page');
   expect(await screen.findByRole('link', { name: 'Open repair' })).toHaveAttribute('href', '/#work-orders/repair');
   expect(screen.getByRole('link', { name: 'View statements' })).toHaveAttribute('href', '/#billing');
-});
-
-test('marks notifications read or unread and clears all unread notifications', async () => {
-  const notifications = [
-    { id: 'notice-1', kind: 'statement.issued', resourceId: 'statement-1', read: true, at: '2026-12-01T11:00:00Z' },
-    { id: 'notice-2', kind: 'work_order.updated', resourceId: 'repair-1', read: false, at: '2026-12-01T10:00:00Z' },
-  ];
-  let unreadCount = 1;
-  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-    if (url.endsWith('/config.json')) return Response.json({});
-    if (url.endsWith('/me')) return Response.json({ id: 'resident', personId: 'person', roles: [] });
-    if (url.endsWith('/notifications/unread-count')) return Response.json({ count: unreadCount });
-    if (url.startsWith('/api/v1/notifications?')) return Response.json({
-      items: notifications, total: notifications.length, page: 1, pageSize: 25,
-    });
-    if (url.endsWith('/notifications/notice-1/unread') && init?.method === 'POST') {
-      notifications[0].read = false; unreadCount++;
-      return new Response(null, { status: 204 });
-    }
-    if (url.endsWith('/notifications/notice-1/read') && init?.method === 'POST') {
-      notifications[0].read = true; unreadCount--;
-      return new Response(null, { status: 204 });
-    }
-    if (url.endsWith('/notifications/read-all') && init?.method === 'POST') {
-      notifications.forEach(notification => { notification.read = true; });
-      unreadCount = 0;
-      return new Response(null, { status: 204 });
-    }
-    return Response.json({ items: [], total: 0, page: 1, pageSize: 100 });
-  });
-  initialize.mockResolvedValue({ signedIn: true, name: 'Resident', signIn: vi.fn(), signOut: vi.fn(), token: vi.fn() });
-  render(await NotificationsRoute());
-
-  fireEvent.click(await screen.findByRole('button', { name: 'Mark as unread' }));
-  expect(await screen.findByRole('link', { name: 'Notifications, 2 unread' })).toBeVisible();
-  fireEvent.click(await screen.findByRole('button', { name: 'Mark as read' }));
-  expect(await screen.findByRole('link', { name: 'Notifications, 1 unread' })).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Mark all as read' }));
-  expect(await screen.findByRole('link', { name: 'Notifications' })).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Mark all as read' })).toBeDisabled();
 });
 test('keeps entered page state during a workspace refresh and clears it when building changes', async () => {
   fetchMock.mockImplementation(async (url: string) => {
