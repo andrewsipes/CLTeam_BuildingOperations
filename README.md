@@ -8,8 +8,8 @@
 
 The backend is an ASP.NET Core **.NET 10** controller API, organized as a modular
 monolith. It uses **SQL Server**, Entity Framework Core migrations, and
-development-only local password sign-in or **Microsoft Entra ID delegated access
-tokens**. React must call the API; it must
+development-only local password sign-in or **server-side Microsoft Entra ID sign-in**.
+Both use revocable, secure cookie sessions. React must call the API; it must
 not connect to SQL Server. The React website includes both sign-in modes,
 role-scoped navigation, dashboards, data-driven property maps, resident move-in
 and lease history, maintenance workflows and attachments, utility readings,
@@ -19,9 +19,9 @@ export, and administration.
 The local deployment has three containers:
 
 ```text
-Browser: http://localhost:8090
-    -> React website + same-origin API proxy
-    -> ASP.NET Core API
+Browser: https://localhost:8090
+    -> HTTPS React website + same-origin API proxy
+    -> HTTPS ASP.NET Core API
     -> SQL Server (persistent named volume, no published database port)
 ```
 
@@ -32,15 +32,15 @@ the authorization and setup boundaries below still apply.
 
 | Feature | Current capability |
 |---|---|
-| Sign-in and permissions | Local administrator password sign-in for development; optional Entra sign-in; Administrator, BuildingManager, Resident, and Technician roles enforced by the API. |
-| Properties and maps | Buildings, floors, units, stored map geometry, and occupancy/open-maintenance indicators. |
+| Sign-in and permissions | Local password sign-in for development, including optional role-test accounts; optional Entra sign-in; Administrator, BuildingManager, Resident, and Technician roles enforced by the API. |
+| Properties and maps | Administrator/manager-only property management; a separate read-only Floor map for each role's authorized buildings, with scoped occupancy/open-maintenance indicators. |
 | Residents and leases | People, households, membership, ownership, move-in, leases, and occupancy history; overlapping leases are rejected. |
-| Maintenance | Submit, triage, assign, start, resolve, close, cancel, and eligible reopen operations; priority-based deadlines, history, resident-visible comments, private staff notes, and private PNG/JPEG attachments up to 2 MiB. Assignment requires a building-authorized technician. |
+| Maintenance | Submit (including manager submission on behalf of a resident), triage, assign, start, hold/resume, resolve, confirm, reject/cancel, and resident reopen; configurable categories, priority deadlines, history, resident-visible comments, private staff notes, and private PNG/JPEG attachments up to 2 MiB. |
 | Utilities | Meters, dated readings, and effective-dated tariffs; validation for missing, decreasing, duplicate, or incompatible readings. |
 | Billing | Rent proration, utility charges, shared costs allocated equally or by floor area, read-only previews, and immutable issued statements. Payments are simulated, retry-safe, and cannot exceed the outstanding balance. |
 | Announcements and notifications | Targeted and scheduled announcements, automatic publication/expiry, in-app notifications, and read tracking. No email or Teams delivery. |
 | Dashboards and reporting | Role/building-scoped summaries, append-only audit history, and authorized maintenance CSV export. |
-| Administration and automation | People/account/role administration, configurable priority-based SLA hours, lease-expiry reminders, overdue checks, and eligible repair auto-closure. |
+| Administration and automation | Account/role administration, manager-scoped resident access invitations, configurable SLA hours/categories/utility types, lease-expiry reminders, overdue checks, and eligible repair auto-closure. |
 | Operations | SQL migrations and persistent storage, transactional updates, concurrency checks, bounded caching, health endpoints, structured logs, and correlation IDs. |
 
 **Available immediately in local mode:** the initial administrator can inspect
@@ -48,11 +48,10 @@ the seeded properties and use administrator-authorized features. `-Seed` creates
 two buildings, each with three leased residential units and synthetic residents.
 It does not create technician, manager, or resident login accounts.
 
-**Requires additional setup:** local mode supports only the initial local
-administrator login. Additional accounts in **People & access** are Entra-linked
-accounts, not additional local username/password accounts. Separate role-based
-sign-ins require Entra configuration, account provisioning, and building-scoped
-roles; residents also need household membership and an active lease.
+**Role-based local testing:** the explicit `--seed-role-tests` command below
+creates four local role accounts and dedicated workflow fixtures. Additional
+accounts created in **People & access** are Entra-linked accounts, not additional
+local username/password accounts.
 
 **Not claimed complete:** real payments, external messaging, public-production
 hardening, full browser/multi-role acceptance, and the original PDF's unverified
@@ -60,7 +59,7 @@ requirements. See the requirements section for the remaining decisions.
 
 ### Start locally
 
-Prerequisites: a checkout containing this implementation, **PowerShell 7**,
+Prerequisites: a checkout containing this implementation, **PowerShell 7.5+**,
 **Rancher Desktop** with the **dockerd (moby)** container engine, and available
 loopback ports **8090** (website) and **8080** (API). Run the commands below from
 the repository root. Do not use Docker Desktop for this project.
@@ -120,6 +119,7 @@ when the output identifies Rancher Desktop, for example
 3. For the **first** deployment, run:
 
    ```powershell
+   .\scripts\Initialize-LocalHttps.ps1 -Trust
    .\scripts\Deploy-Rancher.ps1 -Bootstrap -Seed
    ```
 
@@ -131,25 +131,161 @@ when the output identifies Rancher Desktop, for example
    administrator already exists. There are no default passwords, fake production
    tokens, or header-based production authentication shortcuts.
 
-4. Open **`http://localhost:8090`** and sign in as **admin** with the password
+4. Open **`https://localhost:8090`** and sign in as **admin** with the password
    you configured. The synthetic seed contains two buildings with three leased
    residential units each. Inspect **Properties**, **Residents & leases**,
    **Maintenance**, **Billing**, and **Audit & export**.
 
-Local mode provisions the initial administrator only; the additional-account
-editor links Entra identities, not additional local passwords. Use the Entra
-configuration below when testing separate manager, resident, and technician
-sign-ins. A resident also needs household membership and a current lease.
+Bootstrap provisions the initial administrator only. Use the optional role-test
+setup below for separate local manager, resident, and technician sign-ins, or
+configure Entra for real identities. A resident also needs household membership
+and a current lease; the role-test setup includes both.
 
 Local passwords are stored as salted, iterated password hashes in SQL. Sessions
-use HttpOnly, SameSite=Strict cookies; mutations also require the CSRF token from
+use HttpOnly, Secure, SameSite=Strict `__Host-` cookies; mutations also require the CSRF token from
 `GET /api/v1/auth/csrf` in the `X-CSRF-TOKEN` header. The website handles this
 automatically. Five incorrect passwords lock an account for five minutes.
-Local mode is rejected in Production. Recreating the backend container may
-require signing in again; it does not delete database data or the password hash.
+Local mode is rejected in Production. Sessions expire after **30 minutes without
+an authenticated API request**, or **1 hour after sign-in**, whichever comes first.
+The website returns to sign-in at the server's deadline. API activity extends only
+the idle deadline, never the absolute lifetime. `SESSION_IDLE_TIMEOUT_MINUTES`
+and `SESSION_MAXIMUM_LIFETIME_MINUTES` configure these limits (defaults 30/60).
+Signing out revokes the SQL session, so replaying a copied cookie fails.
+Disabling an account revokes all its sessions; enabling it requires a new sign-in.
+Passwords, access tokens, ID tokens, and refresh tokens are never put in browser
+storage. The session cookie contains only the encrypted application ticket.
+Data Protection keys persist in the `operations-keys` volume across redeployments.
+Neither SQL data nor password hashes are deleted by container recreation.
 Changing `.env` after bootstrap does not reset an existing administrator
 password. Changing the SQL password setting also does not automatically change
 the password inside an initialized database.
+
+#### Optional local role-test accounts
+
+After deploying the current images, run this explicit setup from the repository
+root. It requires both Development and Local authentication. Enter the test
+password at the prompt; it is passed only to the setup container and stored as a
+salted hash, not written to source or `.env`.
+
+```powershell
+$secret = Read-Host 'Role-test password (8-128 characters)' -AsSecureString
+$env:RoleTests__Password = [pscredential]::new('role-tests', $secret).GetNetworkCredential().Password
+try {
+    docker compose --project-name clteam-building-operations run --rm --no-deps -e RoleTests__Password backend --seed-role-tests --exit
+} finally {
+    Remove-Item Env:\RoleTests__Password
+}
+```
+
+| Username | Only assigned role | Starting point |
+|---|---|---|
+| `testadministrator` | Administrator, global | Settings, accounts/roles, properties, read-only occupancy and billing, audit |
+| `testbuildingmanager` | BuildingManager, Role Test Building | People/leases, invitations, map/layout, triage/assignment, tariffs, billing, announcements |
+| `testresident` | Resident, Role Test Building | Unit 101, own meter, unpaid statement, submit/comment/confirm/reopen repairs |
+| `testtechnician` | Technician, Role Test Building | Assigned, in-progress, on-hold, and resolved repairs; start/hold/resume/resolve and staff notes |
+
+Use **Role Test Building**. It contains two leased units, a common lobby,
+ownership/household data, one unit meter and one shared meter, boundary readings,
+a water tariff, unpaid issued statements, repairs in six workflow states, and
+role-targeted announcements/notifications. The last complete calendar month is
+left unissued so the manager can preview and issue bills. Unit 102 has a resident
+without an app account for invitation testing. **Role Test Restricted Building**
+is visible only to the administrator, demonstrating building isolation.
+
+Test resident meter submission **before** issuing that last complete month's
+bill: choose an unused date inside that month and a cumulative value between
+110 and 120. Issuing the bill intentionally locks readings through its end
+boundary. The existing older statement remains available for simulated payments.
+
+Setup is repeatable without duplicating fixtures or resetting workflow progress.
+It refuses username/identity collisions or changed account credentials/roles
+rather than overwriting them. It does not replace the original administrator.
+Compare roles in separate browser profiles, or sign out between accounts.
+
+All roles are independent, not hierarchical: administrator read-only billing and
+technician inability to triage, for example, are intentional. Local accounts
+cannot test Entra authentication or an invited real identity's sign-in.
+In Local mode, managers can instead use **Invite resident with local login** to
+create a working resident login after move-in. Administrators can use **Create
+local login** for a person and then grant roles from the user list. Neither flow
+overwrites passwords, re-enables an account, or sends email. The advanced
+Microsoft invitation connects an existing Entra identity. Payments remain
+simulated, and announcements/notifications are in-app
+only. Scheduled publication, reminders, overdue checks, and repair auto-closure
+depend on their configured dates/deadlines and the approximately 30-second worker
+cycle; immediate manual confirmation/reopen repairs are not seeded for immediate
+auto-closure.
+
+The local invitation form creates a new login; it cannot invite an existing local
+account into another building. For existing accounts such as `testresident`, an
+administrator grants the Resident role and building through **People & access >
+Manage roles**. The building manager then adds that person to a household and
+records the unit lease in **Residents & leases**. A role grant does not create
+household membership or a lease.
+
+Residents and technicians do not see **Properties** and cannot open that route
+directly. Their permitted **Floor map** remains separate and read-only; it does
+not expose the property inventory or editing controls. Residents view their own
+lease history under **Residents & leases**.
+
+#### Test every permission after an operational reset
+
+The reset preserves accounts and passwords but removes building-scoped roles,
+leases, buildings, and repairs. Do not rerun the role-fixture seeder over those
+retained identities: it deliberately refuses collisions. The following setup is
+available entirely in the UI and is not run automatically during deployment.
+
+1. Sign in as `testadministrator`. In Properties, create a test building.
+   In People & access, use each user's **Manage roles** dialog to grant
+   `testbuildingmanager` BuildingManager, `testresident` Resident, and
+   `testtechnician` Technician in that building. Leave the administrator global.
+2. Sign in as `testbuildingmanager`. Add a floor, residential units 101 and 102,
+   and a shared Lobby. In Residents & leases, create a household, add the
+   existing Test Resident as a member, and lease 101 to that household. The
+   resident is now selectable because of the administrator's building grant;
+   do not create a replacement person or identity.
+3. Use dates spanning the previous complete calendar month through a future
+   date for membership and leases. Record occupancy for the existing-household
+   lease. Use **Move in a new resident** for 102, which creates its household,
+   member, lease, and occupancy together. Both residential units must have
+   leases before billing the whole building.
+4. Optionally select the new 102 resident in **Invite resident with local
+   login**. Enter a new username and an eight-or-more-character password.
+   The new user can immediately sign in with only Resident access in this
+   building. The existing four test passwords are unchanged.
+5. Use separate browser profiles, or sign out between test accounts. The table
+   below identifies each permission's UI workflow and expected boundary.
+
+| Permission | Test workflow and expected result |
+|---|---|
+| Users, roles, buildings | Administrator grants/changes/revokes roles and enables/disables users; manager can invite only a resident of their building, never grant arbitrary roles. |
+| Properties and layout | Administrator creates buildings; administrator/manager edits authorized layouts. Unused units and empty floors can be deleted; only administrator deletes unused buildings. Referenced history produces an explanatory conflict, not a cascade. |
+| Map | Administrator sees all; manager sees their buildings; resident gets the map without other residents' private data; technician sees buildings containing assigned repairs. |
+| People, ownership, leases | Manager records owners, edits ownership/membership/occupancy dates, renames households, and edits/ends/cancels leases. Administrator and resident remain read-only in their permitted scope. Issued lease rent/periods and financial access cannot be rewritten. |
+| Submit repair | Resident's dropdown contains their current unit and shared spaces only. Manager can submit on behalf of an eligible resident; administrator can submit directly. Technician cannot submit. |
+| Triage, assign, reject | Administrator/manager opens a submitted repair, chooses Triage repair, saves Assign technician, then chooses Mark assigned. Reject a separate unstarted repair with Reject repair; it displays Rejected (the API keeps the existing Cancelled status). |
+| Start, hold, resolve | Only the assigned technician starts, holds, resumes, and resolves the assigned repair. |
+| Public comments | Manager, reporting resident, and assigned technician can post within scope; administrator can read only. |
+| Internal notes | Manager/assigned technician can post; administrator can read; resident cannot see or retrieve them. |
+| Confirm/reopen | Reporting resident opens their resolved repair and chooses Reopen repair within seven days; technician resolves it again; resident chooses Confirm and close. Other roles cannot confirm. Refresh repair after switching accounts or another person updates it. |
+| Meters/readings | Manager adds/edits meters; resident submits/reads their unit's readings, not shared meters. Record a final reading, retire a meter, and split billing at its retirement date; later periods no longer require that meter. Readings are retained. |
+| Tariffs/common expenses/billing | Manager adds an effective-dated tariff and previews/issues a completed period with shared costs. Each active meter needs start/end readings. Administrator can inspect but cannot issue or change charges. |
+| Statements/payments | Resident sees/pays their household's statement using a simulated payment. Manager manages building statements/payments; administrator reads only. Issued financial content is immutable. |
+| Announcements | Administrator/manager schedules, edits, and withdraws a notice. Targeted resident/technician can read published notices, never edit. Withdrawal prevents publication or republication; changing a published audience requires a new notice. |
+| Notifications | Generate repair, announcement, or statement activity, wait up to the worker's next tick, and mark personal notifications read. No role sees another account's inbox. |
+| Audit | Administrator sees all; manager sees managed-building changes and CSV export; resident/technician have no access. |
+| Dashboards | Compare platform totals, managed-building totals, resident personal records, and technician personal queue. |
+| Configuration | Administrator changes SLA/category/utility settings; manager can read; resident/technician cannot access settings. |
+
+Use dates inside an unissued period for readings; issuing a bill deliberately
+locks readings through its ending boundary. A meter with readings cannot change
+scope or utility: retire it and create a replacement. Rent changes to already
+billed leases require ending the old lease at or after the last billed boundary
+and creating a new lease, rather than altering issued history.
+
+External limitations remain explicit: no real bank processing or email delivery
+is implemented. Real Microsoft sign-in requires an Entra application registration
+and server secret; local-login tests do not validate that external integration.
 
 #### Update, restart, or stop an existing deployment
 
@@ -180,25 +316,30 @@ Do not delete the `operations-sql` volume unless intentionally discarding the
 database. Public website configuration contains no passwords; local administrator
 and SQL passwords stay in ignored local/server configuration.
 
-Check `http://localhost:8090/health/ready` for end-to-end web/API/database
+The certificate setup creates a 180-day localhost development certificate in
+ignored `artifacts\https`; `-Trust` trusts only this certificate for the current
+Windows user. Keep its private key local. Website-to-API TLS verifies this
+certificate too; certificate-validation bypasses are not used.
+
+Check `https://localhost:8090/health/ready` for end-to-end web/API/database
 connectivity. API routes start at `/api/v1` on that same origin.
-The API is also available on loopback port 8080 for direct API testing.
-In Entra mode use `Authorization: Bearer <access-token>` for API calls; local
-mode uses the sign-in cookie. This also applies to `GET /openapi/v1.json`.
+The API is also available at `https://localhost:8080` for direct API testing.
+Both modes require the sign-in cookie; bearer tokens are not accepted.
+This also applies to `GET /openapi/v1.json`.
 There is no Swagger UI dependency; the OpenAPI JSON is
 the machine-readable contract.
 
 #### Verify a deployment
 
 ```powershell
-Invoke-WebRequest http://localhost:8090/health/ready
+Invoke-WebRequest https://localhost:8090/health/ready
 .\scripts\Test-LocalApplication.ps1
 ```
 
 The health endpoint must return HTTP 200. In local mode, the second command
 prompts for the administrator credentials and checks actual sign-in, protected
 property/map/dashboard reads, OpenAPI, CSRF enforcement, and logout. Then open
-**http://localhost:8090** in a browser to exercise the screens. The HTTP check
+**https://localhost:8090** in a browser to exercise the screens. The HTTPS check
 does not replace browser acceptance testing.
 
 #### Common startup issues
@@ -219,17 +360,26 @@ For Entra instead, set `AUTH_MODE=Entra` and configure these settings:
 | `.env` setting | Value to copy from Entra |
 |---|---|
 | `ENTRA_TENANT_ID` | Directory (tenant) ID |
-| `ENTRA_API_CLIENT_ID` | Backend app's Application (client) ID |
-| `ENTRA_SPA_CLIENT_ID` | React app's Application (client) ID |
+| `ENTRA_WEB_CLIENT_ID` | Confidential Web application's client ID |
+| `ENTRA_WEB_CLIENT_SECRET` | Web application's secret; server configuration only |
+| `PUBLIC_ORIGIN` | Public HTTPS origin, locally `https://localhost:8090` |
 | `BOOTSTRAP_ADMIN_OBJECT_ID` | Initial administrator user's Object ID |
 
-The API registration must issue v2 access tokens and expose delegated scope
-`access_as_user`. The separate SPA registration uses authorization-code flow
-with PKCE, redirects to **`http://localhost:8090`**, and has permission to
-`api://<API-client-ID>/access_as_user`. Both registrations use the same tenant;
-grant consent as required. Never put a client secret in React. The API validates
-signature, issuer, tenant, audience, expiry, user object ID, and delegated scope.
-An API access token is required, not an ID token or Microsoft Graph token.
+Configure a **Web**, not SPA, redirect URI:
+**`https://localhost:8090/api/v1/auth/microsoft/callback`** (substitute the actual
+public origin when hosted elsewhere). The backend handles authorization-code
+flow with PKCE and validates the identity server-side, including signature,
+issuer, tenant, audience, expiry and user object ID. Only `openid profile` is
+requested; tokens are not saved to the authentication ticket or browser storage.
+The browser receives an application session cookie, not an API/Graph token.
+Entra controls password policies, throttling and identity sign-in lifetime;
+the application independently enforces its 30-minute/1-hour session limits.
+The sign-in handshake is limited to five minutes; provider identity-token
+expiry is validated with a one-minute clock skew. Provider token lifetimes are
+not used to extend application sessions.
+App logout revokes the application session, not the user's Microsoft-wide SSO.
+Existing SPA registrations must be replaced or configured for this server-side
+Web flow before real Microsoft sign-in can be tested.
 
 Bootstrap does not overwrite existing administrators. If switching an already
 initialized local database to Entra mode, use the authorized accounts editor
@@ -250,15 +400,15 @@ outside the image. Compose uses SA and a trusted self-signed SQL certificate
 
 | Area | Routes and behavior |
 |---|---|
-| Identity | `GET /me`; administrator-only `/people`, `/accounts`, `/accounts/{id}/roles`; local-only `/auth/csrf`, `/auth/session`, `/auth/login`, `/auth/logout` |
+| Identity | `GET /me`; administrator-only `/people`, `/accounts`, `/accounts/{id}/status`, `/accounts/{id}/roles`; shared `/auth/csrf`, `/auth/session`, `/auth/logout`; local-only `/auth/login`; Entra-only `/auth/microsoft` |
 | Properties | `/buildings`, `/buildings/{id}`, `/buildings/{id}/floors`, `/buildings/{id}/units`, `/buildings/{id}/map` |
-| Occupancy | `/buildings/{id}/residents` (scoped directory and atomic move-in), `/households`, `/households/{id}/members`, `/units/{id}/owners`, `/units/{id}/leases`, `/leases/{id}/occupancy`, `/units/{id}/occupancy` |
+| Occupancy | `/buildings/{id}/people`, `/buildings/{id}/residents` (scoped directory and atomic move-in), `/buildings/{id}/households`, `/buildings/{id}/leases` (named staff-only choices), `/buildings/{id}/resident-invitations`, `/households` (requires `buildingId`), `/households/{id}/members`, `/units/{id}/owners`, `/units/{id}/leases`, `/leases/{id}/occupancy`, `/units/{id}/occupancy` |
 | Maintenance | `/work-orders`, `/{id}`, `/{id}/transitions`, `/{id}/assignment`, `/{id}/priority`, `/{id}/comments`, `/{id}/internal-notes`, `/{id}/attachments` |
 | Utilities | `/meters`, `/meters/{id}/readings`, `/tariffs` |
-| Billing | `POST /billing-runs/preview`, `POST /billing-runs`, `/statements`, `/statements/{id}`, `POST /statements/{id}/simulated-payments` |
+| Billing | `POST /billing-runs/preview`, `GET/POST /billing-runs`, `/statements`, `/statements/{id}`, `POST /statements/{id}/simulated-payments` |
 | Communications | `/announcements`, `/notifications`, `/notifications/{id}/read` |
 | Reporting | `/dashboard`, `/audit`, `/buildings/{id}/work-orders.csv` |
-| Settings | `/settings/sla`, `/settings/sla/{priority}` |
+| Settings | `/settings/sla`, `/settings/sla/{priority}`, `/settings/catalog`, `/settings/catalog/{id}`; enabled maintenance categories at `/maintenance-categories` |
 
 All paths above are relative to `/api/v1`. Consult OpenAPI for HTTP verbs and
 request schemas. Lists use `page` (default 1) and `pageSize` (default 25, maximum
@@ -266,24 +416,93 @@ request schemas. Lists use `page` (default 1) and `pageSize` (default 25, maximu
 properties support `search`. Unsupported sort values and invalid pagination
 return ProblemDetails.
 
-An administrator has global access. Building managers operate only in assigned
-buildings. Technicians see only work assigned to them in an authorized building.
+Roles are additive, not hierarchical: Administrator is **not** a manager,
+resident, or technician. Administrator has global read access but can write
+only identity/access, properties/layouts, maintenance submission/triage/assignment,
+announcements, and configuration. It cannot change occupancy, billing, readings,
+comments, or staff notes unless separately granted an applicable role.
+Building managers operate only in assigned buildings. Technicians see only work
+assigned to them in an authorized building; maps require at least one such assignment.
 Residents report issues for current leased units or their building's common
 spaces and see their own requests. Resident financial history follows the
 household during the billed period, not the next tenant of the unit.
-An Entra token by itself grants no application role.
+An authenticated Microsoft identity by itself grants no application role.
 
-The proposed maintenance lifecycle is:
+Administrators use **People & access** and the user list's **Manage roles** button
+to select a user by name, view assigned
+roles, choose **Edit**, change the role/building, and click **Save changes**.
+The dialog confirms successful saves; reopening or reloading shows persisted
+assignments. **Grant Role** adds an assignment; existing roles can be revoked.
+There is no duplicate user dropdown. The list also provides **Enable account**
+and **Disable account**; disabling preserves roles/business records and prevents
+existing and new sign-ins. Administrators cannot disable themselves.
+Role updates use `PUT /accounts/{id}/roles/{roleId}` with the current assignment
+version to reject concurrent edits. Administrators cannot remove their own
+administrator access. Ordinary screens show names rather than internal IDs;
+Entra identity linking remains in advanced setup because it needs a directory
+object ID.
+
+| Capability | Administrator | Building Manager | Resident | Technician |
+|---|---|---|---|---|
+| Users, roles, building assignments | Manage | Invite own-building residents only | None | None |
+| Buildings, floors, units, layouts | Manage | Edit own buildings | None | None |
+| 2D floor map | All buildings | Own buildings, full detail | Own building, no other residents' personal data | Buildings with assigned work |
+| People, ownership, leases | Read | Manage own buildings | Read own | None |
+| Submit maintenance | Yes | Yes, including on behalf of residents | Own unit/common spaces | None |
+| Triage, assign, reject | Yes | Own buildings | None | None |
+| Start, hold, resolve | None | None | None | Assigned only |
+| Resident-visible comments | Read | Read/write own buildings | Own requests | Assigned |
+| Internal notes | Read | Read/write own buildings | Never | Assigned |
+| Confirm/reopen | None | None | Own resolved requests | None |
+| Meters/readings | Read | Manage own buildings | Submit/read current own unit | None |
+| Tariffs, common expenses, billing runs | Read | Manage own buildings | None | None |
+| Statements/payments | Read | Manage own buildings | Read own; simulated payment | None |
+| Announcements | Manage all | Manage own buildings | Read targeted | Read targeted |
+| Notifications | Own | Own | Own | Own |
+| Audit | All | Own buildings | None | None |
+| Dashboard | Platform | Building | Personal | Personal queue |
+| SLA/categories/utility types | Manage | Read | None | None |
+
+Resident invitations provision a Resident role for an Entra identity attached
+to a person with a current or scheduled lease and overlapping household
+membership in the manager's building. They do not create an Entra
+user or send email. Managers cannot grant staff/admin roles, rebind an existing
+identity, or re-enable a disabled account. Property/person/household operations
+and direct API calls enforce scope independently of navigation controls.
+
+The `RolePermissionMatrix` and `BuildingPersonScope` EF migrations add the
+configuration catalog, optional maintenance category, and building-scoped people
+and households. Existing lease/ownership links still determine legacy record
+scope; existing meter/tariff utility names are carried into configuration.
+Include both migrations when rebuilding/updating the API. Startup applies
+pending migrations. The local Rancher deployment has been updated with both.
+
+The maintenance lifecycle is:
 
 ```text
 Submitted -> Triaged -> Assigned -> InProgress -> Resolved -> Closed
+                                      |  ^          |
+                                      v  |          +-> InProgress (resident reopens)
+                                     OnHold
                  \          \
                   +----------+-> Cancelled
 ```
 
-Submission can also be cancelled. Managers triage and assign; an assigned
-technician starts and resolves work. A resident may close their own resolved
-request. Managers may reopen a resolved request. Closed/cancelled work is terminal.
+Unstarted submissions can be rejected using **Reject repair** (displayed as
+**Rejected**, stored as the existing `Cancelled` API status). Managers and
+administrators triage, assign, and reject; an assigned
+technician starts, holds, resumes, and resolves assigned work. A resident may
+choose **Confirm and close** or **Reopen repair** only on their own resolved request.
+Reopening is allowed for seven days after resolution; the API enforces the deadline
+even before the background worker runs. Automatic closure waits at least seven days,
+including for existing three-day deadlines, or longer if the configured policy requires it.
+Managers and administrators
+cannot execute work or confirm/reopen requests solely through their staff role.
+Requests reported by a staff-only account have no resident confirmation action;
+to test resident confirmation, submit as the resident or have a manager choose
+that resident in **On behalf of resident**. **Refresh repair** reloads updates
+made by another person. Closed/rejected work is terminal; further problems need
+a new request. Holding work does not pause the elapsed SLA.
 Assignment requires a building-authorized technician. Transition, assignment,
 and priority requests must include the last returned base64 `version`; stale
 versions return 409. Staff notes have distinct endpoints and are never included
@@ -342,7 +561,7 @@ in the resident-facing detail response.
 |---|---|---|
 | 001 | .NET 10 controllers and modular monolith | Clear request boundaries without distributed-service deployment overhead. Modules share a database/context for transactional workflows. |
 | 002 | SQL Server + EF Core | Foreign keys, decimal arithmetic, rowversion, SQL locks, migrations, and triggers protect related operational/financial data. SQL Server-specific locking reduces database portability. |
-| 003 | Entra delegated bearer authentication; local password cookies for development | Entra remains the production mode with PKCE and database-scoped roles. Local admin sign-in removes registration prerequisites during development, uses hashed credentials/CSRF/lockout, and is forbidden in Production. |
+| 003 | Server-side Entra authorization-code/PKCE and revocable cookie sessions; local password sign-in for development | HttpOnly/Secure/SameSite cookies, no browser token storage, CSRF, SQL revocation, 30-minute idle and 1-hour maximum lifetime. Local sign-in uses hashed credentials/lockout and is forbidden in Production. |
 | 004 | Transactional outbox + SQL-locked worker | State/history/audit/notification events commit together; in-app delivery retries without duplicates. External messaging and real-time transport are not included. |
 | 005 | Local bounded cache with explicit invalidation | Simple initial deployment. Multi-instance distributed invalidation is deferred and its 30-second staleness is explicit. |
 
@@ -376,7 +595,7 @@ React tests cover configuration failures, local password rejection and repeated
 sign-in/sign-out, CSRF-token sharing/reset, Microsoft sign-in initiation, role-scoped
 repair controls, payment retry keys, billing-preview invalidation, and workspace
 refresh/scope changes. Server tests exercise static hosting, the public runtime
-configuration, API token/query forwarding, health proxying, failed-backend
+configuration, API cookie/CSRF/query forwarding, health proxying, failed-backend
 responses, and path/target confinement. These use synthetic data and mocked
 identity/API responses; they are not real-tenant browser end-to-end evidence.
 Four existing transitive lockfile versions unavailable from CFS were replaced
@@ -415,30 +634,86 @@ dotnet test .\backend.Tests\backend.Tests.csproj --configuration Release
 ```
 
 The test principal handler exists **only in the test assembly**. Production
-authentication remains Entra JWT validation; local-cookie integration tests use
-the actual cookie/password/CSRF pipeline, not the test principal handler.
+authentication uses server-side Entra OpenID Connect and cookie sessions;
+local-cookie integration tests use the actual cookie/password/CSRF pipeline,
+not the test principal handler.
 CI runs the same domain, HTTP
 authorization, database, concurrency, and API workflow tests.
-The suite also validates the real JWT bearer handler using local synthetic
-signing keys (no Entra sign-in), and performs SQL backup, checksum verification,
+The suite also validates the real OpenID Connect code flow using a local fake
+token endpoint and synthetic signing keys (no real Entra sign-in), including
+invalid signatures, issuer/audience/tenant/nonce/expiry, missing identities,
+disabled/unrecognized accounts, token-free cookies, CSRF, and logout revocation.
+Deterministic clock tests check the exact idle and absolute boundaries.
+The suite also performs SQL backup, checksum verification,
 restore into a separately named disposable database, and restored-data/trigger
 checks. Backup files live only in the temporary SQL container.
 
 The original 34-test pass and packaged startup checks ran against Docker Desktop
 before the Rancher-only requirement was clarified; those historical results are
-not Rancher acceptance evidence. The current **39-test backend suite passed on
+not Rancher acceptance evidence. An earlier **39-test backend suite passed on
 Rancher Desktop on 2026-11-30**, including real SQL concurrency, backup/restore,
 technician-directory/role-list authorization, billing-preview consistency, and
 local password/cookie/CSRF/lockout/disabled-account protection. Local mode is also
 verified to reject Production; Entra mode does not expose local-auth endpoints.
 Results are retained under `artifacts/tests`. Initial CFS package-download TLS
 errors recovered through NuGet retries without a feed bypass or cache workaround.
-The complete local-mode deployment and live HTTP sign-in checks also passed.
-Real-browser rendering and multi-user Entra acceptance remain separate.
+That local-mode deployment and live HTTP sign-in check also passed.
+Current HTTPS/browser evidence is recorded below; real-tenant Entra acceptance
+remains separate.
 The local runner refuses Docker Desktop; GitHub Actions uses its headless Linux
 engine, not Docker Desktop.
 
-### Current local validation (2026-11-30)
+### Complete permission-workflow validation (2026-12-02)
+
+| Check | Result |
+|---|---|
+| `.\scripts\Test-Backend.ps1 -KeepResults` | 82 tests passed against isolated SQL Server, including role/building boundaries, local account invitations, versioned lifecycle edits, immutable billing history, meter retirement, announcement withdrawal, and current-resident repair choices |
+| `npm run typecheck` in `frontend` | Passed |
+| `npm test -- --watchAll=false --runInBand` in `frontend` | 39 tests passed |
+| `npm run test:server` in `frontend` | 3 tests passed |
+| `npm run build` in `frontend` with `CI=true` | Passed, including linting |
+| `artifacts\dotnet-sdk\dotnet.exe format backend\backend.csproj --no-restore --verify-no-changes --include <changed backend files>` and equivalent scoped check for `backend.Tests\backend.Tests.csproj` | Passed |
+| `.\scripts\Deploy-Rancher.ps1` without seed/bootstrap | Passed: website, API, and SQL healthy over trusted local HTTPS; meter-retirement migration applied; all eight immutable SQL triggers enabled |
+| Pre/post-deployment database comparison | Accounts, password hashes, role assignments, and people preserved exactly; five accounts and credentials, two global administrator assignments, zero buildings, zero work orders |
+| Live HTTPS sign-in/profile/sign-out smoke checks | Passed for all four `test<rolename>` users with their existing passwords; HttpOnly/Secure/SameSite=Strict cookies verified, and signed-out requests rejected |
+| Authenticated deployed API inspection | New lifecycle/account endpoints present; administrator's account list includes friendly usernames; building list remains empty |
+
+Use **Test every permission after an operational reset** above to create a test
+building and restore building-scoped test assignments through the UI. Deployment
+does not recreate operational fixtures. Payments remain simulated, email is not
+sent, and real-tenant Microsoft sign-in still requires external configuration.
+
+### Authentication and account-management validation (2026-12-01)
+
+| Check | Result |
+|---|---|
+| `.\scripts\Test-Backend.ps1 -KeepResults` | 70 tests passed against isolated SQL Server, including exact idle/absolute expiration boundaries, logout replay, account disable/re-enable, role retention, concurrency, and offline Microsoft code-flow validation |
+| `npm run typecheck` in `frontend` | Passed |
+| `npm test -- --watchAll=false --runInBand` in `frontend` | 34 tests passed |
+| `npm run test:server` in `frontend` | 3 tests passed |
+| `npm run build` in `frontend` with `CI=true` | Passed, including linting |
+| Scoped `dotnet format` verification of changed authentication/account-management code and tests | Passed |
+| Local Rancher HTTPS deployment and `.\scripts\Test-LocalApplication.ps1 -Credential $credential` | Passed: trusted HTTPS, secure cookie flags, expiration deadline, CSRF, protected workflows, and logout cookie-replay rejection; SQL data retained and Data Protection keys mounted in a persistent volume |
+| Isolated headless Edge local-mode acceptance | Passed: list-only users, Grant Role, current assignments, hidden IDs, self-disable protection, disable/re-enable, permanently revoked old session, fresh sign-in, HttpOnly/Secure/Strict cookies, and empty localStorage/sessionStorage; test technician left enabled |
+| Internal plaintext authentication request | Rejected with HTTP 400; internal health checks remain available |
+| Real-tenant Microsoft sign-in | Not run: a confidential Web registration and server-side client secret are not configured; offline protocol tests do not replace this acceptance |
+
+Use **https://localhost:8090** for the deployed app. The former HTTP endpoint is
+no longer the application entry point.
+
+### Earlier role-matrix validation (2026-12-01)
+
+| Check | Result |
+|---|---|
+| `.\scripts\Test-Backend.ps1 -KeepResults` | 65 tests passed against isolated SQL Server, including migrations, four-role boundaries, building scope, local role-test fixtures, role edit/save/concurrency guards, named occupancy lookups, and existing workflows |
+| `npm run typecheck` in `frontend` | Passed |
+| `npm test -- --watchAll=false --runInBand` in `frontend` | 28 tests passed |
+| `npm run build` in `frontend` with `CI=true` | Passed, including linting |
+| Local Rancher deployment and `.\scripts\Test-LocalApplication.ps1 -Credential $credential` | Passed with `testadministrator`: healthy app/SQL, assets, sign-in, four properties, map, dashboard, OpenAPI, CSRF, logout; existing SQL volume preserved |
+| Isolated headless Edge local-administrator workflow | Passed: select named user, view assignment, edit/save, full-reload persistence, friendly labels, original test role restored |
+| Multi-user Entra browser acceptance | Not run; Entra registrations remain unconfigured |
+
+### Previous local validation (2026-11-30)
 
 | Check | Result |
 |---|---|
@@ -465,8 +740,11 @@ engine, not Docker Desktop.
 1. Sign in as administrator, inspect the seeded properties/map, and create
    accounts/roles for a manager, resident, and technician in one building.
 2. As resident, report a repair. As manager, triage, assign a scoped technician,
-   and change status to Assigned. As technician, start/resolve it and add a
-   private note. As resident, confirm the note is absent and close the repair.
+   and change status to Assigned. As technician, start, hold, resume, resolve
+   it, and add a private note. As resident, confirm the note is absent, reopen,
+   then close after the technician resolves again. Verify administrator and
+   manager execution/confirmation controls are absent and their direct writes
+   are denied.
    Use separate browser profiles for separate Entra users.
 3. As manager, preview the previous complete calendar month for a seeded
    building with zero shared costs and a valid due date. With no meters this

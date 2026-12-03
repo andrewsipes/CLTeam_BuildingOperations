@@ -1,0 +1,490 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using BuildingOperations.Shared;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace BuildingOperations.Tests;
+
+public sealed partial class ApiTests
+{
+    [Fact]
+    public async Task AdministratorCanSaveRoleChangesWithoutDuplicateGrantsAndStaleOrSelfDemotionWritesFail()
+    {
+        using var admin = factory.Client(ApiFactory.AdminOid);
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var path = $"/api/v1/accounts/{factory.TechnicianId}/roles";
+        var grants = await admin.GetFromJsonAsync<JsonElement>(path);
+        var grant = Assert.Single(grants.EnumerateArray());
+        var roleId = grant.GetProperty("id").GetGuid();
+        var version = grant.GetProperty("version").GetString();
+        var change = new { role = "BuildingManager", buildingId = factory.OtherBuildingId, version };
+        Assert.Equal(HttpStatusCode.Forbidden, (await manager.PutAsJsonAsync($"{path}/{roleId}", change)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync($"{path}/{roleId}",
+            new { role = "Administrator", buildingId = factory.BuildingId, version })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.PutAsJsonAsync($"{path}/{roleId}",
+            new { role = "Resident", buildingId = Guid.NewGuid(), version })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync($"{path}/{roleId}", change)).StatusCode);
+        var saved = Assert.Single((await admin.GetFromJsonAsync<JsonElement>(path)).EnumerateArray());
+        Assert.Equal(roleId, saved.GetProperty("id").GetGuid());
+        Assert.Equal("BuildingManager", saved.GetProperty("role").GetString());
+        Assert.Equal(factory.OtherBuildingId, saved.GetProperty("buildingId").GetGuid());
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync($"{path}/{roleId}",
+            new { role = "Technician", buildingId = factory.BuildingId, version })).StatusCode);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var adminId = await db.Accounts.Where(a => a.ObjectId == ApiFactory.AdminOid).Select(a => a.Id).SingleAsync();
+        var adminGrant = Assert.Single((await admin.GetFromJsonAsync<JsonElement>($"/api/v1/accounts/{adminId}/roles")).EnumerateArray());
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync($"/api/v1/accounts/{adminId}/roles/{adminGrant.GetProperty("id").GetGuid()}",
+            new { role = "Resident", buildingId = factory.BuildingId, version = adminGrant.GetProperty("version").GetString() })).StatusCode);
+    }
+
+    [Fact]
+    public async Task NamedHouseholdAndLeaseLookupsPreserveStaffBuildingScopeAndHistoryNames()
+    {
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        using var admin = factory.Client(ApiFactory.AdminOid);
+        using var resident = factory.Client(ApiFactory.ResidentOid);
+        using var technician = factory.Client(ApiFactory.TechnicianOid);
+        using var outsider = factory.Client(ApiFactory.OutsiderOid);
+        foreach (var resource in new[] { "households", "leases" })
+        {
+            var path = $"/api/v1/buildings/{factory.BuildingId}/{resource}";
+            foreach (var denied in new[] { resident, technician, outsider })
+                Assert.Equal(HttpStatusCode.Forbidden, (await denied.GetAsync(path)).StatusCode);
+            foreach (var allowed in new[] { manager, admin })
+            {
+                var result = await allowed.GetFromJsonAsync<JsonElement>(path);
+                var items = result.GetProperty("items").EnumerateArray().ToArray();
+                Assert.Equal(3, items.Length);
+                var nameField = resource == "households" ? "name" : "householdName";
+                Assert.All(items, item => Assert.StartsWith("Synthetic household 1-", item.GetProperty(nameField).GetString()));
+            }
+        }
+        var created = await manager.PostAsJsonAsync("/api/v1/households",
+            new { buildingId = factory.BuildingId, name = "Unleased named household" });
+        created.EnsureSuccessStatusCode();
+        var households = await manager.GetFromJsonAsync<JsonElement>($"/api/v1/buildings/{factory.BuildingId}/households");
+        Assert.Contains(households.GetProperty("items").EnumerateArray(), h => h.GetProperty("name").GetString() == "Unleased named household");
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var person = await db.People.SingleAsync(p => db.Accounts.Any(a => a.Id == factory.ResidentId && a.PersonId == p.Id));
+        var householdName = await db.Households.Where(h => h.Id == factory.HouseholdId).Select(h => h.Name).SingleAsync();
+        var lease = await db.Leases.SingleAsync(l => l.UnitId == factory.UnitId);
+        (await manager.PostAsJsonAsync($"/api/v1/units/{factory.UnitId}/owners", new { personId = person.Id, from = lease.From })).EnsureSuccessStatusCode();
+        (await manager.PostAsJsonAsync($"/api/v1/leases/{lease.Id}/occupancy", new { from = lease.From })).EnsureSuccessStatusCode();
+        var ownerRows = await resident.GetFromJsonAsync<JsonElement>($"/api/v1/units/{factory.UnitId}/owners");
+        Assert.Equal(person.DisplayName, Assert.Single(ownerRows.GetProperty("items").EnumerateArray()).GetProperty("personName").GetString());
+        var leaseRows = await resident.GetFromJsonAsync<JsonElement>($"/api/v1/units/{factory.UnitId}/leases");
+        Assert.Equal(householdName, Assert.Single(leaseRows.GetProperty("items").EnumerateArray()).GetProperty("householdName").GetString());
+        var occupancyRows = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/units/{factory.UnitId}/occupancy");
+        Assert.Equal(householdName, Assert.Single(occupancyRows.GetProperty("items").EnumerateArray()).GetProperty("householdName").GetString());
+        var auditRows = await manager.GetFromJsonAsync<JsonElement>($"/api/v1/audit?buildingId={factory.BuildingId}");
+        Assert.All(auditRows.GetProperty("items").EnumerateArray(), a => Assert.Equal("Synthetic BuildingManager", a.GetProperty("actorName").GetString()));
+    }
+
+    [Theory]
+    [InlineData(Role.Administrator)]
+    [InlineData(Role.BuildingManager)]
+    [InlineData(Role.Resident)]
+    [InlineData(Role.Technician)]
+    public async Task RoleMatrixEnforcesReadAndConfigurationBoundaries(Role role)
+    {
+        var oid = role switch
+        {
+            Role.Administrator => ApiFactory.AdminOid, Role.BuildingManager => ApiFactory.ManagerOid,
+            Role.Resident => ApiFactory.ResidentOid, _ => ApiFactory.TechnicianOid
+        };
+        using var client = factory.Client(oid);
+        var staff = role is Role.Administrator or Role.BuildingManager;
+        foreach (var path in new[] { "/settings/sla", "/settings/catalog", $"/audit?buildingId={factory.BuildingId}",
+            $"/tariffs?buildingId={factory.BuildingId}" })
+            Assert.Equal(staff ? HttpStatusCode.OK : HttpStatusCode.Forbidden,
+                (await client.GetAsync("/api/v1" + path)).StatusCode);
+        Assert.Equal(role == Role.Administrator ? HttpStatusCode.OK : HttpStatusCode.Forbidden,
+            (await client.GetAsync("/api/v1/accounts")).StatusCode);
+        Assert.Equal(role == Role.Administrator ? HttpStatusCode.OK : HttpStatusCode.Forbidden,
+            (await client.PutAsJsonAsync("/api/v1/settings/sla/Normal", new { hours = 72, autoCloseHours = 72 })).StatusCode);
+        Assert.Equal(role == Role.Administrator ? HttpStatusCode.Created : HttpStatusCode.Forbidden,
+            (await client.PostAsJsonAsync("/api/v1/settings/catalog", new { kind = "Category", name = "plumbing" })).StatusCode);
+        Assert.Equal(staff ? HttpStatusCode.OK : role == Role.Resident ? HttpStatusCode.Forbidden : HttpStatusCode.NotFound,
+            (await client.GetAsync($"/api/v1/work-orders/{factory.WorkOrderId}/internal-notes")).StatusCode);
+        Assert.Equal(role == Role.BuildingManager ? HttpStatusCode.OK :
+            role == Role.Technician ? HttpStatusCode.NotFound : HttpStatusCode.Forbidden,
+            (await client.PostAsJsonAsync($"/api/v1/work-orders/{factory.WorkOrderId}/internal-notes", new { text = "Synthetic note" })).StatusCode);
+        Assert.Equal(role is Role.Resident or Role.BuildingManager ? HttpStatusCode.OK :
+            role == Role.Technician ? HttpStatusCode.NotFound : HttpStatusCode.Forbidden,
+            (await client.PostAsJsonAsync($"/api/v1/work-orders/{factory.WorkOrderId}/comments", new { text = "Synthetic comment" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task ResidentPropertyManagementIsDeniedWhileMapAndRepairUnitsRemainAvailable()
+    {
+        using var resident = factory.Client(ApiFactory.ResidentOid);
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        using var admin = factory.Client(ApiFactory.AdminOid);
+        var path = $"/api/v1/buildings/{factory.BuildingId}";
+        foreach (var resource in new[] { path, path + "/units" })
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await resident.GetAsync(resource)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await manager.GetAsync(resource)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync(resource)).StatusCode);
+        }
+        var floorPath = $"{path}/floors/{factory.FloorId}";
+        var unitPath = $"{path}/units/{factory.UnitId}";
+        var floor = new { name = "Forbidden floor", number = 4 };
+        var unit = new { floorId = factory.FloorId, number = "Forbidden unit", area = 70, x = 0, y = 0, width = 90, height = 90 };
+        Assert.Equal(HttpStatusCode.Forbidden, (await resident.PostAsJsonAsync(path + "/floors", floor)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await resident.PostAsJsonAsync(path + "/units", unit)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await resident.PutAsJsonAsync(path, new { name = "Forbidden", address = "Example" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await resident.PutAsJsonAsync(floorPath, floor)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await resident.PutAsJsonAsync(unitPath, unit)).StatusCode);
+        foreach (var resource in new[] { path, floorPath, unitPath })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Delete, resource)
+            { Content = JsonContent.Create(new { version = new byte[8] }) };
+            Assert.Equal(HttpStatusCode.Forbidden, (await resident.SendAsync(request)).StatusCode);
+        }
+        var map = await resident.GetFromJsonAsync<JsonElement>(path + "/map");
+        Assert.NotEmpty(map.GetProperty("floors").EnumerateArray());
+        Assert.NotEmpty(map.GetProperty("units").EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, map.GetProperty("occupiedUnitIds").ValueKind);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await resident.GetAsync($"/api/v1/buildings/{factory.OtherBuildingId}/map")).StatusCode);
+        var choices = await resident.GetFromJsonAsync<JsonElement>(path + "/maintenance-units");
+        Assert.Equal(factory.UnitId, Assert.Single(choices.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+        var repair = await resident.PostAsJsonAsync("/api/v1/work-orders", new
+        { unitId = factory.UnitId, title = "Resident repair", description = "Still permitted without property management." });
+        Assert.Equal(HttpStatusCode.Created, repair.StatusCode);
+    }
+
+    [Fact]
+    public async Task AdministratorReadsOccupancyAndBillingButCannotWriteThem()
+    {
+        using var admin = factory.Client(ApiFactory.AdminOid);
+        foreach (var path in new[] { $"/buildings/{factory.BuildingId}/residents",
+            $"/units/{factory.UnitId}/leases", $"/units/{factory.UnitId}/owners",
+            $"/units/{factory.UnitId}/occupancy", $"/meters?buildingId={factory.BuildingId}" })
+            Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/api/v1" + path)).StatusCode);
+        var date = DateOnly.FromDateTime(DateTime.UtcNow);
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsJsonAsync("/api/v1/meters",
+            new { buildingId = factory.BuildingId, unitId = factory.UnitId, serialNumber = "denied", utility = "water" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsJsonAsync("/api/v1/tariffs",
+            new { buildingId = factory.BuildingId, utility = "water", effectiveFrom = date, rate = 1m })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsJsonAsync($"/api/v1/units/{factory.UnitId}/owners",
+            new { personId = Guid.NewGuid(), from = date })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsJsonAsync("/api/v1/billing-runs",
+            new { buildingId = factory.BuildingId, from = date.AddMonths(-1), until = date, dueDate = date.AddDays(10),
+                sharedCost = 0, allocation = "Equal" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}",
+            new { name = "Updated synthetic property", address = "Example" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task TechnicianMapsAndExecutionRequireAssignedWorkAndResidentOwnsConfirmation()
+    {
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        using var admin = factory.Client(ApiFactory.AdminOid);
+        using var resident = factory.Client(ApiFactory.ResidentOid);
+        using var technician = factory.Client(ApiFactory.TechnicianOid);
+        Assert.Equal(HttpStatusCode.NotFound, (await technician.GetAsync($"/api/v1/buildings/{factory.BuildingId}/map")).StatusCode);
+        var buildings = await technician.GetFromJsonAsync<JsonElement>("/api/v1/buildings");
+        Assert.Empty(buildings.GetProperty("items").EnumerateArray());
+        var detail = await resident.GetFromJsonAsync<JsonElement>($"/api/v1/work-orders/{factory.WorkOrderId}");
+        var work = detail.GetProperty("workOrder").Deserialize<WorkOrder>(Json)!;
+        work = await Move(admin, work, "Triaged");
+        var assigned = await manager.PutAsJsonAsync($"/api/v1/work-orders/{work.Id}/assignment",
+            new { technicianId = factory.TechnicianId, version = work.Version });
+        assigned.EnsureSuccessStatusCode();
+        work = (await assigned.Content.ReadFromJsonAsync<WorkOrder>(Json))!;
+        work = await Move(manager, work, "Assigned");
+        Assert.Equal(HttpStatusCode.OK, (await technician.GetAsync($"/api/v1/buildings/{factory.BuildingId}/map")).StatusCode);
+        foreach (var forbidden in new[] { manager, admin, resident })
+            Assert.Equal(HttpStatusCode.Forbidden, (await forbidden.PostAsJsonAsync($"/api/v1/work-orders/{work.Id}/transitions",
+                new { status = "InProgress", version = work.Version })).StatusCode);
+        work = await Move(technician, work, "InProgress");
+        work = await Move(technician, work, "OnHold");
+        work = await Move(technician, work, "InProgress");
+        work = await Move(technician, work, "Resolved");
+        Assert.Equal(TimeSpan.FromDays(7), work.AutoCloseAt - work.ResolvedAt);
+        detail = await resident.GetFromJsonAsync<JsonElement>($"/api/v1/work-orders/{work.Id}");
+        Assert.True(detail.GetProperty("canReopen").GetBoolean());
+        Assert.Equal(work.ResolvedAt!.Value.AddDays(7), detail.GetProperty("reopenUntil").GetDateTimeOffset());
+        foreach (var forbidden in new[] { manager, admin, technician })
+        {
+            detail = await forbidden.GetFromJsonAsync<JsonElement>($"/api/v1/work-orders/{work.Id}");
+            Assert.False(detail.GetProperty("canReopen").GetBoolean());
+            foreach (var status in new[] { "Closed", "InProgress" })
+                Assert.Equal(HttpStatusCode.Forbidden, (await forbidden.PostAsJsonAsync($"/api/v1/work-orders/{work.Id}/transitions",
+                    new { status, version = work.Version })).StatusCode);
+        }
+        work = await Move(resident, work, "InProgress");
+        Assert.Null(work.AutoCloseAt);
+        Assert.Null(work.ResolvedAt);
+        work = await Move(technician, work, "Resolved");
+        work = await Move(resident, work, "Closed");
+        Assert.Equal(WorkStatus.Closed, work.Status);
+        Assert.NotNull(work.ResolvedAt);
+        Assert.Equal(HttpStatusCode.Forbidden, (await resident.PostAsJsonAsync($"/api/v1/work-orders/{work.Id}/transitions",
+            new { status = "InProgress", version = work.Version })).StatusCode);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        Assert.True(await db.Audit.AnyAsync(a => a.ResourceId == work.Id && a.Action == "work_order.reopened"));
+        Assert.True(await db.Audit.AnyAsync(a => a.ResourceId == work.Id && a.Action == "work_order.closed"));
+    }
+
+    [Fact]
+    public async Task ResidentReadingsAreLimitedToTheirCurrentUnitAndAdminIsReadOnly()
+    {
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        using var admin = factory.Client(ApiFactory.AdminOid);
+        using var resident = factory.Client(ApiFactory.ResidentOid);
+        using var technician = factory.Client(ApiFactory.TechnicianOid);
+        var ownResponse = await manager.PostAsJsonAsync("/api/v1/meters", new
+        { buildingId = factory.BuildingId, unitId = factory.UnitId, serialNumber = "own", utility = "water" });
+        ownResponse.EnsureSuccessStatusCode();
+        var own = (await ownResponse.Content.ReadFromJsonAsync<Meter>(Json))!;
+        var sharedResponse = await manager.PostAsJsonAsync("/api/v1/meters", new
+        { buildingId = factory.BuildingId, serialNumber = "shared", utility = "water" });
+        sharedResponse.EnsureSuccessStatusCode();
+        var shared = (await sharedResponse.Content.ReadFromJsonAsync<Meter>(Json))!;
+        var meters = await resident.GetFromJsonAsync<JsonElement>($"/api/v1/meters?buildingId={factory.BuildingId}");
+        Assert.Equal(own.Id, Assert.Single(meters.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+        var reading = new { date = DateOnly.FromDateTime(DateTime.UtcNow), value = 12m };
+        Assert.Equal(HttpStatusCode.OK, (await resident.PostAsJsonAsync($"/api/v1/meters/{own.Id}/readings", reading)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await resident.GetAsync($"/api/v1/meters/{own.Id}/readings")).StatusCode);
+        foreach (var denied in new[] { admin, technician })
+            Assert.Equal(HttpStatusCode.Forbidden, (await denied.PostAsJsonAsync($"/api/v1/meters/{own.Id}/readings", reading)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await resident.GetAsync($"/api/v1/meters/{shared.Id}/readings")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await resident.PostAsJsonAsync($"/api/v1/meters/{shared.Id}/readings", reading)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync($"/api/v1/meters/{shared.Id}/readings")).StatusCode);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        (await db.Leases.SingleAsync(l => l.UnitId == factory.UnitId)).Cancelled = true;
+        await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.Forbidden, (await resident.GetAsync($"/api/v1/meters/{own.Id}/readings")).StatusCode);
+    }
+
+    [Fact]
+    public async Task ManagerCanReportOnBehalfOfResidentButCannotInviteOrReportOutsideBuilding()
+    {
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        using var outsider = factory.Client(ApiFactory.OutsiderOid);
+        using var resident = factory.Client(ApiFactory.ResidentOid);
+        var response = await manager.PostAsJsonAsync("/api/v1/work-orders", new
+        { unitId = factory.UnitId, reportedBy = factory.ResidentId, title = "On behalf", description = "Synthetic request" });
+        response.EnsureSuccessStatusCode();
+        var work = (await response.Content.ReadFromJsonAsync<WorkOrder>(Json))!;
+        Assert.Equal(factory.ResidentId, work.ReportedBy);
+        Assert.Equal(HttpStatusCode.OK, (await resident.GetAsync($"/api/v1/work-orders/{work.Id}")).StatusCode);
+        var residents = await manager.GetFromJsonAsync<JsonElement>($"/api/v1/buildings/{factory.BuildingId}/residents");
+        var person = residents.GetProperty("items").EnumerateArray().Single(p =>
+            p.GetProperty("accountId").ValueKind == JsonValueKind.String && p.GetProperty("accountId").GetGuid() == factory.ResidentId);
+        var invitation = new { personId = person.GetProperty("id").GetGuid(), objectId = ApiFactory.ResidentOid };
+        Assert.Equal(HttpStatusCode.Forbidden, (await outsider.PostAsJsonAsync(
+            $"/api/v1/buildings/{factory.BuildingId}/resident-invitations", invitation)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await resident.PostAsJsonAsync(
+            $"/api/v1/buildings/{factory.BuildingId}/resident-invitations", invitation)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await manager.PostAsJsonAsync(
+            $"/api/v1/buildings/{factory.BuildingId}/resident-invitations",
+            new { personId = Guid.NewGuid(), objectId = Guid.NewGuid() })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await manager.PostAsJsonAsync(
+            $"/api/v1/buildings/{factory.BuildingId}/resident-invitations", invitation)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await outsider.PostAsJsonAsync("/api/v1/work-orders", new
+        { unitId = factory.UnitId, reportedBy = factory.ResidentId, title = "Denied", description = "Denied" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task BuildingPeopleAndHouseholdsCannotBeUsedToCrossBuildingBoundaries()
+    {
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        using var outsider = factory.Client(ApiFactory.OutsiderOid);
+        using var admin = factory.Client(ApiFactory.AdminOid);
+        var personResponse = await manager.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/people",
+            new { displayName = "Synthetic new owner" });
+        Assert.Equal(HttpStatusCode.Created, personResponse.StatusCode);
+        var person = await personResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var personId = person.GetProperty("id").GetGuid();
+        var householdResponse = await manager.PostAsJsonAsync("/api/v1/households",
+            new { buildingId = factory.BuildingId, name = "Synthetic household" });
+        householdResponse.EnsureSuccessStatusCode();
+        var household = await householdResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var householdId = household.GetProperty("id").GetGuid();
+        var member = new { personId, from = DateOnly.FromDateTime(DateTime.UtcNow) };
+        Assert.Equal(HttpStatusCode.OK, (await manager.PostAsJsonAsync($"/api/v1/households/{householdId}/members", member)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await manager.PostAsJsonAsync($"/api/v1/units/{factory.UnitId}/owners", member)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await outsider.PostAsJsonAsync($"/api/v1/households/{householdId}/members", member)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsJsonAsync($"/api/v1/households/{householdId}/members", member)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.PutAsJsonAsync(
+            $"/api/v1/buildings/{factory.OtherBuildingId}/people/{personId}", new { displayName = "Denied" })).StatusCode);
+        var from = DateOnly.FromDateTime(DateTime.UtcNow).AddYears(2);
+        Assert.Equal(HttpStatusCode.Forbidden, (await manager.PostAsJsonAsync($"/api/v1/units/{factory.UnitId}/leases", new
+        { householdId = await OtherHouseholdAsync(), from, until = from.AddMonths(3), monthlyRent = 100m })).StatusCode);
+
+        async Task<Guid> OtherHouseholdAsync()
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+            return await db.Leases.Where(l => db.Units.Any(u => u.Id == l.UnitId && u.BuildingId == factory.OtherBuildingId))
+                .Select(l => l.HouseholdId).FirstAsync();
+        }
+    }
+
+    [Fact]
+    public async Task AdministratorPaymentIsDeniedUnlessSeparatelyAssignedManagerRoleForThatBuilding()
+    {
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        using var admin = factory.Client(ApiFactory.AdminOid);
+        var until = new DateOnly(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1);
+        (await manager.PostAsJsonAsync("/api/v1/billing-runs", new
+        { buildingId = factory.BuildingId, from = until.AddMonths(-1), until, sharedCost = 0, allocation = "Equal", dueDate = until.AddDays(14) }))
+            .EnsureSuccessStatusCode();
+        var statements = await admin.GetFromJsonAsync<JsonElement>("/api/v1/statements");
+        var statementId = statements.GetProperty("items")[0].GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsJsonAsync($"/api/v1/statements/{statementId}/simulated-payments",
+            new { amount = 1m, idempotencyKey = Guid.NewGuid() })).StatusCode);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var adminId = await db.Accounts.Where(a => a.ObjectId == ApiFactory.AdminOid).Select(a => a.Id).SingleAsync();
+        db.Roles.Add(new RoleAssignment { UserAccountId = adminId, Role = Role.BuildingManager, BuildingId = factory.OtherBuildingId });
+        await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsJsonAsync($"/api/v1/statements/{statementId}/simulated-payments",
+            new { amount = 1m, idempotencyKey = Guid.NewGuid() })).StatusCode);
+        db.Roles.Add(new RoleAssignment { UserAccountId = adminId, Role = Role.BuildingManager, BuildingId = factory.BuildingId });
+        await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync($"/api/v1/statements/{statementId}/simulated-payments",
+            new { amount = 1m, idempotencyKey = Guid.NewGuid() })).StatusCode);
+    }
+
+    [Fact]
+    public async Task FloorTargetedAnnouncementsFollowTechnicianAssignmentsAndNotificationsStayPrivate()
+    {
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        using var technician = factory.Client(ApiFactory.TechnicianOid);
+        using var resident = factory.Client(ApiFactory.ResidentOid);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        (await db.WorkOrders.SingleAsync(w => w.Id == factory.WorkOrderId)).TechnicianId = factory.TechnicianId;
+        await db.SaveChangesAsync();
+        var response = await manager.PostAsJsonAsync("/api/v1/announcements", new
+        { buildingId = factory.BuildingId, floorId = factory.FloorId, targetRole = "Technician",
+            title = "Assigned floor inspection", body = "Synthetic notice",
+            publishAt = DateTimeOffset.UtcNow.AddMinutes(-1), expiresAt = DateTimeOffset.UtcNow.AddDays(1) });
+        response.EnsureSuccessStatusCode();
+        await scope.ServiceProvider.GetRequiredService<ScheduledOperations>().RunAsync(default);
+        var announcements = await technician.GetFromJsonAsync<JsonElement>("/api/v1/announcements");
+        Assert.Single(announcements.GetProperty("items").EnumerateArray());
+        var residentAnnouncements = await resident.GetFromJsonAsync<JsonElement>("/api/v1/announcements");
+        Assert.Empty(residentAnnouncements.GetProperty("items").EnumerateArray());
+        var notifications = await technician.GetFromJsonAsync<JsonElement>("/api/v1/notifications");
+        var notification = Assert.Single(notifications.GetProperty("items").EnumerateArray());
+        var notificationId = notification.GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.NotFound, (await resident.PostAsync($"/api/v1/notifications/{notificationId}/read", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await technician.PostAsync($"/api/v1/notifications/{notificationId}/read", null)).StatusCode);
+        (await db.WorkOrders.SingleAsync(w => w.Id == factory.WorkOrderId)).TechnicianId = null;
+        await db.SaveChangesAsync();
+        var after = await technician.GetFromJsonAsync<JsonElement>("/api/v1/announcements");
+        Assert.Empty(after.GetProperty("items").EnumerateArray());
+    }
+
+    [Theory]
+    [InlineData(Role.Administrator)]
+    [InlineData(Role.BuildingManager)]
+    [InlineData(Role.Resident)]
+    [InlineData(Role.Technician)]
+    public async Task PropertyLayoutEditingRequiresAdministratorOrScopedManager(Role role)
+    {
+        using var client = factory.Client(role switch
+        {
+            Role.Administrator => ApiFactory.AdminOid, Role.BuildingManager => ApiFactory.ManagerOid,
+            Role.Resident => ApiFactory.ResidentOid, _ => ApiFactory.TechnicianOid
+        });
+        var editor = role is Role.Administrator or Role.BuildingManager;
+        var floor = new { name = "Updated synthetic floor", number = 4 };
+        var layout = new { floorId = factory.FloorId, number = "Updated unit", area = 70m,
+            x = 20m, y = 30m, width = 90m, height = 80m, isCommonSpace = false };
+        Assert.Equal(editor ? HttpStatusCode.OK : HttpStatusCode.Forbidden,
+            (await client.PutAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/floors/{factory.FloorId}", floor)).StatusCode);
+        Assert.Equal(editor ? HttpStatusCode.OK : HttpStatusCode.Forbidden,
+            (await client.PutAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/units/{factory.UnitId}", layout)).StatusCode);
+        if (!editor) return;
+        var map = await client.GetFromJsonAsync<JsonElement>($"/api/v1/buildings/{factory.BuildingId}/map");
+        Assert.Equal(20m, map.GetProperty("units").EnumerateArray().Single(u => u.GetProperty("id").GetGuid() == factory.UnitId)
+            .GetProperty("x").GetDecimal());
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await client.PutAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/units/{factory.UnitId}",
+                new { layout.floorId, layout.number, layout.area, layout.x, layout.y, layout.width, layout.height, isCommonSpace = true })).StatusCode);
+        using var outsider = factory.Client(ApiFactory.OutsiderOid);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await outsider.PutAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/floors/{factory.FloorId}", floor)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await outsider.PutAsJsonAsync($"/api/v1/buildings/{factory.OtherBuildingId}/units/{factory.UnitId}", layout)).StatusCode);
+    }
+
+    [Fact]
+    public async Task ManagerInvitationProvisionsOnlyScopedResidentAccessAndCannotRebindOrReactivateIt()
+    {
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var unitResponse = await manager.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/units", new
+        { floorId = factory.FloorId, number = "New resident unit", area = 70m, x = 0, y = 0, width = 90, height = 90 });
+        unitResponse.EnsureSuccessStatusCode();
+        var unit = await unitResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var move = await manager.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/residents", new
+        { unitId = unit.GetProperty("id").GetGuid(), displayName = "Synthetic invited resident",
+            householdName = "Synthetic invited household", from = today, until = today.AddMonths(3), monthlyRent = 100m });
+        move.EnsureSuccessStatusCode();
+        var resident = await move.Content.ReadFromJsonAsync<JsonElement>();
+        var personId = resident.GetProperty("personId").GetGuid();
+        var objectId = Guid.NewGuid();
+        var invite = new { personId, objectId };
+        var response = await manager.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/resident-invitations", invite);
+        response.EnsureSuccessStatusCode();
+        Assert.False((await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("emailSent").GetBoolean());
+        using var invited = factory.Client(objectId);
+        var me = await invited.GetFromJsonAsync<JsonElement>("/api/v1/me");
+        var role = Assert.Single(me.GetProperty("roles").EnumerateArray());
+        Assert.Equal("Resident", role.GetProperty("role").GetString());
+        Assert.Equal(factory.BuildingId, role.GetProperty("buildingId").GetGuid());
+        Assert.Equal(HttpStatusCode.Forbidden, (await invited.GetAsync("/api/v1/accounts")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await invited.GetAsync($"/api/v1/buildings/{factory.OtherBuildingId}/map")).StatusCode);
+        (await manager.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/resident-invitations", invite)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await manager.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/resident-invitations",
+                new { personId, objectId = Guid.NewGuid() })).StatusCode);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var account = await db.Accounts.SingleAsync(a => a.ObjectId == objectId);
+        Assert.Single(await db.Roles.Where(r => r.UserAccountId == account.Id).ToListAsync());
+        Assert.Single(await db.Outbox.Where(o => o.RecipientId == account.Id && o.Kind == "resident.invited").ToListAsync());
+        account.Enabled = false;
+        await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await manager.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/resident-invitations", invite)).StatusCode);
+    }
+
+    [Fact]
+    public async Task DisabledCatalogEntriesCannotBeSelectedForNewWorkOrMetersButHistoricalReadingsRemainVisible()
+    {
+        using var admin = factory.Client(ApiFactory.AdminOid);
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var catalog = await admin.GetFromJsonAsync<JsonElement>("/api/v1/settings/catalog");
+        var water = catalog.EnumerateArray().Single(c => c.GetProperty("name").GetString() == "water");
+        var general = catalog.EnumerateArray().Single(c => c.GetProperty("name").GetString() == "general");
+        var meterResponse = await manager.PostAsJsonAsync("/api/v1/meters", new
+        { buildingId = factory.BuildingId, unitId = factory.UnitId, serialNumber = "Historical utility", utility = "water" });
+        meterResponse.EnsureSuccessStatusCode();
+        var meter = await meterResponse.Content.ReadFromJsonAsync<JsonElement>();
+        foreach (var entry in new[] { water, general })
+            (await admin.PutAsJsonAsync($"/api/v1/settings/catalog/{entry.GetProperty("id").GetGuid()}", new
+            { kind = entry.GetProperty("kind").GetString(), name = entry.GetProperty("name").GetString(), enabled = false }))
+                .EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.BadRequest, (await manager.PostAsJsonAsync("/api/v1/meters", new
+        { buildingId = factory.BuildingId, serialNumber = "Disabled utility", utility = "water" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await manager.PostAsJsonAsync("/api/v1/work-orders", new
+        { unitId = factory.UnitId, title = "Disabled category", description = "Synthetic", categoryId = general.GetProperty("id").GetGuid() })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await manager.GetAsync($"/api/v1/meters/{meter.GetProperty("id").GetGuid()}/readings")).StatusCode);
+    }
+}

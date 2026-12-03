@@ -1,5 +1,4 @@
 using System.ComponentModel.DataAnnotations;
-using System.Security.Claims;
 using System.Security.Cryptography;
 using BuildingOperations.Shared;
 using Microsoft.AspNetCore.Antiforgery;
@@ -14,6 +13,7 @@ namespace BuildingOperations.Modules.Identity;
 
 [ApiController, Route("api/v1/auth"), AllowAnonymous]
 public sealed class LocalAuthController(OperationsDbContext db, IConfiguration configuration, IHostEnvironment environment,
+    SessionService sessions, TimeProvider time,
     IPasswordHasher<LocalCredential>? hasher = null) : ControllerBase
 {
     private static readonly LocalCredential Dummy = new();
@@ -23,7 +23,7 @@ public sealed class LocalAuthController(OperationsDbContext db, IConfiguration c
     [HttpGet("csrf")]
     public IActionResult Csrf()
     {
-        RequireLocal();
+        Response.Headers.CacheControl = "no-store";
         var antiforgery = HttpContext.RequestServices.GetRequiredService<IAntiforgery>();
         return Ok(new { token = antiforgery.GetAndStoreTokens(HttpContext).RequestToken });
     }
@@ -31,7 +31,7 @@ public sealed class LocalAuthController(OperationsDbContext db, IConfiguration c
     [HttpGet("session")]
     public IActionResult Session()
     {
-        RequireLocal();
+        Response.Headers.CacheControl = "no-store";
         return Ok(new { signedIn = User.Identity?.IsAuthenticated == true, name = User.Identity?.Name ?? "" });
     }
 
@@ -46,7 +46,7 @@ public sealed class LocalAuthController(OperationsDbContext db, IConfiguration c
             .SingleOrDefaultAsync(ct);
         var passwordHasher = hasher ?? throw new InvalidOperationException("Local password hashing is not configured.");
         var result = passwordHasher.VerifyHashedPassword(credential ?? Dummy, credential?.PasswordHash ?? DummyHash, request.Password);
-        var now = DateTimeOffset.UtcNow;
+        var now = time.GetUtcNow();
         var account = credential is null ? null : await db.Accounts.SingleAsync(a => a.Id == credential.UserAccountId, ct);
         if (credential is null || account?.Enabled != true || credential.LockedUntil > now ||
             result == PasswordVerificationResult.Failed)
@@ -78,20 +78,27 @@ public sealed class LocalAuthController(OperationsDbContext db, IConfiguration c
             CorrelationId = HttpContext.TraceIdentifier
         });
         await db.SaveChangesAsync(ct);
+        var ticket = await sessions.CreateAsync(HttpContext, account, credential.UserName, ct);
         await tx.CommitAsync(ct);
-        var identity = new ClaimsIdentity([
-            new Claim(ClaimTypes.NameIdentifier, account.Id.ToString()), new Claim(ClaimTypes.Name, credential.UserName)
-        ], LocalAuthentication.Scheme);
-        await HttpContext.SignInAsync(LocalAuthentication.Scheme, new ClaimsPrincipal(identity));
+        await HttpContext.SignInAsync(ticket.AuthenticationScheme, ticket.Principal, ticket.Properties);
         return Ok(new { name = credential.UserName });
     }
 
     [HttpPost("logout")]
-    public async Task<IActionResult> Logout()
+    public async Task<IActionResult> Logout(CancellationToken ct)
     {
-        RequireLocal();
+        Response.Headers.CacheControl = "no-store";
+        await sessions.RevokeAsync(User, ct);
         await HttpContext.SignOutAsync(LocalAuthentication.Scheme);
+        Response.Headers.Remove(SessionAuthentication.ExpiryHeader);
         return NoContent();
+    }
+
+    [HttpGet("microsoft")]
+    public IActionResult MicrosoftSignIn()
+    {
+        if (LocalAuthentication.Enabled(configuration, environment)) throw DomainException.NotFound();
+        return Challenge(new AuthenticationProperties { RedirectUri = "/" }, "Microsoft");
     }
 
     private void RequireLocal()

@@ -13,6 +13,10 @@ if (-not (Test-Path -LiteralPath $envFile)) {
     throw "Created $envFile. Set the SQL and local administrator passwords (or configure Entra mode), then run this command again."
 }
 & (Join-Path $PSScriptRoot 'Assert-RancherEngine.ps1')
+if (!(Test-Path (Join-Path $root 'artifacts\https\localhost.pem')) -or
+    !(Test-Path (Join-Path $root 'artifacts\https\localhost-key.pem'))) {
+    throw 'Prepare local HTTPS first: .\scripts\Initialize-LocalHttps.ps1 -Trust'
+}
 $composeArgs = @('compose', '--project-directory', $root, '--env-file', $envFile, '--project-name', $ProjectName)
 & docker @composeArgs config --quiet
 if ($LASTEXITCODE -ne 0) { throw 'Compose configuration is invalid. Correct .env and retry.' }
@@ -44,7 +48,7 @@ if ($Seed) {
     & docker @composeArgs run --rm --no-deps backend --seed --exit
     if ($LASTEXITCODE -ne 0) { throw 'Synthetic seed failed. Seeding is permitted only with ASPNETCORE_ENVIRONMENT=Development.' }
 }
-$ready = Invoke-WebRequest 'http://localhost:8090/health/ready' -UseBasicParsing -TimeoutSec 10
+$ready = Invoke-WebRequest 'https://localhost:8090/health/ready' -UseBasicParsing -TimeoutSec 10
 if ($ready.StatusCode -ne 200) { throw 'The website cannot reach the API/database.' }
-Write-Host 'Ready: http://localhost:8090'
+Write-Host 'Ready: https://localhost:8090'
 Write-Host 'Sign in with the bootstrapped account. Data is retained in the SQL named volume.'

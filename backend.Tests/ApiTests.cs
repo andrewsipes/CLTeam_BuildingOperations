@@ -8,7 +8,7 @@ using Xunit;
 
 namespace BuildingOperations.Tests;
 
-public sealed class ApiTests : IAsyncLifetime
+public sealed partial class ApiTests : IAsyncLifetime
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -121,7 +121,7 @@ public sealed class ApiTests : IAsyncLifetime
         var work = await created.Content.ReadFromJsonAsync<WorkOrder>(Json) ?? throw new InvalidOperationException();
         var stale = work.Version;
         var invalid = await manager.PostAsJsonAsync($"/api/v1/work-orders/{work.Id}/transitions", new { status = "Resolved", version = work.Version });
-        Assert.Equal(HttpStatusCode.Conflict, invalid.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, invalid.StatusCode);
         work = await Move(manager, work, "Triaged");
         Assert.Equal(HttpStatusCode.NotFound, (await technician.GetAsync($"/api/v1/work-orders/{work.Id}")).StatusCode);
         var assigned = await manager.PutAsJsonAsync($"/api/v1/work-orders/{work.Id}/assignment",
@@ -336,7 +336,9 @@ public sealed class ApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal(people, await db.People.CountAsync());
         using var resident = factory.Client(ApiFactory.ResidentOid);
-        Assert.Equal(HttpStatusCode.Forbidden, (await resident.GetAsync($"/api/v1/buildings/{factory.BuildingId}/residents")).StatusCode);
+        var ownDirectory = await resident.GetFromJsonAsync<JsonElement>($"/api/v1/buildings/{factory.BuildingId}/residents");
+        var ownPerson = await db.Accounts.Where(a => a.Id == factory.ResidentId).Select(a => a.PersonId).SingleAsync();
+        Assert.Equal(ownPerson, Assert.Single(ownDirectory.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
     }
 
     [Fact]
@@ -348,7 +350,7 @@ public sealed class ApiTests : IAsyncLifetime
         var today = DateOnly.FromDateTime(now.UtcDateTime);
         var work = await db.WorkOrders.SingleAsync(w => w.Id == factory.WorkOrderId);
         work.Status = WorkStatus.Resolved;
-        work.ResolvedAt = now.AddDays(-5);
+        work.ResolvedAt = now.AddDays(-8);
         work.AutoCloseAt = now.AddDays(-2);
         var lease = await db.Leases.SingleAsync(l => l.UnitId == factory.UnitId);
         lease.Until = today.AddDays(10);

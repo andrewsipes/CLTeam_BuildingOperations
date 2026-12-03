@@ -1,12 +1,12 @@
 #requires -Version 7.0
 [CmdletBinding()]
 param(
-    [uri]$BaseUrl = 'http://localhost:8090',
+    [uri]$BaseUrl = 'https://localhost:8090',
     [pscredential]$Credential
 )
 $ErrorActionPreference = 'Stop'
-if (-not $BaseUrl.IsLoopback -or $BaseUrl.Scheme -notin @('http', 'https')) {
-    throw 'This local-password check accepts only an HTTP(S) loopback address.'
+if (-not $BaseUrl.IsLoopback -or $BaseUrl.Scheme -ne 'https') {
+    throw 'This local-password check requires a trusted HTTPS loopback address.'
 }
 if (-not $Credential) {
     $Credential = Get-Credential -UserName 'admin' -Message 'Local Building Operations administrator'
@@ -41,10 +41,21 @@ $configuration = (Request '/config.json').Content | ConvertFrom-Json
 if ($configuration.mode -ne 'Local') { throw 'The application is not configured for Local authentication.' }
 $null = Request '/api/v1/me' -Expected 401
 $csrf = (Request '/api/v1/auth/csrf').Content | ConvertFrom-Json
-$null = Request '/api/v1/auth/login' -Method POST -Body @{
+$login = Request '/api/v1/auth/login' -Method POST -Body @{
     userName = $Credential.UserName
     password = $Credential.GetNetworkCredential().Password
 } -Headers @{ 'X-CSRF-TOKEN' = $csrf.token }
+$cookies = $session.Cookies.GetCookies($BaseUrl)
+$cookie = $cookies | Where-Object Name -eq '__Host-buildingops.session' | Select-Object -First 1
+if (!$cookie -or !$cookie.HttpOnly -or !$cookie.Secure -or $cookie.Path -ne '/') {
+    throw 'The session cookie does not meet the HttpOnly/Secure/host-path requirements.'
+}
+if (($login.Headers['Set-Cookie'] -join ';') -notmatch '(?i)samesite=strict') { throw 'SameSite=Strict was not set.' }
+$deadline = [DateTimeOffset]::MinValue
+if (![DateTimeOffset]::TryParse(($login.Headers['X-Session-Expires-At'] | Select-Object -First 1), [ref]$deadline)) {
+    throw 'The server did not return a session expiration deadline.'
+}
+$replayCookie = "$($cookie.Name)=$($cookie.Value)"
 $profile = (Request '/api/v1/me').Content | ConvertFrom-Json
 if (-not ($profile.roles | Where-Object role -eq 'Administrator')) { throw 'The signed-in account is not an administrator.' }
 $buildings = (Request '/api/v1/buildings').Content | ConvertFrom-Json
@@ -57,4 +68,6 @@ $null = Request '/api/v1/auth/logout' -Method POST -Expected 400
 $csrf = (Request '/api/v1/auth/csrf').Content | ConvertFrom-Json
 $null = Request '/api/v1/auth/logout' -Method POST -Headers @{ 'X-CSRF-TOKEN' = $csrf.token } -Expected 204
 $null = Request '/api/v1/me' -Expected 401
-Write-Host "PASS: application assets, SQL health, local administrator login, $($buildings.items.Count) properties, map, dashboard, OpenAPI, CSRF enforcement, and logout."
+$replay = Invoke-WebRequest -Uri ([uri]::new($BaseUrl, '/api/v1/me')) -Headers @{ Cookie = $replayCookie } -SkipHttpErrorCheck -TimeoutSec 20
+if ($replay.StatusCode -ne 401) { throw 'A copied session cookie remained usable after logout.' }
+Write-Host "PASS: application assets, SQL health, secure administrator login, $($buildings.items.Count) properties, map, dashboard, OpenAPI, CSRF, expiration deadline, and logout cookie-replay rejection."

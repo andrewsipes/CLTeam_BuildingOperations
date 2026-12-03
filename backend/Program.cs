@@ -1,10 +1,9 @@
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using BuildingOperations.Shared;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.IdentityModel.Tokens;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -45,49 +44,11 @@ builder.Services.AddHostedService<OperationsWorker>();
 builder.Services.AddHealthChecks().AddDbContextCheck<OperationsDbContext>("sql");
 
 var localAuthentication = LocalAuthentication.Enabled(builder.Configuration, builder.Environment);
+SessionAuthentication.Configure(builder.Services, SessionPolicy.Read(builder.Configuration));
+if (builder.Configuration["Auth:KeyPath"] is { Length: > 0 } keyPath)
+    builder.Services.AddDataProtection().SetApplicationName("BuildingOperations").PersistKeysToFileSystem(new DirectoryInfo(keyPath));
 if (localAuthentication) LocalAuthentication.Configure(builder.Services);
-else
-{
-    var tenantId = builder.Configuration["Entra:TenantId"];
-    var audience = builder.Configuration["Entra:Audience"];
-    if (!builder.Environment.IsEnvironment("Testing") &&
-        (!Guid.TryParse(tenantId, out _) || string.IsNullOrWhiteSpace(audience)))
-        throw new InvalidOperationException("Configure Entra:TenantId and Entra:Audience before starting the API.");
-
-    builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
-    {
-        var authTenant = builder.Configuration["Entra:TenantId"];
-        var authAudience = builder.Configuration["Entra:Audience"];
-        options.Authority = $"https://login.microsoftonline.com/{authTenant}/v2.0";
-        options.Audience = authAudience;
-        options.MapInboundClaims = false;
-        options.RequireHttpsMetadata = true;
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateIssuer = true,
-            ValidIssuer = $"https://login.microsoftonline.com/{authTenant}/v2.0",
-            ValidateAudience = true,
-            ValidAudience = authAudience,
-            ValidateLifetime = true,
-            ValidateIssuerSigningKey = true,
-            NameClaimType = "oid",
-            ClockSkew = TimeSpan.FromMinutes(1)
-        };
-        options.Events = new JwtBearerEvents
-        {
-            OnTokenValidated = context =>
-            {
-                var principal = context.Principal!;
-                var scopes = principal.FindFirstValue("scp")?.Split(' ') ?? [];
-                if (principal.FindFirstValue("tid") != authTenant ||
-                    !Guid.TryParse(principal.FindFirstValue("oid"), out _) ||
-                    !scopes.Contains(builder.Configuration["Entra:Scope"] ?? "access_as_user"))
-                    context.Fail("A delegated token for the configured tenant and API scope is required.");
-                return Task.CompletedTask;
-            }
-        };
-    });
-}
+else MicrosoftAuthentication.Configure(builder.Services, builder.Configuration, builder.Environment);
 builder.Services.AddAuthorization(options => options.FallbackPolicy =
     new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
@@ -105,7 +66,8 @@ builder.Services.AddRateLimiter(options =>
     });
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
         RateLimitPartition.GetFixedWindowLimiter(
-            context.User.FindFirstValue("oid") ?? context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? context.User.FindFirstValue("oid") ??
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             _ => new FixedWindowRateLimiterOptions { PermitLimit = 200, Window = TimeSpan.FromMinutes(1) }));
 });
 
@@ -113,6 +75,12 @@ var app = builder.Build();
 app.UseExceptionHandler();
 app.Use(async (context, next) =>
 {
+    if (!context.Request.IsHttps && !context.Request.Path.StartsWithSegments("/health"))
+    {
+        context.Response.StatusCode = 400;
+        await context.Response.WriteAsJsonAsync(new { title = "HTTPS is required." });
+        return;
+    }
     context.Response.Headers["X-Correlation-ID"] = context.TraceIdentifier;
     context.Response.Headers["X-Content-Type-Options"] = "nosniff";
     using var scope = app.Logger.BeginScope(new Dictionary<string, object>
@@ -129,7 +97,7 @@ if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"
 app.UseCors();
 app.UseAuthentication();
 app.UseRateLimiter();
-if (localAuthentication)
+if (localAuthentication || !app.Environment.IsEnvironment("Testing"))
 {
     app.Use(async (context, next) =>
     {
@@ -151,7 +119,7 @@ app.MapHealthChecks("/health/ready").AllowAnonymous();
 app.MapGet("/health/live", () => Results.Ok(new { status = "live" })).AllowAnonymous();
 app.MapOpenApi().RequireAuthorization();
 
-if (args.Contains("--migrate") || args.Contains("--seed") || args.Contains("--bootstrap"))
+if (args.Contains("--migrate") || args.Contains("--seed") || args.Contains("--bootstrap") || args.Contains("--seed-role-tests"))
 {
     await using var scope = app.Services.CreateAsyncScope();
     var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
@@ -161,6 +129,11 @@ if (args.Contains("--migrate") || args.Contains("--seed") || args.Contains("--bo
     {
         if (!app.Environment.IsDevelopment()) throw new InvalidOperationException("Synthetic seeding requires Development.");
         await SeedData.SeedAsync(db);
+    }
+    if (args.Contains("--seed-role-tests"))
+    {
+        await RoleTestData.SeedAsync(db, app.Configuration, app.Environment, app.Services.GetRequiredService<TimeProvider>());
+        app.Logger.LogInformation("Four local role-test accounts are ready in Role Test Building.");
     }
 }
 if (!args.Contains("--exit")) await app.RunAsync();

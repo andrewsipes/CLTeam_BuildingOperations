@@ -11,7 +11,24 @@ export async function all<T>(api: Api, path: string): Promise<T[]> {
   }
 }
 export const permits = (profile: Profile, role: Role, buildingId?: string) =>
-  profile.roles.some(r => r.role === 'Administrator' || (r.role === role && (!buildingId || r.buildingId === buildingId)));
+  profile.roles.some(r => r.role === role && (role === 'Administrator' || !buildingId || r.buildingId === buildingId));
+
+export const readsBuilding = (profile: Profile, buildingId?: string) =>
+  permits(profile, 'Administrator') || permits(profile, 'BuildingManager', buildingId);
+
+export function canVisit(profile: Profile, page: string, buildingId: string) {
+  switch (page) {
+    case 'properties': return readsBuilding(profile, buildingId);
+    case 'map': return readsBuilding(profile, buildingId) || permits(profile, 'Resident', buildingId) ||
+      permits(profile, 'Technician', buildingId);
+    case 'administration': return permits(profile, 'Administrator');
+    case 'settings': return readsBuilding(profile);
+    case 'audit': return readsBuilding(profile, buildingId);
+    case 'residents':
+    case 'billing': return readsBuilding(profile, buildingId) || permits(profile, 'Resident', buildingId);
+    default: return true;
+  }
+}
 
 interface ApplicationContext {
   api: Api; profile: Profile; buildings: Building[]; buildingId: string; revision: number;

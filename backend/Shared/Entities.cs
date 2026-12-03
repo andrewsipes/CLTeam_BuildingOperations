@@ -3,7 +3,7 @@ using System.ComponentModel.DataAnnotations;
 namespace BuildingOperations.Shared;
 
 public enum Role { Administrator, BuildingManager, Resident, Technician }
-public enum WorkStatus { Submitted, Triaged, Assigned, InProgress, Resolved, Closed, Cancelled }
+public enum WorkStatus { Submitted, Triaged, Assigned, InProgress, Resolved, Closed, Cancelled, OnHold }
 public enum Priority { Low, Normal, High, Urgent }
 public enum AllocationMethod { Equal, FloorArea }
 
@@ -15,6 +15,7 @@ public abstract class Entity
 
 public sealed class Person : Entity
 {
+    public Guid? BuildingId { get; set; }
     [MaxLength(120)] public string DisplayName { get; set; } = "";
 }
 public sealed class UserAccount : Entity
@@ -31,6 +32,14 @@ public sealed class LocalCredential : Entity
     [MaxLength(512)] public string PasswordHash { get; set; } = "";
     public int FailedAttempts { get; set; }
     public DateTimeOffset? LockedUntil { get; set; }
+}
+public sealed class UserSession : Entity
+{
+    public Guid UserAccountId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset LastSeenAt { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
 }
 public sealed class RoleAssignment : Entity
 {
@@ -63,6 +72,7 @@ public sealed class Unit : Entity
 }
 public sealed class Household : Entity
 {
+    public Guid? BuildingId { get; set; }
     [MaxLength(120)] public string Name { get; set; } = "";
 }
 public sealed class HouseholdMember : Entity
@@ -100,12 +110,20 @@ public sealed class SlaPolicy : Entity
     public int Hours { get; set; }
     public int AutoCloseHours { get; set; } = 72;
 }
+public enum ConfigurationKind { Category, UtilityType }
+public sealed class ConfigurationEntry : Entity
+{
+    public ConfigurationKind Kind { get; set; }
+    [MaxLength(30)] public string Name { get; set; } = "";
+    public bool Enabled { get; set; } = true;
+}
 public sealed class WorkOrder : Entity
 {
     public Guid BuildingId { get; set; }
     public Guid UnitId { get; set; }
     public Guid ReportedBy { get; set; }
     public Guid? TechnicianId { get; set; }
+    public Guid? CategoryId { get; set; }
     [MaxLength(160)] public string Title { get; set; } = "";
     [MaxLength(4000)] public string Description { get; set; } = "";
     public WorkStatus Status { get; set; } = WorkStatus.Submitted;
@@ -150,6 +168,7 @@ public sealed class Meter : Entity
     public Guid? UnitId { get; set; }
     [MaxLength(60)] public string SerialNumber { get; set; } = "";
     [MaxLength(30)] public string Utility { get; set; } = "";
+    public DateOnly? RetiredOn { get; set; }
 }
 public sealed class MeterReading : Entity
 {

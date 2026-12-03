@@ -5,6 +5,24 @@ export class ApiError extends Error {
   }
 }
 let csrf: Promise<string> | undefined;
+let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+export function clearSessionExpiry() {
+  if (expiryTimer) clearTimeout(expiryTimer);
+  expiryTimer = undefined;
+}
+function expireSession() {
+  clearSessionExpiry(); resetCsrfToken();
+  window.dispatchEvent(new Event('buildingops:session-expired'));
+}
+function observeSession(response: Response, path: string) {
+  if (response.status === 401 && path !== '/auth/login') { expireSession(); return; }
+  const expiry = response.headers?.get('X-Session-Expires-At');
+  if (!expiry) return;
+  const deadline = Date.parse(expiry);
+  if (!Number.isFinite(deadline)) throw new Error('The server returned an invalid session expiration.');
+  clearSessionExpiry();
+  expiryTimer = setTimeout(expireSession, Math.max(0, deadline - Date.now()));
+}
 export function resetCsrfToken(): void { csrf = undefined; }
 async function csrfToken(): Promise<string> {
   if (!csrf) csrf = fetch('/api/v1/auth/csrf', { cache: 'no-store', credentials: 'same-origin' })
@@ -17,20 +35,20 @@ async function csrfToken(): Promise<string> {
   return csrf;
 }
 
-export async function request<T>(token: string, path: string, method = 'GET', body?: unknown): Promise<T> {
+export async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const form = body instanceof FormData;
-  const protection = !token && !['GET', 'HEAD', 'OPTIONS'].includes(method) ? await csrfToken() : undefined;
+  const protection = !['GET', 'HEAD', 'OPTIONS'].includes(method) ? await csrfToken() : undefined;
   const response = await fetch(`/api/v1${path}`, {
     method,
     credentials: 'same-origin',
     headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(protection ? { 'X-CSRF-TOKEN': protection } : {}),
       ...(body !== undefined && !form ? { 'Content-Type': 'application/json' } : {}),
     },
     body: body === undefined ? undefined : form ? body : JSON.stringify(body),
     cache: 'no-store',
   });
+  observeSession(response, path);
   if (!response.ok) {
     const text = await response.text();
     let detail = `Request failed (${response.status}).`;
@@ -51,9 +69,10 @@ export async function request<T>(token: string, path: string, method = 'GET', bo
   return response.json();
 }
 
-export async function download(token: string, path: string, name: string): Promise<void> {
+export async function download(path: string, name: string): Promise<void> {
   const response = await fetch(`/api/v1${path}`, { credentials: 'same-origin',
-    headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: 'no-store' });
+    cache: 'no-store' });
+  observeSession(response, path);
   if (!response.ok) throw new ApiError(response.status, `Download failed (${response.status}).`);
   const url = URL.createObjectURL(await response.blob());
   const link = document.createElement('a');

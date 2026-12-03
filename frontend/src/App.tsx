@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { initializeAuth, Auth } from './auth';
 import { request, download } from './api';
-import { all, Application, permits } from './context';
+import { all, Application, canVisit, permits } from './context';
 import { Building, Profile, RuntimeConfig } from './types';
 import { ActionForm, ErrorMessage, Field, useLoad } from './ui';
-import { DashboardPage, PropertiesPage, ResidentsPage, AnnouncementsPage, NotificationsPage, AdministrationPage, AuditPage, SettingsPage } from './pages';
+import { DashboardPage, PropertiesPage, BuildingMapPage, ResidentsPage, AnnouncementsPage, NotificationsPage, AdministrationPage, AuditPage, SettingsPage } from './pages';
 import { MaintenancePage, WorkOrderPage } from './maintenance';
 import { BillingPage } from './billing';
 import './App.css';
@@ -12,6 +12,14 @@ import './App.css';
 function App() {
   const [auth, setAuth] = useState<Auth>();
   const [error, setError] = useState<unknown>();
+  useEffect(() => {
+    const expired = () => {
+      setAuth(current => current ? { ...current, signedIn: false, name: '' } : current);
+      setError(new Error('Your session expired. Sign in again.'));
+    };
+    window.addEventListener('buildingops:session-expired', expired);
+    return () => window.removeEventListener('buildingops:session-expired', expired);
+  }, []);
   useEffect(() => {
     let active = true;
     async function initialize() {
@@ -46,8 +54,8 @@ function Workspace({ auth, onSignedOut }: { auth: Auth; onSignedOut: () => void 
   const [route, setRoute] = useState(window.location.hash.slice(1) || 'dashboard');
   const [error, setError] = useState<unknown>();
   const api = useCallback(async <T,>(path: string, method?: string, body?: unknown) =>
-    request<T>(await auth.token(), path, method, body), [auth]);
-  const saveFile = useCallback(async (path: string, name: string) => download(await auth.token(), path, name), [auth]);
+    request<T>(path, method, body), []);
+  const saveFile = useCallback(async (path: string, name: string) => download(path, name), []);
   const refresh = useCallback(() => setRevision(r => r + 1), []);
   const profile = useLoad(() => api<Profile>('/me'), [api, revision], true);
   const buildings = useLoad(() => all<Building>(api, '/buildings'), [api, revision], true);
@@ -57,16 +65,15 @@ function Workspace({ auth, onSignedOut }: { auth: Auth; onSignedOut: () => void 
     return () => window.removeEventListener('hashchange', change);
   }, []);
   useEffect(() => {
-    if (buildings.data && !buildings.data.some(b => b.id === buildingId))
+    if (buildings.data && !(buildingId === '' && profile.data && permits(profile.data, 'Administrator')) &&
+        !buildings.data.some(b => b.id === buildingId))
       setBuildingId(buildings.data[0]?.id || '');
-  }, [buildings.data, buildingId]);
-  const links = [['dashboard', 'Overview'], ['properties', 'Properties'], ['work-orders', 'Maintenance'],
-    ['billing', 'Billing'], ['announcements', 'Announcements'], ['notifications', 'Notifications']];
-  if (profile.data && permits(profile.data, 'BuildingManager', buildingId)) {
-    links.push(['residents', 'Residents & leases'], ['audit', 'Audit & export']);
-  }
-  if (profile.data?.roles.some(r => r.role === 'Administrator'))
-    links.push(['administration', 'People & access'], ['settings', 'SLA settings']);
+  }, [buildings.data, buildingId, profile.data]);
+  const links = [['dashboard', 'Overview'], ['properties', 'Properties'], ['map', 'Floor map'], ['work-orders', 'Maintenance'],
+    ['billing', 'Billing'], ['residents', 'Residents & leases'], ['announcements', 'Announcements'],
+    ['notifications', 'Notifications'], ['audit', 'Audit & export'], ['administration', 'People & access'],
+    ['settings', 'Configuration']].filter(([page]) => profile.data && canVisit(profile.data, page, buildingId));
+  const allowed = !!profile.data && canVisit(profile.data, route.split('/')[0], buildingId);
   return <div className="workspace">
     <a className="skip-link" href="#main-content" onClick={event => {
       event.preventDefault(); document.getElementById('main-content')?.focus();
@@ -78,6 +85,7 @@ function Workspace({ auth, onSignedOut }: { auth: Auth; onSignedOut: () => void 
     </aside>
     <div className="workspace-content"><header className="topbar">
       <label>Building<select value={buildingId} onChange={event => setBuildingId(event.target.value)} aria-label="Selected building">
+        {profile.data && permits(profile.data, 'Administrator') && <option value="">All buildings</option>}
         {!buildings.data?.length && <option value="">No buildings assigned</option>}
         {buildings.data?.map(b => <option value={b.id} key={b.id}>{b.name}</option>)}
       </select></label>
@@ -89,7 +97,7 @@ function Workspace({ auth, onSignedOut }: { auth: Auth; onSignedOut: () => void 
       {(profile.loading || buildings.loading) && !profile.data && <p role="status">Loading your workspace...</p>}
       {profile.data && buildings.data && <Application.Provider value={{
         api, profile: profile.data, buildings: buildings.data, buildingId, revision, refresh, download: saveFile,
-      }}><Route key={buildingId} route={route} /></Application.Provider>}
+      }}>{allowed ? <Route key={buildingId} route={route} /> : <p role="alert">Your role does not have access to this page.</p>}</Application.Provider>}
     </main></div>
   </div>;
 }
@@ -99,6 +107,7 @@ function Route({ route }: { route: string }) {
   switch (page) {
     case 'dashboard': return <DashboardPage />;
     case 'properties': return <PropertiesPage />;
+    case 'map': return <BuildingMapPage />;
     case 'residents': return <ResidentsPage />;
     case 'work-orders': return id ? <WorkOrderPage key={id} id={id} /> : <MaintenancePage />;
     case 'billing': return <BillingPage />;

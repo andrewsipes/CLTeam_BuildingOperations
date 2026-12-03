@@ -5,6 +5,7 @@ using BuildingOperations.Shared;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -65,11 +66,14 @@ public sealed class LocalAuthTests : IAsyncLifetime
         var login = await client.PostAsJsonAsync("/api/v1/auth/login", new { userName = "ADMIN", password });
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
         Assert.Contains(login.Headers.GetValues("Set-Cookie"), value =>
-            value.StartsWith("buildingops.local=", StringComparison.Ordinal) && value.Contains("httponly", StringComparison.OrdinalIgnoreCase) &&
+            value.StartsWith(SessionAuthentication.CookieName + "=", StringComparison.Ordinal) && value.Contains("httponly", StringComparison.OrdinalIgnoreCase) &&
+            value.Contains("secure", StringComparison.OrdinalIgnoreCase) &&
             value.Contains("samesite=strict", StringComparison.OrdinalIgnoreCase));
         var me = await client.GetFromJsonAsync<JsonElement>("/api/v1/me");
         Assert.Equal("Administrator", me.GetProperty("roles")[0].GetProperty("role").GetString());
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/buildings")).StatusCode);
+        var savedCookie = login.Headers.GetValues("Set-Cookie").Single(value =>
+            value.StartsWith(SessionAuthentication.CookieName + "=", StringComparison.Ordinal)).Split(';')[0];
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
@@ -78,6 +82,42 @@ public sealed class LocalAuthTests : IAsyncLifetime
         await CsrfAsync(client);
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/v1/auth/logout", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/me")).StatusCode);
+        using var replay = factory.CreateClient(new WebApplicationFactoryClientOptions
+        { BaseAddress = new Uri("https://localhost"), HandleCookies = false });
+        replay.DefaultRequestHeaders.Add("Cookie", savedCookie);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await replay.GetAsync("/api/v1/me")).StatusCode);
+        await using var revokedScope = factory.Services.CreateAsyncScope();
+        Assert.NotNull((await revokedScope.ServiceProvider.GetRequiredService<OperationsDbContext>().Sessions.SingleAsync()).RevokedAt);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SessionsExpireAtIdleOrAbsoluteLimitAndCannotBeRevived(bool active)
+    {
+        using var client = Client();
+        await CsrfAsync(client);
+        var login = await client.PostAsJsonAsync("/api/v1/auth/login", new { userName = "admin", password });
+        login.EnsureSuccessStatusCode();
+        var start = factory.Clock.GetUtcNow();
+        Assert.Equal(start.AddMinutes(30), DateTimeOffset.Parse(login.Headers.GetValues(SessionAuthentication.ExpiryHeader).Single()));
+        if (active)
+        {
+            factory.Clock.Advance(TimeSpan.FromMinutes(29));
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/me")).StatusCode);
+            factory.Clock.Advance(TimeSpan.FromMinutes(29));
+            var response = await client.GetAsync("/api/v1/me");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(start.AddHours(1), DateTimeOffset.Parse(response.Headers.GetValues(SessionAuthentication.ExpiryHeader).Single()));
+            factory.Clock.Advance(TimeSpan.FromMinutes(2));
+        }
+        else factory.Clock.Advance(TimeSpan.FromMinutes(30));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/me")).StatusCode);
+        factory.Clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/me")).StatusCode);
+        await CsrfAsync(client);
+        (await client.PostAsJsonAsync("/api/v1/auth/login", new { userName = "admin", password })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/me")).StatusCode);
     }
 
     [Fact]
@@ -107,8 +147,192 @@ public sealed class LocalAuthTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/me")).StatusCode);
     }
 
+    [Theory]
+    [InlineData(Role.Administrator)]
+    [InlineData(Role.BuildingManager)]
+    [InlineData(Role.Resident)]
+    [InlineData(Role.Technician)]
+    public async Task DevelopmentRoleFixturesSupportRealLocalLoginWithExactlyOneScopedRole(Role role)
+    {
+        await SeedRoleTestsAsync();
+        using var client = Client();
+        await CsrfAsync(client);
+        (await client.PostAsJsonAsync("/api/v1/auth/login",
+            new { userName = $"test{role.ToString().ToLowerInvariant()}", password })).EnsureSuccessStatusCode();
+        var me = await client.GetFromJsonAsync<JsonElement>("/api/v1/me");
+        var assignment = Assert.Single(me.GetProperty("roles").EnumerateArray());
+        Assert.Equal(role.ToString(), assignment.GetProperty("role").GetString());
+        Assert.Equal(RoleTestData.AccountId(role), me.GetProperty("id").GetGuid());
+        if (role == Role.Administrator) Assert.Equal(JsonValueKind.Null, assignment.GetProperty("buildingId").ValueKind);
+        else Assert.Equal(RoleTestData.BuildingId, assignment.GetProperty("buildingId").GetGuid());
+        var buildings = await client.GetFromJsonAsync<JsonElement>("/api/v1/buildings");
+        if (role != Role.Administrator) Assert.Single(buildings.GetProperty("items").EnumerateArray());
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/v1/buildings/{RoleTestData.BuildingId}/map")).StatusCode);
+        var work = await client.GetFromJsonAsync<JsonElement>($"/api/v1/work-orders?buildingId={RoleTestData.BuildingId}");
+        Assert.Equal(role == Role.Technician ? 4 : 6, work.GetProperty("items").GetArrayLength());
+        if (role == Role.Resident)
+        {
+            var statements = await client.GetFromJsonAsync<JsonElement>("/api/v1/statements");
+            Assert.Single(statements.GetProperty("items").EnumerateArray());
+            var meters = await client.GetFromJsonAsync<JsonElement>($"/api/v1/meters?buildingId={RoleTestData.BuildingId}");
+            Assert.Single(meters.GetProperty("items").EnumerateArray());
+        }
+    }
+
+    [Fact]
+    public async Task AdministratorCanDisableAndEnableAccountsWithImmediateAccessEnforcementAndVersionProtection()
+    {
+        await SeedRoleTestsAsync();
+        using var admin = Client();
+        using var technician = Client();
+        foreach (var (client, userName) in new[] { (admin, "testadministrator"), (technician, "testtechnician") })
+        {
+            await CsrfAsync(client);
+            (await client.PostAsJsonAsync("/api/v1/auth/login", new { userName, password })).EnsureSuccessStatusCode();
+            await CsrfAsync(client);
+        }
+        var target = RoleTestData.AccountId(Role.Technician);
+        var path = $"/api/v1/accounts/{target}/status";
+        async Task<JsonElement> AccountAsync(Guid id) =>
+            (await admin.GetFromJsonAsync<JsonElement>("/api/v1/accounts?pageSize=100"))
+                .GetProperty("items").EnumerateArray().Single(a => a.GetProperty("id").GetGuid() == id);
+        var account = await AccountAsync(target);
+        var version = account.GetProperty("version").GetString();
+        var roles = await admin.GetStringAsync($"/api/v1/accounts/{target}/roles");
+        Assert.Equal(HttpStatusCode.Forbidden, (await technician.PutAsJsonAsync(path, new { enabled = false, version })).StatusCode);
+        var own = await AccountAsync(RoleTestData.AccountId(Role.Administrator));
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync($"/api/v1/accounts/{RoleTestData.AccountId(Role.Administrator)}/status",
+            new { enabled = false, version = own.GetProperty("version").GetString() })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(path, new { version })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.PutAsJsonAsync($"/api/v1/accounts/{Guid.NewGuid()}/status",
+            new { enabled = false, version })).StatusCode);
+        (await admin.PutAsJsonAsync(path, new { enabled = false, version })).EnsureSuccessStatusCode();
+        Assert.False((await AccountAsync(target)).GetProperty("enabled").GetBoolean());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await technician.GetAsync("/api/v1/me")).StatusCode);
+        using var newSession = Client();
+        await CsrfAsync(newSession);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await newSession.PostAsJsonAsync("/api/v1/auth/login",
+            new { userName = "testtechnician", password })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(path, new { enabled = true, version })).StatusCode);
+        account = await AccountAsync(target);
+        Assert.False(account.GetProperty("enabled").GetBoolean());
+        (await admin.PutAsJsonAsync(path, new { enabled = true, version = account.GetProperty("version").GetString() })).EnsureSuccessStatusCode();
+        Assert.True((await AccountAsync(target)).GetProperty("enabled").GetBoolean());
+        (await newSession.PostAsJsonAsync("/api/v1/auth/login", new { userName = "testtechnician", password })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.OK, (await newSession.GetAsync("/api/v1/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await technician.GetAsync("/api/v1/me")).StatusCode);
+        Assert.Equal(roles, await admin.GetStringAsync($"/api/v1/accounts/{target}/roles"));
+        var audit = await admin.GetFromJsonAsync<JsonElement>("/api/v1/audit");
+        var actions = audit.GetProperty("items").EnumerateArray()
+            .Where(a => a.GetProperty("resourceId").GetGuid() == target)
+            .Select(a => a.GetProperty("action").GetString()).ToArray();
+        Assert.Contains("account.disabled", actions);
+        Assert.Contains("account.enabled", actions);
+    }
+
+    [Fact]
+    public async Task DevelopmentRoleFixturesAreIdempotentAndDoNotResetChangedCredentials()
+    {
+        await SeedRoleTestsAsync();
+        await SeedRoleTestsAsync();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        Assert.Equal(5, await db.LocalCredentials.CountAsync());
+        Assert.Equal(6, await db.WorkOrders.CountAsync(w => w.BuildingId == RoleTestData.BuildingId));
+        Assert.Equal(2, await db.Statements.CountAsync());
+        var credential = await db.LocalCredentials.SingleAsync(c => c.UserAccountId == RoleTestData.AccountId(Role.Technician));
+        credential.PasswordHash = new Microsoft.AspNetCore.Identity.PasswordHasher<LocalCredential>()
+            .HashPassword(credential, Guid.NewGuid().ToString());
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(SeedRoleTestsAsync);
+    }
+
+    [Fact]
+    public async Task AdministratorCanProvisionAHashedLocalLoginWithoutOverwritingOrReenablingAccounts()
+    {
+        using var admin = Client();
+        await LoginForProvisioning(admin, "admin", password);
+        Assert.True((await admin.GetFromJsonAsync<JsonElement>("/api/v1/me")).GetProperty("localAccountsEnabled").GetBoolean());
+        var personResponse = await admin.PostAsJsonAsync("/api/v1/people", new { displayName = "Local login test" });
+        personResponse.EnsureSuccessStatusCode();
+        var personId = (await personResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var body = new { personId, userName = "newlocal", password = "password" };
+        var created = await admin.PostAsJsonAsync("/api/v1/accounts/local", body);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var accountId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var credential = await db.LocalCredentials.SingleAsync(c => c.UserAccountId == accountId);
+        Assert.NotEqual("password", credential.PasswordHash);
+        Assert.NotEqual(PasswordVerificationResult.Failed, new PasswordHasher<LocalCredential>()
+            .VerifyHashedPassword(credential, credential.PasswordHash, "password"));
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync("/api/v1/accounts/local", body)).StatusCode);
+        using var user = Client();
+        await LoginForProvisioning(user, "NEWLOCAL", "password");
+        var me = await user.GetFromJsonAsync<JsonElement>("/api/v1/me");
+        Assert.Equal(accountId, me.GetProperty("id").GetGuid());
+        Assert.Empty(me.GetProperty("roles").EnumerateArray());
+        var account = (await admin.GetFromJsonAsync<JsonElement>("/api/v1/accounts")).GetProperty("items").EnumerateArray()
+            .Single(a => a.GetProperty("id").GetGuid() == accountId);
+        (await admin.PutAsJsonAsync($"/api/v1/accounts/{accountId}/status",
+            new { enabled = false, version = account.GetProperty("version").GetString() })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync("/api/v1/accounts/local",
+            new { personId, userName = "replacement", password = "password" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await user.GetAsync("/api/v1/me")).StatusCode);
+    }
+
+    [Fact]
+    public async Task ManagerLocalInvitationCreatesOnlyScopedResidentAccessAndCannotTakeOverExistingAccounts()
+    {
+        await SeedRoleTestsAsync();
+        using var manager = Client();
+        await LoginForProvisioning(manager, "testbuildingmanager", password);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var personId = await db.People.Where(p => p.DisplayName == "Test resident awaiting invitation").Select(p => p.Id).SingleAsync();
+        var path = $"/api/v1/buildings/{RoleTestData.BuildingId}/resident-invitations/local";
+        var created = await manager.PostAsJsonAsync(path, new { personId, userName = "invitedlocal", password = "password" });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var result = await created.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(result.GetProperty("emailSent").GetBoolean());
+        var accountId = result.GetProperty("id").GetGuid();
+        var role = await db.Roles.SingleAsync(r => r.UserAccountId == accountId);
+        Assert.Equal(Role.Resident, role.Role);
+        Assert.Equal(RoleTestData.BuildingId, role.BuildingId);
+        var existingId = await db.Accounts.Where(a => a.Id == RoleTestData.AccountId(Role.Resident)).Select(a => a.PersonId).SingleAsync();
+        Assert.Equal(HttpStatusCode.Conflict, (await manager.PostAsJsonAsync(path,
+            new { personId = existingId, userName = "takeover", password = "password" })).StatusCode);
+        using var resident = Client();
+        await LoginForProvisioning(resident, "invitedlocal", "password");
+        Assert.Equal(HttpStatusCode.Forbidden, (await resident.PostAsJsonAsync(path,
+            new { personId, userName = "forbidden", password = "password" })).StatusCode);
+        var otherBuilding = await db.Buildings.Where(b => b.Id != RoleTestData.BuildingId).Select(b => b.Id).FirstAsync();
+        Assert.Equal(HttpStatusCode.Forbidden, (await manager.PostAsJsonAsync($"/api/v1/buildings/{otherBuilding}/resident-invitations/local",
+            new { personId, userName = "wrongbuilding", password = "password" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await manager.PostAsJsonAsync("/api/v1/accounts/local",
+            new { personId, userName = "globalaccess", password = "password" })).StatusCode);
+    }
+
+    private async Task LoginForProvisioning(HttpClient client, string userName, string secret)
+    {
+        await CsrfAsync(client);
+        (await client.PostAsJsonAsync("/api/v1/auth/login", new { userName, password = secret })).EnsureSuccessStatusCode();
+        await CsrfAsync(client);
+    }
+
+    private async Task SeedRoleTestsAsync()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        { ["Auth:Mode"] = "Local", ["RoleTests:Password"] = password }).Build();
+        var environment = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = "Development" }).Environment;
+        await RoleTestData.SeedAsync(scope.ServiceProvider.GetRequiredService<OperationsDbContext>(),
+            configuration, environment, TimeProvider.System);
+    }
+
     private sealed class LocalFactory(string connection, string password) : WebApplicationFactory<Program>
     {
+        public TestClock Clock { get; } = new();
         public Exception? LastFailure { get; private set; }
         protected override IHost CreateHost(IHostBuilder builder)
         {
@@ -129,9 +353,19 @@ public sealed class LocalAuthTests : IAsyncLifetime
                 ["Jobs:Enabled"] = "false",
                 ["Logging:LogLevel:Default"] = "Warning"
             }));
-            builder.ConfigureServices(services => services.Insert(0,
-                ServiceDescriptor.Singleton<IExceptionHandler>(new FailureObserver(error => LastFailure = error))));
+            builder.ConfigureServices(services =>
+            {
+                services.AddSingleton<TimeProvider>(Clock);
+                services.Insert(0, ServiceDescriptor.Singleton<IExceptionHandler>(new FailureObserver(error => LastFailure = error)));
+            });
         }
+    }
+
+    private sealed class TestClock : TimeProvider
+    {
+        private DateTimeOffset now = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => now;
+        public void Advance(TimeSpan amount) => now += amount;
     }
 
     private sealed class FailureObserver(Action<Exception> record) : IExceptionHandler
@@ -152,5 +386,17 @@ public sealed class LocalAuthConfigurationTests
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = "Production" });
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Auth:Mode"] = "Local" });
         Assert.Throws<InvalidOperationException>(() => LocalAuthentication.Enabled(builder.Configuration, builder.Environment));
+    }
+
+    [Theory]
+    [InlineData("Production", "Local")]
+    [InlineData("Development", "Entra")]
+    public async Task RoleFixturesRejectNonDevelopmentOrNonLocalModesBeforeDatabaseAccess(string environmentName, string mode)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        { ["Auth:Mode"] = mode }).Build();
+        var environment = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = environmentName }).Environment;
+        await using var db = new OperationsDbContext(new DbContextOptionsBuilder<OperationsDbContext>().Options);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RoleTestData.SeedAsync(db, configuration, environment, TimeProvider.System));
     }
 }

@@ -1,11 +1,10 @@
 const http = require('node:http');
 const https = require('node:https');
 const fs = require('node:fs/promises');
-const { createReadStream } = require('node:fs');
+const { createReadStream, readFileSync } = require('node:fs');
 const path = require('node:path');
 const { pipeline } = require('node:stream');
 
-const guid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml',
   '.png': 'image/png', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.woff2': 'font/woff2' };
@@ -19,17 +18,19 @@ function cleanHeaders(headers) {
   const excluded = new Set([...hopByHop, ...(headers.connection || '').toLowerCase().split(',').map(s => s.trim())]);
   return Object.fromEntries(Object.entries(headers).filter(([name]) => !excluded.has(name.toLowerCase())));
 }
-function createServer({ root, backend, config }) {
+function createServer({ root, backend, config, tls }) {
   const base = path.resolve(root);
   const target = new URL(backend);
   if (!['http:', 'https:'].includes(target.protocol) || target.pathname !== '/' || target.username || target.password)
     throw new Error('BACKEND_URL must be an HTTP(S) origin without credentials or a path.');
   const transport = target.protocol === 'https:' ? https : http;
-  return http.createServer({ requestTimeout: 120000, headersTimeout: 15000 }, async (request, response) => {
+  const listener = tls ? https : http;
+  return listener.createServer({ ...tls, requestTimeout: 120000, headersTimeout: 15000 }, async (request, response) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Referrer-Policy', 'no-referrer');
     response.setHeader('X-Frame-Options', 'DENY');
-    response.setHeader('Content-Security-Policy', "default-src 'self'; connect-src 'self' https://login.microsoftonline.com; frame-src 'self' https://login.microsoftonline.com; img-src 'self' data:; style-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
+    response.setHeader('Content-Security-Policy', "default-src 'self'; connect-src 'self'; frame-src 'none'; img-src 'self' data:; style-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
+    if (request.socket.encrypted) response.setHeader('Strict-Transport-Security', 'max-age=31536000');
     let pathname, incoming;
     try { incoming = new URL(request.url, 'http://localhost'); pathname = decodeURIComponent(incoming.pathname); }
     catch { end(response, 400, 'Invalid request path.'); return; }
@@ -83,22 +84,23 @@ function createServer({ root, backend, config }) {
   });
 }
 function environmentConfig(env) {
-  if (env.AUTH_MODE === 'Local') return { mode: 'Local', tenantId: '', clientId: '', apiScope: '' };
+  if (env.AUTH_MODE === 'Local') return { mode: 'Local' };
   if (env.AUTH_MODE && env.AUTH_MODE !== 'Entra') throw new Error('AUTH_MODE must be Local or Entra.');
-  if (![env.ENTRA_TENANT_ID, env.ENTRA_SPA_CLIENT_ID, env.ENTRA_API_CLIENT_ID].every(value => guid.test(value || '')))
-    throw new Error('Set ENTRA_TENANT_ID, ENTRA_SPA_CLIENT_ID, and ENTRA_API_CLIENT_ID to application registration GUIDs.');
-  return { tenantId: env.ENTRA_TENANT_ID, clientId: env.ENTRA_SPA_CLIENT_ID,
-    apiScope: `api://${env.ENTRA_API_CLIENT_ID}/access_as_user` };
+  return { mode: 'Entra' };
 }
 if (require.main === module) {
   const port = Number(process.env.PORT || 8080);
   if (process.argv.includes('--health-check')) {
-    fetch(`http://127.0.0.1:${port}/health/ready`, { signal: AbortSignal.timeout(4000) })
+    fetch(`https://localhost:${port}/health/ready`, { signal: AbortSignal.timeout(4000) })
       .then(result => { process.exitCode = result.ok ? 0 : 1; })
       .catch(() => { process.exitCode = 1; });
   } else {
-    const server = createServer({ root: path.join(__dirname, 'build'), backend: process.env.BACKEND_URL || 'http://backend:8080',
-      config: environmentConfig(process.env) });
+    if (!process.env.TLS_CERT_FILE || !process.env.TLS_KEY_FILE)
+      throw new Error('TLS_CERT_FILE and TLS_KEY_FILE are required. Run scripts\\Initialize-LocalHttps.ps1 for local HTTPS.');
+    const server = createServer({ root: path.join(__dirname, 'build'), backend: process.env.BACKEND_URL || 'https://backend:8443',
+      config: environmentConfig(process.env), tls: {
+        cert: readFileSync(process.env.TLS_CERT_FILE), key: readFileSync(process.env.TLS_KEY_FILE), minVersion: 'TLSv1.2',
+      } });
     server.listen(port, '0.0.0.0', () => console.log(`Building Operations web server listening on ${port}`));
     const stop = () => server.close(() => process.exit(0));
     process.on('SIGTERM', stop); process.on('SIGINT', stop);
