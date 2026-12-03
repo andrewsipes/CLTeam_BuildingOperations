@@ -48,7 +48,9 @@ jobs:
       - name: Test production website and API proxy
         run: npm run test:server
       - name: Audit npm dependencies
-        run: npm audit --audit-level=high
+        run: |
+          node --test ../scripts/audit-npm.test.mjs
+          node ../scripts/audit-npm.mjs
 
   backend:
     name: API build, audit, and SQL integration tests
