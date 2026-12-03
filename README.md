@@ -864,3 +864,11 @@ Still requires the complete PDF and project decisions:
 - Confirm malware scanning and retention requirements for uploaded images;
   signature validation is not a malware scan.
 
+## Frontend foundation
+
+The [frontend baseline ADR](docs/adr/006-nextjs-frontend.md) documents the
+**Next.js App Router** foundation used by the web app. The
+[FE-C01 spec](docs/specs/fe-c01-frontend-foundation.md) records the behavior-parity
+and deployment checks required for promotion; implementation does not by itself
+establish that every acceptance check has passed.
+

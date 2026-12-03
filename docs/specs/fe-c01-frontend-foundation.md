@@ -43,7 +43,7 @@ changes are planned.
 | Product flows | Carry forward properties and maps, residents and leases, maintenance and attachments, readings and billing, announcements and notifications, administration, audit, exports, and dashboards. Preserve existing error and empty states. |
 | Same-origin API | Keep `/api/v1`, `/openapi`, and `/health` forwarding and `/config.json` runtime behavior. Preserve methods, query strings, cookies, CSRF, status codes, correlation IDs, and upload/download behavior. Upstream failures must return an explicit error, not an app page. Configuration must expose only public values. |
 | Deployment | Keep the existing Rancher Compose topology, readiness checks, local ports, and database volume. Serve the built app and assets through the production image. Do not reset or reseed an existing database to verify the port. |
-| Sessions | Preserve development-only cookie sign-in and CSRF behavior. The current Entra client caches tokens in `sessionStorage`; that does not meet ARC-05. Agree on a compliant session path and release sequencing with [#131](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/131). Do not silently disable Entra or release the migration with browser-stored access tokens. |
+| Sessions | Preserve development-only cookie sign-in and CSRF behavior. The integrated application uses server-side Entra authorization-code/PKCE and revocable cookie sessions instead of browser-stored tokens. Real-tenant acceptance and release sequencing remain separate checks under [SEC-02](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/131). Do not silently disable Entra or release the migration with browser-stored access tokens. |
 
 ## Review slices
 
