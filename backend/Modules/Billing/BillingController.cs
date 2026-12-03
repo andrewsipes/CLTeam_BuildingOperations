@@ -50,9 +50,6 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         var reading = new MeterReading { MeterId = id, Date = request.Date, Value = request.Value };
         db.Readings.Add(reading);
         await changes.RecordAsync("meter.reading_recorded", reading.Id, meter.BuildingId, ct);
-        var actor = await access.AccountAsync(ct);
-        await changes.NotifyManagersAsync(meter.BuildingId, $"meter-reading:{reading.Id}",
-            "meter.reading_recorded", reading.Id, ct, actor.Id);
         await changes.SaveAsync(ct);
         await tx.CommitAsync(ct);
         return Ok(reading);
