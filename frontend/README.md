@@ -49,7 +49,13 @@ Use `npm exec -- prettier --write <file>` to format a covered file.
 CI audits the complete npm lockfile with pinned Trivy, including development
 dependencies, instead of calling the rate-limited CFS npm audit API. Package
 downloads still use the configured feed. High and critical findings remain
-blocking, including unfixed vulnerabilities; no advisory exceptions are applied.
+blocking, including unfixed vulnerabilities, except for the engineer-approved
+72-hour exception in `.github/trivyignore-npm.yaml`: only CVE-2026-137199 in
+`cross-spawn@7.0.6` in this lockfile, expiring at **2026-12-06 21:48:12 UTC**.
+The finding remains visible in CI output and blocks again after expiry.
+This accepts the known risk; it does not fix the dependency. Upgrade to patched
+`7.1.2` and remove the exception when the configured feed makes it available.
+No other findings, package versions, or production-image scans are exempted.
 Scanner or vulnerability-database failures also fail the check.
 `npm run test:server` tests the HTTPS front door and legacy hosting compatibility;
 the Next.js forwarding checks run under Vitest. The Entra browser flow needs
