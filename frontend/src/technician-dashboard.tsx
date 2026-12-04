@@ -43,7 +43,8 @@ export function TechnicianDashboard() {
           </select></Field>
           <Field label="Queue status"><select value={filters.status} onChange={e => filter('status', e.target.value)}>
             <option value="">All open statuses</option>
-            {['Submitted', 'Triaged', 'Assigned', 'InProgress', 'OnHold'].map(s => <option key={s}>{s}</option>)}
+            {(['Submitted', 'Triaged', 'Assigned', 'InProgress', 'OnHold'] as const).map(s =>
+              <option key={s} value={s}>{workStatusLabel(s)}</option>)}
           </select></Field>
           <Field label="Queue priority"><select value={filters.priority} onChange={e => filter('priority', e.target.value)}>
             <option value="">All priorities</option>

@@ -241,7 +241,7 @@ public sealed partial class ApiTests : IAsyncLifetime
             new { technicianId = factory.TechnicianId, version = work.Version });
         assigned.EnsureSuccessStatusCode();
         work = (await assigned.Content.ReadFromJsonAsync<WorkOrder>(Json))!;
-        work = await Move(manager, work, "Assigned");
+        Assert.Equal(WorkStatus.Assigned, work.Status);
         var note = await technician.PostAsJsonAsync($"/api/v1/work-orders/{work.Id}/internal-notes", new { text = "Private synthetic staff note" });
         note.EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Forbidden, (await resident.GetAsync($"/api/v1/work-orders/{work.Id}/internal-notes")).StatusCode);
