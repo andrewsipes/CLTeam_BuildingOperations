@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
 import NotificationsRoute from './app/notifications/page';
 import SignInPage from './app/sign-in/page';
@@ -196,9 +196,14 @@ test('marks notifications read or unread and clears all unread notifications', a
     token: async () => 'synthetic-token' });
   render(await NotificationsRoute());
 
-  fireEvent.click(await screen.findByRole('button', { name: 'Mark as unread' }));
+  function statementButton(name: string) {
+    const card = screen.getByRole('heading', { name: 'statement issued' }).closest('article');
+    if (!(card instanceof HTMLElement)) throw new Error('Statement notification card was not rendered.');
+    return within(card).getByRole('button', { name });
+  }
+  fireEvent.click(statementButton('Mark as unread'));
   expect(await screen.findByRole('link', { name: 'Notifications, 2 unread' })).toBeVisible();
-  fireEvent.click(await screen.findByRole('button', { name: 'Mark as read' }));
+  fireEvent.click(statementButton('Mark as read'));
   expect(await screen.findByRole('link', { name: 'Notifications, 1 unread' })).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Mark all as read' }));
   expect(await screen.findByRole('link', { name: 'Notifications' })).toBeVisible();
