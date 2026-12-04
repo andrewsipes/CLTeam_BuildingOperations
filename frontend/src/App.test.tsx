@@ -196,14 +196,15 @@ test('marks notifications read or unread and clears all unread notifications', a
     token: async () => 'synthetic-token' });
   render(await NotificationsRoute());
 
-  function statementButton(name: string) {
-    const card = screen.getByRole('heading', { name: 'statement issued' }).closest('article');
+  async function statementButton(name: string) {
+    const heading = await screen.findByRole('heading', { name: 'statement issued' });
+    const card = heading.closest('article');
     if (!(card instanceof HTMLElement)) throw new Error('Statement notification card was not rendered.');
     return within(card).getByRole('button', { name });
   }
-  fireEvent.click(statementButton('Mark as unread'));
+  fireEvent.click(await statementButton('Mark as unread'));
   expect(await screen.findByRole('link', { name: 'Notifications, 2 unread' })).toBeVisible();
-  fireEvent.click(statementButton('Mark as read'));
+  fireEvent.click(await statementButton('Mark as read'));
   expect(await screen.findByRole('link', { name: 'Notifications, 1 unread' })).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Mark all as read' }));
   expect(await screen.findByRole('link', { name: 'Notifications' })).toBeVisible();
