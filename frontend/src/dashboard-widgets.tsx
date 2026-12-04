@@ -1,13 +1,13 @@
 import React from 'react';
 import Link from 'next/link';
 import { useApplication } from './context';
-import { Announcement, Audit, BuildingMap, Dashboard, Notification, Page, WorkOrder } from './types';
+import { Announcement, Audit, BuildingMap, Dashboard, Notification, Page } from './types';
 import { ManagerDashboard, MeteringSnapshot, PlatformDashboard, ResidentDashboard } from './dashboard-types';
 import { amount, date, ErrorMessage, useLoad } from './ui';
 import { FloorMap } from './pages';
 
-export function Widget({ title, children }: { title: string; children: React.ReactNode }) {
-  return <section className="card" aria-label={title}><h3>{title}</h3>{children}</section>;
+export function Widget({ title, children, className = '' }: { title: string; children: React.ReactNode; className?: string }) {
+  return <section className={`card ${className}`} aria-label={title}><h3>{title}</h3>{children}</section>;
 }
 export function Facts({ values }: { values: [string, React.ReactNode][] }) {
   return <dl>{values.map(([label, value]) => <React.Fragment key={label}><dt>{label}</dt><dd>{value}</dd></React.Fragment>)}</dl>;
@@ -155,13 +155,12 @@ export function AuditWidget() {
   </Widget>;
 }
 
-export function MapWidget({ assigned }: { assigned?: WorkOrder[] }) {
+export function MapWidget() {
   const { api, buildingId, revision, profile } = useApplication();
   const map = useLoad(() => api<BuildingMap>(`/buildings/${buildingId}/map`), [api, buildingId, profile, revision]);
-  return <Widget title={assigned ? 'Assigned work by floor' : '2D floor map'}><ErrorMessage error={map.error} />
+  return <Widget title="2D floor map"><ErrorMessage error={map.error} />
     {map.loading && <p role="status">Loading floor map...</p>}
-    {map.data && <FloorMap map={assigned ? { ...map.data, occupiedUnitIds: null,
-      openWorkOrderUnitIds: assigned.map(w => w.unitId) } : map.data} />}
+    {map.data && <FloorMap map={map.data} />}
     <a href="#map">Open floor map</a>
   </Widget>;
 }

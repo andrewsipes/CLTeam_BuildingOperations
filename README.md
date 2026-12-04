@@ -616,6 +616,13 @@ in the resident-facing detail response.
   building filter narrows the building overview and audit. Frontend data widgets
   share loading/error presentation; independent queues, maps, news, audit, and
   notifications can still load when a role summary fails.
+- The technician dashboard lists only the signed-in technician's open assignments
+  in the selected building, with combined status, priority, search, due-today and
+  overdue filters and ten-row pagination. Counts cover the whole open queue;
+  deadlines use browser-local time. Start, hold, resume and resolve reuse the
+  detail view's lifecycle rules and send the current row version to the existing
+  authorized API. Locations and the read-only map exclude occupancy and highlight
+  only that technician's open work; notes and photos remain in work-order detail.
 - Attachments are private, limited to 2 MiB, and checked for PNG/JPEG signatures.
   Downloads reauthorize the work order, use generated names and attachment
   disposition, and set `nosniff`. Original filenames are not persisted.

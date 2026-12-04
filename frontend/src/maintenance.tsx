@@ -11,7 +11,7 @@ const transitions: Record<WorkStatus, WorkStatus[]> = {
   Resolved: ['Closed', 'InProgress'], Closed: [], Cancelled: [],
 };
 export const workStatusLabel = (status: WorkStatus) => status === 'Cancelled' ? 'Rejected' : status;
-const actionLabel = (work: WorkOrder, next: WorkStatus) => {
+export const actionLabel = (work: WorkOrder, next: WorkStatus) => {
   switch (next) {
     case 'Cancelled': return 'Reject repair';
     case 'Closed': return 'Confirm and close';
