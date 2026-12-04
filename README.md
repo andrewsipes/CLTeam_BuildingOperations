@@ -449,7 +449,7 @@ outside the image. Compose uses SA and a trusted self-signed SQL certificate
 | Utilities | `/meters`, `/meters/{id}/readings`, `/tariffs` |
 | Billing | `POST /billing-runs/preview`, `GET/POST /billing-runs`, `/statements`, `/statements/{id}`, `POST /statements/{id}/simulated-payments` |
 | Communications | `/announcements`, `/notifications`, `/notifications/{id}/read` |
-| Reporting | `/dashboard`, `/audit`, `/buildings/{id}/work-orders.csv` |
+| Reporting | `/dashboard`; `/dashboard/resident` and `/dashboard/manager` (required `buildingId`); `/dashboard/administrator` (optional `buildingId`); `/audit`; `/buildings/{id}/work-orders.csv` |
 | Settings | `/settings/sla`, `/settings/sla/{priority}`, `/settings/catalog`, `/settings/catalog/{id}`; enabled maintenance categories at `/maintenance-categories` |
 
 All paths above are relative to `/api/v1`. Consult OpenAPI for HTTP verbs and
@@ -596,12 +596,26 @@ in the resident-facing detail response.
   SLA notifications, lease-expiry reminders, auto-close, overdue statements, and
   announcement publication/expiry are retry-safe. Outbox delivery creates
   **in-app** notifications atomically; it does not send email or Teams messages.
-  Failures roll back, emit a sanitized error, and retry next tick.
-- Map geometry and role-scoped dashboard aggregates are cached for at most 30
+  Failures roll back, emit a sanitized error, and retry next tick. The administrator
+  dashboard reports observed starts, completions, failures, and staleness for this
+  API instance since restart, plus the global pending-notification count. This is
+  not durable execution history or a cluster-wide health guarantee.
+- Map geometry and the legacy `/dashboard` aggregates are cached for at most 30
   seconds. Successful mutations and job runs explicitly invalidate the local
   cache. Map statuses are queried with current authorization. With multiple API
   instances, another instance may retain aggregates for the remainder of that
   30-second window; distributed invalidation is not implemented.
+- Role dashboard summaries are live, read-only projections with exact role and
+  building checks. Resident units, meters, and statements remain personal even
+  with additional staff roles; latest statements use the billing run's issue
+  time and balances deduct recorded payments. Manager widgets cover current
+  leases, 30/60/90-day expiry windows, work status/priority/ageing, balances,
+  tariffs, and recent billing runs. Missing readings means active meters without
+  a reading in the current UTC calendar month, not billing-period completeness.
+  Administrator account/configuration/job figures remain platform-wide when a
+  building filter narrows the building overview and audit. Frontend data widgets
+  share loading/error presentation; independent queues, maps, news, audit, and
+  notifications can still load when a role summary fails.
 - Attachments are private, limited to 2 MiB, and checked for PNG/JPEG signatures.
   Downloads reauthorize the work order, use generated names and attachment
   disposition, and set `nosniff`. Original filenames are not persisted.
@@ -839,7 +853,7 @@ This implementation must not be presented as certified PDF-complete.
 | Maintenance lifecycle, configurable SLAs, private notes | Maintenance module, rowversion checks, lifecycle and authorization tests |
 | Readings, tariffs, shared allocations, statements, simulated payments | Billing module; domain, issue/replay and concurrent-payment tests |
 | Announcements and notifications | Audience filters, scheduled publication/expiry, transactional in-app outbox |
-| Dashboards, CSV, append-only audit | Communications module; SQL trigger and authorization tests |
+| Dashboards, CSV, append-only audit | Dashboards and Communications modules; scoped projection, SQL trigger, and authorization tests |
 | Versioning, OpenAPI, validation, ProblemDetails | `/api/v1`, protected `/openapi/v1.json`, validation/error tests |
 | Transactions, retry safety, decimal correctness | EF transactions, locks, unique constraints, allocation/payment tests |
 | Scheduled jobs, two cached reads, health/logging | Worker, map/dashboard caches, public health endpoints, JSON logs |

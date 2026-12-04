@@ -1,25 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { all, permits, readsBuilding, useApplication } from './context';
-import { Account, Announcement, Audit, BuildingMap, CatalogEntry, Dashboard, Household, HouseholdMember, Lease, Notification, Occupancy, Ownership, Person, Role, RoleGrant, Sla } from './types';
+import { Account, Announcement, Audit, BuildingMap, CatalogEntry, Household, HouseholdMember, Lease, Notification, Occupancy, Ownership, Person, Role, RoleGrant, Sla } from './types';
 import { ActionForm, amount, Collection, date, ErrorMessage, Field, number, optional, text, today, useLoad, VersionedRemoval } from './ui';
-
-export function DashboardPage() {
-  const { api, buildingId, revision, profile } = useApplication();
-  const { data, error, loading } = useLoad(() => api<Dashboard>(`/dashboard${buildingId ? `?buildingId=${buildingId}` : ''}`), [api, buildingId, revision]);
-  return <><h1>Your overview</h1><p className="muted">Current information for the buildings and records you can access.</p>
-    <ErrorMessage error={error} />{loading && <p role="status">Loading overview...</p>}
-    {data && <div className="metrics">
-      {[[data.openWorkOrders, 'Open repairs'], [data.overdueWorkOrders, 'Overdue repairs'],
-        [amount(data.outstandingBalance), 'Outstanding balance'], [data.unreadNotifications, 'Unread notifications']]
-        .map(([value, label]) => <section className="card metric" key={label}><strong>{value}</strong><span>{label}</span></section>)}
-    </div>}
-    <section className="card"><h2>Get things done</h2><div className="quick-links">
-      <a href="#work-orders">View maintenance queue</a>
-      {(readsBuilding(profile, buildingId) || permits(profile, 'Resident', buildingId)) && <a href="#billing">View statements</a>}
-      <a href="#announcements">Read building announcements</a>
-    </div></section>
-  </>;
-}
 
 export function useMap() {
   const { api, buildingId, revision } = useApplication();
@@ -49,7 +31,7 @@ export function BuildingMapPage() {
   </>;
 }
 
-function FloorMap({ map, inventory = false }: { map: BuildingMap; inventory?: boolean }) {
+export function FloorMap({ map, inventory = false }: { map: BuildingMap; inventory?: boolean }) {
   return <section className="card"><h2>Building map</h2>
     <p className="muted">Orange = open repair; green = occupied; gray = no visible status.</p>
     {map.floors.map(floor => {
