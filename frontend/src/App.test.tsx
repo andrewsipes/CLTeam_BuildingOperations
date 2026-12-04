@@ -192,7 +192,8 @@ test('marks notifications read or unread and clears all unread notifications', a
     }
     return Response.json({ items: [], total: 0, page: 1, pageSize: 100 });
   });
-  initialize.mockResolvedValue({ signedIn: true, name: 'Resident', signIn: vi.fn(), signOut: vi.fn(), token: vi.fn() });
+  initialize.mockResolvedValue({ signedIn: true, name: 'Resident', signIn: vi.fn(), signOut: vi.fn(),
+    token: async () => 'synthetic-token' });
   render(await NotificationsRoute());
 
   fireEvent.click(await screen.findByRole('button', { name: 'Mark as unread' }));
