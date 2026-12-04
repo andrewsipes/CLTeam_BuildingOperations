@@ -1,0 +1,87 @@
+# Rancher Desktop startup scripts
+
+Use **PowerShell 7 on Windows** for the standard setup. Bash equivalents are
+available if you prefer them. Follow the [local setup](../README.md#start-locally),
+including the private `.env`, then run the commands from the repository root.
+Use Rancher Desktop with **dockerd (moby)**, not Docker Desktop.
+
+## Choose a launcher
+
+The [PowerShell launcher](../scripts/Deploy-Rancher.ps1) and
+[Bash launcher](../scripts/deploy-rancher.sh) build the web and API images from
+source, start them with SQL Server, and wait for health before optional admin
+provisioning and seeding. The Bash launcher requires `curl`, plus Python 3
+if you request admin provisioning.
+
+| What you want to do | PowerShell 7 (Windows) | Bash equivalent |
+| --- | --- | --- |
+| Start or rebuild without changing the admin | `.\scripts\Deploy-Rancher.ps1` | `bash scripts/deploy-rancher.sh` |
+| First startup: bootstrap once and add synthetic data | `.\scripts\Deploy-Rancher.ps1 -Bootstrap -Seed` | `bash scripts/deploy-rancher.sh --bootstrap --seed` |
+| Initialize a missing local admin after startup | `.\scripts\Deploy-Rancher.ps1 -EnsureLocalAdmin` | `bash scripts/deploy-rancher.sh --ensure-local-admin` |
+| Initialize a missing local admin when Docker cannot reach npm | `.\scripts\Deploy-Rancher.ps1 -OfflineFrontend -EnsureLocalAdmin` | `bash scripts/deploy-rancher.sh --offline-frontend --ensure-local-admin` |
+
+- Bootstrap is one-time and refuses to overwrite an existing administrator.
+  Do not combine it with the repeatable local admin option.
+- The repeatable option requires `Development` and `AUTH_MODE=Local`. It
+  uses the configured local credentials when creating the first administrator;
+  it does not change an enabled local admin's credentials or lockout. It fails
+  if an administrator already exists but none is an enabled local account.
+- Append `-Seed` or `--seed` to add synthetic data in `Development`. Seeding
+  is repeatable and does not create login accounts.
+- Use the same `-ProjectName` or `--project-name` each time if you override
+  `clteam-building-operations`. A custom project name does not change the
+  default ports (web 8090, API 8080). Keep the existing SQL volume and its
+  credentials; changing `.env` does not reset them.
+
+Plain `docker compose up --build` applies migrations but does not initialize an
+administrator or seed data. Prefer a launcher for initialization: a standalone
+`docker compose run --no-deps` command needs that project's SQL service running.
+
+## Offline frontend helpers
+
+If registry access works from your shell but fails inside the Docker build,
+prefer the launcher's offline flag. It downloads the locked packages from npm
+in the host shell, builds the frontend with a temporary cache, and continues
+startup without rebuilding it a second time.
+
+For just the frontend image, use the
+[PowerShell helper](../scripts/Build-FrontendOffline.ps1)
+(`.\scripts\Build-FrontendOffline.ps1`) or the
+[Bash helper](../scripts/build-frontend-offline.sh)
+(`bash scripts/build-frontend-offline.sh`). Add `-Up` or `--up` to start the
+stack as well. These helpers alone do not provision an admin or seed data.
+
+Host Node.js and npm are required for these offline paths. Set `NPM_REGISTRY`
+in the calling shell if you need an approved mirror with all locked packages.
+Only the frontend npm install inside Docker is offline: image pulls and the API
+build still need their normal network access. The helpers do not disable TLS
+verification or change CI checks.
+
+## Troubleshooting
+
+<details>
+<summary>Optional: Docker CLI in a WSL shell</summary>
+
+Enable Rancher Desktop's WSL integration for your distribution. If the socket
+is available but `docker` is missing or resolves to Docker Desktop's launcher,
+you can select Rancher Desktop's bundled Linux CLI for the current shell. For
+the default Windows installation:
+
+```bash
+rd='/mnt/c/Program Files/Rancher Desktop/resources/resources/linux'
+export PATH="$rd/bin:$PATH"
+export DOCKER_CONTEXT=default
+unset DOCKER_HOST
+
+command -v docker
+docker info --format '{{.OperatingSystem}} | {{.Name}}'
+docker compose version
+```
+
+Continue only if `docker info` identifies Rancher Desktop and Compose is
+available. These settings are shell-local; they do not start an engine or
+change which engine owns the Docker socket. If Docker Desktop still owns it,
+quit Docker Desktop when it is safe to do so and recheck Rancher before
+running a launcher.
+
+</details>

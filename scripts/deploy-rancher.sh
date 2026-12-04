@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+    printf 'Usage: %s [--bootstrap | --ensure-local-admin] [--seed] [--offline-frontend] [--project-name NAME]\n' "$0"
+}
+
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+
+bootstrap=false
+ensure_local_admin=false
+seed=false
+offline_frontend=false
+project_name=clteam-building-operations
+while (($#)); do
+    case "$1" in
+        --bootstrap) bootstrap=true ;;
+        --ensure-local-admin) ensure_local_admin=true ;;
+        --seed) seed=true ;;
+        --offline-frontend) offline_frontend=true ;;
+        --project-name)
+            (($# > 1)) || fail '--project-name requires a name.'
+            project_name=$2
+            shift
+            ;;
+        --help|-h) usage; exit 0 ;;
+        *) usage >&2; fail "Unknown option: $1" ;;
+    esac
+    shift
+done
+[[ $project_name =~ ^[a-z0-9][a-z0-9_-]*$ ]] || fail 'Invalid Compose project name.'
+if $bootstrap && $ensure_local_admin; then
+    fail 'Choose either --bootstrap or --ensure-local-admin, not both.'
+fi
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+env_file="$root/.env"
+if [[ ! -f $env_file ]]; then
+    cp -- "$root/.env.example" "$env_file"
+    fail "Created $env_file. Set the SQL and local administrator passwords (or configure Entra mode), then run this command again."
+fi
+
+command -v docker >/dev/null || fail 'Install/start Rancher Desktop with dockerd (moby) and its Docker CLI integration.'
+command -v curl >/dev/null || fail 'curl is required for the website readiness check.'
+engine=$(docker info --format '{{.OperatingSystem}}|{{.Name}}' 2>/dev/null) ||
+    fail 'Cannot connect to Rancher Desktop. Start it with dockerd (moby) and select its Docker endpoint.'
+case "${engine,,}" in
+    *docker\ desktop*) fail 'Docker Desktop is not supported. Select the Rancher Desktop Docker endpoint.' ;;
+    *rancher*) ;;
+    *) fail 'The selected engine is not identifiable as Rancher Desktop. No containers were started.' ;;
+esac
+
+compose=(docker compose --project-directory "$root" --env-file "$env_file" --project-name "$project_name")
+"${compose[@]}" config --quiet || fail 'Compose configuration is invalid. Correct .env and retry.'
+if $bootstrap || $ensure_local_admin; then
+    command -v python3 >/dev/null || fail 'Python 3 is required to validate admin provisioning settings.'
+    "${compose[@]}" config --format json | python3 -c '
+import json
+import sys
+import uuid
+
+try:
+    settings = json.load(sys.stdin)["services"]["backend"]["environment"]
+except (ValueError, KeyError, TypeError):
+    sys.exit("Could not resolve the Compose configuration. Correct .env and retry.")
+
+local = settings.get("Auth__Mode") == "Local"
+if sys.argv[1] == "true":
+    if not local or (settings.get("ASPNETCORE_ENVIRONMENT") or "").lower() != "development":
+        sys.exit("--ensure-local-admin requires AUTH_MODE=Local and ASPNETCORE_ENVIRONMENT=Development.")
+elif local:
+    password = settings.get("LocalAdmin__Password") or ""
+    if not 12 <= len(password.encode("utf-16-le")) // 2 <= 128:
+        sys.exit("Bootstrap requires LOCAL_ADMIN_PASSWORD with 12-128 characters in .env.")
+else:
+    try:
+        object_id = uuid.UUID((settings.get("Bootstrap__AdminObjectId") or "").strip().strip("()"))
+        if object_id.int == 0:
+            raise ValueError()
+    except ValueError:
+        sys.exit("Bootstrap requires BOOTSTRAP_ADMIN_OBJECT_ID in .env (the administrator user object ID).")
+' "$ensure_local_admin"
+fi
+
+printf '%s\n' 'Building and starting the website, API, and SQL Server on Rancher Desktop...'
+deploy_failure="Deployment did not become healthy. Inspect: docker compose --project-name $project_name logs --tail 100"
+if $offline_frontend; then
+    COMPOSE_PROJECT_NAME="$project_name" bash "$root/scripts/build-frontend-offline.sh" --up --wait ||
+        fail "Offline frontend deployment failed. Review the npm or Compose output above. $deploy_failure"
+else
+    "${compose[@]}" up --build --wait --wait-timeout 180 || fail "$deploy_failure"
+fi
+if $bootstrap; then
+    "${compose[@]}" run --rm --no-deps backend --bootstrap --exit ||
+        fail 'Administrator bootstrap failed. It refuses to overwrite an existing administrator; do not repeat --bootstrap after successful initialization.'
+fi
+if $ensure_local_admin; then
+    "${compose[@]}" run --rm --no-deps backend --ensure-local-admin --exit ||
+        fail 'Local administrator initialization failed. Review the backend command output above; the SQL volume was retained.'
+fi
+if $seed; then
+    "${compose[@]}" run --rm --no-deps backend --seed --exit ||
+        fail 'Synthetic seed failed. Seeding is permitted only with ASPNETCORE_ENVIRONMENT=Development.'
+fi
+status=$(curl --silent --show-error --max-time 10 --cacert "$root/artifacts/https/localhost.pem" \
+    --output /dev/null --write-out '%{http_code}' \
+    'https://localhost:8090/health/ready') || fail 'The website cannot reach the API/database.'
+[[ $status == 200 ]] || fail "The website cannot reach the API/database (HTTP $status)."
+printf '%s\n' 'Ready: https://localhost:8090' 'Sign in with the bootstrapped account. Data is retained in the SQL named volume.'

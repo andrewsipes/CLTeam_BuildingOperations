@@ -1,0 +1,164 @@
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import { initializeAuth, Auth } from './auth';
+import { request, download } from './api';
+import { all, Application, canVisit, permits } from './context';
+import { Building, Profile, RuntimeConfig } from './types';
+import { ActionForm, ErrorMessage, Field, useLoad } from './ui';
+import { DashboardPage, PropertiesPage, BuildingMapPage, ResidentsPage, AnnouncementsPage, NotificationsPage, AdministrationPage, AuditPage, SettingsPage } from './pages';
+import { MaintenancePage, WorkOrderPage } from './maintenance';
+import { BillingPage } from './billing';
+import { replaceSessionPage } from './session-navigation';
+
+type WorkspacePath = '/' | '/notifications' | '/work-orders';
+
+function workspaceHref(key: string, workspacePath: WorkspacePath) {
+  if (key === 'notifications') return '/notifications';
+  if (key === 'work-orders') return workspacePath === '/work-orders' ? '#work-orders' : '/work-orders';
+  return `${workspacePath === '/' ? '' : '/'}#${key}`;
+}
+
+function App({ signInPage = false, workspacePath = '/', sessionExpired = false }: {
+  signInPage?: boolean; workspacePath?: WorkspacePath; sessionExpired?: boolean;
+}) {
+  const [auth, setAuth] = useState<Auth>();
+  const [expiredSession, setExpiredSession] = useState(sessionExpired);
+  const [error, setError] = useState<unknown>(() => sessionExpired ? new Error('Your session expired. Sign in again.') : undefined);
+  useEffect(() => {
+    const expired = () => {
+      setAuth(current => current ? { ...current, signedIn: false, name: '' } : current);
+      setExpiredSession(true);
+      setError(new Error('Your session expired. Sign in again.'));
+    };
+    window.addEventListener('buildingops:session-expired', expired);
+    return () => window.removeEventListener('buildingops:session-expired', expired);
+  }, []);
+  useEffect(() => {
+    let active = true;
+    async function initialize() {
+      const response = await fetch('/config.json', { cache: 'no-store' });
+      if (!response.ok) throw new Error('Cannot load application configuration. Check the deployment.');
+      const config: RuntimeConfig = await response.json();
+      const value = await initializeAuth(config);
+      if (active) setAuth(value);
+    }
+    initialize().catch(reason => { if (active) setError(reason); });
+    return () => { active = false; };
+  }, []);
+  const redirect = auth && auth.signedIn === signInPage;
+  useEffect(() => {
+    if (!redirect) return;
+    const hash = window.location.hash;
+    const fragment = workspacePath === '/' ||
+      (workspacePath === '/work-orders' && hash.startsWith('#work-orders/')) ? hash : '';
+    const query = new URLSearchParams();
+    if (workspacePath !== '/') query.set('next', workspacePath.slice(1));
+    if (expiredSession) query.set('expired', '1');
+    const signInPath = `/sign-in${query.size ? `?${query}` : ''}`;
+    replaceSessionPage(`${signInPage ? workspacePath : signInPath}${fragment}`);
+  }, [redirect, signInPage, workspacePath, expiredSession]);
+
+  if (!signInPage && auth?.signedIn) {
+    return <Workspace auth={auth} workspacePath={workspacePath}
+      onSignedOut={() => setAuth({ ...auth, signedIn: false, name: '' })} />;
+  }
+
+  return <main className="mx-auto my-[10vh] max-w-[38rem] rounded-2xl bg-white px-8 py-12 text-center shadow-[0_12px_40px_#19374612]">
+    <div className="mx-auto mb-6 grid size-16 place-items-center rounded-2xl bg-[var(--accent)] text-[1.4rem] font-extrabold text-white">BO</div><h1>Building Operations</h1>
+    <p>One place for your buildings, repairs, residents, and statements.</p>
+    <ErrorMessage error={error} />
+    {(!auth || redirect) && !error && <p role="status">Connecting...</p>}
+    {signInPage && auth && !auth.signedIn && (auth.mode === 'Local' ? <ActionForm title="Sign in" submit="Sign in" onSubmit={async form => {
+      const session = await auth.signIn(String(form.get('userName')), String(form.get('password')));
+      setAuth({ ...auth, signedIn: true, name: session?.name || auth.name }); setError(undefined);
+    }}>
+      <Field label="Username"><input name="userName" autoComplete="username" required maxLength={64} defaultValue="admin" /></Field>
+      <Field label="Password"><input name="password" type="password" autoComplete="current-password" required maxLength={128} /></Field>
+    </ActionForm> : <button className="primary" onClick={() => auth.signIn().catch(setError)}>Sign in with Microsoft</button>)}
+    <p className="muted">Access is based on your assigned role and building.</p>
+  </main>;
+}
+
+function Workspace({ auth, onSignedOut, workspacePath }: {
+  auth: Auth; onSignedOut: () => void; workspacePath: WorkspacePath;
+}) {
+  const [revision, setRevision] = useState(0);
+  const [selection, setSelection] = useState<{ buildings?: Building[]; id: string }>({ id: '' });
+  const [legacyRoute, setLegacyRoute] = useState(() => window.location.hash.slice(1) || 'dashboard');
+  const route = workspacePath === '/' ||
+    (workspacePath === '/work-orders' && legacyRoute.startsWith('work-orders/'))
+    ? legacyRoute : workspacePath.slice(1);
+  const [error, setError] = useState<unknown>();
+  const api = useCallback(async <T,>(path: string, method?: string, body?: unknown) =>
+    request<T>(path, method, body), []);
+  const saveFile = useCallback(async (path: string, name: string) => download(path, name), []);
+  const refresh = useCallback(() => setRevision(r => r + 1), []);
+  const profile = useLoad(() => api<Profile>('/me'), [api, revision], true);
+  const buildings = useLoad(() => all<Building>(api, '/buildings'), [api, revision], true);
+  let buildingId = selection.id;
+  if (selection.buildings !== buildings.data) {
+    if (buildings.data && !(buildingId === '' && profile.data && permits(profile.data, 'Administrator')) &&
+        !buildings.data.some(b => b.id === buildingId)) {
+      buildingId = buildings.data[0]?.id ?? '';
+    }
+    setSelection({ buildings: buildings.data, id: buildingId });
+  }
+  useEffect(() => {
+    if (workspacePath === '/notifications') return;
+    const change = () => setLegacyRoute(window.location.hash.slice(1) || 'dashboard');
+    window.addEventListener('hashchange', change);
+    return () => window.removeEventListener('hashchange', change);
+  }, [workspacePath]);
+  const links = [['dashboard', 'Overview'], ['properties', 'Properties'], ['map', 'Floor map'], ['work-orders', 'Maintenance'],
+    ['billing', 'Billing'], ['residents', 'Residents & leases'], ['announcements', 'Announcements'],
+    ['notifications', 'Notifications'], ['audit', 'Audit & export'], ['administration', 'People & access'],
+    ['settings', 'Configuration']].filter(([page]) => profile.data && canVisit(profile.data, page, buildingId));
+  const allowed = !!profile.data && canVisit(profile.data, route.split('/')[0], buildingId);
+  return <div className="workspace">
+    <a className="skip-link" href="#main-content" onClick={event => {
+      event.preventDefault(); document.getElementById('main-content')?.focus();
+    }}>Skip to content</a>
+    <aside><div className="brand">BO <span>Building Operations</span></div>
+      <nav aria-label="Main navigation">{links.map(([key, label]) =>
+        <a href={workspaceHref(key, workspacePath)}
+          aria-current={route.split('/')[0] === key ? 'page' : undefined} key={key}>{label}</a>)}</nav>
+      <p className="muted">Simulated payments only</p>
+    </aside>
+    <div className="workspace-content"><header className="topbar">
+      <label>Building<select value={buildingId} onChange={event => setSelection({ buildings: buildings.data, id: event.target.value })} aria-label="Selected building">
+        {profile.data && permits(profile.data, 'Administrator') && <option value="">All buildings</option>}
+        {!buildings.data?.length && <option value="">No buildings assigned</option>}
+        {buildings.data?.map(b => <option value={b.id} key={b.id}>{b.name}</option>)}
+      </select></label>
+      <div><span>{auth.name}</span><button onClick={() => auth.signOut().then(onSignedOut).catch(setError)}>Sign out</button></div>
+    </header><main id="main-content" tabIndex={-1}>
+      <ErrorMessage error={error || profile.error || buildings.error} />
+      {!!profile.error && <p>Your identity may not have an enabled application account. An administrator must provision it and assign roles.
+        <button onClick={refresh}>Retry</button></p>}
+      {(profile.loading || buildings.loading) && !profile.data && <p role="status">Loading your workspace...</p>}
+      {profile.data && buildings.data && <Application.Provider value={{
+        api, profile: profile.data, buildings: buildings.data, buildingId, revision, refresh, download: saveFile,
+      }}>{allowed ? <Route key={buildingId} route={route} /> : <p role="alert">Your role does not have access to this page.</p>}</Application.Provider>}
+    </main></div>
+  </div>;
+}
+
+function Route({ route }: { route: string }) {
+  const [page, id] = route.split('/');
+  switch (page) {
+    case 'dashboard': return <DashboardPage />;
+    case 'properties': return <PropertiesPage />;
+    case 'map': return <BuildingMapPage />;
+    case 'residents': return <ResidentsPage />;
+    case 'work-orders': return id ? <WorkOrderPage key={id} id={id} /> : <MaintenancePage />;
+    case 'billing': return <BillingPage />;
+    case 'announcements': return <AnnouncementsPage />;
+    case 'notifications': return <NotificationsPage />;
+    case 'administration': return <AdministrationPage />;
+    case 'audit': return <AuditPage />;
+    case 'settings': return <SettingsPage />;
+    default: return <section><h1>Page not found</h1><a href="#dashboard">Return to overview</a></section>;
+  }
+}
+export default App;

@@ -1,8 +1,26 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
 .git
-.next
-node_modules
-.env*
-coverage
+/node_modules
+/.pnp
+.pnp.js
+
+# testing
+/coverage
+
+# production
+/build
+/.next
+/out
 next-env.d.ts
 *.tsbuildinfo
+
+# misc
+.DS_Store
+.env*
+*.pem
+
 npm-debug.log*
+yarn-debug.log*
+yarn-error.log*

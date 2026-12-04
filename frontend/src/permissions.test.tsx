@@ -1,0 +1,404 @@
+import React, { useState } from 'react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { Application, canVisit, permits, readsBuilding } from './context';
+import { BillingPage, StatementView } from './billing';
+import { availableTransitions, MaintenancePage, WorkOrderPage } from './maintenance';
+import { AdministrationPage, AnnouncementsPage, BuildingMapPage, PropertiesPage, ResidentsPage, SettingsPage } from './pages';
+import { Profile, Role, WorkOrder } from './types';
+
+const profile = (role: Role): Profile => ({
+  id: role, personId: 'person', roles: [{ id: 'grant', role, buildingId: role === 'Administrator' ? null : 'building' }],
+});
+const work: WorkOrder = {
+  id: 'repair', version: 'version', buildingId: 'building', unitId: 'unit', title: 'Repair',
+  description: 'Synthetic repair', status: 'Resolved', priority: 'Normal', dueAt: '2026-12-01',
+  reportedBy: 'Resident', technicianId: 'Technician', slaBreached: false,
+};
+function workspace(children: React.ReactNode, api: import('vitest').Mock, role: Role, overrides: Partial<Profile> = {}) {
+  function Workspace() {
+    const [revision, setRevision] = useState(0);
+    return <Application.Provider value={{
+      api, profile: { ...profile(role), ...overrides }, buildings: [{ id: 'building', name: 'Synthetic building', address: 'Example', version: '' }],
+      buildingId: 'building', revision, refresh: () => setRevision(r => r + 1), download: vi.fn(),
+    }}>{children}</Application.Provider>;
+  }
+  return render(<Workspace />);
+}
+  test('repair selector uses authorized units rather than every unit in the map', async () => {
+    const api = vi.fn().mockImplementation(async (path: string) => path.startsWith('/buildings/building/maintenance-units')
+      ? { items: [{ id: 'own', number: '101' }, { id: 'lobby', number: 'Lobby', isCommonSpace: true }], total: 2 }
+      : path === '/maintenance-categories' ? [] : { items: [], total: 0 });
+    workspace(<MaintenancePage />, api, 'Resident');
+    const selector = await screen.findByLabelText('Unit or shared space');
+    await waitFor(() => expect(within(selector).getAllByRole('option')).toHaveLength(3));
+    expect(within(selector).getByRole('option', { name: 'Lobby (shared)' })).toBeInTheDocument();
+    expect(api.mock.calls.some(([path]) => path.endsWith('/map'))).toBe(false);
+    fireEvent.change(selector, { target: { value: 'lobby' } });
+    fireEvent.change(screen.getByLabelText('Short title'), { target: { value: 'Lobby light' } });
+    fireEvent.change(screen.getByLabelText('What needs repair?'), { target: { value: 'Light is out' } });
+    fireEvent.submit(screen.getByRole('form', { name: 'Report a repair' }));
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/work-orders', 'POST', {
+      unitId: 'lobby', title: 'Lobby light', description: 'Light is out', reportedBy: null, categoryId: null,
+    }));
+  });
+  test('administrator can create a development login with a password field', async () => {
+    const api = vi.fn().mockImplementation(async (path: string) => path.startsWith('/people')
+      ? { items: [{ id: 'newperson', displayName: 'New person' }], total: 1 } : { items: [], total: 0 });
+    workspace(<AdministrationPage />, api, 'Administrator', { localAccountsEnabled: true });
+    const form = await screen.findByRole('form', { name: 'Create local login' });
+    await within(form).findByRole('option', { name: 'New person' });
+    fireEvent.change(within(form).getByLabelText('Person for local login'), { target: { value: 'newperson' } });
+    fireEvent.change(within(form).getByLabelText('New username'), { target: { value: 'newuser' } });
+    const secret = within(form).getByLabelText('New password');
+    expect(secret).toHaveAttribute('type', 'password');
+    fireEvent.change(secret, { target: { value: 'password' } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/accounts/local', 'POST', {
+      personId: 'newperson', userName: 'newuser', password: 'password',
+    }));
+  });
+  test('manager can edit and cancel a lease using its current version', async () => {
+    const lease = { id: 'lease', householdId: 'household', householdName: 'Household', unitId: 'unit',
+      from: '2026-01-01', until: '2027-01-01', monthlyRent: 1000, version: 'lease-version', cancelled: false };
+    const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/map')
+      ? { floors: [], units: [{ id: 'unit', number: '101' }], occupiedUnitIds: [], openWorkOrderUnitIds: [] }
+      : path.includes('/units/unit/leases?') ? { items: [lease], total: 1 } : { items: [], total: 0 });
+    workspace(<PropertiesPage />, api, 'BuildingManager');
+    await screen.findAllByRole('option', { name: '101' });
+    fireEvent.change(screen.getByLabelText('View leases for unit'), { target: { value: 'unit' } });
+    fireEvent.click(await screen.findByText('Change lease'));
+    const form = await screen.findByRole('form', { name: 'Edit lease for Household' });
+    fireEvent.change(within(form).getByLabelText('Updated lease end (exclusive)'), { target: { value: '2026-12-15' } });
+    fireEvent.click(within(form).getByLabelText('Cancel lease'));
+    fireEvent.submit(form);
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/leases/lease', 'PUT', {
+      from: '2026-01-01', until: '2026-12-15', monthlyRent: 1000, cancelled: true, version: 'lease-version',
+    }));
+  });
+  test('manager can edit and withdraw an announcement with a confirmed versioned request', async () => {
+    const notice = { id: 'notice', buildingId: 'building', floorId: null, targetRole: 'Resident',
+      title: 'Water notice', body: 'Original', publishAt: '2026-12-01T10:00:00Z', expiresAt: '2099-12-01T10:00:00Z',
+      version: 'notice-version', published: true, expired: false };
+    const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/map') ? { units: [], floors: [] }
+      : path.startsWith('/announcements?') ? { items: [notice], total: 1 } : {});
+    const view = workspace(<AnnouncementsPage />, api, 'BuildingManager');
+    fireEvent.click(await screen.findByText('Edit or withdraw announcement'));
+    const form = await screen.findByRole('form', { name: 'Edit announcement Water notice' });
+    fireEvent.change(within(form).getByLabelText('Updated announcement message'), { target: { value: 'Updated message' } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/announcements/notice', 'PUT', expect.objectContaining({
+      body: 'Updated message', targetRole: 'Resident', publishAt: notice.publishAt, version: 'notice-version',
+    })));
+    view.unmount();
+    workspace(<AnnouncementsPage />, api, 'BuildingManager');
+    fireEvent.click(await screen.findByText('Edit or withdraw announcement'));
+    const removal = await screen.findByRole('form', { name: 'Withdraw announcement Water notice' });
+    fireEvent.click(within(removal).getByLabelText('Confirm: Withdraw announcement Water notice'));
+    fireEvent.submit(removal);
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/announcements/notice', 'DELETE', { version: 'notice-version' }));
+  });
+  test('manager can save meter retirement without deleting readings', async () => {
+    const meter = { id: 'meter', serialNumber: 'Meter A', utility: 'water', unitId: null, version: 'meter-version' };
+    const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/map') ? { units: [], floors: [] }
+      : path === '/settings/catalog' ? [{ id: 'utility', kind: 'UtilityType', name: 'water', enabled: true }]
+        : path.startsWith('/meters?') ? { items: [meter], total: 1 } : { items: [], total: 0 });
+    workspace(<BillingPage />, api, 'BuildingManager');
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage meter Meter A' }));
+    const form = screen.getByRole('form', { name: 'Edit meter Meter A' });
+    fireEvent.change(within(form).getByLabelText('Retirement date (optional)'), { target: { value: '2026-11-30' } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/meters/meter', 'PUT', {
+      serialNumber: 'Meter A', utility: 'water', unitId: null, retiredOn: '2026-11-30', version: 'meter-version',
+    }));
+  });
+test('administrator is not an implicit manager, resident, or technician', () => {
+  const admin = profile('Administrator');
+  expect(permits(admin, 'Administrator')).toBe(true);
+  for (const role of ['BuildingManager', 'Resident', 'Technician'] as Role[])
+    expect(permits(admin, role, 'building')).toBe(false);
+  expect(readsBuilding(admin, 'any-building')).toBe(true);
+  expect(permits(profile('BuildingManager'), 'BuildingManager', 'other')).toBe(false);
+});
+test('page permissions exclude technician billing and resident audit even for direct routes', () => {
+  expect(canVisit(profile('Technician'), 'billing', 'building')).toBe(false);
+  expect(canVisit(profile('Technician'), 'residents', 'building')).toBe(false);
+  expect(canVisit(profile('Resident'), 'audit', 'building')).toBe(false);
+  expect(canVisit(profile('BuildingManager'), 'settings', 'building')).toBe(true);
+  expect(canVisit(profile('BuildingManager'), 'administration', 'building')).toBe(false);
+  expect(canVisit(profile('Administrator'), 'audit', '')).toBe(true);
+});
+test.each(['Resident', 'Technician'] as Role[])('%s cannot visit property management but retains the scoped map', role => {
+  expect(canVisit(profile(role), 'properties', 'building')).toBe(false);
+  expect(canVisit(profile(role), 'map', 'building')).toBe(true);
+  expect(canVisit(profile(role), 'map', 'other')).toBe(false);
+});
+test('property management respects additive building-scoped roles', () => {
+  expect(canVisit(profile('Administrator'), 'properties', 'other')).toBe(true);
+  expect(canVisit(profile('BuildingManager'), 'properties', 'building')).toBe(true);
+  expect(canVisit(profile('BuildingManager'), 'properties', 'other')).toBe(false);
+  const mixed = { ...profile('Resident'), roles: [
+    ...profile('Resident').roles, { id: 'manager-grant', role: 'BuildingManager' as Role, buildingId: 'other' },
+  ] };
+  expect(canVisit(mixed, 'properties', 'building')).toBe(false);
+  expect(canVisit(mixed, 'properties', 'other')).toBe(true);
+});
+test('resident property component is blocked without fetching the management data', () => {
+  const api = vi.fn();
+  workspace(<PropertiesPage />, api, 'Resident');
+  expect(screen.getByRole('alert')).toHaveTextContent('does not have access to property management');
+  expect(api).not.toHaveBeenCalled();
+});
+test('resident floor map is read-only and excludes the property inventory and lease controls', async () => {
+  const api = vi.fn().mockResolvedValue({
+    floors: [{ id: 'floor', number: 1, name: 'First floor' }],
+    units: [{ id: 'unit', floorId: 'floor', number: '101', area: 70, x: 0, y: 0, width: 90, height: 90 }],
+    occupiedUnitIds: null, openWorkOrderUnitIds: ['unit'],
+  });
+  workspace(<BuildingMapPage />, api, 'Resident');
+  expect(await screen.findByRole('img', { name: 'First floor unit layout' })).toBeInTheDocument();
+  expect(screen.getByText('101')).toBeInTheDocument();
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(screen.queryByRole('form')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('View leases for unit')).not.toBeInTheDocument();
+});
+test('work-order actions distinguish triage, assigned execution, hold, and resident confirmation', () => {
+  expect(availableTransitions({ ...work, status: 'Assigned' }, true, false, false)).toEqual(['Cancelled']);
+  expect(availableTransitions({ ...work, status: 'InProgress' }, true, false, false)).toEqual([]);
+  expect(availableTransitions({ ...work, status: 'InProgress' }, false, true, false)).toEqual(['OnHold', 'Resolved']);
+  expect(availableTransitions({ ...work, status: 'OnHold' }, false, true, false)).toEqual(['InProgress']);
+  expect(availableTransitions(work, false, true, false)).toEqual([]);
+  expect(availableTransitions(work, false, false, true)).toEqual(['Closed', 'InProgress']);
+  expect(availableTransitions(work, false, false, true, false)).toEqual(['Closed']);
+  expect(availableTransitions({ ...work, status: 'Triaged', technicianId: null }, true, false, false)).toEqual(['Cancelled']);
+});
+test('administrator sees private notes read-only and no comment, payment, or execution forms', async () => {
+  const api = vi.fn().mockImplementation(async (path: string) => path === '/work-orders/repair'
+    ? { workOrder: work, history: [], comments: [], attachments: [] }
+    : path.includes('internal-notes') ? { items: [{ id: 'note', text: 'Private synthetic note', at: '2026-12-01' }], total: 1 }
+      : path.includes('technicians') ? { items: [], total: 0 } : { floors: [], units: [] });
+  workspace(<WorkOrderPage id="repair" />, api, 'Administrator');
+  expect(await screen.findByText('Private synthetic note')).toBeInTheDocument();
+  expect(screen.queryByRole('form', { name: 'Add private staff note' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('form', { name: 'Add public comment' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Confirm and close' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Reopen repair' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('form', { name: 'Attach a repair image' })).not.toBeInTheDocument();
+});
+test('administrator cannot simulate payment through the UI', async () => {
+  const api = vi.fn().mockResolvedValue({ statement: { id: 'statement', total: 100 }, paid: 0, lines: [] });
+  workspace(<StatementView id="statement" />, api, 'Administrator');
+  expect(await screen.findByText('Statement details')).toBeInTheDocument();
+  expect(screen.queryByRole('form', { name: 'Record simulated payment' })).not.toBeInTheDocument();
+});
+test('manager configuration is read-only while administrator can manage catalogs', async () => {
+  const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('sla')
+    ? [{ priority: 'Normal', hours: 72, autoCloseHours: 72 }]
+    : [{ id: 'water', kind: 'UtilityType', name: 'water', enabled: true }]);
+  workspace(<SettingsPage />, api, 'BuildingManager');
+  expect(await screen.findByText(/Normal: 72 hours/)).toBeInTheDocument();
+  expect(screen.queryByRole('form')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Disable water' })).not.toBeInTheDocument();
+});
+test('resident directory renders without manager mutation forms', async () => {
+  const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/map') ? { units: [], floors: [] }
+    : { items: [{ id: 'person', displayName: 'Own person' }], total: 1 });
+  workspace(<ResidentsPage />, api, 'Resident');
+  expect((await screen.findAllByText('Own person')).length).toBeGreaterThan(0);
+  expect(screen.queryByRole('form')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('View leases for unit')).toBeInTheDocument();
+});
+test('resident can view own meter readings and submit a reading without accessing tariffs', async () => {
+  const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/map') ? { units: [], floors: [] }
+    : path.startsWith('/meters?') ? { items: [{ id: 'meter', serialNumber: 'Own water meter', utility: 'water', unitId: 'unit' }], total: 1 }
+      : { items: [], total: 0 });
+  workspace(<BillingPage />, api, 'Resident');
+  fireEvent.click(await screen.findByRole('button', { name: 'View readings' }));
+  const form = await screen.findByRole('form', { name: 'Record meter reading' });
+  fireEvent.change(screen.getByLabelText('Reading date'), { target: { value: '2026-11-30' } });
+  fireEvent.change(screen.getByLabelText('Cumulative reading'), { target: { value: '12' } });
+  fireEvent.submit(form);
+  await waitFor(() => expect(api).toHaveBeenCalledWith('/meters/meter/readings', 'POST', { date: '2026-11-30', value: 12 }));
+  expect(api.mock.calls.some(([path]) => path.startsWith('/tariffs'))).toBe(false);
+  expect(screen.queryByRole('form', { name: 'Add meter' })).not.toBeInTheDocument();
+});
+test('manager can edit floor and unit layouts through the scoped API', async () => {
+  const api = vi.fn().mockResolvedValue({
+    floors: [{ id: 'floor', number: 1, name: 'First floor' }],
+    units: [{ id: 'unit', floorId: 'floor', number: '101', area: 70, x: 0, y: 0, width: 90, height: 90, isCommonSpace: false }],
+    occupiedUnitIds: [], openWorkOrderUnitIds: [],
+  });
+  workspace(<PropertiesPage />, api, 'BuildingManager');
+  await screen.findByRole('img', { name: 'First floor unit layout' });
+  fireEvent.change(screen.getByLabelText('Floor to edit'), { target: { value: 'floor' } });
+  fireEvent.change(screen.getByLabelText('Updated floor name'), { target: { value: 'Renamed floor' } });
+  fireEvent.submit(screen.getByRole('form', { name: 'Edit floor' }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith('/buildings/building/floors/floor', 'PUT', { name: 'Renamed floor', number: 1 }));
+  await screen.findByLabelText('Updated floor name');
+  fireEvent.change(screen.getByLabelText('Unit to edit'), { target: { value: 'unit' } });
+  fireEvent.change(await screen.findByLabelText('Updated map x'), { target: { value: '20' } });
+  fireEvent.submit(screen.getByRole('form', { name: 'Edit unit and layout' }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith('/buildings/building/units/unit', 'PUT', {
+    floorId: 'floor', number: '101', area: 70, x: 20, y: 0, width: 90, height: 90, isCommonSpace: false,
+  }));
+  expect(screen.queryByRole('form', { name: 'Create building' })).not.toBeInTheDocument();
+});
+test('manager can create a scoped household and attach a person', async () => {
+  const api = vi.fn().mockImplementation(async (path: string) => path === '/households'
+    ? { id: 'new-household', name: 'New household' } : path.endsWith('/map') ? { floors: [], units: [] }
+      : path.includes('/people?') ? { items: [{ id: 'person', displayName: 'Synthetic person' }], total: 1 } : { items: [], total: 0 });
+  workspace(<ResidentsPage />, api, 'BuildingManager');
+  fireEvent.change(screen.getByLabelText('New household name'), { target: { value: 'New household' } });
+  fireEvent.submit(screen.getByRole('form', { name: 'Create building household' }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith('/households', 'POST', { buildingId: 'building', name: 'New household' }));
+  await waitFor(() => expect(screen.getByLabelText('Household for member')).toHaveValue('new-household'));
+  expect(screen.getAllByRole('option', { name: 'New household' })).toHaveLength(2);
+  expect((await screen.findAllByRole('option', { name: 'Synthetic person' })).length).toBeGreaterThan(0);
+  fireEvent.change(screen.getByLabelText('Household member'), { target: { value: 'person' } });
+  fireEvent.change(screen.getByLabelText('Member from'), { target: { value: '2026-12-01' } });
+  fireEvent.submit(screen.getByRole('form', { name: 'Add household member' }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith('/households/new-household/members', 'POST', {
+    personId: 'person', from: '2026-12-01', until: null,
+  }));
+});
+
+describe('named-user role editor', () => {
+  beforeAll(() => {
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+      configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', ''); },
+    });
+    Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+      configurable: true, value: function (this: HTMLDialogElement) { this.removeAttribute('open'); },
+    });
+  });
+  afterAll(() => {
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
+  });
+  function roleApi(failLoad = false) {
+    let grants = [{ id: 'resident-grant', role: 'Resident', buildingId: 'building' as string | null, version: 'AAAAAAAAAAE=' }];
+    let enabled = true;
+    return vi.fn().mockImplementation(async (path: string, method?: string, body?: { role: string; buildingId: string | null; version?: string; enabled?: boolean }) => {
+      if (path.startsWith('/people?')) return { items: [
+        { id: 'resident-person', displayName: 'Test Resident' }, { id: 'person', displayName: 'Test Administrator' },
+      ], total: 2 };
+      if (path.startsWith('/accounts?')) return { items: [
+        { id: 'resident-account', personId: 'resident-person', objectId: 'hidden-entra-reference', enabled, version: enabled ? 'AAAAAAAAAAE=' : 'AAAAAAAAAAI=' },
+        { id: 'Administrator', personId: 'person', objectId: 'hidden-admin-reference', enabled: true, version: 'AAAAAAAAAAE=' },
+      ], total: 2 };
+      if (path === '/accounts/resident-account/status' && method === 'PUT' && body) { enabled = body.enabled === true; return {}; }
+      if (path === '/accounts/Administrator/roles') return [{ id: 'admin-grant', role: 'Administrator', buildingId: null }];
+      if (path === '/accounts/resident-account/roles') {
+        if (failLoad) throw new Error('Assigned roles could not be loaded.');
+        if (method === 'POST' && body) { grants = [...grants, { id: `${body.role}-grant`, ...body, version: 'AAAAAAAAAAE=' }]; return {}; }
+        return grants;
+      }
+      if (method === 'PUT' && body) {
+        grants = grants.map(grant => path.endsWith(`/${grant.id}`) ? { ...grant, ...body, version: 'AAAAAAAAAAI=' } : grant);
+        return {};
+      }
+      if (method === 'DELETE') { grants = grants.filter(g => !path.endsWith(`/${g.id}`)); return {}; }
+      throw new Error(`Unexpected request: ${path}`);
+    });
+  }
+  test('Manage roles opens a named dialog, grants scoped/global access, revokes, and closes without displaying IDs', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const api = roleApi();
+    workspace(<AdministrationPage />, api, 'Administrator');
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage roles for Test Resident' }));
+    const dialog = screen.getByRole('dialog', { name: 'Manage roles for Test Resident' });
+    expect(await within(dialog).findByText('Resident · Synthetic building')).toBeInTheDocument();
+    expect(screen.queryByText('resident-account')).not.toBeInTheDocument();
+    expect(screen.queryByText('hidden-entra-reference')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Account ID')).not.toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText('Role'), { target: { value: 'Technician' } });
+    fireEvent.change(within(dialog).getByLabelText('Building'), { target: { value: 'building' } });
+    fireEvent.submit(within(dialog).getByRole('form', { name: 'Grant Role' }));
+    expect(await within(dialog).findByText('Technician · Synthetic building')).toBeInTheDocument();
+    expect(api).toHaveBeenCalledWith('/accounts/resident-account/roles', 'POST', { role: 'Technician', buildingId: 'building' });
+    fireEvent.change(within(dialog).getByLabelText('Role'), { target: { value: 'Administrator' } });
+    expect(within(dialog).queryByLabelText('Building')).not.toBeInTheDocument();
+    fireEvent.submit(within(dialog).getByRole('form', { name: 'Grant Role' }));
+    expect(await within(dialog).findByText('Administrator · Global')).toBeInTheDocument();
+    expect(api).toHaveBeenCalledWith('/accounts/resident-account/roles', 'POST', { role: 'Administrator', buildingId: null });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Revoke Technician for Synthetic building' }));
+    await waitFor(() => expect(within(dialog).queryByText('Technician · Synthetic building')).not.toBeInTheDocument());
+    expect(api).toHaveBeenCalledWith('/accounts/resident-account/roles/Technician-grant', 'DELETE');
+    fireEvent(dialog, new Event('cancel'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage roles for Test Administrator' }));
+    expect(await screen.findByRole('button', { name: 'Revoke Administrator for Global' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    vi.restoreAllMocks();
+  });
+  test('role lookup failures are visible in the dialog and are not represented as an empty role list', async () => {
+    workspace(<AdministrationPage />, roleApi(true), 'Administrator');
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage roles for Test Resident' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Assigned roles could not be loaded.');
+    expect(screen.queryByText('No roles assigned.')).not.toBeInTheDocument();
+  });
+  test('an administrator can select a user, view and change their existing role, then save it', async () => {
+    const api = roleApi();
+    workspace(<AdministrationPage />, api, 'Administrator');
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage roles for Test Resident' }));
+    expect(screen.queryByLabelText('User to manage')).not.toBeInTheDocument();
+    const dialog = screen.getByRole('dialog', { name: 'Manage roles for Test Resident' });
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Edit Resident for Synthetic building' }));
+    expect(within(dialog).getByLabelText('Assigned role')).toHaveValue('Resident');
+    expect(within(dialog).getByLabelText('Assigned building')).toHaveValue('building');
+    fireEvent.change(within(dialog).getByLabelText('Assigned role'), { target: { value: 'Technician' } });
+    fireEvent.submit(within(dialog).getByRole('form', { name: 'Edit assigned role' }));
+    expect(await within(dialog).findByText('Technician · Synthetic building')).toBeInTheDocument();
+    expect(api).toHaveBeenCalledWith('/accounts/resident-account/roles/resident-grant', 'PUT',
+      { role: 'Technician', buildingId: 'building', version: 'AAAAAAAAAAE=' });
+    expect(within(dialog).queryByText('Resident · Synthetic building')).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Role changes saved.');
+  });
+  test('administrator can disable and re-enable a listed account without removing roles, but not their own account', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const api = roleApi();
+    workspace(<AdministrationPage />, api, 'Administrator');
+    fireEvent.click(await screen.findByRole('button', { name: 'Disable account for Test Resident' }));
+    expect(await screen.findByText("Test Resident's account is now disabled.")).toBeInTheDocument();
+    expect(api).toHaveBeenCalledWith('/accounts/resident-account/status', 'PUT', { enabled: false, version: 'AAAAAAAAAAE=' });
+    expect(await screen.findByRole('button', { name: 'Disable account for Test Administrator' })).toBeDisabled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage roles for Test Resident' }));
+    expect(await screen.findByText('Resident · Synthetic building')).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Grant Role' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Enable account for Test Resident' }));
+    expect(await screen.findByText("Test Resident's account is now enabled.")).toBeInTheDocument();
+    expect(api).toHaveBeenCalledWith('/accounts/resident-account/status', 'PUT', { enabled: true, version: 'AAAAAAAAAAI=' });
+    expect(await screen.findByRole('button', { name: 'Disable account for Test Resident' })).toBeEnabled();
+    vi.restoreAllMocks();
+  });
+  test('a cancelled disable does not write and a failed disable remains visible without claiming success', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const original = roleApi();
+    const api = vi.fn().mockImplementation((path: string, method?: string, body?: unknown) =>
+      path.endsWith('/status') ? Promise.reject(new Error('Account status could not be saved.')) : original(path, method, body));
+    workspace(<AdministrationPage />, api, 'Administrator');
+    fireEvent.click(await screen.findByRole('button', { name: 'Disable account for Test Resident' }));
+    expect(api).not.toHaveBeenCalledWith('/accounts/resident-account/status', 'PUT', expect.anything());
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Disable account for Test Resident' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Account status could not be saved.');
+    expect(screen.queryByText("Test Resident's account is now disabled.")).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Disable account for Test Resident' })).toBeEnabled();
+    vi.restoreAllMocks();
+  });
+});
+test('administrator can create and disable configuration without changing a catalog identity', async () => {
+  const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('sla') ? []
+    : [{ id: 'water', kind: 'UtilityType', name: 'water', enabled: true }]);
+  workspace(<SettingsPage />, api, 'Administrator');
+  fireEvent.click(await screen.findByRole('button', { name: 'Disable water' }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith('/settings/catalog/water', 'PUT', {
+    kind: 'UtilityType', name: 'water', enabled: false,
+  }));
+  fireEvent.change(screen.getByLabelText('Configuration name'), { target: { value: 'plumbing' } });
+  fireEvent.submit(screen.getByRole('form', { name: 'Add category or utility type' }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith('/settings/catalog', 'POST', {
+    kind: 'Category', name: 'plumbing', enabled: true,
+  }));
+});
