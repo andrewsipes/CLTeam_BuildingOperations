@@ -1,12 +1,1 @@
-vulnerabilities:
-  - id: CVE-2026-137199
-    paths:
-      - package-lock.json
-    purls:
-      - pkg:npm/cross-spawn@7.0.6
-    expired_at: 2026-12-06T21:48:12Z
-    statement: >-
-      Engineer-approved 72-hour risk acceptance for PR 278. This Windows-only
-      vulnerability affects a development dependency absent from the Linux runtime. Patched 7.1.2
-      is unavailable through the verified CFS-backed feeds. Upgrade and remove
-      this exception when available; expiry restores blocking automatically.
+vulnerabilities: []
