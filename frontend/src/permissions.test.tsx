@@ -19,7 +19,7 @@ function workspace(children: React.ReactNode, api: import('vitest').Mock, role: 
     const [revision, setRevision] = useState(0);
     return <Application.Provider value={{
       api, profile: { ...profile(role), ...overrides }, buildings: [{ id: 'building', name: 'Synthetic building', address: 'Example', version: '' }],
-      buildingId: 'building', revision, refresh: () => setRevision(r => r + 1), download: vi.fn(),
+      buildingId: 'building', revision, unreadCount: 0, refresh: () => setRevision(r => r + 1), download: vi.fn(),
     }}>{children}</Application.Provider>;
   }
   return render(<Workspace />);

@@ -101,7 +101,17 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
             .OrderByDescending(n => n.At).ThenBy(n => n.Id).PageAsync(page, pageSize, ct));
     }
 
+    [HttpGet("notifications/unread-count")]
+    [ProducesResponseType(typeof(UnreadNotificationCountResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> UnreadNotificationCount(CancellationToken ct)
+    {
+        var user = await access.AccountAsync(ct);
+        var count = await db.Notifications.CountAsync(n => n.UserAccountId == user.Id && !n.Read, ct);
+        return Ok(new UnreadNotificationCountResponse(count));
+    }
+
     [HttpPost("notifications/{id:guid}/read")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Read(Guid id, CancellationToken ct)
     {
         var user = await access.AccountAsync(ct);
@@ -109,6 +119,29 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
             ?? throw DomainException.NotFound();
         notification.Read = true;
         await changes.SaveAsync(ct);
+        return NoContent();
+    }
+
+    [HttpPost("notifications/{id:guid}/unread")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> Unread(Guid id, CancellationToken ct)
+    {
+        var user = await access.AccountAsync(ct);
+        var notification = await db.Notifications.SingleOrDefaultAsync(n => n.Id == id && n.UserAccountId == user.Id, ct)
+            ?? throw DomainException.NotFound();
+        notification.Read = false;
+        await changes.SaveAsync(ct);
+        return NoContent();
+    }
+
+    [HttpPost("notifications/read-all")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> ReadAll(CancellationToken ct)
+    {
+        var user = await access.AccountAsync(ct);
+        await db.Notifications.Where(n => n.UserAccountId == user.Id && !n.Read)
+            .ExecuteUpdateAsync(update => update.SetProperty(n => n.Read, true), ct);
+        cache.Invalidate();
         return NoContent();
     }
 
@@ -226,3 +259,4 @@ public sealed record AnnouncementUpdateRequest(Guid? FloorId, Role? TargetRole,
     DateTimeOffset PublishAt, DateTimeOffset ExpiresAt,
     [Required, MinLength(8), MaxLength(8)] byte[] Version);
 public sealed record SlaRequest([Range(1, 8760)] int Hours, [Range(1, 8760)] int AutoCloseHours);
+public sealed record UnreadNotificationCountResponse(int Count);
