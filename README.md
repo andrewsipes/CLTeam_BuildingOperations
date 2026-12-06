@@ -448,7 +448,7 @@ outside the image. Compose uses SA and a trusted self-signed SQL certificate
 | Maintenance | `/work-orders`, `/{id}`, `/{id}/transitions`, `/{id}/assignment`, `/{id}/priority`, `/{id}/comments`, `/{id}/internal-notes`, `/{id}/attachments` |
 | Utilities | `/meters`, `/meters/{id}/readings`, `/tariffs` |
 | Billing | `POST /billing-runs/preview`, `GET/POST /billing-runs`, `/statements`, `/statements/{id}`, `POST /statements/{id}/simulated-payments` |
-| Communications | `/announcements`; paginated `/notifications`; `/notifications/unread-count`; `POST /notifications/{id}/read`, `POST /notifications/{id}/unread`, and `POST /notifications/read-all` |
+| Communications | `/announcements`, `/notifications`, `/notifications/{id}/read` |
 | Reporting | `/dashboard`, `/audit`, `/buildings/{id}/work-orders.csv` |
 | Settings | `/settings/sla`, `/settings/sla/{priority}`, `/settings/catalog`, `/settings/catalog/{id}`; enabled maintenance categories at `/maintenance-categories` |
 
@@ -457,10 +457,6 @@ request schemas. Lists use `page` (default 1) and `pageSize` (default 25, maximu
 100). Work orders support `buildingId`, `status`, `search`, and `sort=newest|due`;
 properties support `search`. Unsupported sort values and invalid pagination
 return ProblemDetails.
-
-Notification history and unread counts are scoped to the signed-in account.
-`POST /notifications/read-all` marks only that account's unread notifications
-as read. Meter-reading events notify other building managers and administrators.
 
 Malformed JSON and invalid query values return `400` validation ProblemDetails
 with field errors, without echoing rejected values or parser details. A

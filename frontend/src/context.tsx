@@ -32,7 +32,7 @@ export function canVisit(profile: Profile, page: string, buildingId: string) {
 
 interface ApplicationContext {
   api: Api; profile: Profile; buildings: Building[]; buildingId: string; revision: number;
-  unreadCount: number; refresh: () => void; download: (path: string, name: string) => Promise<void>;
+  refresh: () => void; download: (path: string, name: string) => Promise<void>;
 }
 export const Application = createContext<ApplicationContext | null>(null);
 export function useApplication() {
