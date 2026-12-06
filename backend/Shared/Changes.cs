@@ -51,12 +51,10 @@ public sealed class Changes(OperationsDbContext db, Access access, IHttpContextA
             CreatedAt = time.GetUtcNow()
         });
 
-    public async Task NotifyManagersAsync(Guid buildingId, string key, string kind, Guid resourceId,
-        CancellationToken ct, Guid? excludedRecipientId = null)
+    public async Task NotifyManagersAsync(Guid buildingId, string key, string kind, Guid resourceId, CancellationToken ct)
     {
         var users = await db.Roles.Where(r => r.Role == Role.Administrator ||
             (r.BuildingId == buildingId && r.Role == Role.BuildingManager))
-            .Where(r => excludedRecipientId == null || r.UserAccountId != excludedRecipientId)
             .Select(r => r.UserAccountId).Distinct().ToListAsync(ct);
         foreach (var id in users) Notify($"{key}:{id}", kind, resourceId, id);
     }

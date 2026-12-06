@@ -15,7 +15,7 @@ function workspace(children: React.ReactNode, api: Mock, role: Role, id = 'resid
   return render(<Application.Provider value={{
     api, profile: { id, personId: 'person', roles: [{ id: 'grant', role, buildingId: 'building' }] },
     buildings: [{ id: 'building', name: 'Synthetic building', address: 'Example', version: '' }],
-    buildingId: 'building', revision: 0, unreadCount: 0, refresh, download: vi.fn(),
+    buildingId: 'building', revision: 0, refresh, download: vi.fn(),
   }}>{children}</Application.Provider>);
 }
 test('a resident can close their resolved repair but never fetches staff notes', async () => {
