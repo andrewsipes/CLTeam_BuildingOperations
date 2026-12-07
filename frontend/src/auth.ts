@@ -21,11 +21,11 @@ async function createAuth(config: RuntimeConfig): Promise<Auth> {
   const session = await request<{ signedIn: boolean; name: string }>('/auth/session');
   return {
     mode: config.mode, signedIn: session.signedIn, name: session.name,
-    signIn: async (userName, password) => {
+    signIn: async (userName, password, returnQuery) => {
       if (config.mode === 'Entra') {
         // The backend OAuth challenge requires full document navigation, not a Next page transition.
         // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-        window.location.assign('/api/v1/auth/microsoft');
+        window.location.assign(`/api/v1/auth/microsoft${returnQuery?.size ? `?${returnQuery}` : ''}`);
         return;
       }
       const result = await request<{ name: string }>('/auth/login', 'POST', { userName, password });
@@ -40,6 +40,6 @@ async function createAuth(config: RuntimeConfig): Promise<Auth> {
 }
 export interface Auth {
   mode?: 'Local' | 'Entra'; signedIn: boolean; name: string;
-  signIn(userName?: string, password?: string): Promise<void | { name: string }>;
+  signIn(userName?: string, password?: string, returnQuery?: URLSearchParams): Promise<void | { name: string }>;
   signOut(): Promise<void>;
 }

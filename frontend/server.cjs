@@ -108,7 +108,7 @@ function createServer({ root = '.', backend, config, tls, nextOrigin }) {
   });
 }
 if (require.main === module) {
-  const port = Number(process.env.PORT || 8080);
+  const port = Number(process.env.PORT || 8090);
   if (process.argv.includes('--health-check')) {
     fetch(`https://localhost:${port}/health/ready`, { signal: AbortSignal.timeout(4000) })
       .then(result => { process.exitCode = result.ok ? 0 : 1; })
@@ -128,7 +128,8 @@ if (require.main === module) {
     });
     const server = createServer({ backend: process.env.BACKEND_URL || 'https://backend:8443',
       nextOrigin: `http://127.0.0.1:${nextPort}`, tls });
-    server.listen(port, '0.0.0.0', () => console.log(`Building Operations web server listening on ${port}`));
+    server.listen(port, '0.0.0.0', () =>
+      console.log(`Building Operations HTTPS frontend listening on port ${port} (Next.js upstream 127.0.0.1:${nextPort} is internal)`));
     const stop = () => { next.kill('SIGTERM'); server.close(() => process.exit(0)); };
     server.on('error', error => { console.error('HTTPS host failed:', error.message); next.kill('SIGTERM'); process.exitCode = 1; });
     next.on('error', error => { console.error('Next.js failed to start:', error.message); server.close(() => process.exit(1)); });

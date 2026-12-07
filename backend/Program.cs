@@ -52,6 +52,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<ReadCache>();
 builder.Services.AddScoped<Changes>();
 builder.Services.AddScoped<ScheduledOperations>();
+builder.Services.AddSingleton<JobHealth>();
 builder.Services.AddHostedService<OperationsWorker>();
 builder.Services.AddHealthChecks().AddDbContextCheck<OperationsDbContext>("sql");
 

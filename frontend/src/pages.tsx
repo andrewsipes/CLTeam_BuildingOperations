@@ -1,26 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { all, permits, readsBuilding, useApplication } from './context';
 import { workOrdersHref } from './work-order-navigation';
-import { Account, Announcement, Audit, BuildingLease, BuildingMap, CatalogEntry, Dashboard, Household, HouseholdMember, Lease, Notification, Occupancy, Ownership, Person, Role, RoleGrant, Sla } from './types';
+import { workspaceUrl } from './workspace-navigation';
+import { Account, Announcement, Audit, BuildingLease, BuildingMap, CatalogEntry, Household, HouseholdMember, Lease, Notification, Occupancy, Ownership, Person, Role, RoleGrant, Sla } from './types';
 import { ActionForm, amount, Collection, date, ErrorMessage, Field, number, optional, text, today, useLoad, VersionedRemoval } from './ui';
-
-export function DashboardPage() {
-  const { api, buildingId, revision, profile } = useApplication();
-  const { data, error, loading } = useLoad(() => api<Dashboard>(`/dashboard${buildingId ? `?buildingId=${buildingId}` : ''}`), [api, buildingId, revision]);
-  return <><h1>Your overview</h1><p className="muted">Current information for the buildings and records you can access.</p>
-    <ErrorMessage error={error} />{loading && <p role="status">Loading overview...</p>}
-    {data && <div className="metrics">
-      {[[data.openWorkOrders, 'Open repairs'], [data.overdueWorkOrders, 'Overdue repairs'],
-        [amount(data.outstandingBalance), 'Outstanding balance'], [data.unreadNotifications, 'Unread notifications']]
-        .map(([value, label]) => <section className="card metric" key={label}><strong>{value}</strong><span>{label}</span></section>)}
-    </div>}
-    <section className="card"><h2>Get things done</h2><div className="quick-links">
-      <a href="#work-orders">View maintenance queue</a>
-      {(readsBuilding(profile, buildingId) || permits(profile, 'Resident', buildingId)) && <a href="#billing">View statements</a>}
-      <a href="#announcements">Read building announcements</a>
-    </div></section>
-  </>;
-}
 
 export function useMap() {
   const { api, buildingId, revision } = useApplication();
@@ -50,7 +34,7 @@ export function BuildingMapPage() {
   </>;
 }
 
-function FloorMap({ map, inventory = false }: { map: BuildingMap; inventory?: boolean }) {
+export function FloorMap({ map, inventory = false }: { map: BuildingMap; inventory?: boolean }) {
   return <section className="card"><h2>Building map</h2>
     <p className="muted">Orange = open repair; green = occupied; gray = no visible status.</p>
     {map.floors.map(floor => {
@@ -415,7 +399,7 @@ function AnnouncementEditor({ announcement: a }: { announcement: Announcement })
 }
 
 export function NotificationsPage() {
-  const { api, revision, unreadCount, refresh } = useApplication();
+  const { api, buildingId, revision, unreadCount, refresh } = useApplication();
   const [error, setError] = useState<unknown>();
   const [updating, setUpdating] = useState(false);
   async function setRead(id: string, read: boolean) {
@@ -435,15 +419,11 @@ export function NotificationsPage() {
     <ErrorMessage error={error} />
     <Collection<Notification> api={api} revision={revision} path="/notifications">
       {n => <article className={`card ${n.read ? '' : 'unread'}`}><h2>{n.kind.replaceAll('.', ' ')}</h2><p>{date(n.at)}</p>
-        {n.kind.startsWith('work_order.') && <a href={workOrdersHref('', n.resourceId)}>Open repair</a>}
-        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Native navigation replaces the legacy workspace hash. */}
-        {n.kind.startsWith('statement.') && <a href="/#billing">View statements</a>}
-        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Native navigation replaces the legacy workspace hash. */}
-        {n.kind === 'lease.expiring' && <a href="/#residents">View leases</a>}
-        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Native navigation replaces the legacy workspace hash. */}
-        {n.kind === 'announcement.published' && <a href="/#announcements">View announcement</a>}
-        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Native navigation replaces the legacy workspace hash. */}
-        {n.kind === 'meter.reading_recorded' && <a href="/#billing">Review meter readings</a>}
+        {n.kind.startsWith('work_order.') && <Link href={workOrdersHref(buildingId, n.resourceId)}>Open repair</Link>}
+        {n.kind.startsWith('statement.') && <Link href={workspaceUrl('/billing', buildingId)}>View statements</Link>}
+        {n.kind === 'lease.expiring' && <Link href={workspaceUrl('/residents', buildingId)}>View leases</Link>}
+        {n.kind === 'announcement.published' && <Link href={workspaceUrl('/announcements', buildingId)}>View announcement</Link>}
+        {n.kind === 'meter.reading_recorded' && <Link href={workspaceUrl('/billing', buildingId)}>Review meter readings</Link>}
         <p><small>Record: {n.resourceId}</small></p>
         <button disabled={updating} onClick={() => setRead(n.id, !n.read)}>
           Mark as {n.read ? 'unread' : 'read'}

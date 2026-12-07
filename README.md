@@ -65,6 +65,8 @@ Prerequisites: a checkout containing this implementation,
 **Rancher Desktop** with the **dockerd (moby)** container engine, and available
 loopback ports **8090** (website) and **8080** (API). Run the commands below from
 the repository root. Do not use Docker Desktop for this project.
+Open the website at **https://localhost:8090**. Next.js also logs port 3000
+inside the frontend container; that listener is not published to the host.
 Normal container builds do not need a local Node.js or .NET SDK installation;
 the build containers provide both. Builds need access to the configured package
 feeds and container registries. See the [Rancher startup guide](docs/rancher-startup.md)
@@ -125,6 +127,12 @@ when the output identifies Rancher Desktop, for example
    .\scripts\Initialize-LocalHttps.ps1 -Trust
    .\scripts\Deploy-Rancher.ps1 -Bootstrap -Seed
    ```
+
+   For the Bash launcher in WSL, first run
+   `pwsh -NoProfile -File scripts/Initialize-LocalHttps.ps1` from the worktree
+   root. The HTTPS files are untracked, so repeat this in each new worktree.
+   To trust the generated certificate for a Windows browser, run the
+   PowerShell initializer with `-Trust` from that same worktree on Windows.
 
    The script checks the selected engine is Rancher Desktop, builds all three
    services, waits for SQL/API/website health, applies migrations, bootstraps
@@ -266,8 +274,9 @@ available entirely in the UI and is not run automatically during deployment.
 | Map | Administrator sees all; manager sees their buildings; resident gets the map without other residents' private data; technician sees buildings containing assigned repairs. |
 | People, ownership, leases | In Residents & leases, manager/administrator sees Existing leases with resident names, household, unit, dates, rent, and date status. Names reflect membership overlapping the lease period, not unrelated past/future members. Only the manager can choose Change lease. Manager also records owners, edits ownership/membership/occupancy dates, and renames households. Residents keep their own read-only lease history. Issued lease rent/periods and financial access cannot be rewritten. |
 | Submit repair | Resident's dropdown contains their current unit and shared spaces only. Manager can submit on behalf of an eligible resident; administrator can submit directly. Technician cannot submit. |
-| Triage, assign, reject | Administrator/manager opens a submitted repair, chooses Triage repair, saves Assign technician, then chooses Mark assigned. Reject a separate unstarted repair with Reject repair; it displays Rejected (the API keeps the existing Cancelled status). |
+| Triage, assign, reject | Administrator/manager opens a submitted repair, chooses Triage repair, then saves Assign technician. Assignment sets the technician and moves Triaged work to Assigned atomically; there is no separate handoff button. Existing Triaged tickets with a technician need their assignment saved once. Reject a separate unstarted repair with Reject repair; it displays Rejected (the API keeps the existing Cancelled status). |
 | Start, hold, resolve | Only the assigned technician starts, holds, resumes, and resolves the assigned repair. |
+| Ticket progress and notes | Ticket details display the assigned technician, current status, and named status-history entries. Public comments show their author; private staff notes show their author through the separate staff-only API and never appear in resident responses. |
 | Public comments | Manager, reporting resident, and assigned technician can post within scope; administrator can read only. |
 | Internal notes | Manager/assigned technician can post; administrator can read; resident cannot see or retrieve them. |
 | Confirm/reopen | Reporting resident opens their resolved repair and chooses Reopen repair within seven days; technician resolves it again; resident chooses Confirm and close. Other roles cannot confirm. Refresh repair after switching accounts or another person updates it. |
@@ -449,7 +458,7 @@ outside the image. Compose uses SA and a trusted self-signed SQL certificate
 | Utilities | `/meters`, `/meters/{id}/readings`, `/tariffs` |
 | Billing | `POST /billing-runs/preview`, `GET/POST /billing-runs`, `/statements`, `/statements/{id}`, `POST /statements/{id}/simulated-payments` |
 | Communications | `/announcements`; paginated `/notifications`; `/notifications/unread-count`; `POST /notifications/{id}/read`, `POST /notifications/{id}/unread`, and `POST /notifications/read-all` |
-| Reporting | `/dashboard`, `/audit`, `/buildings/{id}/work-orders.csv` |
+| Reporting | `/dashboard`; `/dashboard/resident` and `/dashboard/manager` (required `buildingId`); `/dashboard/administrator` (optional `buildingId`); `/audit`; `/buildings/{id}/work-orders.csv` |
 | Settings | `/settings/sla`, `/settings/sla/{priority}`, `/settings/catalog`, `/settings/catalog/{id}`; enabled maintenance categories at `/maintenance-categories` |
 
 All paths above are relative to `/api/v1`. Consult OpenAPI for HTTP verbs and
@@ -600,12 +609,33 @@ in the resident-facing detail response.
   SLA notifications, lease-expiry reminders, auto-close, overdue statements, and
   announcement publication/expiry are retry-safe. Outbox delivery creates
   **in-app** notifications atomically; it does not send email or Teams messages.
-  Failures roll back, emit a sanitized error, and retry next tick.
-- Map geometry and role-scoped dashboard aggregates are cached for at most 30
+  Failures roll back, emit a sanitized error, and retry next tick. The administrator
+  dashboard reports observed starts, completions, failures, and staleness for this
+  API instance since restart, plus the global pending-notification count. This is
+  not durable execution history or a cluster-wide health guarantee.
+- Map geometry and the legacy `/dashboard` aggregates are cached for at most 30
   seconds. Successful mutations and job runs explicitly invalidate the local
   cache. Map statuses are queried with current authorization. With multiple API
   instances, another instance may retain aggregates for the remainder of that
   30-second window; distributed invalidation is not implemented.
+- Role dashboard summaries are live, read-only projections with exact role and
+  building checks. Resident units, meters, and statements remain personal even
+  with additional staff roles; latest statements use the billing run's issue
+  time and balances deduct recorded payments. Manager widgets cover current
+  leases, 30/60/90-day expiry windows, work status/priority/ageing, balances,
+  tariffs, and recent billing runs. Missing readings means active meters without
+  a reading in the current UTC calendar month, not billing-period completeness.
+  Administrator account/configuration/job figures remain platform-wide when a
+  building filter narrows the building overview and audit. Frontend data widgets
+  share loading/error presentation; independent queues, maps, news, audit, and
+  notifications can still load when a role summary fails.
+- The technician dashboard lists only the signed-in technician's open assignments
+  in the selected building, with combined status, priority, search, due-today and
+  overdue filters and ten-row pagination. Counts cover the whole open queue;
+  deadlines use browser-local time. Start, hold, resume and resolve reuse the
+  detail view's lifecycle rules and send the current row version to the existing
+  authorized API. Locations and the read-only map exclude occupancy and highlight
+  only that technician's open work; notes and photos remain in work-order detail.
 - Attachments are private, limited to 2 MiB, and checked for PNG/JPEG signatures.
   Downloads reauthorize the work order, use generated names and attachment
   disposition, and set `nosniff`. Original filenames are not persisted.
@@ -843,7 +873,7 @@ This implementation must not be presented as certified PDF-complete.
 | Maintenance lifecycle, configurable SLAs, private notes | Maintenance module, rowversion checks, lifecycle and authorization tests |
 | Readings, tariffs, shared allocations, statements, simulated payments | Billing module; domain, issue/replay and concurrent-payment tests |
 | Announcements and notifications | Audience filters, scheduled publication/expiry, transactional in-app outbox |
-| Dashboards, CSV, append-only audit | Communications module; SQL trigger and authorization tests |
+| Dashboards, CSV, append-only audit | Dashboards and Communications modules; scoped projection, SQL trigger, and authorization tests |
 | Versioning, OpenAPI, validation, ProblemDetails | `/api/v1`, protected `/openapi/v1.json`, validation/error tests |
 | Transactions, retry safety, decimal correctness | EF transactions, locks, unique constraints, allocation/payment tests |
 | Scheduled jobs, two cached reads, health/logging | Worker, map/dashboard caches, public health endpoints, JSON logs |
