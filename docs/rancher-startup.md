@@ -3,7 +3,8 @@
 Use **PowerShell 7 on Windows** for the standard setup. Bash equivalents are
 available if you prefer them. Follow the [local setup](../README.md#start-locally),
 including the private `.env`, then run the commands from the repository root.
-Use Rancher Desktop with **dockerd (moby)**, not Docker Desktop.
+Use Rancher Desktop with **dockerd (moby)**, not Docker Desktop. Both startup
+modes use the local HTTPS certificate described in the local setup.
 
 ## Choose a launcher
 
@@ -19,6 +20,7 @@ if you request admin provisioning.
 | First startup: bootstrap once and add synthetic data | `.\scripts\Deploy-Rancher.ps1 -Bootstrap -Seed` | `bash scripts/deploy-rancher.sh --bootstrap --seed` |
 | Initialize a missing local admin after startup | `.\scripts\Deploy-Rancher.ps1 -EnsureLocalAdmin` | `bash scripts/deploy-rancher.sh --ensure-local-admin` |
 | Initialize a missing local admin when Docker cannot reach npm | `.\scripts\Deploy-Rancher.ps1 -OfflineFrontend -EnsureLocalAdmin` | `bash scripts/deploy-rancher.sh --offline-frontend --ensure-local-admin` |
+| Start a published version and initialize demo data | `.\scripts\Deploy-Rancher.ps1 -PublishedImages -EnsureLocalAdmin -Seed` | `bash scripts/deploy-rancher.sh --published-images --ensure-local-admin --seed` |
 
 - Bootstrap is one-time and refuses to overwrite an existing administrator.
   Do not combine it with the repeatable local admin option.
@@ -36,6 +38,23 @@ if you request admin provisioning.
 Plain `docker compose up --build` applies migrations but does not initialize an
 administrator or seed data. Prefer a launcher for initialization: a standalone
 `docker compose run --no-deps` command needs that project's SQL service running.
+
+## Run a published version
+
+When a matching frontend and backend image pair is available, set
+`RELEASE_IMAGE_PREFIX` and `RELEASE_TAG` in `.env` or the calling shell. The
+prefix is the common registry and repository path before `-frontend` and
+`-backend` (for example `registry.example/building-operations`), and the tag
+can be any published version for that pair. Authenticate to the registry
+before running the launcher if the images are private.
+
+Use the published-version command above to pull both images without building
+them, start SQL, and initialize and seed a `Development`/`Local` database.
+Do not combine the published-image flag with the offline frontend flag.
+Use the checkout's startup configuration that matches the selected images.
+To try an older version, use a separate Compose project with a fresh volume
+and make sure the default ports are available; do not start it against a
+newer version's SQL volume.
 
 ## Offline frontend helpers
 

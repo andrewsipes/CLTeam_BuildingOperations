@@ -1,0 +1,7 @@
+services:
+  frontend:
+    build: !reset null
+    image: "${RELEASE_IMAGE_PREFIX:?Set RELEASE_IMAGE_PREFIX}-frontend:${RELEASE_TAG:?Set RELEASE_TAG}"
+  backend:
+    build: !reset null
+    image: "${RELEASE_IMAGE_PREFIX:?Set RELEASE_IMAGE_PREFIX}-backend:${RELEASE_TAG:?Set RELEASE_TAG}"

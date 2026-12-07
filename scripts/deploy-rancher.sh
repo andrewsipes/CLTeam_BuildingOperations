@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-    printf 'Usage: %s [--bootstrap | --ensure-local-admin] [--seed] [--offline-frontend] [--project-name NAME]\n' "$0"
+    printf 'Usage: %s [--bootstrap | --ensure-local-admin] [--seed] [--offline-frontend | --published-images] [--project-name NAME]\n' "$0"
 }
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
@@ -11,6 +11,7 @@ bootstrap=false
 ensure_local_admin=false
 seed=false
 offline_frontend=false
+published_images=false
 project_name=clteam-building-operations
 while (($#)); do
     case "$1" in
@@ -18,6 +19,7 @@ while (($#)); do
         --ensure-local-admin) ensure_local_admin=true ;;
         --seed) seed=true ;;
         --offline-frontend) offline_frontend=true ;;
+        --published-images) published_images=true ;;
         --project-name)
             (($# > 1)) || fail '--project-name requires a name.'
             project_name=$2
@@ -31,6 +33,9 @@ done
 [[ $project_name =~ ^[a-z0-9][a-z0-9_-]*$ ]] || fail 'Invalid Compose project name.'
 if $bootstrap && $ensure_local_admin; then
     fail 'Choose either --bootstrap or --ensure-local-admin, not both.'
+fi
+if $offline_frontend && $published_images; then
+    fail '--offline-frontend builds from source and cannot be combined with --published-images.'
 fi
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -51,6 +56,9 @@ case "${engine,,}" in
 esac
 
 compose=(docker compose --project-directory "$root" --env-file "$env_file" --project-name "$project_name")
+if $published_images; then
+    compose+=(-f "$root/docker-compose.yaml" -f "$root/docker-compose.release.yaml")
+fi
 "${compose[@]}" config --quiet || fail 'Compose configuration is invalid. Correct .env and retry.'
 if $bootstrap || $ensure_local_admin; then
     command -v python3 >/dev/null || fail 'Python 3 is required to validate admin provisioning settings.'
@@ -82,12 +90,17 @@ else:
 ' "$ensure_local_admin"
 fi
 
-printf '%s\n' 'Building and starting the website, API, and SQL Server on Rancher Desktop...'
 deploy_failure="Deployment did not become healthy. Inspect: docker compose --project-name $project_name logs --tail 100"
-if $offline_frontend; then
+if $published_images; then
+    printf '%s\n' 'Pulling tagged images and starting the website, API, and SQL Server on Rancher Desktop...'
+    "${compose[@]}" up --no-build --pull always --wait --wait-timeout 180 ||
+        fail "Published-image deployment did not become healthy. Check registry access and image tags. $deploy_failure"
+elif $offline_frontend; then
+    printf '%s\n' 'Building and starting the website, API, and SQL Server on Rancher Desktop...'
     COMPOSE_PROJECT_NAME="$project_name" bash "$root/scripts/build-frontend-offline.sh" --up --wait ||
         fail "Offline frontend deployment failed. Review the npm or Compose output above. $deploy_failure"
 else
+    printf '%s\n' 'Building and starting the website, API, and SQL Server on Rancher Desktop...'
     "${compose[@]}" up --build --wait --wait-timeout 180 || fail "$deploy_failure"
 fi
 if $bootstrap; then
