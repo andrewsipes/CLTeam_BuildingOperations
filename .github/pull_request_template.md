@@ -17,4 +17,4 @@
 
 ## Before requesting review
 
-<!-- Confirm CI results, documentation or ADR updates where needed, and that effort was logged. Keep the change focused; explain if it exceeds the repository's review-size guideline. -->
+<!-- Confirm CI results, documentation or ADR updates where needed, and that effort was logged. Keep this PR to one feature or work item. For large changes, explain why they belong together, give a review order, and identify risks and generated changes. -->

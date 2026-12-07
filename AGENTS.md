@@ -23,12 +23,17 @@
   backend tests against isolated SQL. See the [frontend guide](frontend/README.md)
   for Node/npm versions and the local offline Compose build.
 
-## Start work from current main
+## Start work from the current target branch
 
-- Before creating a worktree, refresh and check `main` against `origin/main`.
-  Fast-forward a clean local `main` if using it; otherwise fetch and branch
-  directly from the refreshed `origin/main`. Verify the new worktree starts
-  at that commit. Do not disturb a dirty or conflicted checkout.
+- Before creating a worktree, fetch `origin/main` and `origin/preview`. For
+  ordinary changes, create a local, requirement-based topic branch from the
+  refreshed `origin/preview` and verify the new worktree starts at that commit.
+  Do not disturb a dirty or conflicted checkout.
+- Push the topic branch and open a PR into `preview`; do not push directly to
+  `preview` or `main` or use a shared feature branch as the integration target.
+  Promote `preview` to `main` through a release PR. For a hotfix, branch from
+  refreshed `origin/main`, open a PR into `main`, then merge `main` back into
+  `preview` through a PR.
 - Before implementing or reviewing an agent or user change, check the
   [project backlog](https://github.com/users/andrewsipes/projects/5/views/1)
   for relevant **In progress** and **Done** items. Read their acceptance
@@ -42,19 +47,15 @@
 
 ## Pull requests
 
-- Keep each PR to one coherent, independently reviewable change. Aim for
-  **400 hand-edited changed lines or fewer**, counting additions and deletions,
-  including tests. Report generated changes such as lockfiles separately.
-- Split larger work into working slices rather than separating a behavior change
-  from its tests. If the PR still needs to exceed 400 lines, explain why splitting
-  would make it harder to review or leave an unsafe intermediate state. Call
-  out the diff size, review order, and validation evidence in the description.
+- Scope each PR to one coherent feature or work item. Keep the implementation,
+  tests, and relevant documentation together. Split out unrelated work, not
+  tests or prerequisites needed to verify the feature. There is no fixed
+  line-count limit.
+- For large PRs, explain the scope and why it belongs together, give reviewers
+  a review order, and call out risks and validation evidence. Report generated
+  changes such as lockfiles separately from hand-edited changes.
 - Link the work item and the spec for major features. Disclose material AI
   assistance. AI review does not replace human approval.
-- References: [Google's Small CLs guide](https://google.github.io/eng-practices/review/developer/small-cls.html)
-  emphasizes one self-contained change; [SmartBear's code review guide](https://smartbear.com/learn/code-review/best-practices-for-peer-code-review/)
-  recommends reviewing 200-400 lines at a time. The 400-line target is this
-  project's review guideline, not an industry-wide threshold.
 
 ## Verify before closing work
 
