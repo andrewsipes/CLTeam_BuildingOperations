@@ -85,7 +85,11 @@ to verify direct access, role-aware navigation, sign-in, and error states.
   cache. Session and access bootstrap, downloads, and writes are not cached.
   HTTP requests still use `no-store`, and nothing is added to browser storage.
 - Paginated collections show loading, populated, empty, and error states.
-  The inbox demonstrates all four and an explicit retry with synthetic data.
+  The inbox demonstrates all four with synthetic data:
+  [loading](../images/fe-c04-inbox-loading.png),
+  [populated](../images/fe-c04-inbox-populated.png),
+  [empty](../images/fe-c04-inbox-empty.png), and
+  [error with retry](../images/fe-c04-inbox-error.png).
 - When implemented, verify build output identifies the public shell as
   prerendered; compare server responses for two differently scoped accounts on
   the dashboard; and verify the map and its list remain in sync on scope changes
