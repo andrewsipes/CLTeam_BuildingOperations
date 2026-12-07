@@ -231,7 +231,7 @@ public sealed partial class ApiTests
             new { technicianId = factory.TechnicianId, version = work.Version });
         assigned.EnsureSuccessStatusCode();
         work = (await assigned.Content.ReadFromJsonAsync<WorkOrder>(Json))!;
-        work = await Move(manager, work, "Assigned");
+        Assert.Equal(WorkStatus.Assigned, work.Status);
         Assert.Equal(HttpStatusCode.OK, (await technician.GetAsync($"/api/v1/buildings/{factory.BuildingId}/map")).StatusCode);
         foreach (var forbidden in new[] { manager, admin, resident })
             Assert.Equal(HttpStatusCode.Forbidden, (await forbidden.PostAsJsonAsync($"/api/v1/work-orders/{work.Id}/transitions",

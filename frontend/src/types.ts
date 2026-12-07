@@ -18,9 +18,10 @@ export interface WorkOrder extends Entity {
   status: WorkStatus; priority: string; dueAt: string; reportedBy: string;
   technicianId: string | null; slaBreached: boolean;
 }
-export interface TextEntry { id: string; text: string; at: string }
+export interface TextEntry { id: string; text: string; at: string; authorName?: string | null }
 export interface WorkDetail {
-  workOrder: WorkOrder; history: { status: WorkStatus; at: string }[];
+  workOrder: WorkOrder; assignedTechnician: { id: string; displayName: string } | null;
+  history: { status: WorkStatus; at: string; actorName?: string | null }[];
   comments: TextEntry[]; attachments: { id: string; contentType: string }[];
   canReopen: boolean; reopenUntil: string | null;
 }

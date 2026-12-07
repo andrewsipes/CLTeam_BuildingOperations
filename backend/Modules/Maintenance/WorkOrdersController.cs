@@ -33,12 +33,26 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
         return Ok(new
         {
             WorkOrder = work,
+            AssignedTechnician = await (from account in db.Accounts.AsNoTracking()
+                                       join person in db.People on account.PersonId equals person.Id
+                                       where account.Id == work.TechnicianId
+                                       select new { account.Id, person.DisplayName }).FirstOrDefaultAsync(ct),
             CanReopen = await access.IsOwnRequestAsync(work, ct) && WorkOrderRules.CanReopen(work, time.GetUtcNow()),
             ReopenUntil = work.Status == WorkStatus.Resolved ? work.ResolvedAt?.Add(WorkOrderRules.ReopenWindow) : null,
             History = await db.History.AsNoTracking().Where(h => h.WorkOrderId == id).OrderBy(h => h.At)
-                .Select(h => new { h.Status, h.At }).ToListAsync(ct),
+                .Select(h => new
+                {
+                    h.Status, h.At,
+                    ActorName = h.ActorId == null ? "System" : db.Accounts.Where(a => a.Id == h.ActorId)
+                        .Join(db.People, a => a.PersonId, p => p.Id, (a, p) => p.DisplayName).FirstOrDefault()
+                }).ToListAsync(ct),
             Comments = await db.Comments.AsNoTracking().Where(c => c.WorkOrderId == id).OrderBy(c => c.At)
-                .Select(c => new { c.Id, c.Text, c.At }).ToListAsync(ct),
+                .Select(c => new
+                {
+                    c.Id, c.Text, c.At,
+                    AuthorName = db.Accounts.Where(a => a.Id == c.AuthorId)
+                        .Join(db.People, a => a.PersonId, p => p.Id, (a, p) => p.DisplayName).FirstOrDefault()
+                }).ToListAsync(ct),
             Attachments = await db.Attachments.Where(a => a.WorkOrderId == id)
                 .Select(a => new { a.Id, a.ContentType }).ToListAsync(ct)
         });
@@ -156,6 +170,18 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
             throw new DomainException(400, "invalid_technician", "Choose an enabled technician assigned to this building.");
         db.Entry(work).Property(w => w.Version).OriginalValue = request.Version;
         work.TechnicianId = request.TechnicianId;
+        db.Entry(work).Property(w => w.TechnicianId).IsModified = true;
+        if (work.Status == WorkStatus.Triaged)
+        {
+            var user = await access.AccountAsync(ct);
+            work.Status = WorkStatus.Assigned;
+            db.History.Add(new StatusHistory
+            {
+                WorkOrderId = id, Status = work.Status, ActorId = user.Id, At = time.GetUtcNow()
+            });
+            await changes.RecordAsync("work_order.transitioned", id, work.BuildingId, ct);
+            changes.Notify($"transition:{Guid.NewGuid()}:{user.Id}", "work_order.updated", id, work.ReportedBy);
+        }
         await changes.RecordAsync("work_order.assigned", id, work.BuildingId, ct);
         changes.Notify($"assignment:{Guid.NewGuid()}", "work_order.assigned", id, request.TechnicianId);
         await changes.SaveAsync(ct);
@@ -200,7 +226,12 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
         var work = await VisibleAsync(id, ct);
         if (!await access.IsAdminAsync(ct) && !await access.IsStaffAsync(work, ct)) throw DomainException.Forbidden();
         return Ok(await db.Notes.AsNoTracking().Where(n => n.WorkOrderId == id).OrderBy(n => n.At).ThenBy(n => n.Id)
-            .Select(n => new { n.Id, n.Text, n.At }).PageAsync(page, pageSize, ct));
+            .Select(n => new
+            {
+                n.Id, n.Text, n.At,
+                AuthorName = db.Accounts.Where(a => a.Id == n.AuthorId)
+                    .Join(db.People, a => a.PersonId, p => p.Id, (a, p) => p.DisplayName).FirstOrDefault()
+            }).PageAsync(page, pageSize, ct));
     }
 
     [HttpPost("{id:guid}/internal-notes")]

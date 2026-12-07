@@ -120,7 +120,8 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
         db.Audit.Add(new AuditEntry { Action = action, ResourceId = resource, BuildingId = building, At = now, CorrelationId = "scheduled" });
 }
 
-public sealed class OperationsWorker(IServiceScopeFactory scopes, IConfiguration configuration, ILogger<OperationsWorker> logger)
+public sealed class OperationsWorker(IServiceScopeFactory scopes, IConfiguration configuration,
+    ILogger<OperationsWorker> logger, JobHealth health)
     : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -131,12 +132,15 @@ public sealed class OperationsWorker(IServiceScopeFactory scopes, IConfiguration
         {
             try
             {
+                health.Start();
                 await using var scope = scopes.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<ScheduledOperations>().RunAsync(stoppingToken);
+                health.Complete();
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception exception)
             {
+                health.Fail();
                 FailureLog.Write(logger, LogLevel.Error, "scheduled_processing_failed", exception);
             }
         }

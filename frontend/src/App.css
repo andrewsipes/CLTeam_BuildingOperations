@@ -38,6 +38,14 @@ aside .muted { color: #b9cdd5; font-size: .8rem; padding: 1rem .7rem; }
 .metric strong { font-size: 2rem; letter-spacing: -.04em; }
 .metric span { font-size: .9rem; color: var(--muted); }
 .quick-links { display: flex; gap: 1.5rem; flex-wrap: wrap; }
+.dashboard-role { margin: 1.8rem 0; }
+.dashboard-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 1rem; align-items: start; }
+.dashboard-grid > .card { margin: 0; }
+.dashboard-grid h4 { margin-bottom: .4rem; }
+.dashboard-grid dl { width: 100%; }
+.dashboard-queue { grid-column: 1 / -1; }
+.dashboard-actions .card { padding: .3rem; margin: 0 0 .4rem; border: 0; }
+.dashboard-actions h3 { display: none; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1rem; align-items: start; }
 .field { display: flex; flex-direction: column; gap: .35rem; margin-bottom: .95rem; }
 .field span { font-size: .88rem; font-weight: 600; }

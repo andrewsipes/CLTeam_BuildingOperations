@@ -7,6 +7,7 @@ import WorkOrdersRoute from './app/work-orders/page';
 import WorkOrderRoute from './app/work-orders/[id]/page';
 import { initializeAuth } from './auth';
 import { replaceSessionPage } from './session-navigation';
+import { platformDashboard } from './test/dashboard-data';
 
 vi.mock('./auth', () => ({ initializeAuth: vi.fn() }));
 vi.mock('next/server', () => ({ connection: vi.fn() }));
@@ -90,7 +91,7 @@ test('reports unread notification count failures', async () => {
 test('routes to sign-in after the local session is signed out', async () => {
   fetchMock.mockImplementation(async (url: string) => ({
     ok: true, status: 200, json: async () => url.endsWith('/me') ?
-      { id: 'admin', personId: 'person', roles: [{ role: 'Administrator' }] } :
+      { id: 'admin', personId: 'person', roles: [{ role: 'Administrator' }] } : url.includes('/dashboard/administrator') ? platformDashboard :
       { items: [], total: 0, page: 1, pageSize: 100 },
   }));
   const signOut = vi.fn().mockResolvedValue(undefined);
@@ -269,7 +270,7 @@ test('keeps entered page state during a workspace refresh and clears it when bui
 test('session expiration removes protected screens and explains that sign-in is required', async () => {
   fetchMock.mockImplementation(async (url: string) => ({
     ok: true, status: 200, json: async () => url.endsWith('/me') ?
-      { id: 'admin', personId: 'person', roles: [{ role: 'Administrator' }] } :
+      { id: 'admin', personId: 'person', roles: [{ role: 'Administrator' }] } : url.includes('/dashboard/administrator') ? platformDashboard :
       { items: [], total: 0, page: 1, pageSize: 100 },
   }));
   initialize.mockResolvedValue({ mode: 'Local', signedIn: true, name: 'Test', signIn: vi.fn(), signOut: vi.fn() });

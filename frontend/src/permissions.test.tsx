@@ -4,7 +4,7 @@ import { Application, canVisit, permits, readsBuilding } from './context';
 import { BillingPage, StatementView } from './billing';
 import { availableTransitions, MaintenancePage, WorkOrderPage } from './maintenance';
 import { AdministrationPage, AnnouncementsPage, BuildingMapPage, PropertiesPage, ResidentsPage, SettingsPage } from './pages';
-import { Profile, Role, WorkOrder } from './types';
+import { Profile, Role, WorkOrder, WorkStatus } from './types';
 
 const profile = (role: Role): Profile => ({
   id: role, personId: 'person', roles: [{ id: 'grant', role, buildingId: role === 'Administrator' ? null : 'building' }],
@@ -183,6 +183,68 @@ test('administrator sees private notes read-only and no comment, payment, or exe
   expect(screen.queryByRole('button', { name: 'Confirm and close' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Reopen repair' })).not.toBeInTheDocument();
   expect(screen.queryByRole('form', { name: 'Attach a repair image' })).not.toBeInTheDocument();
+});
+test('saving an assignment displays its technician and Assigned status without a second handoff', async () => {
+  let current = { ...work, status: 'Triaged' as WorkStatus, technicianId: null as string | null };
+  const api = vi.fn().mockImplementation(async (path: string, method?: string, body?: { technicianId: string }) => {
+    if (path.endsWith('/assignment') && method === 'PUT') {
+      current = { ...current, technicianId: body!.technicianId, status: 'Assigned', version: 'assigned-version' };
+      return current;
+    }
+    if (path === '/work-orders/repair') return {
+      workOrder: current, assignedTechnician: current.technicianId
+        ? { id: current.technicianId, displayName: 'Synthetic technician' } : null,
+      history: [], comments: [], attachments: [],
+    };
+    if (path.includes('/technicians')) return { items: [{ id: 'Technician', displayName: 'Synthetic technician' }], total: 1 };
+    if (path.endsWith('/map')) return { units: [], floors: [] };
+    return { items: [], total: 0 };
+  });
+  workspace(<WorkOrderPage id="repair" />, api, 'BuildingManager');
+  expect(await screen.findByText('Unassigned')).toBeInTheDocument();
+  const selector = await screen.findByLabelText('Building technician');
+  await within(selector).findByRole('option', { name: 'Synthetic technician' });
+  fireEvent.change(selector, { target: { value: 'Technician' } });
+  fireEvent.submit(screen.getByRole('form', { name: 'Assign technician' }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith('/work-orders/repair/assignment', 'PUT',
+    { technicianId: 'Technician', version: work.version }));
+  expect(await screen.findByText('Status: Assigned')).toBeInTheDocument();
+  expect(screen.getByText('Synthetic technician', { selector: 'p' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Mark assigned' })).not.toBeInTheDocument();
+  expect(api.mock.calls.some(([, method]) => method === 'POST')).toBe(false);
+  expect(screen.queryByRole('button', { name: 'Start work' })).not.toBeInTheDocument();
+});
+test('an assigned technician can start, hold, resume and resolve while viewing attributed notes', async () => {
+  let current = { ...work, status: 'Assigned' as WorkStatus };
+  const api = vi.fn().mockImplementation(async (path: string, method?: string, body?: { status: WorkStatus }) => {
+    if (path.endsWith('/transitions') && method === 'POST') {
+      current = { ...current, status: body!.status, version: `${current.version}-next` };
+      return current;
+    }
+    if (path === '/work-orders/repair') return {
+      workOrder: current, assignedTechnician: { id: 'Technician', displayName: 'Synthetic technician' },
+      history: [], comments: [{ id: 'comment', text: 'Public progress', authorName: 'Synthetic technician', at: work.dueAt }],
+      attachments: [],
+    };
+    if (path.includes('/internal-notes')) return { items: [
+      { id: 'note', text: 'Private findings', authorName: 'Synthetic technician', at: work.dueAt },
+    ], total: 1 };
+    return { units: [], floors: [] };
+  });
+  workspace(<WorkOrderPage id="repair" />, api, 'Technician');
+  expect(await screen.findByText('Private findings')).toBeInTheDocument();
+  expect(screen.getAllByText(/Synthetic technician/).length).toBeGreaterThanOrEqual(3);
+  for (const [action, status] of [
+    ['Start work', 'InProgress'], ['Put on hold', 'OnHold'], ['Resume work', 'InProgress'], ['Resolve repair', 'Resolved'],
+  ] as const) {
+    const version = current.version;
+    fireEvent.click(await screen.findByRole('button', { name: action }));
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/work-orders/repair/transitions', 'POST', { status, version }));
+    await waitFor(() => expect(screen.getByText(`Status: ${status === 'InProgress' ? 'In progress' : status === 'OnHold' ? 'On hold' : status}`)).toBeInTheDocument());
+  }
+  expect(screen.queryByRole('button', { name: 'Confirm and close' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('form', { name: 'Assign technician' })).not.toBeInTheDocument();
+  expect(api.mock.calls.some(([path]) => path.includes('/technicians'))).toBe(false);
 });
 test('administrator cannot simulate payment through the UI', async () => {
   const api = vi.fn().mockResolvedValue({ statement: { id: 'statement', total: 100 }, paid: 0, lines: [] });
