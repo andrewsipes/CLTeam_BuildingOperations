@@ -206,6 +206,32 @@ test('resident directory renders without manager mutation forms', async () => {
   expect((await screen.findAllByText('Own person')).length).toBeGreaterThan(0);
   expect(screen.queryByRole('form')).not.toBeInTheDocument();
   expect(screen.getByLabelText('View leases for unit')).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Existing leases' })).not.toBeInTheDocument();
+  expect(api.mock.calls.some(([path]) => path.startsWith('/buildings/building/leases'))).toBe(false);
+});
+test.each(['Administrator', 'BuildingManager'] as const)('%s sees existing leases beside resident names with scoped edit controls', async role => {
+  const leases = [
+    { id: 'existing', householdId: 'household', householdName: 'Existing household', unitId: 'unit', unitNumber: '101',
+      residentNames: ['Synthetic resident', 'Synthetic co-resident'], from: '2026-12-03', until: '2099-01-03',
+      monthlyRent: 1250, version: 'lease-version', cancelled: false },
+    { id: 'cancelled', householdId: 'empty', householdName: 'Empty household', unitId: 'other', unitNumber: '102',
+      residentNames: [], from: '2026-12-01', until: '2027-01-01', monthlyRent: 500, version: 'cancelled-version', cancelled: true },
+  ];
+  const api = vi.fn().mockImplementation(async (path: string) => path.includes('/buildings/building/leases?')
+    ? { items: leases, total: leases.length, page: 1, pageSize: 25 }
+    : path.endsWith('/map') ? { units: [], floors: [] } : { items: [], total: 0 });
+  workspace(<ResidentsPage />, api, role);
+  const section = screen.getByRole('region', { name: 'Existing leases' });
+  const row = await within(section).findByRole('row', { name: /Synthetic resident, Synthetic co-resident/ });
+  expect(within(row).getByText('Existing household')).toBeInTheDocument();
+  expect(within(row).getByText('101')).toBeInTheDocument();
+  expect(within(row).getByText('2026-12-03')).toBeInTheDocument();
+  expect(within(row).getByText('2099-01-03')).toBeInTheDocument();
+  expect(within(row).getByText('1,250.00')).toBeInTheDocument();
+  expect(within(section).getByText('No household members recorded for this lease')).toBeInTheDocument();
+  expect(within(section).getByText('Cancelled')).toBeInTheDocument();
+  expect(within(section).queryAllByText('Change lease')).toHaveLength(role === 'BuildingManager' ? 2 : 0);
+  if (role === 'Administrator') expect(within(section).queryByRole('form')).not.toBeInTheDocument();
 });
 test('resident can view own meter readings and submit a reading without accessing tariffs', async () => {
   const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/map') ? { units: [], floors: [] }
