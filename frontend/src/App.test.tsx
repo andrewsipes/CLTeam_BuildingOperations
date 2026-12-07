@@ -9,6 +9,7 @@ import WorkOrderRoute from './app/work-orders/[id]/page';
 import { initializeAuth } from './auth';
 import { replaceSessionPage } from './session-navigation';
 import { platformDashboard } from './test/dashboard-data';
+import type { BuildingMap } from './types';
 
 vi.mock('./auth', () => ({ initializeAuth: vi.fn() }));
 vi.mock('next/server', () => ({ connection: vi.fn() }));
@@ -145,14 +146,22 @@ test.each([
   ['Resident', 'audit', 'Audit & export', false],
   ['Technician', 'billing', 'Billing', false],
 ] as const)('uses the role rules for direct navigation as %s to /%s', async (role, route, label, permitted) => {
+  const buildingMap: BuildingMap = {
+    floors: [{ id: 'floor', name: 'First floor', number: 1, version: 'v1' }],
+    units: [], occupiedUnitIds: [], openWorkOrderUnitIds: [],
+  };
   fetchMock.mockImplementation(async (url: string) => Response.json(url.endsWith('/me') ?
     { id: 'account', personId: 'person', roles: [{ role, buildingId: 'one' }] } :
     url.includes('/buildings?') ? { items: [{ id: 'one', name: 'One' }], total: 1, page: 1, pageSize: 100 } :
-      url.endsWith('/notifications/unread-count') ? { count: 0 } : { items: [], total: 0 }));
+      url.endsWith('/buildings/one/map') ? buildingMap :
+        url.endsWith('/notifications/unread-count') ? { count: 0 } : { items: [], total: 0 }));
   initialize.mockResolvedValue({ signedIn: true, name: role, signIn: vi.fn(), signOut: vi.fn() });
   render(await WorkspacePage({ params: Promise.resolve({ surface: route }), searchParams: Promise.resolve({}) }));
   if (permitted) {
     expect(await screen.findByRole('link', { name: label })).toHaveAttribute('aria-current', 'page');
+    if (route === 'properties') {
+      expect(await screen.findByRole('img', { name: 'First floor unit layout' })).toBeVisible();
+    }
     expect(screen.queryByRole('heading', { name: /403/ })).not.toBeInTheDocument();
   } else {
     expect(await screen.findByRole('heading', { name: /403.*Access denied/ })).toBeVisible();
