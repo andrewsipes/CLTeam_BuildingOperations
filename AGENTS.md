@@ -23,12 +23,17 @@
   backend tests against isolated SQL. See the [frontend guide](frontend/README.md)
   for Node/npm versions and the local offline Compose build.
 
-## Start work from current main
+## Start work from the current target branch
 
-- Before creating a worktree, refresh and check `main` against `origin/main`.
-  Fast-forward a clean local `main` if using it; otherwise fetch and branch
-  directly from the refreshed `origin/main`. Verify the new worktree starts
-  at that commit. Do not disturb a dirty or conflicted checkout.
+- Before creating a worktree, fetch `origin/main` and `origin/preview`. For
+  ordinary changes, create a local, requirement-based topic branch from the
+  refreshed `origin/preview` and verify the new worktree starts at that commit.
+  Do not disturb a dirty or conflicted checkout.
+- Push the topic branch and open a PR into `preview`; do not push directly to
+  `preview` or `main` or use a shared feature branch as the integration target.
+  Promote `preview` to `main` through a release PR. For a hotfix, branch from
+  refreshed `origin/main`, open a PR into `main`, then merge `main` back into
+  `preview` through a PR.
 - Before implementing or reviewing an agent or user change, check the
   [project backlog](https://github.com/users/andrewsipes/projects/5/views/1)
   for relevant **In progress** and **Done** items. Read their acceptance
