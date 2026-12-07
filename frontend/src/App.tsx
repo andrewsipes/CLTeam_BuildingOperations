@@ -10,17 +10,21 @@ import { DashboardPage, PropertiesPage, BuildingMapPage, ResidentsPage, Announce
 import { MaintenancePage, WorkOrderPage } from './maintenance';
 import { BillingPage } from './billing';
 import { replaceSessionPage } from './session-navigation';
+import { workOrdersHref } from './work-order-navigation';
 
 type WorkspacePath = '/' | '/notifications' | '/work-orders';
 
-function workspaceHref(key: string, workspacePath: WorkspacePath) {
+function workspaceHref(key: string, workspacePath: WorkspacePath, buildingId: string, workOrderId?: string) {
   if (key === 'notifications') return '/notifications';
-  if (key === 'work-orders') return workspacePath === '/work-orders' ? '#work-orders' : '/work-orders';
+  if (key === 'work-orders') {
+    return workspacePath === '/work-orders' && !workOrderId ? '#work-orders' : workOrdersHref(buildingId);
+  }
   return `${workspacePath === '/' ? '' : '/'}#${key}`;
 }
 
-function App({ signInPage = false, workspacePath = '/', sessionExpired = false }: {
+function App({ signInPage = false, workspacePath = '/', sessionExpired = false, workOrderId, initialBuildingId }: {
   signInPage?: boolean; workspacePath?: WorkspacePath; sessionExpired?: boolean;
+  workOrderId?: string; initialBuildingId?: string;
 }) {
   const [auth, setAuth] = useState<Auth>();
   const [expiredSession, setExpiredSession] = useState(sessionExpired);
@@ -51,16 +55,20 @@ function App({ signInPage = false, workspacePath = '/', sessionExpired = false }
     if (!redirect) return;
     const hash = window.location.hash;
     const fragment = workspacePath === '/' ||
-      (workspacePath === '/work-orders' && hash.startsWith('#work-orders/')) ? hash : '';
+      (workspacePath === '/work-orders' && !workOrderId && hash.startsWith('#work-orders/')) ? hash : '';
     const query = new URLSearchParams();
     if (workspacePath !== '/') query.set('next', workspacePath.slice(1));
+    if (workOrderId) query.set('repair', workOrderId);
+    if (initialBuildingId) query.set('buildingId', initialBuildingId);
     if (expiredSession) query.set('expired', '1');
     const signInPath = `/sign-in${query.size ? `?${query}` : ''}`;
-    replaceSessionPage(`${signInPage ? workspacePath : signInPath}${fragment}`);
-  }, [redirect, signInPage, workspacePath, expiredSession]);
+    const destination = workspacePath === '/work-orders'
+      ? workOrdersHref(initialBuildingId ?? '', workOrderId) : workspacePath;
+    replaceSessionPage(`${signInPage ? destination : signInPath}${fragment}`);
+  }, [redirect, signInPage, workspacePath, expiredSession, workOrderId, initialBuildingId]);
 
   if (!signInPage && auth?.signedIn) {
-    return <Workspace auth={auth} workspacePath={workspacePath}
+    return <Workspace auth={auth} workspacePath={workspacePath} workOrderId={workOrderId} initialBuildingId={initialBuildingId}
       onSignedOut={() => setAuth({ ...auth, signedIn: false, name: '' })} />;
   }
 
@@ -80,13 +88,14 @@ function App({ signInPage = false, workspacePath = '/', sessionExpired = false }
   </main>;
 }
 
-function Workspace({ auth, onSignedOut, workspacePath }: {
+function Workspace({ auth, onSignedOut, workspacePath, workOrderId, initialBuildingId }: {
   auth: Auth; onSignedOut: () => void; workspacePath: WorkspacePath;
+  workOrderId?: string; initialBuildingId?: string;
 }) {
   const [revision, setRevision] = useState(0);
-  const [selection, setSelection] = useState<{ buildings?: Building[]; id: string }>({ id: '' });
+  const [selection, setSelection] = useState<{ buildings?: Building[]; id: string }>({ id: initialBuildingId ?? '' });
   const [legacyRoute, setLegacyRoute] = useState(() => window.location.hash.slice(1) || 'dashboard');
-  const route = workspacePath === '/' ||
+  const route = workOrderId ? `work-orders/${workOrderId}` : workspacePath === '/' ||
     (workspacePath === '/work-orders' && legacyRoute.startsWith('work-orders/'))
     ? legacyRoute : workspacePath.slice(1);
   const [error, setError] = useState<unknown>();
@@ -99,7 +108,7 @@ function Workspace({ auth, onSignedOut, workspacePath }: {
   const buildings = useLoad(() => all<Building>(api, '/buildings'), [api, revision], true);
   const unreadCount = notificationCount.data?.count ?? 0;
   let buildingId = selection.id;
-  if (selection.buildings !== buildings.data) {
+  if (profile.data && selection.buildings !== buildings.data) {
     if (buildings.data && !(buildingId === '' && profile.data && permits(profile.data, 'Administrator')) &&
         !buildings.data.some(b => b.id === buildingId)) {
       buildingId = buildings.data[0]?.id ?? '';
@@ -107,11 +116,11 @@ function Workspace({ auth, onSignedOut, workspacePath }: {
     setSelection({ buildings: buildings.data, id: buildingId });
   }
   useEffect(() => {
-    if (workspacePath === '/notifications') return;
+    if (workspacePath === '/notifications' || workOrderId) return;
     const change = () => setLegacyRoute(window.location.hash.slice(1) || 'dashboard');
     window.addEventListener('hashchange', change);
     return () => window.removeEventListener('hashchange', change);
-  }, [workspacePath]);
+  }, [workspacePath, workOrderId]);
   const links = [['dashboard', 'Overview'], ['properties', 'Properties'], ['map', 'Floor map'], ['work-orders', 'Maintenance'],
     ['billing', 'Billing'], ['residents', 'Residents & leases'], ['announcements', 'Announcements'],
     ['notifications', 'Notifications'], ['audit', 'Audit & export'], ['administration', 'People & access'],
@@ -123,7 +132,7 @@ function Workspace({ auth, onSignedOut, workspacePath }: {
     }}>Skip to content</a>
     <aside><div className="brand">BO <span>Building Operations</span></div>
       <nav aria-label="Main navigation">{links.map(([key, label]) =>
-        <a href={workspaceHref(key, workspacePath)}
+        <a href={workspaceHref(key, workspacePath, buildingId, workOrderId)}
             aria-current={route.split('/')[0] === key ? 'page' : undefined}
             aria-label={key === 'notifications' && unreadCount > 0 ? `Notifications, ${unreadCount} unread` : undefined}
             key={key}>{label}{key === 'notifications' && unreadCount > 0 &&
@@ -144,19 +153,19 @@ function Workspace({ auth, onSignedOut, workspacePath }: {
       {(profile.loading || buildings.loading) && !profile.data && <p role="status">Loading your workspace...</p>}
       {profile.data && buildings.data && <Application.Provider value={{
         api, profile: profile.data, buildings: buildings.data, buildingId, revision, unreadCount, refresh, download: saveFile,
-      }}>{allowed ? <Route key={buildingId} route={route} /> : <p role="alert">Your role does not have access to this page.</p>}</Application.Provider>}
+      }}>{allowed ? <Route key={buildingId} route={route} dedicatedRepair={!!workOrderId} /> : <p role="alert">Your role does not have access to this page.</p>}</Application.Provider>}
     </main></div>
   </div>;
 }
 
-function Route({ route }: { route: string }) {
+function Route({ route, dedicatedRepair }: { route: string; dedicatedRepair: boolean }) {
   const [page, id] = route.split('/');
   switch (page) {
     case 'dashboard': return <DashboardPage />;
     case 'properties': return <PropertiesPage />;
     case 'map': return <BuildingMapPage />;
     case 'residents': return <ResidentsPage />;
-    case 'work-orders': return id ? <WorkOrderPage key={id} id={id} /> : <MaintenancePage />;
+    case 'work-orders': return id ? <WorkOrderPage key={id} id={id} dedicatedRoute={dedicatedRepair} /> : <MaintenancePage />;
     case 'billing': return <BillingPage />;
     case 'announcements': return <AnnouncementsPage />;
     case 'notifications': return <NotificationsPage />;

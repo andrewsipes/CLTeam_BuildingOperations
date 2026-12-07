@@ -1,7 +1,17 @@
 import { connection } from "next/server";
 import App from "../../App";
 
-export default async function WorkOrdersRoute() {
+export default async function WorkOrdersRoute({
+  searchParams,
+}: PageProps<"/work-orders">) {
   await connection();
-  return <App workspacePath="/work-orders" />;
+  const { buildingId } = await searchParams;
+  return (
+    <App
+      workspacePath="/work-orders"
+      initialBuildingId={
+        typeof buildingId === "string" ? buildingId : undefined
+      }
+    />
+  );
 }
