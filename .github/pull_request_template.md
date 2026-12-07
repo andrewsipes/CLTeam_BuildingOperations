@@ -1,6 +1,14 @@
 ## Summary
 
-<!-- Explain what changed and why. Include the change type, work item, and requirement IDs. Link the spec for major features. -->
+<!-- Explain what changed and why. Link the spec for major features. -->
+
+## Linked work items (required)
+
+<!-- Link the GitHub issue(s) and include requirement IDs where applicable. Use non-closing references such as "Part of #123" until closure is approved. For release PRs, list all included work items. -->
+
+## Existing behavior and integration
+
+<!-- Record the checked preview/main revisions, relevant PRs and tests, and what this change reuses, extends, or preserves. Note any remaining overlap or recheck, or link to this evidence in the spec. -->
 
 ## Validation
 

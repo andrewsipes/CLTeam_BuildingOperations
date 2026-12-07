@@ -34,16 +34,18 @@
   Promote `preview` to `main` through a release PR. For a hotfix, branch from
   refreshed `origin/main`, open a PR into `main`, then merge `main` back into
   `preview` through a PR.
-- Before implementing or reviewing an agent or user change, check the
+- Before implementing or reviewing any change, refresh and inspect both
+  `origin/preview` and `origin/main` for the affected workflow. Also check the
   [project backlog](https://github.com/users/andrewsipes/projects/5/views/1)
-  for relevant **In progress** and **Done** items. Read their acceptance
-  criteria and check the merged code, tests, and linked PRs or commits.
+  for relevant **In progress** and **Done** items, their acceptance criteria,
+  and overlapping open and merged PRs. Inspect the existing code, contracts,
+  and regression tests, not just the PR titles.
   If you cannot access the board, say so and ask for the relevant issues.
-- Preserve verified behavior and account for work already underway. If the
-  proposed change conflicts with a requirement or exposes a gap, flag it
-  before proceeding and agree on the scope with the user. For example, a
-  routing refactor should preserve verified sign-in behavior and its
-  regression checks rather than silently replacing them.
+- Record both checked revisions, what will be reused or extended, and what
+  behavior and tests must be preserved. Flag unresolved overlap or requirement
+  conflicts and agree on scope before proceeding. If either branch moves
+  before review is requested, recheck the affected areas. Comparing `main`
+  does not require merging it into the topic branch.
 
 ## Pull requests
 
@@ -54,8 +56,11 @@
 - For large PRs, explain the scope and why it belongs together, give reviewers
   a review order, and call out risks and validation evidence. Report generated
   changes such as lockfiles separately from hand-edited changes.
-- Link the work item and the spec for major features. Disclose material AI
-  assistance. AI review does not replace human approval.
+- Every PR must link its work item(s); release PRs must list all included work
+  items. Verify the links and record the integration check before requesting
+  review. For major features, link the pre-implementation spec as well.
+  Include a work-item reference in Conventional Commit messages. Disclose
+  material AI assistance. AI review does not replace human approval.
 
 ## Verify before closing work
 
