@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { WorkspaceLayout } from "../workspace-layout";
 import "../index.css";
 import "./globals.css";
 import "../App.css";
@@ -13,7 +14,9 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <WorkspaceLayout>{children}</WorkspaceLayout>
+      </body>
     </html>
   );
 }

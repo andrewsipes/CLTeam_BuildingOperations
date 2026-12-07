@@ -7,3 +7,12 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Workspace routing
+
+Keep the route names, legacy bookmark behavior, and session-return destinations
+in sync. Reuse the existing role and building checks for visibility; the API
+still authorizes every request. Scope PRs by feature and include its tests and
+docs. For routing changes, provide a reproducible local HTTPS and synthetic
+role smoke test, including direct allowed and denied visits, sign-in return,
+and any affected legacy bookmarks.

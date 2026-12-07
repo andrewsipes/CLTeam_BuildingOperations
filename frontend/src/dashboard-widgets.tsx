@@ -5,6 +5,7 @@ import { Announcement, Audit, BuildingMap, Dashboard, Notification, Page } from 
 import { ManagerDashboard, MeteringSnapshot, PlatformDashboard, ResidentDashboard } from './dashboard-types';
 import { amount, date, ErrorMessage, useLoad } from './ui';
 import { FloorMap } from './pages';
+import { workspaceUrl } from './workspace-navigation';
 
 export function Widget({ title, children, className = '' }: { title: string; children: React.ReactNode; className?: string }) {
   return <section className={`card ${className}`} aria-label={title}><h3>{title}</h3>{children}</section>;
@@ -20,6 +21,7 @@ export function DashboardData<T>({ path, children }: { path: string; children: (
 }
 
 function MeteringWidget({ data }: { data: MeteringSnapshot }) {
+  const { buildingId } = useApplication();
   return <Widget title="Meters & readings">
     <Facts values={[[ 'Active meters', data.activeMeters ], ['Without a reading this month', data.missingReadings]]} />
     <p className="muted">Calendar month starting {data.periodStart} (UTC). Not a billing-readiness check.</p>
@@ -27,7 +29,7 @@ function MeteringWidget({ data }: { data: MeteringSnapshot }) {
     {data.meters.map(m => <p key={m.id}><strong>{m.serialNumber}</strong> · {m.utility}<br />
       {m.value === null ? 'No reading recorded' : `${m.value} · ${m.readingDate}`}</p>)}
     {data.activeMeters > data.meters.length && <p>Showing {data.meters.length} of {data.activeMeters} meters.</p>}
-    <a href="#billing">View meters and record readings</a>
+    <Link href={workspaceUrl('/billing', buildingId)}>View meters and record readings</Link>
   </Widget>;
 }
 
@@ -37,7 +39,7 @@ export function ResidentOverview() {
     <Widget title="My unit">
       {data.units.length === 0 && <p>No current lease. Contact your building manager.</p>}
       {data.units.map(u => <article key={u.id}><strong>Unit {u.number}</strong><p>{u.floor} · Area: {u.area}</p></article>)}
-      <a href="#residents">My unit & household</a>
+      <Link href={workspaceUrl('/residents', buildingId)}>My unit & household</Link>
     </Widget>
     <Widget title="Latest statement & balance">
       <Facts values={[[ 'Outstanding balance', amount(data.outstandingBalance) ]]} />
@@ -46,7 +48,7 @@ export function ResidentOverview() {
         <Facts values={[[ 'Statement total', amount(data.latestStatement.total) ], ['Paid', amount(data.latestStatement.paid)],
           ['Statement balance', amount(data.latestStatement.balance)], ['Due date', data.latestStatement.dueDate]]} />
       </> : <p>No statements issued to your household.</p>}
-      <a href="#billing">Statements & simulated payments</a>
+      <Link href={workspaceUrl('/billing', buildingId)}>Statements & simulated payments</Link>
     </Widget>
     <MeteringWidget data={data.metering} />
   </>}</DashboardData>;
@@ -60,7 +62,8 @@ export function ManagerOverview() {
       <Facts values={[[ 'Floors', data.property.floors ], ['Residential units', data.property.residentialUnits],
         ['Units with current leases', data.property.leasedUnits], ['Shared spaces', data.property.sharedSpaces],
         ['People', data.property.people], ['Current owners', data.property.currentOwners]]} />
-      <a href="#properties">Buildings, floors & units</a>{' · '}<a href="#residents">Persons, ownership & leases</a>
+      <Link href={workspaceUrl('/properties', buildingId)}>Buildings, floors & units</Link>{' · '}
+      <Link href={workspaceUrl('/residents', buildingId)}>Persons, ownership & leases</Link>
     </Widget>
     <Widget title="Maintenance overview">
       <Facts values={[[ 'Open work orders', data.workload.open ], ['Awaiting assignment', data.workload.unassigned],
@@ -69,7 +72,7 @@ export function ManagerOverview() {
       <h4>By priority</h4><Facts values={data.workload.byPriority.map(p => [p.label, p.count])} />
       <h4>Age of open requests</h4><Facts values={[[ 'Up to 7 days', data.workload.upToSevenDays ],
         ['Over 7 to 30 days', data.workload.eightToThirtyDays], ['Over 30 days', data.workload.overThirtyDays]]} />
-      <a href="#work-orders">Triage & assign work orders</a>
+      <Link href={workspaceUrl('/work-orders', buildingId)}>Triage & assign work orders</Link>
     </Widget>
     <Widget title="Leases expiring">
       <Facts values={[[ 'Within 30 days', data.leases.within30Days ], ['Within 60 days', data.leases.within60Days],
@@ -77,7 +80,7 @@ export function ManagerOverview() {
       <p className="muted">Cumulative windows for current leases; end dates are exclusive.</p>
       {data.leases.upcoming.length === 0 && <p>No current leases expire in the next 90 days.</p>}
       {data.leases.upcoming.map(l => <p key={l.id}>Unit {l.unit} · {l.household} · Ends {l.until}</p>)}
-      <a href="#residents">Manage leases</a>
+      <Link href={workspaceUrl('/residents', buildingId)}>Manage leases</Link>
     </Widget>
     <Widget title="Billing runs & balances">
       <Facts values={[[ 'Outstanding balance', amount(data.finance.outstandingBalance) ], ['Issued statements', data.finance.statements]]} />
@@ -85,13 +88,13 @@ export function ManagerOverview() {
       {data.finance.recentRuns.length === 0 && <p>No billing runs issued.</p>}
       {data.finance.recentRuns.map(r => <p key={r.id}>{r.from} to {r.until} (end exclusive)<br />
         Due {r.dueDate} · Common expenses: {amount(r.sharedCost)}</p>)}
-      <a href="#billing">Preview billing, issue statements & review payments</a>
+      <Link href={workspaceUrl('/billing', buildingId)}>Preview billing, issue statements & review payments</Link>
     </Widget>
     <MeteringWidget data={data.metering} />
     <Widget title="Current tariffs">
       {data.tariffs.length === 0 && <p>No effective tariffs configured.</p>}
       {data.tariffs.map(t => <p key={t.utility}><strong>{t.utility}</strong> · {amount(t.rate)} per unit · Effective {t.effectiveFrom}</p>)}
-      <a href="#billing">Manage tariffs & common expenses</a>
+      <Link href={workspaceUrl('/billing', buildingId)}>Manage tariffs & common expenses</Link>
     </Widget>
   </>}</DashboardData>;
 }
@@ -104,7 +107,7 @@ export function PlatformOverview() {
         ['Disabled accounts', data.disabledAccounts], ['Enabled without roles', data.accountsWithoutRoles]]} />
       <h4>Enabled users by role</h4><Facts values={data.usersByRole.map(r => [r.label === 'BuildingManager' ? 'Building manager' : r.label, r.count])} />
       <p className="muted">Platform-wide, distinct users per role. One person can have multiple roles.</p>
-      <a href="#administration">Users, roles & building assignments</a>
+      <Link href={workspaceUrl('/administration', buildingId)}>Users, roles & building assignments</Link>
     </Widget>
     <Widget title="Buildings overview">
       <p>{data.buildingCount} buildings in the selected scope</p>
@@ -112,13 +115,13 @@ export function PlatformOverview() {
       {data.buildings.map(b => <article key={b.id}><strong>{b.name}</strong>
         <p>{b.floors} floors · {b.units} units · {b.openWorkOrders} open work orders</p></article>)}
       {data.buildingCount > data.buildings.length && <p>Showing the first {data.buildings.length} buildings by name.</p>}
-      <a href="#properties">Manage buildings</a>
+      <Link href={workspaceUrl('/properties', buildingId)}>Manage buildings</Link>
     </Widget>
     <Widget title="Configuration">
       <Facts values={[[ 'Enabled categories', data.configuration.categories ], ['Enabled utility types', data.configuration.utilityTypes]]} />
       <h4>SLA policies</h4>{data.configuration.sla.map(s => <p key={s.priority}>{s.priority}: {s.hours}h deadline ·
         {' '}{s.autoCloseHours}h configured auto-close (minimum seven-day resident reopen window applies)</p>)}
-      <a href="#settings">SLA policies, categories & utility types</a>
+      <Link href={workspaceUrl('/settings', buildingId)}>SLA policies, categories & utility types</Link>
     </Widget>
     <Widget title="Background-job health">
       <strong className="badge">{data.jobs.status}</strong>
@@ -138,7 +141,7 @@ export function AnnouncementWidget() {
       {data.items.length === 0 && <p>No announcements available.</p>}
       {data.items.map(n => <article key={n.id}><h4>{n.title}</h4><p className="preserve">{n.body}</p>
         <small>{n.expired ? 'Expired' : n.published ? 'Published' : 'Scheduled'} · {date(n.publishAt)}</small></article>)}
-      <a href="#announcements">All announcements</a>
+      <Link href={workspaceUrl('/announcements', buildingId)}>All announcements</Link>
     </>}</DashboardData></Widget>;
 }
 
@@ -149,7 +152,7 @@ export function AuditWidget() {
     <DashboardData<Page<Audit>> path={`/audit?page=1&pageSize=5${buildingId ? `&buildingId=${buildingId}` : ''}`}>{data => <>
       {data.items.length === 0 && <p>No recent audit activity.</p>}
       {data.items.map(a => <p key={a.id}>{a.action} · {date(a.at)}</p>)}
-      <a href="#audit">View audit trail</a>
+      <Link href={workspaceUrl('/audit', buildingId)}>View audit trail</Link>
       {buildingId && <button onClick={() => download(`/buildings/${buildingId}/work-orders.csv`, 'work-orders.csv').catch(setError)}>Export work orders CSV</button>}
     </>}</DashboardData>
   </Widget>;
@@ -161,11 +164,12 @@ export function MapWidget() {
   return <Widget title="2D floor map"><ErrorMessage error={map.error} />
     {map.loading && <p role="status">Loading floor map...</p>}
     {map.data && <FloorMap map={map.data} />}
-    <a href="#map">Open floor map</a>
+    <Link href={workspaceUrl('/map', buildingId)}>Open floor map</Link>
   </Widget>;
 }
 
 export function NotificationsWidget() {
+  const { buildingId } = useApplication();
   return <Widget title="My notifications">
     <DashboardData<Dashboard> path="/dashboard">{data =>
       <Facts values={[[ 'Unread notifications', data.unreadNotifications ]]} />}</DashboardData>
@@ -173,6 +177,6 @@ export function NotificationsWidget() {
       {data.items.length === 0 && <p>No notifications yet.</p>}
       {data.items.map(n => <p key={n.id}>{n.kind.replaceAll('.', ' ')} · {n.read ? 'Read' : 'Unread'} · {date(n.at)}</p>)}
     </>}</DashboardData>
-    <Link href="/notifications">View my notifications</Link>
+    <Link href={workspaceUrl('/notifications', buildingId)}>View my notifications</Link>
   </Widget>;
 }

@@ -1,4 +1,7 @@
 import React, { useState } from 'react';
+import Link from 'next/link';
+import { ApiError } from './api';
+import { RouteStatus } from './route-status';
 import { all, permits, readsBuilding, useApplication } from './context';
 import { Person, TextEntry, Unit, WorkDetail, WorkOrder, WorkStatus } from './types';
 import { ActionForm, Collection, date, ErrorMessage, Field, text, useLoad } from './ui';
@@ -63,7 +66,7 @@ export function MaintenancePage() {
       <button onClick={refresh}>Refresh</button>
     </div>
     <Collection<WorkOrder> api={api} revision={revision} path={path} columns={['Repair', 'Status', 'Priority', 'Due']}>
-      {w => <><td><a href={workOrdersHref(buildingId, w.id)}>{w.title}</a></td><td><span className="badge">{workStatusLabel(w.status)}</span></td><td>{w.priority}</td><td>{date(w.dueAt)}{w.slaBreached && ' · SLA breached'}</td></>}
+      {w => <><td><Link href={workOrdersHref(buildingId, w.id)}>{w.title}</Link></td><td><span className="badge">{workStatusLabel(w.status)}</span></td><td>{w.priority}</td><td>{date(w.dueAt)}{w.slaBreached && ' · SLA breached'}</td></>}
     </Collection>
     {buildingId && canSubmit && <ActionForm title="Report a repair" submit="Submit repair" onSuccess={refresh}
       onSubmit={f => api('/work-orders', 'POST', { unitId: text(f, 'unit'), title: text(f, 'title'), description: text(f, 'description'),
@@ -95,15 +98,20 @@ export function WorkOrderPage({ id, dedicatedRoute = false }: { id: string; dedi
   const technician = !!work && work.technicianId === profile.id && permits(profile, 'Technician', work.buildingId);
   const technicians = useLoad(() => triage && work ? all<Person>(api, `/buildings/${work.buildingId}/technicians`) : Promise.resolve([]),
     [api, triage, work?.buildingId]);
-  const notes = useLoad(() => admin || manager || technician ? api<{ items: TextEntry[]; total: number }>(`/work-orders/${id}/internal-notes?pageSize=100`) : Promise.resolve(null),
-    [api, id, revision, admin, manager, technician]);
+  const canReadNotes = !!work && (admin || manager || technician);
+  const notes = useLoad(() => canReadNotes ? api<{ items: TextEntry[]; total: number }>(`/work-orders/${id}/internal-notes?pageSize=100`) : Promise.resolve(null),
+    [api, id, revision, canReadNotes]);
   const map = useMap();
   const unit = map.data?.units.find(u => u.id === work?.unitId);
+  if (detail.error instanceof ApiError && (detail.error.status === 403 || detail.error.status === 404)) {
+    return <RouteStatus status={detail.error.status} message={detail.error.message} />;
+  }
   if (!work) return <><h1>Repair details</h1><ErrorMessage error={detail.error} />{detail.loading && <p role="status">Loading repair...</p>}</>;
   const own = work.reportedBy === profile.id && permits(profile, 'Resident', work.buildingId);
   const allowed = availableTransitions(work, triage, technician, own, detail.data!.canReopen === true);
   const writes = manager || technician || own;
-  return <><a href={dedicatedRoute ? workOrdersHref(buildingId) : '#work-orders'}>Back to maintenance</a><button onClick={refresh}>Refresh repair</button><h1>{work.title}</h1>
+  return <>{dedicatedRoute ? <Link href={workOrdersHref(buildingId)}>Back to maintenance</Link> :
+    <a href="#work-orders">Back to maintenance</a>}<button onClick={refresh}>Refresh repair</button><h1>{work.title}</h1>
     <ErrorMessage error={failure || detail.error || technicians.error || notes.error} />
     <section className="card"><div className="section-heading"><span className="badge">Status: {workStatusLabel(work.status)}</span><strong>{work.priority} priority</strong></div>
       <p><strong>Assigned technician:</strong> {detail.data!.assignedTechnician?.displayName ||

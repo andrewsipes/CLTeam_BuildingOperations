@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import App from "../../App";
 import { isWorkOrderId } from "../../work-order-navigation";
+import { isWorkspaceScreen } from "../../workspace-navigation";
 
 export default async function SignInPage({
   searchParams,
@@ -11,14 +12,12 @@ export default async function SignInPage({
     <App
       signInPage
       sessionExpired={expired === "1"}
-      workspacePath={
-        next === "notifications" || next === "work-orders" ? `/${next}` : "/"
-      }
+      workspacePath={isWorkspaceScreen(next) ? `/${next}` : "/"}
       workOrderId={
         next === "work-orders" && isWorkOrderId(repair) ? repair : undefined
       }
       initialBuildingId={
-        next === "work-orders" && typeof buildingId === "string"
+        isWorkspaceScreen(next) && typeof buildingId === "string"
           ? buildingId
           : undefined
       }

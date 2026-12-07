@@ -41,17 +41,18 @@ function setup(roles: Profile['roles'], work: WorkOrder[] = []) {
   return { ...render(<View />), api, refresh, View };
 }
 test('resident home shows personal requests and relevant destinations without staff controls or calls', async () => {
+  const repairId = '00000000-0000-4000-8000-000000000001';
   const { api } = setup([grant('Resident')], [
-    repair('My tap'), repair('Other request', { reportedBy: 'someone-else' }),
+    repair(repairId, { title: 'My tap' }), repair('Other request', { reportedBy: 'someone-else' }),
     repair('Closed request', { status: 'Closed' }),
   ]);
-  expect(await screen.findByRole('link', { name: 'My tap' })).toHaveAttribute('href', '#work-orders/My tap');
+  expect(await screen.findByRole('link', { name: 'My tap' })).toHaveAttribute('href', `/work-orders/${repairId}?buildingId=building`);
   expect(screen.queryByText('Other request')).not.toBeInTheDocument();
   expect(screen.queryByText('Closed request')).not.toBeInTheDocument();
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Resident home');
-  for (const name of ['My unit & household', 'Submit a request or open a timeline',
-    'View meters and record readings', 'Statements & simulated payments'])
-    expect(screen.getByRole('link', { name })).toBeInTheDocument();
+  for (const [name, path] of [['My unit & household', '/residents'], ['Submit a request or open a timeline', '/work-orders'],
+    ['View meters and record readings', '/billing'], ['Statements & simulated payments', '/billing']])
+    expect(screen.getByRole('link', { name })).toHaveAttribute('href', `${path}?buildingId=building`);
   expect(screen.getByText('Outstanding balance')).toBeInTheDocument();
   expect(screen.getByText('Unit 101')).toBeInTheDocument();
   expect(screen.getByText('1,120.00')).toBeInTheDocument();
@@ -63,15 +64,17 @@ test('resident home shows personal requests and relevant destinations without st
   expect(api.mock.calls.every(([path]) => /^\/(dashboard|work-orders|announcements|notifications)/.test(path))).toBe(true);
 });
 test('technician queue filters assigned unfinished work by due today and overdue', async () => {
+  const repairId = '00000000-0000-4000-8000-000000000002';
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(2026, 11, 4, 12));
   try {
     setup([grant('Technician')], [
       repair('Due today', { dueAt: new Date(2026, 11, 4, 16).toISOString() }),
-      repair('Late work', { dueAt: new Date(2026, 11, 3, 10).toISOString() }),
+      repair(repairId, { title: 'Late work', dueAt: new Date(2026, 11, 3, 10).toISOString() }),
       repair('Unassigned to me', { technicianId: 'other' }), repair('Resolved work', { status: 'Resolved' }),
     ]);
-    await screen.findByRole('link', { name: 'Late work' });
+    expect(await screen.findByRole('link', { name: 'Late work' })).toHaveAttribute('href', `/work-orders/${repairId}?buildingId=building`);
+    expect(screen.getByRole('link', { name: 'Open floor map' })).toHaveAttribute('href', '/map?buildingId=building');
     const filter = screen.getByLabelText('Queue filter');
     fireEvent.change(filter, { target: { value: 'today' } });
     expect(screen.getByRole('link', { name: 'Due today' })).toBeInTheDocument();
@@ -88,9 +91,9 @@ test('technician queue filters assigned unfinished work by due today and overdue
 test('manager sees building operations but not administrator access management', async () => {
   const { api } = setup([grant('BuildingManager')], [repair('Needs triage', { technicianId: null })]);
   await screen.findByRole('link', { name: 'Needs triage' });
-  for (const name of ['Triage & assign work orders', 'Persons, ownership & leases', 'View audit trail',
-    'Preview billing, issue statements & review payments'])
-    expect(screen.getByRole('link', { name })).toBeInTheDocument();
+  for (const [name, path] of [['Triage & assign work orders', '/work-orders'], ['Persons, ownership & leases', '/residents'],
+    ['View audit trail', '/audit'], ['Preview billing, issue statements & review payments', '/billing']])
+    expect(screen.getByRole('link', { name })).toHaveAttribute('href', `${path}?buildingId=building`);
   expect(screen.queryByRole('region', { name: 'Platform dashboard' })).not.toBeInTheDocument();
   expect(api.mock.calls.some(([path]) => path.startsWith('/accounts'))).toBe(false);
   expect(api).toHaveBeenCalledWith('/dashboard/manager?buildingId=building');
@@ -105,8 +108,8 @@ test('administrator gets oversight, not implicitly granted manager or resident a
   const { api, refresh, rerender, View } = setup([grant('Administrator')]);
   await screen.findByRole('region', { name: 'Users & roles' });
   await screen.findByText('Failed');
-  expect(screen.getByRole('link', { name: 'Users, roles & building assignments' })).toHaveAttribute('href', '#administration');
-  expect(screen.getByRole('link', { name: 'SLA policies, categories & utility types' })).toHaveAttribute('href', '#settings');
+  expect(screen.getByRole('link', { name: 'Users, roles & building assignments' })).toHaveAttribute('href', '/administration?buildingId=building');
+  expect(screen.getByRole('link', { name: 'SLA policies, categories & utility types' })).toHaveAttribute('href', '/settings?buildingId=building');
   expect(screen.getByText(/This API instance since restart/)).toBeInTheDocument();
   expect(screen.getByText(/2 floors · 12 units · 8 open work orders/)).toBeInTheDocument();
   expect(screen.getByText(/Urgent: 4h deadline/)).toBeInTheDocument();
@@ -115,6 +118,7 @@ test('administrator gets oversight, not implicitly granted manager or resident a
   fireEvent.click(screen.getByRole('button', { name: 'Refresh dashboard' }));
   expect(refresh).toHaveBeenCalledOnce();
   rerender(<View buildingId="" />);
+  expect(await screen.findByRole('link', { name: 'Users, roles & building assignments' })).toHaveAttribute('href', '/administration');
   await waitFor(() => expect(api).toHaveBeenCalledWith('/dashboard'));
   expect(api).toHaveBeenCalledWith('/dashboard/administrator');
   expect(api).toHaveBeenCalledWith('/audit?page=1&pageSize=5');

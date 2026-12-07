@@ -27,12 +27,12 @@ WORKDIR /app
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     HOSTNAME=0.0.0.0 \
-    PORT=8080
+    PORT=8090
 
 COPY --from=build --chown=65532:65532 /app/.next/standalone ./
 COPY --from=build --chown=65532:65532 /app/.next/static ./.next/static
 COPY --from=build --chown=65532:65532 /app/public ./public
 COPY --from=build --chown=65532:65532 /app/server.cjs /app/runtime-config.cjs ./
 
-EXPOSE 8080
+EXPOSE 8090
 CMD ["server.cjs"]

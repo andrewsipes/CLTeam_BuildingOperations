@@ -65,6 +65,8 @@ Prerequisites: a checkout containing this implementation,
 **Rancher Desktop** with the **dockerd (moby)** container engine, and available
 loopback ports **8090** (website) and **8080** (API). Run the commands below from
 the repository root. Do not use Docker Desktop for this project.
+Open the website at **https://localhost:8090**. Next.js also logs port 3000
+inside the frontend container; that listener is not published to the host.
 Normal container builds do not need a local Node.js or .NET SDK installation;
 the build containers provide both. Builds need access to the configured package
 feeds and container registries. See the [Rancher startup guide](docs/rancher-startup.md)
@@ -125,6 +127,12 @@ when the output identifies Rancher Desktop, for example
    .\scripts\Initialize-LocalHttps.ps1 -Trust
    .\scripts\Deploy-Rancher.ps1 -Bootstrap -Seed
    ```
+
+   For the Bash launcher in WSL, first run
+   `pwsh -NoProfile -File scripts/Initialize-LocalHttps.ps1` from the worktree
+   root. The HTTPS files are untracked, so repeat this in each new worktree.
+   To trust the generated certificate for a Windows browser, run the
+   PowerShell initializer with `-Trust` from that same worktree on Windows.
 
    The script checks the selected engine is Rancher Desktop, builds all three
    services, waits for SQL/API/website health, applies migrations, bootstraps

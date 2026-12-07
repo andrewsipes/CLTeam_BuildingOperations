@@ -1,6 +1,6 @@
 # FE-C02: Frontend rendering strategy
 
-- Status: Proposed. This document does not add or change routes.
+- Status: Route inventory below reflects FE-C03; authenticated SSR changes below are proposals.
 - Requirement: [FE-C02 (#88)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/88)
 - Framework: [ADR 006: Next.js frontend baseline](../adr/006-nextjs-frontend.md)
 
@@ -19,7 +19,13 @@ checks and data loading. `/#notifications` and `/#work-orders` still work.
 the same request-time shell and browser data loading as the maintenance list.
 Both legacy repair bookmarks still work. Links from the maintenance list
 carry the selected building as a navigation hint, not an authorization grant.
-Local sign-in returns to the repair; Entra still returns to `/`.
+The other workspace screens are also available at their own paths: `/dashboard`,
+`/properties`, `/map`, `/residents`, `/billing`, `/announcements`, `/audit`,
+`/administration`, and `/settings`. They retain current client data loading.
+Local sign-in and the server-side Microsoft challenge carry a fixed workspace
+destination. Role-restricted screens show access denied without loading their
+page data. Unknown paths and missing repairs have a not-found view; unexpected
+rendering failures have a retryable error boundary.
 The [browser API client](../../frontend/src/api.ts) fetches with `no-store`.
 `/config.json`, `/api/*`, `/openapi/*`, and `/health/*` are request-time
 handlers, not pages. Leave their response and authorization behavior unchanged.
@@ -47,6 +53,9 @@ or widget. A prerendered shell contains no account, session, or deployment data.
 | `#settings` | `/settings` | Request-time SSR for SLA policies with a client edit form. | Read policies on entry and refresh after a saved change. Keep API authorization authoritative for both reads and writes. |
 
 ## Implementation and verification
+
+See the [FE-C03 local routing checklist](../testing/frontend-routing-smoke.md)
+to verify direct access, role-aware navigation, sign-in, and error states.
 
 - Implement protected SSR only after the server can authenticate the request
   without relying on browser-stored tokens. Track session hardening in

@@ -95,10 +95,22 @@ public sealed class LocalAuthController(OperationsDbContext db, IConfiguration c
     }
 
     [HttpGet("microsoft")]
-    public IActionResult MicrosoftSignIn()
+    public IActionResult MicrosoftSignIn([FromQuery] string? next, [FromQuery] string? repair, [FromQuery] string? buildingId)
     {
         if (LocalAuthentication.Enabled(configuration, environment)) throw DomainException.NotFound();
-        return Challenge(new AuthenticationProperties { RedirectUri = "/" }, "Microsoft");
+        return Challenge(new AuthenticationProperties { RedirectUri = WorkspaceSignInDestination(next, repair, buildingId) }, "Microsoft");
+    }
+
+    private static string WorkspaceSignInDestination(string? next, string? repair, string? buildingId)
+    {
+        if (next is not ("dashboard" or "properties" or "map" or "residents" or "work-orders" or
+            "billing" or "announcements" or "notifications" or "audit" or "administration" or "settings"))
+            return "/";
+
+        var path = next == "work-orders" && Guid.TryParseExact(repair, "D", out var id)
+            ? $"/work-orders/{id:D}" : $"/{next}";
+        return Guid.TryParseExact(buildingId, "D", out var building)
+            ? path + QueryString.Create("buildingId", building.ToString("D")) : path;
     }
 
     private void RequireLocal()
