@@ -109,6 +109,23 @@ public sealed class ApiContractTests
         Assert.Null(paths["/health/live"]!["get"]!["security"]);
     }
 
+    [Fact]
+    public async Task OpenApiDescribesTheClientSessionAndNotificationPayloads()
+    {
+        using var factory = new ContractFactory();
+        using var client = Client(factory);
+        Authenticate(client);
+        var document = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"))!;
+        var paths = document["paths"]!;
+        const string schemaRoot = "#/components/schemas/";
+        Assert.Equal(schemaRoot + "SessionResponse", (string?)paths["/api/v1/auth/session"]!["get"]!["responses"]!["200"]!["content"]!["application/json"]!["schema"]!["$ref"]);
+        Assert.Equal(schemaRoot + "LoginResponse", (string?)paths["/api/v1/auth/login"]!["post"]!["responses"]!["200"]!["content"]!["application/json"]!["schema"]!["$ref"]);
+        Assert.Equal(schemaRoot + "PageOfNotification", (string?)paths["/api/v1/notifications"]!["get"]!["responses"]!["200"]!["content"]!["application/json"]!["schema"]!["$ref"]);
+        var schemas = document["components"]!["schemas"]!;
+        Assert.Contains("InProgress", schemas["WorkStatus"]!["enum"]!.AsArray().Select(value => (string?)value));
+        Assert.Contains("kind", schemas["Notification"]!["required"]!.AsArray().Select(value => (string?)value));
+    }
+
     private static HttpClient Client(ContractFactory factory) => factory.CreateClient(
         new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
 

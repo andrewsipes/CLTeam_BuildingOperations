@@ -4,6 +4,7 @@ using BuildingOperations.Modules.Identity;
 using BuildingOperations.Modules.Properties;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
 
@@ -63,7 +64,20 @@ internal static class ApiContract
         options.AddSchemaTransformer((schema, context, _) =>
         {
             var type = context.JsonTypeInfo.Type;
-            if (type == typeof(BuildingRequest))
+            var underlyingType = Nullable.GetUnderlyingType(type);
+            if ((underlyingType ?? type).IsEnum)
+            {
+                // MVC writes enum names through JsonStringEnumConverter.
+                schema.Type = JsonSchemaType.String;
+                schema.Format = null;
+                schema.Enum = Enum.GetNames(underlyingType ?? type).Select(name => (JsonNode)JsonValue.Create(name)).ToList();
+                if (underlyingType is not null && context.ParameterDescription?.Source != BindingSource.Query)
+                {
+                    schema.Type |= JsonSchemaType.Null;
+                    schema.Enum.Add(null!);
+                }
+            }
+            else if (type == typeof(BuildingRequest))
                 schema.Examples = [Example(new BuildingRequest("Example Apartments", "100 Sample Street"))];
             else if (type == typeof(Building) || type == typeof(Page<Building>))
             {
@@ -78,6 +92,8 @@ internal static class ApiContract
                     ? Example(building)
                     : Example(new Page<Building>([building], 1, 25, 1))];
             }
+            if ((type == typeof(Building) || type == typeof(Notification)) && schema.Properties is { } properties)
+                schema.Required = properties.Keys.ToHashSet();
             return Task.CompletedTask;
         });
     }

@@ -59,8 +59,20 @@ This accepts the known risk; it does not fix the dependency. Upgrade to patched
 No other findings, package versions, or production-image scans are exempted.
 Scanner or vulnerability-database failures also fail the check.
 `npm run test:server` tests the HTTPS front door and legacy hosting compatibility;
-the Next.js forwarding checks run under Vitest. The Entra browser flow needs
-separate verification before cutover; see [SEC-02 / ARC-05 (#131)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/131).
+the Next.js forwarding checks run under Vitest. The live Entra browser flow
+needs separate verification before cutover; see [SEC-02 (#131)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/131)
+and [ARC-05 (#206)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/206).
+
+## Update the generated API client
+
+After an API contract change, run `pwsh -File scripts/Update-OpenApi.ps1`
+from the repository root, then `npm run api:generate` from `frontend`.
+Check in the updated OpenAPI document and generated types together.
+`npm run api:check` verifies that the generated types match the document.
+The workspace client derives paths, methods, request bodies, and documented
+JSON responses from these types. For endpoints that do not yet declare a
+response schema, it uses explicit response models until the server contract
+includes them. Generation does not change cookie or CSRF handling.
 
 ## Production HTTPS and cookie sessions
 

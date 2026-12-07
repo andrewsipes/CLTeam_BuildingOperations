@@ -3044,7 +3044,24 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -3077,7 +3094,24 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3493,7 +3527,24 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOfNotification"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOfNotification"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOfNotification"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4411,7 +4462,11 @@
         }
       },
       "AllocationMethod": {
-        "type": "integer"
+        "enum": [
+          "Equal",
+          "FloorArea"
+        ],
+        "type": "string"
       },
       "AnnouncementRequest": {
         "required": [
@@ -4627,6 +4682,12 @@
             "version": "AAAAAAAAAAE="
           }
         ],
+        "required": [
+          "name",
+          "address",
+          "id",
+          "version"
+        ],
         "type": "object",
         "properties": {
           "name": {
@@ -4731,7 +4792,11 @@
         }
       },
       "ConfigurationKind": {
-        "type": "integer"
+        "enum": [
+          "Category",
+          "UtilityType"
+        ],
+        "type": "string"
       },
       "ConfigurationSnapshot": {
         "required": [
@@ -5149,6 +5214,17 @@
           }
         }
       },
+      "LoginResponse": {
+        "required": [
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "ManagerDashboard": {
         "required": [
           "property",
@@ -5386,6 +5462,47 @@
           }
         }
       },
+      "Notification": {
+        "required": [
+          "userAccountId",
+          "kind",
+          "resourceId",
+          "at",
+          "read",
+          "id",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "userAccountId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "maxLength": 160,
+            "type": "string"
+          },
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "string",
+            "format": "byte"
+          }
+        }
+      },
       "OccupancyRequest": {
         "required": [
           "from",
@@ -5434,6 +5551,47 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Building"
+            }
+          },
+          "pageNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "PageOfNotification": {
+        "required": [
+          "items",
+          "pageNumber",
+          "pageSize",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Notification"
             }
           },
           "pageNumber": {
@@ -5603,7 +5761,13 @@
         }
       },
       "Priority": {
-        "type": "integer"
+        "enum": [
+          "Low",
+          "Normal",
+          "High",
+          "Urgent"
+        ],
+        "type": "string"
       },
       "PriorityRequest": {
         "required": [
@@ -5746,7 +5910,13 @@
         }
       },
       "Role": {
-        "type": "integer"
+        "enum": [
+          "Administrator",
+          "BuildingManager",
+          "Resident",
+          "Technician"
+        ],
+        "type": "string"
       },
       "RoleRequest": {
         "required": [
@@ -5764,6 +5934,21 @@
               "string"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "SessionResponse": {
+        "required": [
+          "signedIn",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "signedIn": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -6159,7 +6344,17 @@
         }
       },
       "WorkStatus": {
-        "type": "integer"
+        "enum": [
+          "Submitted",
+          "Triaged",
+          "Assigned",
+          "InProgress",
+          "Resolved",
+          "Closed",
+          "Cancelled",
+          "OnHold"
+        ],
+        "type": "string"
       }
     },
     "securitySchemes": {
