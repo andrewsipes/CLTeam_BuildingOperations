@@ -1,17 +1,36 @@
 import React, { useState } from 'react';
-import { all, permits, useApplication } from './context';
-import { Person, TextEntry, WorkDetail, WorkOrder, WorkStatus } from './types';
+import { all, permits, readsBuilding, useApplication } from './context';
+import { Person, TextEntry, Unit, WorkDetail, WorkOrder, WorkStatus } from './types';
 import { ActionForm, Collection, date, ErrorMessage, Field, text, useLoad } from './ui';
-import { UnitOptions, useMap } from './pages';
+import { useMap } from './pages';
+import { workOrdersHref } from './work-order-navigation';
 
 const transitions: Record<WorkStatus, WorkStatus[]> = {
   Submitted: ['Triaged', 'Cancelled'], Triaged: ['Assigned', 'Cancelled'],
-  Assigned: ['InProgress', 'Cancelled'], InProgress: ['Resolved', 'Cancelled'],
+  Assigned: ['InProgress', 'Cancelled'], InProgress: ['OnHold', 'Resolved'],
+  OnHold: ['InProgress'],
   Resolved: ['Closed', 'InProgress'], Closed: [], Cancelled: [],
 };
-export function availableTransitions(work: WorkOrder, manager: boolean, technician: boolean, own: boolean) {
-  return transitions[work.status].filter(next => manager || (technician && ['InProgress', 'Resolved'].includes(next)) ||
-    (own && next === 'Closed'));
+export const workStatusLabel = (status: WorkStatus) => status === 'Cancelled' ? 'Rejected' :
+  status === 'InProgress' ? 'In progress' : status === 'OnHold' ? 'On hold' : status;
+export const actionLabel = (work: WorkOrder, next: WorkStatus) => {
+  switch (next) {
+    case 'Cancelled': return 'Reject repair';
+    case 'Closed': return 'Confirm and close';
+    case 'InProgress': return work.status === 'Resolved' ? 'Reopen repair' : work.status === 'OnHold' ? 'Resume work' : 'Start work';
+    case 'Triaged': return 'Triage repair';
+    case 'Assigned': return 'Mark assigned';
+    case 'OnHold': return 'Put on hold';
+    case 'Resolved': return 'Resolve repair';
+    default: return next;
+  }
+};
+export function availableTransitions(work: WorkOrder, manager: boolean, technician: boolean, own: boolean, canReopen = true) {
+  return transitions[work.status].filter(next => (next !== 'Assigned' || !!work.technicianId) &&
+    (next !== 'InProgress' || work.status !== 'Resolved' || canReopen) &&
+    ((manager && ['Triaged', 'Cancelled'].includes(next)) ||
+    (technician && work.status !== 'Resolved' && ['InProgress', 'OnHold', 'Resolved'].includes(next)) ||
+    (own && work.status === 'Resolved' && ['Closed', 'InProgress'].includes(next))));
 }
 
 export function MaintenancePage() {
@@ -19,93 +38,140 @@ export function MaintenancePage() {
   const [status, setStatus] = useState('');
   const [sort, setSort] = useState('newest');
   const [search, setSearch] = useState('');
+  const [reportUnit, setReportUnit] = useState('');
+  const [reportBuilding, setReportBuilding] = useState(buildingId);
+  if (reportBuilding !== buildingId) {
+    setReportBuilding(buildingId);
+    setReportUnit('');
+  }
   const path = `/work-orders?${new URLSearchParams({ ...(buildingId ? { buildingId } : {}), ...(status ? { status } : {}), sort, search })}`;
-  const map = useMap();
-  const canSubmit = permits(profile, 'BuildingManager', buildingId) || permits(profile, 'Resident', buildingId);
+  const canSubmit = readsBuilding(profile, buildingId) || permits(profile, 'Resident', buildingId);
+  const units = useLoad(() => buildingId && canSubmit ? all<Unit>(api, `/buildings/${buildingId}/maintenance-units`) : Promise.resolve([]),
+    [api, buildingId, canSubmit, revision]);
+  const manager = permits(profile, 'BuildingManager', buildingId);
+  const residents = useLoad(() => buildingId && manager
+    ? all<Person>(api, `/buildings/${buildingId}/residents?current=true${reportUnit ? `&unitId=${reportUnit}` : ''}`) : Promise.resolve([]),
+    [api, buildingId, manager, reportUnit, revision]);
+  const categories = useLoad(() => canSubmit ? api<{ id: string; name: string }[]>('/maintenance-categories') : Promise.resolve([]),
+    [api, canSubmit, revision]);
   return <><h1>Maintenance</h1><p>Follow a repair from submission to resolution, with a recorded history.</p>
-    <ErrorMessage error={map.error} /><div className="filters">
+    <ErrorMessage error={units.error || residents.error || categories.error} /><div className="filters">
       <Field label="Search repairs"><input value={search} onChange={e => setSearch(e.target.value)} /></Field>
       <Field label="Status"><select value={status} onChange={e => setStatus(e.target.value)}><option value="">All statuses</option>
-        {Object.keys(transitions).map(s => <option key={s}>{s}</option>)}</select></Field>
+        {(Object.keys(transitions) as WorkStatus[]).map(s => <option key={s} value={s}>{workStatusLabel(s)}</option>)}</select></Field>
       <Field label="Sort"><select value={sort} onChange={e => setSort(e.target.value)}><option value="newest">Newest first</option><option value="due">Due first</option></select></Field>
       <button onClick={refresh}>Refresh</button>
     </div>
     <Collection<WorkOrder> api={api} revision={revision} path={path} columns={['Repair', 'Status', 'Priority', 'Due']}>
-      {w => <><td><a href={`#work-orders/${w.id}`}>{w.title}</a></td><td><span className="badge">{w.status}</span></td><td>{w.priority}</td><td>{date(w.dueAt)}{w.slaBreached && ' · SLA breached'}</td></>}
+      {w => <><td><a href={workOrdersHref(buildingId, w.id)}>{w.title}</a></td><td><span className="badge">{workStatusLabel(w.status)}</span></td><td>{w.priority}</td><td>{date(w.dueAt)}{w.slaBreached && ' · SLA breached'}</td></>}
     </Collection>
     {buildingId && canSubmit && <ActionForm title="Report a repair" submit="Submit repair" onSuccess={refresh}
-      onSubmit={f => api('/work-orders', 'POST', { unitId: text(f, 'unit'), title: text(f, 'title'), description: text(f, 'description') })}>
-      <Field label="Unit or shared space"><select name="unit" required><UnitOptions /></select></Field>
+      onSubmit={f => api('/work-orders', 'POST', { unitId: text(f, 'unit'), title: text(f, 'title'), description: text(f, 'description'),
+        reportedBy: text(f, 'resident') || null, categoryId: text(f, 'category') || null })}>
+      <Field label="Unit or shared space"><select name="unit" required value={reportUnit} onChange={e => setReportUnit(e.target.value)}><option value="">Select a unit</option>
+        {units.data?.map(u => <option key={u.id} value={u.id}>{u.number}{u.isCommonSpace ? ' (shared)' : ''}</option>)}
+      </select></Field>
+      {manager && <Field label="On behalf of resident"><select name="resident"><option value="">My request</option>
+        {residents.data?.filter(p => p.accountId).map(p => <option key={p.id} value={p.accountId!}>{p.displayName}</option>)}
+      </select></Field>}
+      <Field label="Maintenance category"><select name="category"><option value="">Uncategorized</option>
+        {categories.data?.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+      </select></Field>
       <p className="muted">Residents can submit only for their current leased unit or their building&apos;s shared spaces.</p>
+      {!units.loading && units.data?.length === 0 && <p role="status">No eligible units. A building manager must record your current household membership and lease first.</p>}
       <Field label="Short title"><input name="title" required maxLength={160} /></Field>
       <Field label="What needs repair?"><textarea name="description" required maxLength={4000} /></Field>
     </ActionForm>}</>;
 }
 
-export function WorkOrderPage({ id }: { id: string }) {
-  const { api, profile, revision, refresh, download } = useApplication();
+export function WorkOrderPage({ id, dedicatedRoute = false }: { id: string; dedicatedRoute?: boolean }) {
+  const { api, profile, buildingId, revision, refresh, download } = useApplication();
   const [failure, setFailure] = useState<unknown>();
   const detail = useLoad(() => api<WorkDetail>(`/work-orders/${id}`), [api, id, revision]);
   const work = detail.data?.workOrder;
   const manager = !!work && permits(profile, 'BuildingManager', work.buildingId);
+  const admin = permits(profile, 'Administrator');
+  const triage = !!work && readsBuilding(profile, work.buildingId);
   const technician = !!work && work.technicianId === profile.id && permits(profile, 'Technician', work.buildingId);
-  const technicians = useLoad(() => manager && work ? all<Person>(api, `/buildings/${work.buildingId}/technicians`) : Promise.resolve([]),
-    [api, manager, work?.buildingId]);
-  const notes = useLoad(() => manager || technician ? api<{ items: TextEntry[]; total: number }>(`/work-orders/${id}/internal-notes?pageSize=100`) : Promise.resolve(null),
-    [api, id, revision, manager, technician]);
+  const technicians = useLoad(() => triage && work ? all<Person>(api, `/buildings/${work.buildingId}/technicians`) : Promise.resolve([]),
+    [api, triage, work?.buildingId]);
+  const notes = useLoad(() => admin || manager || technician ? api<{ items: TextEntry[]; total: number }>(`/work-orders/${id}/internal-notes?pageSize=100`) : Promise.resolve(null),
+    [api, id, revision, admin, manager, technician]);
   const map = useMap();
   const unit = map.data?.units.find(u => u.id === work?.unitId);
   if (!work) return <><h1>Repair details</h1><ErrorMessage error={detail.error} />{detail.loading && <p role="status">Loading repair...</p>}</>;
-  const allowed = availableTransitions(work, manager, technician, work.reportedBy === profile.id);
-  return <><a href="#work-orders">Back to maintenance</a><h1>{work.title}</h1>
+  const own = work.reportedBy === profile.id && permits(profile, 'Resident', work.buildingId);
+  const allowed = availableTransitions(work, triage, technician, own, detail.data!.canReopen === true);
+  const writes = manager || technician || own;
+  return <><a href={dedicatedRoute ? workOrdersHref(buildingId) : '#work-orders'}>Back to maintenance</a><button onClick={refresh}>Refresh repair</button><h1>{work.title}</h1>
     <ErrorMessage error={failure || detail.error || technicians.error || notes.error} />
-    <section className="card"><div className="section-heading"><span className="badge">{work.status}</span><strong>{work.priority} priority</strong></div>
-      <p className="preserve">{work.description}</p><p>Unit: {unit?.number || work.unitId}</p><p>Deadline: {date(work.dueAt)}</p>
-      <small>Repair ID: {work.id}</small>
+    <section className="card"><div className="section-heading"><span className="badge">Status: {workStatusLabel(work.status)}</span><strong>{work.priority} priority</strong></div>
+      <p><strong>Assigned technician:</strong> {detail.data!.assignedTechnician?.displayName ||
+        (work.technicianId ? 'Technician name unavailable' : 'Unassigned')}</p>
+      <p className="preserve">{work.description}</p><p>Unit: {unit?.number || 'Unit name unavailable'}</p><p>Deadline: {date(work.dueAt)}</p>
+      <p className="muted">Refresh repair after another person updates it. Administrators and building managers can reject repairs before work starts.
+        Only the reporting resident can confirm closure or reopen after a technician resolves the repair.</p>
+      {work.status === 'Resolved' && <>
+        {detail.data!.reopenUntil && <p>Reopen deadline: {date(detail.data!.reopenUntil)}</p>}
+        {own && !detail.data!.canReopen && <p>The seven-day reopen window has ended. You can confirm closure or submit a new request.</p>}
+      </>}
+      {work.status === 'Closed' && <p>This repair is closed. Submit a new request if further work is needed.</p>}
+      {work.status === 'Cancelled' && <p>This repair was rejected before work started.</p>}
+      {work.status === 'Triaged' && <p>{triage
+        ? 'Save Assign technician to set the assignee and move this repair to Assigned in one step.'
+        : 'Waiting for a building manager or administrator to complete the technician assignment.'}</p>}
     </section>
     <div className="form-grid">
-      {allowed.length > 0 && <ActionForm title="Update repair status" onSuccess={refresh} onSubmit={f =>
-        api(`/work-orders/${id}/transitions`, 'POST', { status: text(f, 'status'), version: work.version })}>
-        <Field label="Next status"><select name="status" required>{allowed.map(s => <option key={s}>{s}</option>)}</select></Field>
+      {allowed.map(next => <ActionForm key={`${work.version}-${next}`} title={actionLabel(work, next)} submit={actionLabel(work, next)}
+        destructive={next === 'Cancelled'} onSuccess={refresh} onSubmit={() =>
+          api(`/work-orders/${id}/transitions`, 'POST', { status: next, version: work.version })}>
+        {next === 'Closed' && <p>Confirm that the repair is complete. A closed repair cannot be reopened.</p>}
+        {next === 'InProgress' && work.status === 'Resolved' && <p>The issue remains unresolved. Return it to the assigned technician.</p>}
         <p className="muted">If someone else updates this repair first, refresh before trying again.</p>
-      </ActionForm>}
-      {manager && ['Triaged', 'Assigned'].includes(work.status) && <ActionForm title="Assign technician" onSuccess={refresh}
+      </ActionForm>)}
+      {triage && ['Triaged', 'Assigned'].includes(work.status) && <ActionForm key={`assignment-${work.version}`}
+        title="Assign technician" submit={work.status === 'Assigned' ? 'Save assignment' : 'Assign technician'} onSuccess={refresh}
         onSubmit={f => api(`/work-orders/${id}/assignment`, 'PUT', { technicianId: text(f, 'technician'), version: work.version })}>
         <Field label="Building technician"><select name="technician" required defaultValue={work.technicianId || ''}><option value="">Choose technician</option>
           {technicians.data?.map(t => <option key={t.id} value={t.id}>{t.displayName}</option>)}</select></Field>
-        <p className="muted">Assign a technician, then set the repair status to Assigned.</p>
+        <p className="muted">Saving sets the technician and marks triaged work Assigned. The assigned technician can then start work.</p>
       </ActionForm>}
-      {manager && !['Resolved', 'Closed', 'Cancelled'].includes(work.status) && <ActionForm title="Change priority" onSuccess={refresh}
+      {triage && !['Resolved', 'Closed', 'Cancelled'].includes(work.status) && <ActionForm title="Change priority" onSuccess={refresh}
         onSubmit={f => api(`/work-orders/${id}/priority`, 'PUT', { priority: text(f, 'priority'), version: work.version })}>
         <Field label="Priority"><select name="priority" defaultValue={work.priority}>{['Low', 'Normal', 'High', 'Urgent'].map(p => <option key={p}>{p}</option>)}</select></Field>
       </ActionForm>}
     </div>
     <section className="card"><h2>Status history</h2><ol className="timeline">{detail.data!.history.map((h, index) =>
-      <li key={`${h.at}-${index}`}><strong>{h.status}</strong><span>{date(h.at)}</span></li>)}</ol></section>
+      <li key={`${h.at}-${index}`}><strong>{workStatusLabel(h.status)}</strong><span>{date(h.at)}</span>
+        {h.actorName && <span>by {h.actorName}</span>}</li>)}</ol></section>
     <section className="card"><h2>Resident-visible comments</h2>{detail.data!.comments.length === 0 && <p>No comments yet.</p>}
-      {detail.data!.comments.map(c => <article key={c.id}><p className="preserve">{c.text}</p><small>{date(c.at)}</small></article>)}</section>
-    <ActionForm title="Add public comment" onSuccess={refresh} onSubmit={f => api(`/work-orders/${id}/comments`, 'POST', { text: text(f, 'text') })}>
+      {detail.data!.comments.map(c => <article key={c.id}><p className="preserve">{c.text}</p>
+        <small>{c.authorName || 'Author unavailable'} · {date(c.at)}</small></article>)}</section>
+    {writes && <ActionForm title="Add public comment" onSuccess={refresh} onSubmit={f => api(`/work-orders/${id}/comments`, 'POST', { text: text(f, 'text') })}>
       <Field label="Comment (visible to the resident)"><textarea name="text" required maxLength={4000} /></Field>
-    </ActionForm>
-    {(manager || technician) && <>
+    </ActionForm>}
+    {(admin || manager || technician) && <>
       <section className="card private"><h2>Private staff notes</h2><p>These notes are not returned to residents.</p>
-        {notes.data?.items.map(n => <article key={n.id}><p className="preserve">{n.text}</p><small>{date(n.at)}</small></article>)}
+        {notes.loading && <p role="status">Loading staff notes...</p>}
+        {notes.data?.items.length === 0 && <p>No private staff notes yet.</p>}
+        {notes.data?.items.map(n => <article key={n.id}><p className="preserve">{n.text}</p>
+          <small>{n.authorName || 'Author unavailable'} · {date(n.at)}</small></article>)}
         {(notes.data?.total || 0) > 100 && <p>Showing the first 100 notes in chronological order.</p>}
       </section>
-      <ActionForm title="Add private staff note" onSuccess={refresh} onSubmit={f => api(`/work-orders/${id}/internal-notes`, 'POST', { text: text(f, 'text') })}>
+      {(manager || technician) && <ActionForm title="Add private staff note" onSuccess={refresh} onSubmit={f => api(`/work-orders/${id}/internal-notes`, 'POST', { text: text(f, 'text') })}>
         <Field label="Private note"><textarea name="text" required maxLength={4000} /></Field>
-      </ActionForm>
+      </ActionForm>}
     </>}
     <section className="card"><h2>Attachments</h2>{detail.data!.attachments.map(a =>
-      <button key={a.id} onClick={() => download(`/work-orders/${id}/attachments/${a.id}`, `repair-${a.id}.${a.contentType === 'image/png' ? 'png' : 'jpg'}`).catch(setFailure)}>
+      <button key={a.id} onClick={() => download(`/work-orders/${id}/attachments/${a.id}`, `repair-image.${a.contentType === 'image/png' ? 'png' : 'jpg'}`).catch(setFailure)}>
         Download {a.contentType === 'image/png' ? 'PNG' : 'JPEG'} image</button>)}</section>
-    <ActionForm title="Attach a repair image" onSuccess={refresh} onSubmit={async f => {
+    {writes && <ActionForm title="Attach a repair image" onSuccess={refresh} onSubmit={async f => {
       const file = f.get('file');
       if (!(file instanceof File) || file.size === 0 || file.size > 2 * 1024 * 1024) throw new Error('Choose a nonempty PNG or JPEG up to 2 MiB.');
       const form = new FormData(); form.set('file', file);
       return api(`/work-orders/${id}/attachments`, 'POST', form);
     }}>
       <Field label="PNG or JPEG, maximum 2 MiB"><input type="file" name="file" accept="image/png,image/jpeg" required /></Field>
-    </ActionForm>
+    </ActionForm>}
   </>;
 }

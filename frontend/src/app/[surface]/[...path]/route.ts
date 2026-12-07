@@ -31,7 +31,7 @@ async function forward(
   headers.delete("host");
   headers.set("accept-encoding", "identity");
   try {
-    const target = new URL(process.env.BACKEND_URL ?? "http://127.0.0.1:8080");
+    const target = new URL(process.env.BACKEND_URL ?? "https://backend:8443");
     if (
       !["http:", "https:"].includes(target.protocol) ||
       target.username ||
@@ -41,6 +41,9 @@ async function forward(
       target.hash
     ) {
       throw new Error("BACKEND_URL must be an HTTP(S) origin.");
+    }
+    if (process.env.NODE_ENV === "production" && target.protocol !== "https:") {
+      throw new Error("Production cookie sessions require an HTTPS backend.");
     }
     target.pathname = incoming.pathname;
     target.search = incoming.search;

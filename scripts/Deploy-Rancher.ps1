@@ -5,11 +5,15 @@ param(
     [switch]$Seed,
     [ValidatePattern('^[a-z0-9][a-z0-9_-]*$')]
     [string]$ProjectName = 'clteam-building-operations',
-    [switch]$OfflineFrontend
+    [switch]$OfflineFrontend,
+    [switch]$PublishedImages
 )
 $ErrorActionPreference = 'Stop'
 if ($Bootstrap -and $EnsureLocalAdmin) {
     throw 'Choose either -Bootstrap or -EnsureLocalAdmin, not both.'
+}
+if ($OfflineFrontend -and $PublishedImages) {
+    throw '-OfflineFrontend builds from source and cannot be combined with -PublishedImages.'
 }
 $root = Split-Path $PSScriptRoot -Parent
 $envFile = Join-Path $root '.env'
@@ -18,7 +22,14 @@ if (-not (Test-Path -LiteralPath $envFile)) {
     throw "Created $envFile. Set the SQL and local administrator passwords (or configure Entra mode), then run this command again."
 }
 & (Join-Path $PSScriptRoot 'Assert-RancherEngine.ps1')
+if (!(Test-Path (Join-Path $root 'artifacts\https\localhost.pem')) -or
+    !(Test-Path (Join-Path $root 'artifacts\https\localhost-key.pem'))) {
+    throw 'Prepare local HTTPS first: .\scripts\Initialize-LocalHttps.ps1 -Trust'
+}
 $composeArgs = @('compose', '--project-directory', $root, '--env-file', $envFile, '--project-name', $ProjectName)
+if ($PublishedImages) {
+    $composeArgs += @('-f', (Join-Path $root 'docker-compose.yaml'), '-f', (Join-Path $root 'docker-compose.release.yaml'))
+}
 & docker @composeArgs config --quiet
 if ($LASTEXITCODE -ne 0) { throw 'Compose configuration is invalid. Correct .env and retry.' }
 if ($Bootstrap -or $EnsureLocalAdmin) {
@@ -44,14 +55,23 @@ if ($Bootstrap) {
         }
     }
 }
-Write-Host 'Building and starting the website, API, and SQL Server on Rancher Desktop...'
-if ($OfflineFrontend) {
-    & (Join-Path $PSScriptRoot 'Build-FrontendOffline.ps1') -Up -Wait -ProjectName $ProjectName
+if ($PublishedImages) {
+    Write-Host 'Pulling tagged images and starting the website, API, and SQL Server on Rancher Desktop...'
+    & docker @composeArgs up --no-build --pull always --wait --wait-timeout 180
+    if ($LASTEXITCODE -ne 0) {
+        throw "Published-image deployment did not become healthy. Check registry access, image tags, and logs for $ProjectName."
+    }
 }
 else {
-    & docker @composeArgs up --build --wait --wait-timeout 180
-    if ($LASTEXITCODE -ne 0) {
-        throw "Deployment did not become healthy. Inspect: docker compose --project-name $ProjectName logs --tail 100"
+    Write-Host 'Building and starting the website, API, and SQL Server on Rancher Desktop...'
+    if ($OfflineFrontend) {
+        & (Join-Path $PSScriptRoot 'Build-FrontendOffline.ps1') -Up -Wait -ProjectName $ProjectName
+    }
+    else {
+        & docker @composeArgs up --build --wait --wait-timeout 180
+        if ($LASTEXITCODE -ne 0) {
+            throw "Deployment did not become healthy. Inspect: docker compose --project-name $ProjectName logs --tail 100"
+        }
     }
 }
 if ($Bootstrap) {
@@ -66,7 +86,7 @@ if ($Seed) {
     & docker @composeArgs run --rm --no-deps backend --seed --exit
     if ($LASTEXITCODE -ne 0) { throw 'Synthetic seed failed. Seeding is permitted only with ASPNETCORE_ENVIRONMENT=Development.' }
 }
-$ready = Invoke-WebRequest 'http://localhost:8090/health/ready' -UseBasicParsing -TimeoutSec 10
+$ready = Invoke-WebRequest 'https://localhost:8090/health/ready' -UseBasicParsing -TimeoutSec 10
 if ($ready.StatusCode -ne 200) { throw 'The website cannot reach the API/database.' }
-Write-Host 'Ready: http://localhost:8090'
+Write-Host 'Ready: https://localhost:8090'
 Write-Host 'Sign in with the bootstrapped account. Data is retained in the SQL named volume.'

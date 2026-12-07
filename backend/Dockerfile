@@ -12,9 +12,10 @@ WORKDIR "/src/"
 RUN dotnet build "backend.csproj" -c Release --no-restore -o /app/build
 
 FROM build AS publish
-RUN dotnet publish "backend.csproj" -c Release --no-restore -o /app/publish
+RUN dotnet publish "backend.csproj" -c Release --no-restore -o /app/publish && mkdir -p /app/keys
 
 FROM base AS final
 WORKDIR /app
 COPY --from=publish /app/publish .
+COPY --from=publish --chown=app:app /app/keys /keys
 ENTRYPOINT ["dotnet", "backend.dll"]

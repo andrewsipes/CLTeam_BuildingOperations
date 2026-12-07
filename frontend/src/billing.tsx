@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
-import { permits, useApplication } from './context';
-import { Meter, Preview, Reading, Statement, StatementDetail, Tariff } from './types';
+import { permits, readsBuilding, useApplication } from './context';
+import { BillingRun, CatalogEntry, Meter, Preview, Reading, Statement, StatementDetail, Tariff } from './types';
 import { ActionForm, amount, Collection, ErrorMessage, Field, number, optional, text, today, useLoad } from './ui';
 import { UnitOptions, useMap } from './pages';
 
@@ -8,16 +8,27 @@ export function BillingPage() {
   const { api, buildingId, profile, revision, refresh } = useApplication();
   const [statementId, setStatementId] = useState('');
   const [meterId, setMeterId] = useState('');
+  const [editingMeter, setEditingMeter] = useState<Meter>();
   const [preview, setPreview] = useState<Preview[]>();
   const [issueBody, setIssueBody] = useState<unknown>();
   const [error, setError] = useState<unknown>();
   const [issuing, setIssuing] = useState(false);
   const [issued, setIssued] = useState(false);
+  const [billingBuilding, setBillingBuilding] = useState(buildingId);
+  if (billingBuilding !== buildingId) {
+    setBillingBuilding(buildingId);
+    setStatementId(''); setMeterId(''); setEditingMeter(undefined); setPreview(undefined);
+    setIssueBody(undefined); setError(undefined); setIssued(false);
+  }
   const map = useMap();
   const manager = !!buildingId && permits(profile, 'BuildingManager', buildingId);
-  const label = (id: string) => map.data?.units.find(u => u.id === id)?.number || id;
+  const reader = !!buildingId && readsBuilding(profile, buildingId);
+  const resident = !!buildingId && permits(profile, 'Resident', buildingId);
+  const catalog = useLoad(() => manager ? api<CatalogEntry[]>('/settings/catalog') : Promise.resolve([]), [api, manager, revision]);
+  const utilities = catalog.data?.filter(c => c.kind === 'UtilityType' && c.enabled);
+  const label = (id: string) => map.data?.units.find(u => u.id === id)?.number || 'Unit name unavailable';
   return <><h1>Billing & utilities</h1><p>All charges and balances are calculated by the backend. Payments here are simulations, not bank transactions.</p>
-    <ErrorMessage error={map.error} /><Collection<Statement> api={api} revision={revision} path={`/statements${buildingId ? `?buildingId=${buildingId}` : ''}`}
+    <ErrorMessage error={map.error || catalog.error} /><Collection<Statement> api={api} revision={revision} path={`/statements${buildingId ? `?buildingId=${buildingId}` : ''}`}
       columns={['Unit', 'Statement total', 'Status', 'Details']}>
       {s => <><td>{label(s.unitId)}</td><td>{amount(s.total)}</td><td>{s.overdue ? 'Overdue' : 'Issued'}</td>
         <td><button onClick={() => setStatementId(s.id)}>View statement</button></td></>}
@@ -53,55 +64,84 @@ export function BillingPage() {
         }}>{issuing ? 'Issuing...' : issued ? 'Statements issued' : 'Confirm and issue statements'}</button>
         <p className="muted">If issuance times out, retry this same preview. The API deduplicates the building and period.</p>
       </section>}
+    </>}
+    {(reader || resident) && <>
       <h2>Meters</h2>
-      <Collection<Meter> api={api} revision={revision} path={`/meters?buildingId=${buildingId}`} columns={['Serial', 'Utility', 'Scope', 'Readings']}>
+      <Collection<Meter> api={api} revision={revision} path={`/meters?buildingId=${buildingId}`} columns={['Serial', 'Utility', 'Scope', 'State', 'Actions']}>
         {m => <><td>{m.serialNumber}</td><td>{m.utility}</td><td>{m.unitId ? `Unit ${label(m.unitId)}` : 'Shared building meter'}</td>
-          <td><button onClick={() => setMeterId(m.id)}>View readings</button></td></>}
+          <td>{m.retiredOn ? `Retired ${m.retiredOn}` : 'Active'}</td>
+          <td><button onClick={() => setMeterId(m.id)}>View readings</button>
+            {manager && <button aria-label={`Manage meter ${m.serialNumber}`} onClick={() => setEditingMeter(m)}>Manage meter</button>}</td></>}
       </Collection>
+      {manager && editingMeter && <ActionForm key={`${editingMeter.id}-${editingMeter.version}`} title={`Edit meter ${editingMeter.serialNumber}`}
+        onSuccess={() => { setEditingMeter(undefined); setPreview(undefined); setIssueBody(undefined); refresh(); }}
+        onSubmit={f => api(`/meters/${editingMeter.id}`, 'PUT', {
+          serialNumber: text(f, 'serial'), utility: text(f, 'utility'), unitId: optional(f, 'unit'),
+          retiredOn: optional(f, 'retired'), version: editingMeter.version,
+        })}>
+        <Field label="Updated serial number"><input name="serial" defaultValue={editingMeter.serialNumber} maxLength={60} required /></Field>
+        <Field label="Updated meter utility"><select name="utility" defaultValue={editingMeter.utility} required>
+          {!utilities?.some(u => u.name === editingMeter.utility) && <option>{editingMeter.utility}</option>}
+          {utilities?.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}</select></Field>
+        <Field label="Updated meter scope"><select name="unit" defaultValue={editingMeter.unitId || ''}>
+          <option value="">Shared building meter</option><UnitOptions includeShared={false} /></select></Field>
+        <Field label="Retirement date (optional)"><input name="retired" type="date" max={today()} defaultValue={editingMeter.retiredOn || ''} /></Field>
+        <p>Readings and issued bills are retained. Utility and scope cannot change after readings exist. Record a final reading before retirement,
+          and split billing periods at that date. Retired meters do not require later readings.</p>
+        <button type="button" onClick={() => setEditingMeter(undefined)}>Cancel meter changes</button>
+      </ActionForm>}
       {meterId && <section className="card"><h3>Meter readings</h3>
         <Collection<Reading> api={api} revision={revision} path={`/meters/${meterId}/readings`} columns={['Date', 'Reading']}>
           {r => <><td>{r.date}</td><td>{r.value}</td></>}
         </Collection>
-        <ActionForm title="Record meter reading" onSuccess={refresh} onSubmit={f => api(`/meters/${meterId}/readings`, 'POST', { date: text(f, 'date'), value: number(f, 'value') })}>
+        {(manager || resident) && <ActionForm title="Record meter reading" onSuccess={refresh} onSubmit={f => api(`/meters/${meterId}/readings`, 'POST', { date: text(f, 'date'), value: number(f, 'value') })}>
           <Field label="Reading date"><input name="date" type="date" max={today()} required /></Field>
           <Field label="Cumulative reading"><input name="value" type="number" min="0" max="1000000000" step="0.0001" required /></Field>
-        </ActionForm>
+        </ActionForm>}
       </section>}
-      <div className="form-grid">
+      {manager && <div className="form-grid">
         <ActionForm title="Add meter" onSuccess={refresh} onSubmit={f => api('/meters', 'POST', {
           buildingId, unitId: optional(f, 'unit'), serialNumber: text(f, 'serial'), utility: text(f, 'utility'),
         })}>
           <Field label="Serial number"><input name="serial" required maxLength={60} /></Field>
-          <Field label="Utility (for example water)"><input name="utility" required maxLength={30} /></Field>
+          <Field label="Utility"><select name="utility" required><option value="">Choose utility</option>
+            {utilities?.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}</select></Field>
           <Field label="Meter scope"><select name="unit"><option value="">Shared building meter</option><UnitOptions includeShared={false} /></select></Field>
         </ActionForm>
         <ActionForm title="Add utility tariff" onSuccess={refresh} onSubmit={f => api('/tariffs', 'POST', {
           buildingId, utility: text(f, 'utility'), effectiveFrom: text(f, 'from'), rate: number(f, 'rate'),
         })}>
-          <Field label="Utility (match meter utility)"><input name="utility" required maxLength={30} /></Field>
+          <Field label="Tariff utility"><select name="utility" required><option value="">Choose utility</option>
+            {utilities?.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}</select></Field>
           <Field label="Effective from"><input name="from" type="date" required /></Field>
           <Field label="Rate per unit"><input name="rate" type="number" min="0" max="1000000" step="0.0001" required /></Field>
         </ActionForm>
-      </div>
-      <h2>Tariff history</h2><Collection<Tariff> api={api} revision={revision} path={`/tariffs?buildingId=${buildingId}`} columns={['Utility', 'Effective from', 'Rate']}>
+      </div>}
+      {reader && <><h2>Tariff history</h2><Collection<Tariff> api={api} revision={revision} path={`/tariffs?buildingId=${buildingId}`} columns={['Utility', 'Effective from', 'Rate']}>
         {t => <><td>{t.utility}</td><td>{t.effectiveFrom}</td><td>{t.rate}</td></>}
-      </Collection>
+      </Collection></>}
     </>}
+    {reader && <><h2>Billing runs and common expenses</h2>
+      <Collection<BillingRun> api={api} revision={revision} path={`/billing-runs?buildingId=${buildingId}`}
+        columns={['From', 'Until', 'Common expenses', 'Allocation', 'Due']}>
+        {r => <><td>{r.from}</td><td>{r.until}</td><td>{amount(r.sharedCost)}</td><td>{r.allocation}</td><td>{r.dueDate}</td></>}
+      </Collection></>}
   </>;
 }
 
 export function StatementView({ id }: { id: string }) {
-  const { api, revision, refresh } = useApplication();
+  const { api, revision, refresh, profile, buildingId } = useApplication();
   const detail = useLoad(() => api<StatementDetail>(`/statements/${id}`), [api, id, revision]);
   const attempt = useRef<{ amount: string; key: string } | undefined>(undefined);
   const [paid, setPaid] = useState(false);
   if (!detail.data) return <section className="card"><h2>Statement</h2><ErrorMessage error={detail.error} />{detail.loading && <p role="status">Loading statement...</p>}</section>;
   const { statement, lines, paid: totalPaid } = detail.data;
   const balance = Number((statement.total - totalPaid).toFixed(2));
-  return <section className="card"><h2>Statement details</h2><small>{statement.id}</small>
+  return <section className="card"><h2>Statement details</h2>
     <ul>{lines.map((l, index) => <li key={index}>{l.description}: {amount(l.amount)}</li>)}</ul>
     <dl><dt>Total</dt><dd>{amount(statement.total)}</dd><dt>Recorded payments</dt><dd>{amount(totalPaid)}</dd><dt>Outstanding</dt><dd>{amount(balance)}</dd></dl>
-    {balance > 0 && <ActionForm title="Record simulated payment" submit="Simulate payment" onSubmit={async f => {
+    {balance > 0 && (permits(profile, 'BuildingManager', buildingId) || permits(profile, 'Resident', buildingId)) &&
+      <ActionForm title="Record simulated payment" submit="Simulate payment" onSubmit={async f => {
       const rawAmount = text(f, 'amount');
       if (!attempt.current || attempt.current.amount !== rawAmount)
         attempt.current = { amount: rawAmount, key: crypto.randomUUID() };

@@ -1,3 +1,4 @@
+using BuildingOperations.Modules.Maintenance;
 using Microsoft.EntityFrameworkCore;
 
 namespace BuildingOperations.Shared;
@@ -27,7 +28,9 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
             foreach (var manager in managers)
                 await NotifyAsync($"sla:{work.Id}:{work.DueAt.UtcTicks}:{manager}", "work_order.sla_breached", work.Id, manager, now, ct);
         }
-        var resolved = await db.WorkOrders.Where(w => w.Status == WorkStatus.Resolved && w.AutoCloseAt <= now)
+        var reopenCutoff = now.Subtract(WorkOrderRules.ReopenWindow);
+        var resolved = await db.WorkOrders.Where(w => w.Status == WorkStatus.Resolved && w.AutoCloseAt <= now &&
+                w.ResolvedAt <= reopenCutoff)
             .OrderBy(w => w.AutoCloseAt).Take(100).ToListAsync(ct);
         foreach (var work in resolved)
         {
@@ -56,7 +59,7 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
             foreach (var manager in await ManagerIds(building).ToListAsync(ct))
                 await NotifyAsync($"overdue:{statement.Id}:{manager}", "statement.overdue", statement.Id, manager, now, ct);
         }
-        var announcements = await db.Announcements.Where(a => !a.Published && a.PublishAt <= now && a.ExpiresAt > now)
+        var announcements = await db.Announcements.Where(a => !a.Published && !a.Expired && a.PublishAt <= now && a.ExpiresAt > now)
             .OrderBy(a => a.PublishAt).Take(100).ToListAsync(ct);
         foreach (var announcement in announcements)
         {
@@ -99,7 +102,9 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
     private IQueryable<Guid> AnnouncementRecipients(Announcement a, DateOnly today) =>
         db.Roles.Where(r => r.BuildingId == a.BuildingId && (a.TargetRole == null || r.Role == a.TargetRole) &&
             db.Accounts.Any(user => user.Id == r.UserAccountId && user.Enabled &&
-                (a.FloorId == null || db.Members.Any(m => m.PersonId == user.PersonId && m.From <= today &&
+                (a.FloorId == null || r.Role == Role.Technician && db.WorkOrders.Any(w => w.TechnicianId == user.Id &&
+                    w.BuildingId == a.BuildingId && db.Units.Any(u => u.Id == w.UnitId && u.FloorId == a.FloorId)) ||
+                    r.Role == Role.Resident && db.Members.Any(m => m.PersonId == user.PersonId && m.From <= today &&
                     (m.Until == null || m.Until > today) &&
                     db.Leases.Any(l => l.HouseholdId == m.HouseholdId && !l.Cancelled && l.From <= today && l.Until > today &&
                         db.Units.Any(u => u.Id == l.UnitId && u.FloorId == a.FloorId))))))
@@ -115,7 +120,8 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
         db.Audit.Add(new AuditEntry { Action = action, ResourceId = resource, BuildingId = building, At = now, CorrelationId = "scheduled" });
 }
 
-public sealed class OperationsWorker(IServiceScopeFactory scopes, IConfiguration configuration, ILogger<OperationsWorker> logger)
+public sealed class OperationsWorker(IServiceScopeFactory scopes, IConfiguration configuration,
+    ILogger<OperationsWorker> logger, JobHealth health)
     : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -126,12 +132,15 @@ public sealed class OperationsWorker(IServiceScopeFactory scopes, IConfiguration
         {
             try
             {
+                health.Start();
                 await using var scope = scopes.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<ScheduledOperations>().RunAsync(stoppingToken);
+                health.Complete();
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception exception)
             {
+                health.Fail();
                 FailureLog.Write(logger, LogLevel.Error, "scheduled_processing_failed", exception);
             }
         }

@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "Building Operations API",
-    "description": "The API runs in either Entra mode or Development/Testing-only Local mode. Use the security option for the configured mode; building and role permissions still apply.",
+    "description": "Server-side Microsoft Entra sign-in and Development/Testing-only Local sign-in both use revocable secure cookie sessions. Bearer tokens are not accepted. Building and role permissions still apply.",
     "version": "1.0.0"
   },
   "paths": {
@@ -72,10 +72,7 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ]
+            "Session": [ ]
           }
         ]
       },
@@ -117,11 +114,8 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       }
@@ -149,10 +143,7 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ]
+            "Session": [ ]
           }
         ]
       },
@@ -198,11 +189,55 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
+            "Session": [ ],
+            "Csrf": [ ]
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Properties"
+        ],
+        "parameters": [
           {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       }
@@ -250,11 +285,8 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       }
@@ -302,11 +334,8 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       },
@@ -358,10 +387,7 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ]
+            "Session": [ ]
           }
         ]
       }
@@ -389,10 +415,556 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
+            "Session": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/buildings/{id}/floors/{floorId}": {
+      "put": {
+        "tags": [
+          "Properties"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           },
           {
-            "LocalSession": [ ]
+            "name": "floorId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FloorRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FloorRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/FloorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Properties"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "floorId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/buildings/{id}/units/{unitId}": {
+      "put": {
+        "tags": [
+          "Properties"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "unitId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnitRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnitRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Properties"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "unitId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/buildings/{id}/maintenance-units": {
+      "get": {
+        "tags": [
+          "Properties"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "default": 25
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/buildings/{buildingId}/people": {
+      "get": {
+        "tags": [
+          "BuildingPeople"
+        ],
+        "parameters": [
+          {
+            "name": "buildingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "default": 25
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ]
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "BuildingPeople"
+        ],
+        "parameters": [
+          {
+            "name": "buildingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/buildings/{buildingId}/people/{id}": {
+      "put": {
+        "tags": [
+          "BuildingPeople"
+        ],
+        "parameters": [
+          {
+            "name": "buildingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/buildings/{buildingId}/households": {
+      "get": {
+        "tags": [
+          "Occupancy"
+        ],
+        "parameters": [
+          {
+            "name": "buildingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "default": 25
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/buildings/{buildingId}/leases": {
+      "get": {
+        "tags": [
+          "Occupancy"
+        ],
+        "parameters": [
+          {
+            "name": "buildingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "default": 25
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ]
           }
         ]
       }
@@ -429,11 +1001,8 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       }
@@ -481,115 +1050,8 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
-          }
-        ]
-      }
-    },
-    "/api/v1/units/{id}/owners": {
-      "post": {
-        "tags": [
-          "Occupancy"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MemberRequest"
-              }
-            },
-            "text/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MemberRequest"
-              }
-            },
-            "application/*+json": {
-              "schema": {
-                "$ref": "#/components/schemas/MemberRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "security": [
-          {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
-          }
-        ]
-      }
-    },
-    "/api/v1/units/{id}/leases": {
-      "post": {
-        "tags": [
-          "Occupancy"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LeaseRequest"
-              }
-            },
-            "text/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LeaseRequest"
-              }
-            },
-            "application/*+json": {
-              "schema": {
-                "$ref": "#/components/schemas/LeaseRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "security": [
-          {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       },
@@ -641,10 +1103,258 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
+            "Session": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{id}": {
+      "put": {
+        "tags": [
+          "Occupancy"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HouseholdUpdateRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HouseholdUpdateRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/HouseholdUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/units/{id}/owners": {
+      "post": {
+        "tags": [
+          "Occupancy"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
+          }
+        ]
+      },
+      "get": {
+        "tags": [
+          "Occupancy"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           },
           {
-            "LocalSession": [ ]
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "default": 25
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/units/{id}/leases": {
+      "post": {
+        "tags": [
+          "Occupancy"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaseRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaseRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
+          }
+        ]
+      },
+      "get": {
+        "tags": [
+          "Occupancy"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "default": 25
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ]
           }
         ]
       }
@@ -692,11 +1402,66 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
+            "Session": [ ],
+            "Csrf": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/leases/{leaseId}/occupancy/{id}": {
+      "put": {
+        "tags": [
+          "Occupancy"
+        ],
+        "parameters": [
+          {
+            "name": "leaseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           },
           {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeriodUpdateRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeriodUpdateRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeriodUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       }
@@ -750,10 +1515,172 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
+            "Session": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/leases/{id}": {
+      "put": {
+        "tags": [
+          "Occupancy"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaseUpdateRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaseUpdateRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaseUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/units/{unitId}/owners/{id}": {
+      "put": {
+        "tags": [
+          "Occupancy"
+        ],
+        "parameters": [
+          {
+            "name": "unitId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           },
           {
-            "LocalSession": [ ]
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeriodUpdateRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeriodUpdateRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeriodUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{householdId}/members/{id}": {
+      "put": {
+        "tags": [
+          "Occupancy"
+        ],
+        "parameters": [
+          {
+            "name": "householdId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeriodUpdateRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeriodUpdateRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeriodUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       }
@@ -798,6 +1725,22 @@
               "format": "int32",
               "default": 25
             }
+          },
+          {
+            "name": "current",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "unitId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -807,10 +1750,7 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ]
+            "Session": [ ]
           }
         ]
       },
@@ -856,11 +1796,8 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       }
@@ -935,10 +1872,7 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ]
+            "Session": [ ]
           }
         ]
       },
@@ -973,11 +1907,8 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       }
@@ -1005,10 +1936,7 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ]
+            "Session": [ ]
           }
         ]
       }
@@ -1056,11 +1984,8 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       }
@@ -1108,11 +2033,8 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       }
@@ -1160,11 +2082,8 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       }
@@ -1212,11 +2131,8 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       }
@@ -1270,10 +2186,7 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ]
+            "Session": [ ]
           }
         ]
       },
@@ -1319,11 +2232,8 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       }
@@ -1366,11 +2276,8 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       }
@@ -1407,10 +2314,126 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
+            "Session": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/settings/catalog": {
+      "get": {
+        "tags": [
+          "Configuration"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
           {
-            "LocalSession": [ ]
+            "Session": [ ]
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Configuration"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/maintenance-categories": {
+      "get": {
+        "tags": [
+          "Configuration"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/settings/catalog/{id}": {
+      "put": {
+        "tags": [
+          "Configuration"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       }
@@ -1427,10 +2450,7 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ]
+            "Session": [ ]
           }
         ]
       }
@@ -1467,11 +2487,8 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       },
@@ -1514,10 +2531,7 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ]
+            "Session": [ ]
           }
         ]
       }
@@ -1554,11 +2568,8 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       },
@@ -1601,10 +2612,7 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ]
+            "Session": [ ]
           }
         ]
       }
@@ -1658,10 +2666,7 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ]
+            "Session": [ ]
           }
         ]
       }
@@ -1689,10 +2694,7 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ]
+            "Session": [ ]
           }
         ]
       },
@@ -1738,16 +2740,167 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
+            "Session": [ ],
+            "Csrf": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/accounts/{id}/status": {
+      "put": {
+        "tags": [
+          "Identity"
+        ],
+        "parameters": [
           {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountStatusRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountStatusRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/buildings/{buildingId}/resident-invitations": {
+      "post": {
+        "tags": [
+          "Identity"
+        ],
+        "parameters": [
+          {
+            "name": "buildingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       }
     },
     "/api/v1/accounts/{id}/roles/{roleId}": {
+      "put": {
+        "tags": [
+          "Identity"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "roleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRoleRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRoleRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
+          }
+        ]
+      },
       "delete": {
         "tags": [
           "Identity"
@@ -1779,11 +2932,95 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
+            "Session": [ ],
+            "Csrf": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/accounts/local": {
+      "post": {
+        "tags": [
+          "LocalAccounts"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalAccountRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalAccountRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalAccountRequest"
+              }
+            }
           },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
           {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "Session": [ ],
+            "Csrf": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/buildings/{buildingId}/resident-invitations/local": {
+      "post": {
+        "tags": [
+          "LocalAccounts"
+        ],
+        "parameters": [
+          {
+            "name": "buildingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalAccountRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalAccountRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       }
@@ -1793,7 +3030,6 @@
         "tags": [
           "LocalAuth"
         ],
-        "description": "Available only in Local mode.",
         "responses": {
           "200": {
             "description": "OK"
@@ -1806,7 +3042,6 @@
         "tags": [
           "LocalAuth"
         ],
-        "description": "Available only in Local mode.",
         "responses": {
           "200": {
             "description": "OK"
@@ -1847,7 +3082,7 @@
         },
         "security": [
           {
-            "LocalCsrf": [ ]
+            "Csrf": [ ]
           }
         ]
       }
@@ -1857,7 +3092,6 @@
         "tags": [
           "LocalAuth"
         ],
-        "description": "Available only in Local mode.",
         "responses": {
           "200": {
             "description": "OK"
@@ -1865,7 +3099,153 @@
         },
         "security": [
           {
-            "LocalCsrf": [ ]
+            "Csrf": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/microsoft": {
+      "get": {
+        "tags": [
+          "LocalAuth"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/dashboard/resident": {
+      "get": {
+        "tags": [
+          "Dashboard"
+        ],
+        "parameters": [
+          {
+            "name": "buildingId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResidentDashboard"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResidentDashboard"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResidentDashboard"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Session": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/dashboard/manager": {
+      "get": {
+        "tags": [
+          "Dashboard"
+        ],
+        "parameters": [
+          {
+            "name": "buildingId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagerDashboard"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagerDashboard"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagerDashboard"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Session": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/dashboard/administrator": {
+      "get": {
+        "tags": [
+          "Dashboard"
+        ],
+        "parameters": [
+          {
+            "name": "buildingId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformDashboard"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformDashboard"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformDashboard"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Session": [ ]
           }
         ]
       }
@@ -1902,11 +3282,8 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       },
@@ -1957,10 +3334,103 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
+            "Session": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/announcements/{id}": {
+      "put": {
+        "tags": [
+          "Communications"
+        ],
+        "parameters": [
           {
-            "LocalSession": [ ]
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnouncementUpdateRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnouncementUpdateRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnouncementUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Communications"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       }
@@ -2005,10 +3475,41 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
+            "Session": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/notifications/unread-count": {
+      "get": {
+        "tags": [
+          "Communications"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnreadNotificationCountResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnreadNotificationCountResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnreadNotificationCountResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
           {
-            "LocalSession": [ ]
+            "Session": [ ]
           }
         ]
       }
@@ -2030,17 +3531,61 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
+            "Session": [ ],
+            "Csrf": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/notifications/{id}/unread": {
+      "post": {
+        "tags": [
+          "Communications"
+        ],
+        "parameters": [
           {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/notifications/read-all": {
+      "post": {
+        "tags": [
+          "Communications"
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       }
@@ -2067,10 +3612,7 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ]
+            "Session": [ ]
           }
         ]
       }
@@ -2123,10 +3665,7 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ]
+            "Session": [ ]
           }
         ]
       }
@@ -2154,10 +3693,7 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ]
+            "Session": [ ]
           }
         ]
       }
@@ -2174,10 +3710,7 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ]
+            "Session": [ ]
           }
         ]
       }
@@ -2224,11 +3757,8 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       }
@@ -2265,11 +3795,8 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       },
@@ -2320,10 +3847,56 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
+            "Session": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/meters/{id}": {
+      "put": {
+        "tags": [
+          "Billing"
+        ],
+        "parameters": [
           {
-            "LocalSession": [ ]
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeterUpdateRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeterUpdateRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeterUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       }
@@ -2371,11 +3944,8 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       },
@@ -2427,10 +3997,7 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ]
+            "Session": [ ]
           }
         ]
       }
@@ -2467,11 +4034,8 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       },
@@ -2522,10 +4086,7 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ]
+            "Session": [ ]
           }
         ]
       }
@@ -2562,16 +4123,64 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       }
     },
     "/api/v1/billing-runs": {
+      "get": {
+        "tags": [
+          "Billing"
+        ],
+        "parameters": [
+          {
+            "name": "buildingId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "default": 25
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ]
+          }
+        ]
+      },
       "post": {
         "tags": [
           "Billing"
@@ -2603,11 +4212,8 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       }
@@ -2660,10 +4266,7 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ]
+            "Session": [ ]
           }
         ]
       }
@@ -2691,10 +4294,7 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ]
+            "Session": [ ]
           }
         ]
       }
@@ -2742,11 +4342,8 @@
         },
         "security": [
           {
-            "EntraBearer": [ ]
-          },
-          {
-            "LocalSession": [ ],
-            "LocalCsrf": [ ]
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       }
@@ -2768,6 +4365,25 @@
           "personId": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "AccountStatusRequest": {
+        "required": [
+          "enabled",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "version": {
+            "type": "string",
+            "format": "byte"
           }
         }
       },
@@ -2823,6 +4439,55 @@
           }
         }
       },
+      "AnnouncementUpdateRequest": {
+        "required": [
+          "floorId",
+          "targetRole",
+          "title",
+          "body",
+          "publishAt",
+          "expiresAt",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "floorId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "targetRole": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Role"
+              }
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "publishAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "string",
+            "format": "byte"
+          }
+        }
+      },
       "AssignmentRequest": {
         "required": [
           "technicianId",
@@ -2837,6 +4502,47 @@
           "version": {
             "type": "string",
             "format": "byte"
+          }
+        }
+      },
+      "BillingPeriodSnapshot": {
+        "required": [
+          "id",
+          "from",
+          "until",
+          "dueDate",
+          "issuedAt",
+          "sharedCost"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "until": {
+            "type": "string",
+            "format": "date"
+          },
+          "dueDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "issuedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sharedCost": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
           }
         }
       },
@@ -2939,6 +4645,123 @@
           }
         }
       },
+      "BuildingSnapshot": {
+        "required": [
+          "id",
+          "name",
+          "floors",
+          "units",
+          "openWorkOrders"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "floors": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "units": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "openWorkOrders": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "CatalogRequest": {
+        "required": [
+          "kind",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ConfigurationKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
+      "ConfigurationKind": {
+        "type": "integer"
+      },
+      "ConfigurationSnapshot": {
+        "required": [
+          "categories",
+          "utilityTypes",
+          "sla"
+        ],
+        "type": "object",
+        "properties": {
+          "categories": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "utilityTypes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "sla": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SlaSnapshot"
+            }
+          }
+        }
+      },
+      "CountByLabel": {
+        "required": [
+          "label",
+          "count"
+        ],
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "CreateWorkOrder": {
         "required": [
           "unitId",
@@ -2956,6 +4779,52 @@
           },
           "description": {
             "type": "string"
+          },
+          "reportedBy": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "categoryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "FinanceSnapshot": {
+        "required": [
+          "outstandingBalance",
+          "statements",
+          "recentRuns"
+        ],
+        "type": "object",
+        "properties": {
+          "outstandingBalance": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "statements": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "recentRuns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BillingPeriodSnapshot"
+            }
           }
         }
       },
@@ -2979,6 +4848,35 @@
           }
         }
       },
+      "HomeSnapshot": {
+        "required": [
+          "id",
+          "number",
+          "floor",
+          "area"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string"
+          },
+          "floor": {
+            "type": "string"
+          },
+          "area": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
       "HouseholdRequest": {
         "required": [
           "name"
@@ -2987,12 +4885,120 @@
         "properties": {
           "name": {
             "type": "string"
+          },
+          "buildingId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "HouseholdUpdateRequest": {
+        "required": [
+          "name",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string",
+            "format": "byte"
           }
         }
       },
       "IFormFile": {
         "type": "string",
         "format": "binary"
+      },
+      "JobHealthSnapshot": {
+        "required": [
+          "status",
+          "lastStartedAt",
+          "lastCompletedAt",
+          "lastFailedAt",
+          "consecutiveFailures"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "lastStartedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "lastCompletedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "lastFailedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "consecutiveFailures": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "LeaseExpirySnapshot": {
+        "required": [
+          "within30Days",
+          "within60Days",
+          "within90Days",
+          "upcoming"
+        ],
+        "type": "object",
+        "properties": {
+          "within30Days": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "within60Days": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "within90Days": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "upcoming": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeaseSnapshot"
+            }
+          }
+        }
       },
       "LeaseRequest": {
         "required": [
@@ -3025,6 +5031,86 @@
           }
         }
       },
+      "LeaseSnapshot": {
+        "required": [
+          "id",
+          "unit",
+          "household",
+          "until"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "household": {
+            "type": "string"
+          },
+          "until": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "LeaseUpdateRequest": {
+        "required": [
+          "from",
+          "until",
+          "monthlyRent",
+          "cancelled",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "until": {
+            "type": "string",
+            "format": "date"
+          },
+          "monthlyRent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "cancelled": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string",
+            "format": "byte"
+          }
+        }
+      },
+      "LocalAccountRequest": {
+        "required": [
+          "personId",
+          "userName",
+          "password"
+        ],
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "userName": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        }
+      },
       "LoginRequest": {
         "required": [
           "userName",
@@ -3037,6 +5123,40 @@
           },
           "password": {
             "type": "string"
+          }
+        }
+      },
+      "ManagerDashboard": {
+        "required": [
+          "property",
+          "workload",
+          "finance",
+          "metering",
+          "leases",
+          "tariffs"
+        ],
+        "type": "object",
+        "properties": {
+          "property": {
+            "$ref": "#/components/schemas/PropertySnapshot"
+          },
+          "workload": {
+            "$ref": "#/components/schemas/WorkloadSnapshot"
+          },
+          "finance": {
+            "$ref": "#/components/schemas/FinanceSnapshot"
+          },
+          "metering": {
+            "$ref": "#/components/schemas/MeteringSnapshot"
+          },
+          "leases": {
+            "$ref": "#/components/schemas/LeaseExpirySnapshot"
+          },
+          "tariffs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TariffSnapshot"
+            }
           }
         }
       },
@@ -3065,6 +5185,43 @@
           }
         }
       },
+      "MeteringSnapshot": {
+        "required": [
+          "periodStart",
+          "activeMeters",
+          "missingReadings",
+          "meters"
+        ],
+        "type": "object",
+        "properties": {
+          "periodStart": {
+            "type": "string",
+            "format": "date"
+          },
+          "activeMeters": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "missingReadings": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "meters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MeterSnapshot"
+            }
+          }
+        }
+      },
       "MeterRequest": {
         "required": [
           "buildingId",
@@ -3090,6 +5247,80 @@
           },
           "utility": {
             "type": "string"
+          }
+        }
+      },
+      "MeterSnapshot": {
+        "required": [
+          "id",
+          "serialNumber",
+          "utility",
+          "readingDate",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "serialNumber": {
+            "type": "string"
+          },
+          "utility": {
+            "type": "string"
+          },
+          "readingDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "value": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "MeterUpdateRequest": {
+        "required": [
+          "unitId",
+          "serialNumber",
+          "utility",
+          "retiredOn",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "unitId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "serialNumber": {
+            "type": "string"
+          },
+          "utility": {
+            "type": "string"
+          },
+          "retiredOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "version": {
+            "type": "string",
+            "format": "byte"
           }
         }
       },
@@ -3229,6 +5460,31 @@
           }
         }
       },
+      "PeriodUpdateRequest": {
+        "required": [
+          "from",
+          "until",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "until": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "version": {
+            "type": "string",
+            "format": "byte"
+          }
+        }
+      },
       "PersonRequest": {
         "required": [
           "displayName"
@@ -3237,6 +5493,89 @@
         "properties": {
           "displayName": {
             "type": "string"
+          }
+        }
+      },
+      "PlatformDashboard": {
+        "required": [
+          "accounts",
+          "enabledAccounts",
+          "disabledAccounts",
+          "accountsWithoutRoles",
+          "usersByRole",
+          "buildingCount",
+          "buildings",
+          "configuration",
+          "jobs",
+          "pendingNotifications"
+        ],
+        "type": "object",
+        "properties": {
+          "accounts": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "enabledAccounts": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "disabledAccounts": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "accountsWithoutRoles": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "usersByRole": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CountByLabel"
+            }
+          },
+          "buildingCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "buildings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BuildingSnapshot"
+            }
+          },
+          "configuration": {
+            "$ref": "#/components/schemas/ConfigurationSnapshot"
+          },
+          "jobs": {
+            "$ref": "#/components/schemas/JobHealthSnapshot"
+          },
+          "pendingNotifications": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -3259,6 +5598,71 @@
           }
         }
       },
+      "PropertySnapshot": {
+        "required": [
+          "name",
+          "floors",
+          "residentialUnits",
+          "sharedSpaces",
+          "leasedUnits",
+          "people",
+          "currentOwners"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "floors": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "residentialUnits": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "sharedSpaces": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "leasedUnits": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "people": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "currentOwners": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "ReadingRequest": {
         "required": [
           "date",
@@ -3277,6 +5681,44 @@
               "string"
             ],
             "format": "double"
+          }
+        }
+      },
+      "ResidentDashboard": {
+        "required": [
+          "units",
+          "latestStatement",
+          "outstandingBalance",
+          "metering"
+        ],
+        "type": "object",
+        "properties": {
+          "units": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeSnapshot"
+            }
+          },
+          "latestStatement": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StatementSnapshot"
+              }
+            ]
+          },
+          "outstandingBalance": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "metering": {
+            "$ref": "#/components/schemas/MeteringSnapshot"
           }
         }
       },
@@ -3327,6 +5769,98 @@
           }
         }
       },
+      "SlaSnapshot": {
+        "required": [
+          "priority",
+          "hours",
+          "autoCloseHours"
+        ],
+        "type": "object",
+        "properties": {
+          "priority": {
+            "type": "string"
+          },
+          "hours": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "autoCloseHours": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "StatementSnapshot": {
+        "required": [
+          "id",
+          "unit",
+          "from",
+          "until",
+          "dueDate",
+          "issuedAt",
+          "total",
+          "paid",
+          "balance"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "until": {
+            "type": "string",
+            "format": "date"
+          },
+          "dueDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "issuedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "paid": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "balance": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
       "TariffRequest": {
         "required": [
           "buildingId",
@@ -3340,6 +5874,31 @@
             "type": "string",
             "format": "uuid"
           },
+          "utility": {
+            "type": "string"
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "format": "date"
+          },
+          "rate": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "TariffSnapshot": {
+        "required": [
+          "utility",
+          "effectiveFrom",
+          "rate"
+        ],
+        "type": "object",
+        "properties": {
           "utility": {
             "type": "string"
           },
@@ -3449,26 +6008,147 @@
           }
         }
       },
+      "UnreadNotificationCountResponse": {
+        "required": [
+          "count"
+        ],
+        "type": "object",
+        "properties": {
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "UpdateRoleRequest": {
+        "required": [
+          "role",
+          "buildingId",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "buildingId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "version": {
+            "type": "string",
+            "format": "byte"
+          }
+        }
+      },
+      "VersionRequest": {
+        "required": [
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "format": "byte"
+          }
+        }
+      },
+      "WorkloadSnapshot": {
+        "required": [
+          "open",
+          "unassigned",
+          "slaBreaches",
+          "upToSevenDays",
+          "eightToThirtyDays",
+          "overThirtyDays",
+          "byStatus",
+          "byPriority"
+        ],
+        "type": "object",
+        "properties": {
+          "open": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "unassigned": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "slaBreaches": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "upToSevenDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "eightToThirtyDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "overThirtyDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "byStatus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CountByLabel"
+            }
+          },
+          "byPriority": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CountByLabel"
+            }
+          }
+        }
+      },
       "WorkStatus": {
         "type": "integer"
       }
     },
     "securitySchemes": {
-      "EntraBearer": {
-        "type": "http",
-        "description": "An Entra delegated API access token with the configured scope (default: access_as_user).",
-        "scheme": "bearer",
-        "bearerFormat": "JWT"
-      },
-      "LocalSession": {
+      "Session": {
         "type": "apiKey",
-        "description": "HttpOnly session cookie issued by POST /api/v1/auth/login in Local mode.",
-        "name": "buildingops.local",
+        "description": "HttpOnly, Secure, SameSite=Strict cookie issued by local login or server-side Microsoft sign-in.",
+        "name": "__Host-buildingops.session",
         "in": "cookie"
       },
-      "LocalCsrf": {
+      "Csrf": {
         "type": "apiKey",
-        "description": "In Local mode, get a request token from GET /api/v1/auth/csrf and send it with the antiforgery cookie from that response. Get a fresh token after signing in.",
+        "description": "In either sign-in mode, get a request token from GET /api/v1/auth/csrf and send it with the antiforgery cookie from that response. Get a fresh token after signing in.",
         "name": "X-CSRF-TOKEN",
         "in": "header"
       }
@@ -3482,6 +6162,9 @@
       "name": "Properties"
     },
     {
+      "name": "BuildingPeople"
+    },
+    {
       "name": "Occupancy"
     },
     {
@@ -3491,10 +6174,19 @@
       "name": "WorkOrders"
     },
     {
+      "name": "Configuration"
+    },
+    {
       "name": "Identity"
     },
     {
+      "name": "LocalAccounts"
+    },
+    {
       "name": "LocalAuth"
+    },
+    {
+      "name": "Dashboard"
     },
     {
       "name": "Communications"

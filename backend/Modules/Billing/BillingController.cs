@@ -12,6 +12,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
     public async Task<IActionResult> AddMeter(MeterRequest request, CancellationToken ct)
     {
         await access.RequireManagerAsync(request.BuildingId, ct);
+        await RequireUtilityAsync(request.Utility, ct);
         if (!await db.Buildings.AnyAsync(b => b.Id == request.BuildingId, ct) ||
             request.UnitId is { } unit && !await db.Units.AnyAsync(u => u.Id == unit && u.BuildingId == request.BuildingId, ct))
             throw DomainException.NotFound();
@@ -25,20 +26,63 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
     [HttpGet("meters")]
     public async Task<IActionResult> Meters(Guid buildingId, CancellationToken ct, int page = 1, int pageSize = 25)
     {
-        await access.RequireManagerAsync(buildingId, ct);
-        return Ok(await db.Meters.AsNoTracking().Where(m => m.BuildingId == buildingId)
+        var query = db.Meters.AsNoTracking().Where(m => m.BuildingId == buildingId);
+        if (!await access.IsPropertyEditorAsync(buildingId, ct))
+        {
+            var units = (await access.ResidentUnitsAsync(ct)).Select(u => u.Id);
+            query = query.Where(m => m.UnitId != null && units.Contains(m.UnitId.Value));
+        }
+        return Ok(await query
             .OrderBy(m => m.SerialNumber).ThenBy(m => m.Id).PageAsync(page, pageSize, ct));
+    }
+
+    [HttpPut("meters/{id:guid}")]
+    public async Task<IActionResult> UpdateMeter(Guid id, MeterUpdateRequest request, CancellationToken ct)
+    {
+        var meter = await db.Meters.SingleOrDefaultAsync(m => m.Id == id, ct) ?? throw DomainException.NotFound();
+        await access.RequireManagerAsync(meter.BuildingId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockBuildingAsync(meter.BuildingId, ct);
+        var utility = request.Utility.Trim().ToLowerInvariant();
+        if (request.UnitId is { } unit && !await db.Units.AnyAsync(u => u.Id == unit && u.BuildingId == meter.BuildingId, ct))
+            throw DomainException.NotFound();
+        if (utility != meter.Utility) await RequireUtilityAsync(utility, ct);
+        if ((request.UnitId != meter.UnitId || utility != meter.Utility) && await db.Readings.AnyAsync(r => r.MeterId == id, ct))
+            throw DomainException.Conflict("meter_history", "A meter with readings cannot change utility or scope. Retire it and create a replacement.");
+        if (request.RetiredOn is { } retired)
+        {
+            if (retired > access.Today) throw new DomainException(400, "future_retirement", "Retirement cannot be future dated.");
+            if (await db.Readings.AnyAsync(r => r.MeterId == id && r.Date > retired, ct) ||
+                await db.BillingRuns.AnyAsync(r => r.BuildingId == meter.BuildingId && r.Until > retired, ct))
+                throw DomainException.Conflict("meter_history", "Retirement cannot precede recorded readings or an issued billing boundary.");
+            if (await db.Readings.AnyAsync(r => r.MeterId == id, ct) &&
+                !await db.Readings.AnyAsync(r => r.MeterId == id && r.Date == retired, ct))
+                throw DomainException.Conflict("final_reading_required", "Record the final reading on the retirement date before retiring this meter.");
+        }
+        db.Entry(meter).Property(m => m.Version).OriginalValue = request.Version;
+        meter.SerialNumber = request.SerialNumber.Trim();
+        meter.Utility = utility;
+        meter.UnitId = request.UnitId;
+        meter.RetiredOn = request.RetiredOn;
+        db.Entry(meter).Property(m => m.SerialNumber).IsModified = true;
+        await changes.RecordAsync("meter.updated", id, meter.BuildingId, ct);
+        await changes.SaveAsync(ct);
+        await tx.CommitAsync(ct);
+        return Ok(meter);
     }
 
     [HttpPost("meters/{id:guid}/readings")]
     public async Task<IActionResult> Read(Guid id, ReadingRequest request, CancellationToken ct)
     {
         var meter = await db.Meters.FindAsync([id], ct) ?? throw DomainException.NotFound();
-        await access.RequireManagerAsync(meter.BuildingId, ct);
+        await access.RequireMeterReaderAsync(meter, ct, writing: true);
         if (request.Date > access.Today)
             throw DomainException.Unprocessable("future_reading", "Readings cannot be future dated.");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await LockBuildingAsync(meter.BuildingId, ct);
+        await db.Entry(meter).ReloadAsync(ct);
+        if (meter.RetiredOn is { } retired && request.Date > retired)
+            throw DomainException.Conflict("meter_retired", "Readings after the meter's retirement date are not allowed.");
         if (await db.BillingRuns.AnyAsync(r => r.BuildingId == meter.BuildingId && r.Until >= request.Date, ct))
             throw DomainException.Conflict("issued_period", "Readings at or before an issued boundary are immutable.");
         var previous = await db.Readings.Where(r => r.MeterId == id && r.Date < request.Date)
@@ -50,6 +94,9 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         var reading = new MeterReading { MeterId = id, Date = request.Date, Value = request.Value };
         db.Readings.Add(reading);
         await changes.RecordAsync("meter.reading_recorded", reading.Id, meter.BuildingId, ct);
+        var actor = await access.AccountAsync(ct);
+        await changes.NotifyManagersAsync(meter.BuildingId, $"meter-reading:{reading.Id}",
+            "meter.reading_recorded", reading.Id, ct, actor.Id);
         await changes.SaveAsync(ct);
         await tx.CommitAsync(ct);
         return Ok(reading);
@@ -59,7 +106,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
     public async Task<IActionResult> Readings(Guid id, CancellationToken ct, int page = 1, int pageSize = 25)
     {
         var meter = await db.Meters.FindAsync([id], ct) ?? throw DomainException.NotFound();
-        await access.RequireManagerAsync(meter.BuildingId, ct);
+        await access.RequireMeterReaderAsync(meter, ct);
         return Ok(await db.Readings.AsNoTracking().Where(r => r.MeterId == id).OrderByDescending(r => r.Date)
             .ThenBy(r => r.Id).PageAsync(page, pageSize, ct));
     }
@@ -68,6 +115,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
     public async Task<IActionResult> AddTariff(TariffRequest request, CancellationToken ct)
     {
         await access.RequireManagerAsync(request.BuildingId, ct);
+        await RequireUtilityAsync(request.Utility, ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await LockBuildingAsync(request.BuildingId, ct);
         if (await db.BillingRuns.AnyAsync(r => r.BuildingId == request.BuildingId && r.Until > request.EffectiveFrom, ct))
@@ -83,7 +131,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
     [HttpGet("tariffs")]
     public async Task<IActionResult> Tariffs(Guid buildingId, CancellationToken ct, int page = 1, int pageSize = 25)
     {
-        await access.RequireManagerAsync(buildingId, ct);
+        await access.RequireBuildingReaderAsync(buildingId, ct);
         return Ok(await db.Tariffs.AsNoTracking().Where(t => t.BuildingId == buildingId)
             .OrderByDescending(t => t.EffectiveFrom).ThenBy(t => t.Id).PageAsync(page, pageSize, ct));
     }
@@ -91,12 +139,20 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
     [HttpPost("billing-runs/preview")]
     public async Task<IActionResult> Preview(BillingRequest request, CancellationToken ct)
     {
-        await access.RequireManagerAsync(request.BuildingId, ct);
+        await access.RequireBuildingReaderAsync(request.BuildingId, ct);
         await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
         await LockBuildingAsync(request.BuildingId, ct);
         var preview = await CalculateAsync(request, ct);
         await tx.CommitAsync(ct);
         return Ok(preview);
+    }
+
+    [HttpGet("billing-runs")]
+    public async Task<IActionResult> Runs(Guid buildingId, CancellationToken ct, int page = 1, int pageSize = 25)
+    {
+        await access.RequireBuildingReaderAsync(buildingId, ct);
+        return Ok(await db.BillingRuns.AsNoTracking().Where(r => r.BuildingId == buildingId)
+            .OrderByDescending(r => r.IssuedAt).ThenBy(r => r.Id).PageAsync(page, pageSize, ct));
     }
 
     [HttpPost("billing-runs")]
@@ -175,6 +231,10 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
     {
         var statement = await (await access.StatementsAsync(ct)).SingleOrDefaultAsync(s => s.Id == id, ct)
             ?? throw DomainException.NotFound();
+        var buildingId = await db.BillingRuns.Where(r => r.Id == statement.BillingRunId).Select(r => r.BuildingId).SingleAsync(ct);
+        if (!await access.IsManagerAsync(buildingId, ct) &&
+            !await (await access.StatementsAsync(ct, ownOnly: true)).AnyAsync(s => s.Id == id, ct))
+            throw DomainException.Forbidden();
         var actor = await access.AccountAsync(ct);
         if (request.Amount != BillingCalculator.Money(request.Amount) || request.IdempotencyKey == Guid.Empty)
             throw new DomainException(400, "invalid_payment", "Use a positive two-decimal amount and a nonempty idempotency key.");
@@ -206,6 +266,13 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
     private Task<int> LockBuildingAsync(Guid id, CancellationToken ct) => db.Database.ExecuteSqlInterpolatedAsync(
         $"SELECT [Id] FROM [Buildings] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}", ct);
 
+    private async Task RequireUtilityAsync(string utility, CancellationToken ct)
+    {
+        if (!await db.ConfigurationEntries.AnyAsync(c => c.Kind == ConfigurationKind.UtilityType &&
+            c.Enabled && c.Name == utility.Trim().ToLowerInvariant(), ct))
+            throw new DomainException(400, "invalid_utility", "Choose an enabled utility type from configuration.");
+    }
+
     private async Task<List<StatementPreview>> CalculateAsync(BillingRequest request, CancellationToken ct)
     {
         if (request.Until <= request.From || request.Until > access.Today || request.Until.DayNumber - request.From.DayNumber > 366 ||
@@ -225,9 +292,12 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
             new("Rent", BillingCalculator.Rent(leases.Single(l => l.UnitId == u.Id).MonthlyRent, request.From, request.Until)),
             new("Shared costs", shared[u.Id])
         });
-        var meters = await db.Meters.Where(m => m.BuildingId == request.BuildingId).OrderBy(m => m.Id).ToListAsync(ct);
+        var meters = await db.Meters.Where(m => m.BuildingId == request.BuildingId &&
+            (m.RetiredOn == null || m.RetiredOn > request.From)).OrderBy(m => m.Id).ToListAsync(ct);
         foreach (var meter in meters)
         {
+            if (meter.RetiredOn is { } retired && retired < request.Until)
+                throw DomainException.Conflict("meter_retired_in_period", "Split the billing period at the meter's retirement date and supply boundary readings.");
             var readings = await db.Readings.Where(r => r.MeterId == meter.Id &&
                 (r.Date == request.From || r.Date == request.Until)).OrderBy(r => r.Date).ToListAsync(ct);
             if (readings.Count != 2)
@@ -265,6 +335,9 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
 
 public sealed record MeterRequest(Guid BuildingId, Guid? UnitId, [Required, StringLength(60)] string SerialNumber,
     [Required, StringLength(30)] string Utility);
+public sealed record MeterUpdateRequest(Guid? UnitId, [Required, StringLength(60)] string SerialNumber,
+    [Required, StringLength(30)] string Utility, DateOnly? RetiredOn,
+    [Required, MinLength(8), MaxLength(8)] byte[] Version);
 public sealed record ReadingRequest(DateOnly Date, [Range(typeof(decimal), "0", "1000000000")] decimal Value);
 public sealed record TariffRequest(Guid BuildingId, [Required, StringLength(30)] string Utility, DateOnly EffectiveFrom,
     [Range(typeof(decimal), "0", "1000000")] decimal Rate);

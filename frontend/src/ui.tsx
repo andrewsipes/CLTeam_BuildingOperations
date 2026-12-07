@@ -6,7 +6,7 @@ export function ErrorMessage({ error }: { error: unknown }) {
   if (!error) return null;
   return <div className="notice error" role="alert">
     {error instanceof Error ? error.message : 'An unexpected error occurred.'}
-    {error instanceof ApiError && error.traceId && <small>Reference: {error.traceId}</small>}
+    {error instanceof ApiError && error.traceId && <details><summary>Technical details</summary><small>Reference: {error.traceId}</small></details>}
   </div>;
 }
 
@@ -89,6 +89,16 @@ export function Collection<T extends { id: string }>({ api, path, revision, chil
       </div>
     </>}
   </section>;
+}
+
+export function VersionedRemoval({ api, path, version, title, explanation, onSuccess, submit = 'Delete' }: {
+  api: Api; path: string; version: string; title: string; explanation: string; onSuccess: () => void; submit?: string;
+}) {
+  return <ActionForm title={title} submit={submit} destructive onSuccess={onSuccess}
+    onSubmit={() => api(path, 'DELETE', { version })}>
+    <p>{explanation}</p>
+    <Field label={`Confirm: ${title}`}><input type="checkbox" required /></Field>
+  </ActionForm>;
 }
 
 export const text = (form: FormData, key: string) => String(form.get(key) || '');

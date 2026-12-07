@@ -11,7 +11,7 @@ afterEach(() => {
 });
 
 test("forwards the query, body, session and CSRF, and keeps upstream status and cookies", async () => {
-  vi.stubEnv("BACKEND_URL", "http://backend.test:8080");
+  vi.stubEnv("BACKEND_URL", "https://backend.test:8443");
   const headers = new Headers({ "X-Correlation-ID": "test-trace" });
   headers.append("Set-Cookie", "first=one; HttpOnly");
   headers.append("Set-Cookie", "second=two; HttpOnly");
@@ -30,7 +30,7 @@ test("forwards the query, body, session and CSRF, and keeps upstream status and 
   );
 
   const [url, options] = fetchMock.mock.calls[0];
-  expect(url.href).toBe("http://backend.test:8080/api/v1/test?page=2");
+  expect(url.href).toBe("https://backend.test:8443/api/v1/test?page=2");
   const sent = new Headers(options.headers);
   expect(sent.get("cookie")).toBe("first=old");
   expect(sent.get("x-csrf-token")).toBe("test-token");
@@ -57,4 +57,19 @@ test("does not proxy unknown paths and returns 502 rather than HTML when the API
   );
   expect(unavailable.status).toBe(502);
   expect(await unavailable.text()).toContain("The backend is unavailable");
+});
+
+test("production refuses plaintext backends without sending session cookies", async () => {
+  vi.stubEnv("NODE_ENV", "production");
+  vi.stubEnv("BACKEND_URL", "http://backend.test:8080");
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  const response = await GET(
+    new Request("https://frontend.test/api/v1/test", {
+      headers: { Cookie: "__Host-buildingops.session=synthetic" },
+    }),
+    api,
+  );
+  expect(response.status).toBe(502);
+  expect(fetchMock).not.toHaveBeenCalled();
 });

@@ -11,9 +11,8 @@ namespace BuildingOperations.Shared;
 
 internal static class ApiContract
 {
-    private const string Bearer = "EntraBearer";
-    private const string Cookie = "LocalSession";
-    private const string Csrf = "LocalCsrf";
+    private const string Cookie = "Session";
+    private const string Csrf = "Csrf";
     private static readonly JsonSerializerOptions ExampleJson = new(JsonSerializerDefaults.Web);
 
     public static void Configure(OpenApiOptions options)
@@ -21,25 +20,20 @@ internal static class ApiContract
         options.AddDocumentTransformer((document, _, _) =>
         {
             document.Info.Title = "Building Operations API";
-            document.Info.Description = "The API runs in either Entra mode or Development/Testing-only Local mode. "
-                + "Use the security option for the configured mode; building and role permissions still apply.";
+            document.Info.Description = "Server-side Microsoft Entra sign-in and Development/Testing-only Local sign-in "
+                + "both use revocable secure cookie sessions. Bearer tokens are not accepted. Building and role permissions still apply.";
             document.Components ??= new();
             document.Components.SecuritySchemes = new Dictionary<string, IOpenApiSecurityScheme>
             {
-                [Bearer] = new OpenApiSecurityScheme
-                {
-                    Type = SecuritySchemeType.Http, Scheme = "bearer", BearerFormat = "JWT",
-                    Description = "An Entra delegated API access token with the configured scope (default: access_as_user)."
-                },
                 [Cookie] = new OpenApiSecurityScheme
                 {
-                    Type = SecuritySchemeType.ApiKey, In = ParameterLocation.Cookie, Name = LocalAuthentication.CookieName,
-                    Description = "HttpOnly session cookie issued by POST /api/v1/auth/login in Local mode."
+                    Type = SecuritySchemeType.ApiKey, In = ParameterLocation.Cookie, Name = SessionAuthentication.CookieName,
+                    Description = "HttpOnly, Secure, SameSite=Strict cookie issued by local login or server-side Microsoft sign-in."
                 },
                 [Csrf] = new OpenApiSecurityScheme
                 {
-                    Type = SecuritySchemeType.ApiKey, In = ParameterLocation.Header, Name = LocalAuthentication.CsrfHeader,
-                    Description = "In Local mode, get a request token from GET /api/v1/auth/csrf and send it with "
+                    Type = SecuritySchemeType.ApiKey, In = ParameterLocation.Header, Name = SessionAuthentication.CsrfHeader,
+                    Description = "In either sign-in mode, get a request token from GET /api/v1/auth/csrf and send it with "
                         + "the antiforgery cookie from that response. Get a fresh token after signing in."
                 }
             };
@@ -52,20 +46,17 @@ internal static class ApiContract
             var method = context.Description.HttpMethod;
             var needsCsrf = method is not ("GET" or "HEAD" or "OPTIONS");
             if (action is ControllerActionDescriptor controller &&
-                controller.ControllerTypeInfo.AsType() == typeof(LocalAuthController))
+                controller.ControllerTypeInfo.AsType() == typeof(LocalAuthController) &&
+                controller.ActionName == nameof(LocalAuthController.Login))
             {
                 operation.Description = "Available only in Local mode.";
-                if (needsCsrf)
-                    operation.Security = [Requirement(context.Document, Csrf)];
             }
-            else if (!action.EndpointMetadata.OfType<IAllowAnonymous>().Any())
+            if (!action.EndpointMetadata.OfType<IAllowAnonymous>().Any())
             {
-                operation.Security =
-                [
-                    Requirement(context.Document, Bearer),
-                    needsCsrf ? Requirement(context.Document, Cookie, Csrf) : Requirement(context.Document, Cookie)
-                ];
+                operation.Security = [needsCsrf ? Requirement(context.Document, Cookie, Csrf) : Requirement(context.Document, Cookie)];
             }
+            else if (needsCsrf)
+                operation.Security = [Requirement(context.Document, Csrf)];
             return Task.CompletedTask;
         });
 

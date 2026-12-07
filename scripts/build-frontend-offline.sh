@@ -22,7 +22,16 @@ case "$platform" in
     *) printf 'Unsupported Docker platform for the frontend cache: %s\n' "$platform" >&2; exit 1 ;;
 esac
 
-registry=${NPM_REGISTRY:-https://registry.npmjs.org/}
+registry=${NPM_REGISTRY:-}
+if [[ -z $registry ]]; then
+    npm_configuration=$(npm config list)
+    registry=$(printf '%s\n' "$npm_configuration" | sed -n 's/^registry = "\(.*\)"$/\1/p' | tail -n 1)
+    if [[ -z $registry ]] && { [[ -n ${HTTPS_PROXY:-}${HTTP_PROXY:-}${https_proxy:-}${http_proxy:-} ]] ||
+        grep -Eq '^(https-proxy|proxy) = "' <<<"$npm_configuration"; }; then
+        registry=$(npm config get registry)
+    fi
+    registry=${registry:-https://packagefeedproxy.microsoft.io/npm/}
+fi
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 

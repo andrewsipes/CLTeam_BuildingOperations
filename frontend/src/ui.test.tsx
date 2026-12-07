@@ -41,7 +41,7 @@ test('starts a new collection path on page one without requesting the old page',
     items: [{ id: 'one' }], total: 50, pageSize: 25,
   })));
   vi.stubGlobal('fetch', fetchMock);
-  const api: Api = (path, method, body) => request('', path, method, body);
+  const api: Api = (path, method, body) => request(path, method, body);
   const collection = (path: string) => (
     <Collection api={api} path={path} revision={0}>{item => item.id}</Collection>
   );

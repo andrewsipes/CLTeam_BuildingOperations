@@ -10,12 +10,13 @@ export function proxy(request: NextRequest) {
   const policy = [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${devScripts}`,
-    "connect-src 'self' https://login.microsoftonline.com",
-    "frame-src 'self' https://login.microsoftonline.com",
+    "connect-src 'self'",
+    "frame-src 'none'",
     "img-src 'self' data:",
     `style-src 'self' 'nonce-${nonce}'`,
     "object-src 'none'",
     "base-uri 'self'",
+    "form-action 'self'",
     "frame-ancestors 'none'",
   ].join("; ");
   const headers = new Headers(request.headers);
@@ -27,5 +28,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/", "/sign-in", "/notifications", "/work-orders"],
+  matcher: ["/", "/sign-in", "/notifications", "/work-orders/:path*"],
 };

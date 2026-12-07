@@ -33,10 +33,26 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
         return Ok(new
         {
             WorkOrder = work,
+            AssignedTechnician = await (from account in db.Accounts.AsNoTracking()
+                                       join person in db.People on account.PersonId equals person.Id
+                                       where account.Id == work.TechnicianId
+                                       select new { account.Id, person.DisplayName }).FirstOrDefaultAsync(ct),
+            CanReopen = await access.IsOwnRequestAsync(work, ct) && WorkOrderRules.CanReopen(work, time.GetUtcNow()),
+            ReopenUntil = work.Status == WorkStatus.Resolved ? work.ResolvedAt?.Add(WorkOrderRules.ReopenWindow) : null,
             History = await db.History.AsNoTracking().Where(h => h.WorkOrderId == id).OrderBy(h => h.At)
-                .Select(h => new { h.Status, h.At }).ToListAsync(ct),
+                .Select(h => new
+                {
+                    h.Status, h.At,
+                    ActorName = h.ActorId == null ? "System" : db.Accounts.Where(a => a.Id == h.ActorId)
+                        .Join(db.People, a => a.PersonId, p => p.Id, (a, p) => p.DisplayName).FirstOrDefault()
+                }).ToListAsync(ct),
             Comments = await db.Comments.AsNoTracking().Where(c => c.WorkOrderId == id).OrderBy(c => c.At)
-                .Select(c => new { c.Id, c.Text, c.At }).ToListAsync(ct),
+                .Select(c => new
+                {
+                    c.Id, c.Text, c.At,
+                    AuthorName = db.Accounts.Where(a => a.Id == c.AuthorId)
+                        .Join(db.People, a => a.PersonId, p => p.Id, (a, p) => p.DisplayName).FirstOrDefault()
+                }).ToListAsync(ct),
             Attachments = await db.Attachments.Where(a => a.WorkOrderId == id)
                 .Select(a => new { a.Id, a.ContentType }).ToListAsync(ct)
         });
@@ -47,7 +63,7 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
     {
         var user = await access.AccountAsync(ct);
         var unit = await db.Units.SingleOrDefaultAsync(u => u.Id == request.UnitId, ct) ?? throw DomainException.NotFound();
-        if (!await access.IsManagerAsync(unit.BuildingId, ct))
+        if (!await access.IsPropertyEditorAsync(unit.BuildingId, ct))
         {
             var own = await access.ResidentUnitsAsync(ct);
             if (unit.IsCommonSpace)
@@ -56,12 +72,31 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
             }
             else if (!await own.AnyAsync(u => u.Id == unit.Id, ct)) throw DomainException.Forbidden();
         }
+        var reporter = user.Id;
+        if (request.ReportedBy is { } reportedBy && reportedBy != user.Id)
+        {
+            await access.RequireManagerAsync(unit.BuildingId, ct);
+            if (!await db.Accounts.AnyAsync(a => a.Id == reportedBy && a.Enabled &&
+                db.Roles.Any(r => r.UserAccountId == a.Id && r.Role == Role.Resident && r.BuildingId == unit.BuildingId) &&
+                db.Members.Any(m => m.PersonId == a.PersonId && m.From <= access.Today &&
+                    (m.Until == null || m.Until > access.Today) &&
+                    db.Leases.Any(l => l.HouseholdId == m.HouseholdId && !l.Cancelled &&
+                        l.From <= access.Today && l.Until > access.Today &&
+                        db.Units.Any(u => u.Id == l.UnitId && u.BuildingId == unit.BuildingId &&
+                            (unit.IsCommonSpace || u.Id == unit.Id)))), ct))
+                throw new DomainException(400, "invalid_resident", "Choose a current resident of the requested unit or building.");
+            reporter = reportedBy;
+        }
+        if (request.CategoryId is { } category && !await db.ConfigurationEntries.AnyAsync(c =>
+            c.Id == category && c.Kind == ConfigurationKind.Category && c.Enabled, ct))
+            throw new DomainException(400, "invalid_category", "Choose an enabled maintenance category.");
         var policy = await db.SlaPolicies.SingleAsync(p => p.Priority == Priority.Normal, ct);
         var work = new WorkOrder
         {
             UnitId = unit.Id,
             BuildingId = unit.BuildingId,
-            ReportedBy = user.Id,
+            ReportedBy = reporter,
+            CategoryId = request.CategoryId,
             Title = request.Title.Trim(),
             Description = request.Description.Trim(),
             CreatedAt = time.GetUtcNow(),
@@ -71,6 +106,8 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
         db.History.Add(new StatusHistory { WorkOrderId = work.Id, Status = work.Status, ActorId = user.Id, At = work.CreatedAt });
         await changes.RecordAsync("work_order.created", work.Id, unit.BuildingId, ct);
         await changes.NotifyManagersAsync(unit.BuildingId, $"submitted:{work.Id}", "work_order.submitted", work.Id, ct);
+        if (reporter != user.Id)
+            changes.Notify($"submitted:{work.Id}:{reporter}", "work_order.submitted", work.Id, reporter);
         await changes.SaveAsync(ct);
         return Created($"/api/v1/work-orders/{work.Id}", work);
     }
@@ -80,23 +117,41 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
     {
         var work = await VisibleAsync(id, ct);
         var user = await access.AccountAsync(ct);
-        var manager = await access.IsManagerAsync(work.BuildingId, ct);
+        var manager = await access.IsPropertyEditorAsync(work.BuildingId, ct);
         var staff = await access.IsStaffAsync(work, ct);
-        var residentClosing = work.ReportedBy == user.Id && request.Status == WorkStatus.Closed;
-        if (!manager && !(staff && request.Status is WorkStatus.InProgress or WorkStatus.Resolved) && !residentClosing)
+        var technician = staff && work.TechnicianId == user.Id &&
+            await db.Roles.AnyAsync(r => r.UserAccountId == user.Id && r.BuildingId == work.BuildingId && r.Role == Role.Technician, ct);
+        var triaging = manager && request.Status is WorkStatus.Triaged or WorkStatus.Assigned or WorkStatus.Cancelled;
+        var executing = technician && work.Status != WorkStatus.Resolved &&
+            request.Status is WorkStatus.InProgress or WorkStatus.OnHold or WorkStatus.Resolved;
+        var confirming = await access.IsOwnRequestAsync(work, ct) && work.Status == WorkStatus.Resolved &&
+            request.Status is WorkStatus.Closed or WorkStatus.InProgress;
+        if (!triaging && !executing && !confirming)
             throw DomainException.Forbidden();
         if (!WorkOrderRules.CanTransition(work.Status, request.Status))
             throw DomainException.Conflict("invalid_transition", $"Cannot move from {work.Status} to {request.Status}.");
         if (request.Status == WorkStatus.Assigned && work.TechnicianId == null)
             throw DomainException.Conflict("technician_required", "Assign a technician before entering Assigned.");
-        db.Entry(work).Property(w => w.Version).OriginalValue = request.Version;
         var now = time.GetUtcNow();
+        var reopening = work.Status == WorkStatus.Resolved && request.Status == WorkStatus.InProgress;
+        if (reopening && !WorkOrderRules.CanReopen(work, now))
+            throw DomainException.Conflict("reopen_window_expired", "Repairs can be reopened only within seven days of resolution. Submit a new request if the issue persists.");
+        db.Entry(work).Property(w => w.Version).OriginalValue = request.Version;
+        var action = request.Status switch
+        {
+            WorkStatus.Cancelled => "work_order.rejected",
+            WorkStatus.Closed => "work_order.closed",
+            _ when reopening => "work_order.reopened",
+            _ => "work_order.transitioned"
+        };
         work.Status = request.Status;
-        work.ResolvedAt = request.Status == WorkStatus.Resolved ? now : null;
+        if (request.Status != WorkStatus.Closed)
+            work.ResolvedAt = request.Status == WorkStatus.Resolved ? now : null;
         work.AutoCloseAt = request.Status == WorkStatus.Resolved
-            ? now.AddHours((await db.SlaPolicies.SingleAsync(p => p.Priority == work.Priority, ct)).AutoCloseHours) : null;
+            ? now.AddHours(Math.Max((await db.SlaPolicies.SingleAsync(p => p.Priority == work.Priority, ct)).AutoCloseHours,
+                WorkOrderRules.ReopenWindow.TotalHours)) : null;
         db.History.Add(new StatusHistory { WorkOrderId = id, Status = work.Status, ActorId = user.Id, At = now });
-        await changes.RecordAsync("work_order.transitioned", id, work.BuildingId, ct);
+        await changes.RecordAsync(action, id, work.BuildingId, ct);
         changes.Notify($"transition:{Guid.NewGuid()}:{user.Id}", "work_order.updated", id, work.ReportedBy);
         await changes.SaveAsync(ct);
         return Ok(work);
@@ -106,7 +161,7 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
     public async Task<IActionResult> Assign(Guid id, AssignmentRequest request, CancellationToken ct)
     {
         var work = await VisibleAsync(id, ct);
-        await access.RequireManagerAsync(work.BuildingId, ct);
+        await access.RequirePropertyEditorAsync(work.BuildingId, ct);
         if (work.Status is not (WorkStatus.Triaged or WorkStatus.Assigned))
             throw DomainException.Conflict("invalid_assignment", "Only triaged or assigned work orders can be assigned.");
         if (!await db.Accounts.AnyAsync(a => a.Id == request.TechnicianId && a.Enabled, ct) ||
@@ -115,6 +170,18 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
             throw new DomainException(400, "invalid_technician", "Choose an enabled technician assigned to this building.");
         db.Entry(work).Property(w => w.Version).OriginalValue = request.Version;
         work.TechnicianId = request.TechnicianId;
+        db.Entry(work).Property(w => w.TechnicianId).IsModified = true;
+        if (work.Status == WorkStatus.Triaged)
+        {
+            var user = await access.AccountAsync(ct);
+            work.Status = WorkStatus.Assigned;
+            db.History.Add(new StatusHistory
+            {
+                WorkOrderId = id, Status = work.Status, ActorId = user.Id, At = time.GetUtcNow()
+            });
+            await changes.RecordAsync("work_order.transitioned", id, work.BuildingId, ct);
+            changes.Notify($"transition:{Guid.NewGuid()}:{user.Id}", "work_order.updated", id, work.ReportedBy);
+        }
         await changes.RecordAsync("work_order.assigned", id, work.BuildingId, ct);
         changes.Notify($"assignment:{Guid.NewGuid()}", "work_order.assigned", id, request.TechnicianId);
         await changes.SaveAsync(ct);
@@ -125,7 +192,7 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
     public async Task<IActionResult> SetPriority(Guid id, PriorityRequest request, CancellationToken ct)
     {
         var work = await VisibleAsync(id, ct);
-        await access.RequireManagerAsync(work.BuildingId, ct);
+        await access.RequirePropertyEditorAsync(work.BuildingId, ct);
         if (!Enum.IsDefined(request.Priority)) throw new DomainException(400, "invalid_priority", "Unknown priority.");
         if (work.Status is WorkStatus.Closed or WorkStatus.Cancelled or WorkStatus.Resolved)
             throw DomainException.Conflict("terminal_work_order", "Cannot change priority after resolution or cancellation.");
@@ -144,6 +211,8 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
     {
         var work = await VisibleAsync(id, ct);
         var user = await access.AccountAsync(ct);
+        if (!await access.IsStaffAsync(work, ct) && !await access.IsOwnRequestAsync(work, ct))
+            throw DomainException.Forbidden();
         var comment = new WorkComment { WorkOrderId = id, AuthorId = user.Id, Text = request.Text.Trim(), At = time.GetUtcNow() };
         db.Comments.Add(comment);
         await changes.RecordAsync("work_order.commented", id, work.BuildingId, ct);
@@ -155,9 +224,14 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
     public async Task<IActionResult> Notes(Guid id, CancellationToken ct, int page = 1, int pageSize = 25)
     {
         var work = await VisibleAsync(id, ct);
-        if (!await access.IsStaffAsync(work, ct)) throw DomainException.Forbidden();
+        if (!await access.IsAdminAsync(ct) && !await access.IsStaffAsync(work, ct)) throw DomainException.Forbidden();
         return Ok(await db.Notes.AsNoTracking().Where(n => n.WorkOrderId == id).OrderBy(n => n.At).ThenBy(n => n.Id)
-            .Select(n => new { n.Id, n.Text, n.At }).PageAsync(page, pageSize, ct));
+            .Select(n => new
+            {
+                n.Id, n.Text, n.At,
+                AuthorName = db.Accounts.Where(a => a.Id == n.AuthorId)
+                    .Join(db.People, a => a.PersonId, p => p.Id, (a, p) => p.DisplayName).FirstOrDefault()
+            }).PageAsync(page, pageSize, ct));
     }
 
     [HttpPost("{id:guid}/internal-notes")]
@@ -176,6 +250,8 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
     public async Task<IActionResult> Upload(Guid id, IFormFile file, CancellationToken ct)
     {
         var work = await VisibleAsync(id, ct);
+        if (!await access.IsStaffAsync(work, ct) && !await access.IsOwnRequestAsync(work, ct))
+            throw DomainException.Forbidden();
         if (file.Length is < 1 or > 2_097_152)
             throw new DomainException(400, "invalid_file", "Upload a PNG or JPEG up to 2 MiB.");
         await using var stream = file.OpenReadStream();
@@ -213,7 +289,7 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
 }
 
 public sealed record CreateWorkOrder(Guid UnitId, [Required, StringLength(160)] string Title,
-    [Required, StringLength(4000)] string Description);
+    [Required, StringLength(4000)] string Description, Guid? ReportedBy = null, Guid? CategoryId = null);
 public sealed record TransitionRequest(WorkStatus Status, [Required, MinLength(8), MaxLength(8)] byte[] Version);
 public sealed record AssignmentRequest(Guid TechnicianId, [Required, MinLength(8), MaxLength(8)] byte[] Version);
 public sealed record PriorityRequest(Priority Priority, [Required, MinLength(8), MaxLength(8)] byte[] Version);

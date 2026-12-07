@@ -11,7 +11,7 @@ using Xunit;
 
 namespace BuildingOperations.Tests;
 
-public sealed class ApiTests : IAsyncLifetime
+public sealed partial class ApiTests : IAsyncLifetime
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -107,7 +107,7 @@ public sealed class ApiTests : IAsyncLifetime
     [Fact]
     public async Task MeterReadingsDistinguishInvalidDatesFromStateConflicts()
     {
-        using var client = factory.Client(ApiFactory.AdminOid);
+        using var client = factory.Client(ApiFactory.ManagerOid);
         using var created = await client.PostAsJsonAsync("/api/v1/meters",
             new { buildingId = factory.BuildingId, serialNumber = "synthetic-validation-meter", utility = "water" });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
@@ -135,7 +135,7 @@ public sealed class ApiTests : IAsyncLifetime
     {
         var logs = new FailureLogCapture();
         factory.Services.GetRequiredService<ILoggerFactory>().AddProvider(logs);
-        using var client = factory.Client(ApiFactory.AdminOid);
+        using var client = factory.Client(ApiFactory.ManagerOid);
         if (!acceptsProblemDetails)
             client.DefaultRequestHeaders.Accept.ParseAdd("text/plain");
         var serial = $"synthetic-meter-{Guid.NewGuid():N}";
@@ -234,14 +234,14 @@ public sealed class ApiTests : IAsyncLifetime
         var work = await created.Content.ReadFromJsonAsync<WorkOrder>(Json) ?? throw new InvalidOperationException();
         var stale = work.Version;
         var invalid = await manager.PostAsJsonAsync($"/api/v1/work-orders/{work.Id}/transitions", new { status = "Resolved", version = work.Version });
-        Assert.Equal(HttpStatusCode.Conflict, invalid.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, invalid.StatusCode);
         work = await Move(manager, work, "Triaged");
         Assert.Equal(HttpStatusCode.NotFound, (await technician.GetAsync($"/api/v1/work-orders/{work.Id}")).StatusCode);
         var assigned = await manager.PutAsJsonAsync($"/api/v1/work-orders/{work.Id}/assignment",
             new { technicianId = factory.TechnicianId, version = work.Version });
         assigned.EnsureSuccessStatusCode();
         work = (await assigned.Content.ReadFromJsonAsync<WorkOrder>(Json))!;
-        work = await Move(manager, work, "Assigned");
+        Assert.Equal(WorkStatus.Assigned, work.Status);
         var note = await technician.PostAsJsonAsync($"/api/v1/work-orders/{work.Id}/internal-notes", new { text = "Private synthetic staff note" });
         note.EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Forbidden, (await resident.GetAsync($"/api/v1/work-orders/{work.Id}/internal-notes")).StatusCode);
@@ -262,7 +262,7 @@ public sealed class ApiTests : IAsyncLifetime
     [Fact]
     public async Task MembershipOwnershipAndLeaseDateRulesReturnUnprocessable()
     {
-        using var client = factory.Client(ApiFactory.AdminOid);
+        using var client = factory.Client(ApiFactory.ManagerOid);
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
         var personId = await db.Accounts.Where(a => a.Id == factory.ResidentId).Select(a => a.PersonId).SingleAsync();
@@ -452,6 +452,99 @@ public sealed class ApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task NotificationCenterIsPaginatedAndReadActionsAreScopedToTheCaller()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var first = new Notification
+        {
+            UserAccountId = factory.ResidentId, Kind = "work_order.updated",
+            ResourceId = Guid.NewGuid(), At = now, Read = false
+        };
+        var second = new Notification
+        {
+            UserAccountId = factory.ResidentId, Kind = "statement.issued",
+            ResourceId = Guid.NewGuid(), At = now.AddMinutes(1), Read = true
+        };
+        var third = new Notification
+        {
+            UserAccountId = factory.ResidentId, Kind = "announcement.published",
+            ResourceId = Guid.NewGuid(), At = now.AddMinutes(2), Read = false
+        };
+        var otherUser = new Notification
+        {
+            UserAccountId = factory.TechnicianId, Kind = "work_order.assigned",
+            ResourceId = Guid.NewGuid(), At = now, Read = false
+        };
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+            db.Notifications.AddRange(first, second, third, otherUser);
+            await db.SaveChangesAsync();
+        }
+
+        using var resident = factory.Client(ApiFactory.ResidentOid);
+        var page = await resident.GetFromJsonAsync<JsonElement>("/api/v1/notifications?page=1&pageSize=2");
+        Assert.Equal(3, page.GetProperty("total").GetInt32());
+        var items = page.GetProperty("items").EnumerateArray().ToArray();
+        Assert.Equal(2, items.Length);
+        Assert.Equal(third.Id, items[0].GetProperty("id").GetGuid());
+        Assert.Equal(second.Id, items[1].GetProperty("id").GetGuid());
+        Assert.Equal(2, (await resident.GetFromJsonAsync<JsonElement>("/api/v1/notifications/unread-count"))
+            .GetProperty("count").GetInt32());
+
+        (await resident.PostAsync($"/api/v1/notifications/{first.Id}/read", null)).EnsureSuccessStatusCode();
+        Assert.Equal(1, (await resident.GetFromJsonAsync<JsonElement>("/api/v1/notifications/unread-count"))
+            .GetProperty("count").GetInt32());
+        (await resident.PostAsync($"/api/v1/notifications/{second.Id}/unread", null)).EnsureSuccessStatusCode();
+        Assert.Equal(2, (await resident.GetFromJsonAsync<JsonElement>("/api/v1/notifications/unread-count"))
+            .GetProperty("count").GetInt32());
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await resident.PostAsync($"/api/v1/notifications/{otherUser.Id}/read", null)).StatusCode);
+
+        (await resident.PostAsync("/api/v1/notifications/read-all", null)).EnsureSuccessStatusCode();
+        Assert.Equal(0, (await resident.GetFromJsonAsync<JsonElement>("/api/v1/notifications/unread-count"))
+            .GetProperty("count").GetInt32());
+        using var technician = factory.Client(ApiFactory.TechnicianOid);
+        Assert.Equal(1, (await technician.GetFromJsonAsync<JsonElement>("/api/v1/notifications/unread-count"))
+            .GetProperty("count").GetInt32());
+    }
+
+    [Fact]
+    public async Task MeterReadingNotifiesOtherBuildingManagersAndAdministrators()
+    {
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        using var meterResponse = await manager.PostAsJsonAsync("/api/v1/meters", new
+        {
+            buildingId = factory.BuildingId,
+            serialNumber = "synthetic-notification-meter",
+            utility = "water"
+        });
+        Assert.Equal(HttpStatusCode.Created, meterResponse.StatusCode);
+        var meter = await meterResponse.Content.ReadFromJsonAsync<Meter>(Json);
+
+        using var readingResponse = await manager.PostAsJsonAsync($"/api/v1/meters/{meter!.Id}/readings",
+            new { date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1), value = 10 });
+        Assert.Equal(HttpStatusCode.OK, readingResponse.StatusCode);
+        var reading = await readingResponse.Content.ReadFromJsonAsync<MeterReading>(Json);
+        Assert.NotNull(reading);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var recipients = await db.Accounts.Where(a => a.ObjectId == ApiFactory.AdminOid ||
+                a.ObjectId == ApiFactory.ManagerOid || a.ObjectId == ApiFactory.OutsiderOid)
+            .ToDictionaryAsync(a => a.ObjectId, a => a.Id);
+        var notifications = await db.Outbox.Where(o => o.Kind == "meter.reading_recorded" &&
+            o.ResourceId == reading.Id).ToListAsync();
+        Assert.Collection(notifications, notification =>
+        {
+            Assert.Equal(recipients[ApiFactory.AdminOid], notification.RecipientId);
+            Assert.Equal(reading.Id, notification.ResourceId);
+        });
+        Assert.DoesNotContain(notifications, n => n.RecipientId == recipients[ApiFactory.ManagerOid]);
+        Assert.DoesNotContain(notifications, n => n.RecipientId == recipients[ApiFactory.OutsiderOid]);
+    }
+
+    [Fact]
     public async Task MapCacheIsInvalidatedAfterUnitCreation()
     {
         using var client = factory.Client(ApiFactory.ManagerOid);
@@ -528,7 +621,9 @@ public sealed class ApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal(people, await db.People.CountAsync());
         using var resident = factory.Client(ApiFactory.ResidentOid);
-        Assert.Equal(HttpStatusCode.Forbidden, (await resident.GetAsync($"/api/v1/buildings/{factory.BuildingId}/residents")).StatusCode);
+        var ownDirectory = await resident.GetFromJsonAsync<JsonElement>($"/api/v1/buildings/{factory.BuildingId}/residents");
+        var ownPerson = await db.Accounts.Where(a => a.Id == factory.ResidentId).Select(a => a.PersonId).SingleAsync();
+        Assert.Equal(ownPerson, Assert.Single(ownDirectory.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
     }
 
     [Fact]
@@ -540,7 +635,7 @@ public sealed class ApiTests : IAsyncLifetime
         var today = DateOnly.FromDateTime(now.UtcDateTime);
         var work = await db.WorkOrders.SingleAsync(w => w.Id == factory.WorkOrderId);
         work.Status = WorkStatus.Resolved;
-        work.ResolvedAt = now.AddDays(-5);
+        work.ResolvedAt = now.AddDays(-8);
         work.AutoCloseAt = now.AddDays(-2);
         var lease = await db.Leases.SingleAsync(l => l.UnitId == factory.UnitId);
         lease.Until = today.AddDays(10);

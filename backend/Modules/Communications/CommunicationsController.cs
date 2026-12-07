@@ -12,7 +12,7 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
     [HttpPost("announcements")]
     public async Task<IActionResult> Create(AnnouncementRequest request, CancellationToken ct)
     {
-        await access.RequireManagerAsync(request.BuildingId, ct);
+        await access.RequirePropertyEditorAsync(request.BuildingId, ct);
         if (request.ExpiresAt <= request.PublishAt || request.ExpiresAt <= time.GetUtcNow() ||
             request.TargetRole is { } role && !Enum.IsDefined(role))
             throw new DomainException(400, "invalid_announcement", "Choose a valid audience and publication/expiry interval.");
@@ -46,9 +46,51 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
             db.Roles.Any(r => r.UserAccountId == user.Id && r.BuildingId == a.BuildingId &&
                 (r.Role == Role.BuildingManager ||
                  (a.Published && !a.Expired && a.PublishAt <= now && a.ExpiresAt > now &&
-                  (a.TargetRole == null || a.TargetRole == r.Role) && (a.FloorId == null || units.Contains(a.FloorId.Value))))));
+                  (a.TargetRole == null || a.TargetRole == r.Role) && (a.FloorId == null ||
+                   r.Role == Role.Resident && units.Contains(a.FloorId.Value) ||
+                   r.Role == Role.Technician && db.WorkOrders.Any(w => w.TechnicianId == user.Id &&
+                       w.BuildingId == a.BuildingId && db.Units.Any(u => u.Id == w.UnitId && u.FloorId == a.FloorId)))))));
         if (buildingId is { } building) query = query.Where(a => a.BuildingId == building);
         return Ok(await query.OrderByDescending(a => a.PublishAt).ThenBy(a => a.Id).PageAsync(page, pageSize, ct));
+    }
+
+    [HttpPut("announcements/{id:guid}")]
+    public async Task<IActionResult> Update(Guid id, AnnouncementUpdateRequest request, CancellationToken ct)
+    {
+        var announcement = await db.Announcements.SingleOrDefaultAsync(a => a.Id == id, ct) ?? throw DomainException.NotFound();
+        await access.RequirePropertyEditorAsync(announcement.BuildingId, ct);
+        if (announcement.Expired || request.ExpiresAt <= request.PublishAt || request.ExpiresAt <= time.GetUtcNow() ||
+            request.TargetRole is { } role && !Enum.IsDefined(role))
+            throw new DomainException(400, "invalid_announcement", "Choose valid dates and audience for a notice that has not expired or been withdrawn.");
+        if (request.FloorId is { } floor && !await db.Floors.AnyAsync(f => f.Id == floor && f.BuildingId == announcement.BuildingId, ct))
+            throw DomainException.NotFound();
+        if (announcement.Published && (request.FloorId != announcement.FloorId || request.TargetRole != announcement.TargetRole ||
+            request.PublishAt != announcement.PublishAt))
+            throw DomainException.Conflict("published_audience", "Published audiences cannot be changed. Withdraw the notice and create a new one.");
+        db.Entry(announcement).Property(a => a.Version).OriginalValue = request.Version;
+        announcement.Title = request.Title.Trim();
+        announcement.Body = request.Body.Trim();
+        announcement.FloorId = request.FloorId;
+        announcement.TargetRole = request.TargetRole;
+        announcement.PublishAt = request.PublishAt;
+        announcement.ExpiresAt = request.ExpiresAt;
+        db.Entry(announcement).Property(a => a.Title).IsModified = true;
+        await changes.RecordAsync("announcement.updated", id, announcement.BuildingId, ct);
+        await changes.SaveAsync(ct);
+        return Ok(announcement);
+    }
+
+    [HttpDelete("announcements/{id:guid}")]
+    public async Task<IActionResult> Withdraw(Guid id, VersionRequest request, CancellationToken ct)
+    {
+        var announcement = await db.Announcements.SingleOrDefaultAsync(a => a.Id == id, ct) ?? throw DomainException.NotFound();
+        await access.RequirePropertyEditorAsync(announcement.BuildingId, ct);
+        db.Entry(announcement).Property(a => a.Version).OriginalValue = request.Version;
+        announcement.Expired = true;
+        db.Entry(announcement).Property(a => a.Expired).IsModified = true;
+        await changes.RecordAsync("announcement.withdrawn", id, announcement.BuildingId, ct);
+        await changes.SaveAsync(ct);
+        return NoContent();
     }
 
     [HttpGet("notifications")]
@@ -59,7 +101,17 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
             .OrderByDescending(n => n.At).ThenBy(n => n.Id).PageAsync(page, pageSize, ct));
     }
 
+    [HttpGet("notifications/unread-count")]
+    [ProducesResponseType(typeof(UnreadNotificationCountResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> UnreadNotificationCount(CancellationToken ct)
+    {
+        var user = await access.AccountAsync(ct);
+        var count = await db.Notifications.CountAsync(n => n.UserAccountId == user.Id && !n.Read, ct);
+        return Ok(new UnreadNotificationCountResponse(count));
+    }
+
     [HttpPost("notifications/{id:guid}/read")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Read(Guid id, CancellationToken ct)
     {
         var user = await access.AccountAsync(ct);
@@ -67,6 +119,29 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
             ?? throw DomainException.NotFound();
         notification.Read = true;
         await changes.SaveAsync(ct);
+        return NoContent();
+    }
+
+    [HttpPost("notifications/{id:guid}/unread")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> Unread(Guid id, CancellationToken ct)
+    {
+        var user = await access.AccountAsync(ct);
+        var notification = await db.Notifications.SingleOrDefaultAsync(n => n.Id == id && n.UserAccountId == user.Id, ct)
+            ?? throw DomainException.NotFound();
+        notification.Read = false;
+        await changes.SaveAsync(ct);
+        return NoContent();
+    }
+
+    [HttpPost("notifications/read-all")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> ReadAll(CancellationToken ct)
+    {
+        var user = await access.AccountAsync(ct);
+        await db.Notifications.Where(n => n.UserAccountId == user.Id && !n.Read)
+            .ExecuteUpdateAsync(update => update.SetProperty(n => n.Read, true), ct);
+        cache.Invalidate();
         return NoContent();
     }
 
@@ -113,17 +188,32 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
         var query = db.Audit.AsNoTracking();
         if (buildingId is { } building)
         {
-            await access.RequireManagerAsync(building, ct);
+            await access.RequireBuildingReaderAsync(building, ct);
             query = query.Where(a => a.BuildingId == building);
         }
         else await access.RequireAdminAsync(ct);
-        return Ok(await query.OrderByDescending(a => a.At).ThenBy(a => a.Id).PageAsync(page, pageSize, ct));
+        return Ok(await query.OrderByDescending(a => a.At).ThenBy(a => a.Id).Select(a => new
+        {
+            a.Id,
+            a.Action,
+            a.ResourceId,
+            a.ActorId,
+            a.BuildingId,
+            a.At,
+            a.CorrelationId,
+            a.Version,
+            ActorName = a.ActorId == null ? "Scheduler" :
+                (from account in db.Accounts
+                 join person in db.People on account.PersonId equals person.Id
+                 where account.Id == a.ActorId
+                 select person.DisplayName).FirstOrDefault()
+        }).PageAsync(page, pageSize, ct));
     }
 
     [HttpGet("buildings/{id:guid}/work-orders.csv")]
     public async Task<IActionResult> Export(Guid id, CancellationToken ct)
     {
-        await access.RequireManagerAsync(id, ct);
+        await access.RequireBuildingReaderAsync(id, ct);
         var rows = await db.WorkOrders.AsNoTracking().Where(w => w.BuildingId == id)
             .OrderBy(w => w.CreatedAt).Take(10001).Select(w => new { w.Id, w.Title, w.Status, w.Priority, w.CreatedAt }).ToListAsync(ct);
         if (rows.Count > 10000) throw new DomainException(422, "export_too_large", "Export exceeds the 10,000 row limit.");
@@ -137,7 +227,7 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
     [HttpGet("settings/sla")]
     public async Task<IActionResult> Sla(CancellationToken ct)
     {
-        await access.RequireAdminAsync(ct);
+        await access.RequireConfigurationReaderAsync(ct);
         return Ok(await db.SlaPolicies.AsNoTracking().OrderBy(p => p.Priority).ToListAsync(ct));
     }
 
@@ -164,4 +254,9 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
 public sealed record AnnouncementRequest(Guid BuildingId, Guid? FloorId, Role? TargetRole,
     [Required, StringLength(160)] string Title, [Required, StringLength(4000)] string Body,
     DateTimeOffset PublishAt, DateTimeOffset ExpiresAt);
+public sealed record AnnouncementUpdateRequest(Guid? FloorId, Role? TargetRole,
+    [Required, StringLength(160)] string Title, [Required, StringLength(4000)] string Body,
+    DateTimeOffset PublishAt, DateTimeOffset ExpiresAt,
+    [Required, MinLength(8), MaxLength(8)] byte[] Version);
 public sealed record SlaRequest([Range(1, 8760)] int Hours, [Range(1, 8760)] int AutoCloseHours);
+public sealed record UnreadNotificationCountResponse(int Count);

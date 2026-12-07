@@ -9,16 +9,42 @@ namespace BuildingOperations.Modules.Occupancy;
 public sealed class ResidentsController(OperationsDbContext db, Access access, Changes changes) : ControllerBase
 {
     [HttpGet]
-    public async Task<IActionResult> List(Guid buildingId, CancellationToken ct, int page = 1, int pageSize = 25)
+    public async Task<IActionResult> List(Guid buildingId, CancellationToken ct, int page = 1, int pageSize = 25,
+        bool current = false, Guid? unitId = null)
     {
-        await access.RequireManagerAsync(buildingId, ct);
+        var user = await access.AccountAsync(ct);
+        var reader = await access.IsPropertyEditorAsync(buildingId, ct);
         var query =
             from person in db.People.AsNoTracking()
-            where db.Members.Any(m => m.PersonId == person.Id &&
+            where (reader || person.Id == user.PersonId && db.Roles.Any(r => r.UserAccountId == user.Id &&
+                r.Role == Role.Resident && r.BuildingId == buildingId)) && db.Members.Any(m => m.PersonId == person.Id &&
                 db.Leases.Any(l => l.HouseholdId == m.HouseholdId &&
                     db.Units.Any(u => u.Id == l.UnitId && u.BuildingId == buildingId)))
             orderby person.DisplayName, person.Id
-            select new { person.Id, person.DisplayName };
+            select new
+            {
+                person.Id,
+                person.DisplayName,
+                AccountId = db.Accounts.Where(a => a.PersonId == person.Id && a.Enabled &&
+                    db.Roles.Any(r => r.UserAccountId == a.Id && r.Role == Role.Resident && r.BuildingId == buildingId))
+                    .Select(a => (Guid?)a.Id).FirstOrDefault()
+            };
+        if (current)
+        {
+            if (!reader) throw DomainException.Forbidden();
+            var shared = false;
+            if (unitId is { } unit)
+            {
+                var target = await db.Units.SingleOrDefaultAsync(u => u.Id == unit && u.BuildingId == buildingId, ct)
+                    ?? throw DomainException.NotFound();
+                shared = target.IsCommonSpace;
+            }
+            query = query.Where(p => db.Members.Any(m => m.PersonId == p.Id && m.From <= access.Today &&
+                (m.Until == null || m.Until > access.Today) && db.Leases.Any(l => l.HouseholdId == m.HouseholdId &&
+                    !l.Cancelled && l.From <= access.Today && l.Until > access.Today &&
+                    (unitId == null || shared || l.UnitId == unitId) &&
+                    db.Units.Any(u => u.Id == l.UnitId && u.BuildingId == buildingId))));
+        }
         return Ok(await query.PageAsync(page, pageSize, ct));
     }
 
@@ -31,8 +57,8 @@ public sealed class ResidentsController(OperationsDbContext db, Access access, C
         LeaseRules.RequireValidRequest(unit, request.From, request.Until);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await LeaseRules.RequireAvailableAsync(db, unit.Id, request.From, request.Until, ct);
-        var person = new Person { DisplayName = request.DisplayName.Trim() };
-        var household = new Household { Name = request.HouseholdName.Trim() };
+        var person = new Person { DisplayName = request.DisplayName.Trim(), BuildingId = buildingId };
+        var household = new Household { Name = request.HouseholdName.Trim(), BuildingId = buildingId };
         var lease = new Lease
         {
             UnitId = unit.Id,
@@ -51,6 +77,7 @@ public sealed class ResidentsController(OperationsDbContext db, Access access, C
         await tx.CommitAsync(ct);
         return Created($"/api/v1/buildings/{buildingId}/residents", new { PersonId = person.Id, HouseholdId = household.Id, LeaseId = lease.Id });
     }
+
 }
 
 public sealed record MoveInRequest(Guid UnitId, [Required, StringLength(120)] string DisplayName,

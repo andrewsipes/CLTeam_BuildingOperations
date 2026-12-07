@@ -43,6 +43,18 @@ public sealed class DomainTests
     public void MaintenanceTransitionsFollowLifecycle(WorkStatus from, WorkStatus to, bool allowed) =>
         Assert.Equal(allowed, WorkOrderRules.CanTransition(from, to));
 
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    [InlineData(604799, true)]
+    [InlineData(604800, false)]
+    public void ReopeningIsLimitedToSevenDaysAfterResolution(int elapsedSeconds, bool allowed)
+    {
+        var resolved = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+        var work = new WorkOrder { Status = WorkStatus.Resolved, ResolvedAt = resolved };
+        Assert.Equal(allowed, WorkOrderRules.CanReopen(work, resolved.AddSeconds(elapsedSeconds)));
+    }
+
     [Fact]
     public async Task CachedReadsReloadAfterInvalidation()
     {

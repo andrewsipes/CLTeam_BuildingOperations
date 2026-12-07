@@ -33,10 +33,59 @@ public sealed class Access(OperationsDbContext db, IHttpContextAccessor http, Ti
 
     public async Task<bool> IsManagerAsync(Guid buildingId, CancellationToken ct)
     {
-        if (await IsAdminAsync(ct)) return true;
         var user = await AccountAsync(ct);
         return await db.Roles.AnyAsync(x => x.UserAccountId == user.Id &&
             x.BuildingId == buildingId && x.Role == Role.BuildingManager, ct);
+    }
+
+    public async Task<bool> IsPropertyEditorAsync(Guid buildingId, CancellationToken ct)
+        => await IsAdminAsync(ct) || await IsManagerAsync(buildingId, ct);
+
+    public async Task RequirePropertyEditorAsync(Guid buildingId, CancellationToken ct)
+    {
+        if (!await IsPropertyEditorAsync(buildingId, ct)) throw DomainException.Forbidden();
+    }
+
+    public async Task RequireBuildingReaderAsync(Guid buildingId, CancellationToken ct)
+    {
+        if (!await IsPropertyEditorAsync(buildingId, ct)) throw DomainException.Forbidden();
+    }
+
+    public async Task RequireConfigurationReaderAsync(CancellationToken ct)
+    {
+        var user = await AccountAsync(ct);
+        if (!await IsAdminAsync(ct) &&
+            !await db.Roles.AnyAsync(r => r.UserAccountId == user.Id && r.Role == Role.BuildingManager, ct))
+            throw DomainException.Forbidden();
+    }
+
+    public IQueryable<Person> BuildingPeople(Guid buildingId) => db.People.Where(p => p.BuildingId == buildingId ||
+        db.Accounts.Any(a => a.PersonId == p.Id && db.Roles.Any(r => r.UserAccountId == a.Id &&
+            r.Role == Role.Resident && r.BuildingId == buildingId)) ||
+        db.Members.Any(m => m.PersonId == p.Id && db.Leases.Any(l => l.HouseholdId == m.HouseholdId &&
+            db.Units.Any(u => u.Id == l.UnitId && u.BuildingId == buildingId))) ||
+        db.Ownerships.Any(o => o.PersonId == p.Id && db.Units.Any(u => u.Id == o.UnitId && u.BuildingId == buildingId)));
+
+    public async Task RequireResidentPersonAsync(Guid buildingId, Guid personId, CancellationToken ct)
+    {
+        if (!await db.Members.AnyAsync(m => m.PersonId == personId &&
+            (m.Until == null || m.Until > Today) && db.Leases.Any(l =>
+                l.HouseholdId == m.HouseholdId && !l.Cancelled && l.Until > Today &&
+                m.From < l.Until && (m.Until == null || m.Until > l.From) &&
+                db.Units.Any(u => u.Id == l.UnitId && u.BuildingId == buildingId)), ct))
+            throw DomainException.NotFound();
+    }
+
+    public async Task<Guid> HouseholdBuildingAsync(Guid id, CancellationToken ct)
+    {
+        var household = await db.Households.SingleOrDefaultAsync(h => h.Id == id, ct) ?? throw DomainException.NotFound();
+        var building = household.BuildingId ?? await db.Leases.Where(l => l.HouseholdId == id)
+            .Select(l => db.Units.Where(u => u.Id == l.UnitId).Select(u => (Guid?)u.BuildingId).First())
+            .FirstOrDefaultAsync(ct) ?? throw DomainException.Forbidden();
+        if (await db.Leases.AnyAsync(l => l.HouseholdId == id &&
+            db.Units.Any(u => u.Id == l.UnitId && u.BuildingId != building), ct))
+            throw DomainException.Forbidden();
+        return building;
     }
 
     public async Task RequireManagerAsync(Guid buildingId, CancellationToken ct)
@@ -48,7 +97,10 @@ public sealed class Access(OperationsDbContext db, IHttpContextAccessor http, Ti
     {
         var user = await AccountAsync(ct);
         if (await IsAdminAsync(ct)) return db.Buildings.AsNoTracking();
-        var ids = db.Roles.Where(r => r.UserAccountId == user.Id).Select(r => r.BuildingId);
+        var ids = db.Roles.Where(r => r.UserAccountId == user.Id &&
+            (r.Role == Role.BuildingManager || r.Role == Role.Resident ||
+             (r.Role == Role.Technician && db.WorkOrders.Any(w => w.BuildingId == r.BuildingId &&
+                 w.TechnicianId == user.Id)))).Select(r => r.BuildingId);
         return db.Buildings.AsNoTracking().Where(b => ids.Contains(b.Id));
     }
 
@@ -68,27 +120,38 @@ public sealed class Access(OperationsDbContext db, IHttpContextAccessor http, Ti
     {
         var user = await AccountAsync(ct);
         if (await IsAdminAsync(ct)) return db.WorkOrders;
-        var ownUnits = (await ResidentUnitsAsync(ct)).Select(u => u.Id);
         return db.WorkOrders.Where(w =>
             db.Roles.Any(r => r.UserAccountId == user.Id && r.BuildingId == w.BuildingId &&
-                (r.Role == Role.BuildingManager || (r.Role == Role.Technician && w.TechnicianId == user.Id))) ||
-            (w.ReportedBy == user.Id && (ownUnits.Contains(w.UnitId) ||
-                db.Units.Any(u => u.Id == w.UnitId && u.IsCommonSpace &&
-                    db.Units.Any(own => ownUnits.Contains(own.Id) && own.BuildingId == w.BuildingId)))));
+                (r.Role == Role.BuildingManager || (r.Role == Role.Technician && w.TechnicianId == user.Id) ||
+                 (r.Role == Role.Resident && w.ReportedBy == user.Id))));
     }
 
-    public async Task<IQueryable<Statement>> StatementsAsync(CancellationToken ct)
+    public async Task<IQueryable<Statement>> StatementsAsync(CancellationToken ct, bool ownOnly = false)
     {
         var user = await AccountAsync(ct);
-        if (await IsAdminAsync(ct)) return db.Statements;
+        if (!ownOnly && await IsAdminAsync(ct)) return db.Statements;
         // Financial history follows household membership at the billed period, not the next tenant.
         return db.Statements.Where(s =>
-            db.Units.Any(u => u.Id == s.UnitId && db.Roles.Any(r => r.UserAccountId == user.Id &&
-                r.BuildingId == u.BuildingId && r.Role == Role.BuildingManager)) ||
+            (!ownOnly && db.Units.Any(u => u.Id == s.UnitId && db.Roles.Any(r => r.UserAccountId == user.Id &&
+                r.BuildingId == u.BuildingId && r.Role == Role.BuildingManager))) ||
             db.BillingRuns.Any(run => run.Id == s.BillingRunId &&
                 db.Roles.Any(r => r.UserAccountId == user.Id && r.BuildingId == run.BuildingId && r.Role == Role.Resident) &&
                 db.Members.Any(m => m.HouseholdId == s.HouseholdId && m.PersonId == user.PersonId &&
                     m.From <= run.From && (m.Until == null || m.Until >= run.Until))));
+    }
+
+    public async Task<bool> IsOwnRequestAsync(WorkOrder work, CancellationToken ct)
+    {
+        var user = await AccountAsync(ct);
+        return work.ReportedBy == user.Id && await db.Roles.AnyAsync(r => r.UserAccountId == user.Id &&
+            r.BuildingId == work.BuildingId && r.Role == Role.Resident, ct);
+    }
+
+    public async Task RequireMeterReaderAsync(Meter meter, CancellationToken ct, bool writing = false)
+    {
+        if (await IsManagerAsync(meter.BuildingId, ct) || (!writing && await IsAdminAsync(ct))) return;
+        if (meter.UnitId is { } unit && await (await ResidentUnitsAsync(ct)).AnyAsync(u => u.Id == unit, ct)) return;
+        throw DomainException.Forbidden();
     }
 
     public async Task<bool> IsStaffAsync(WorkOrder work, CancellationToken ct)

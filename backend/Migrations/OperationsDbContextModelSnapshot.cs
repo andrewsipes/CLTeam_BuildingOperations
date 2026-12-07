@@ -231,6 +231,71 @@ namespace backend.Migrations
                     b.ToTable("Buildings");
                 });
 
+            modelBuilder.Entity("BuildingOperations.Shared.ConfigurationEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Kind", "Name")
+                        .IsUnique();
+
+                    b.ToTable("ConfigurationEntries");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("40000000-0000-0000-0000-000000000001"),
+                            Enabled = true,
+                            Kind = 1,
+                            Name = "water",
+                            Version = new byte[0]
+                        },
+                        new
+                        {
+                            Id = new Guid("40000000-0000-0000-0000-000000000002"),
+                            Enabled = true,
+                            Kind = 1,
+                            Name = "electricity",
+                            Version = new byte[0]
+                        },
+                        new
+                        {
+                            Id = new Guid("40000000-0000-0000-0000-000000000003"),
+                            Enabled = true,
+                            Kind = 1,
+                            Name = "gas",
+                            Version = new byte[0]
+                        },
+                        new
+                        {
+                            Id = new Guid("40000000-0000-0000-0000-000000000004"),
+                            Enabled = true,
+                            Kind = 0,
+                            Name = "general",
+                            Version = new byte[0]
+                        });
+                });
+
             modelBuilder.Entity("BuildingOperations.Shared.Floor", b =>
                 {
                     b.Property<Guid>("Id")
@@ -268,6 +333,9 @@ namespace backend.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("BuildingId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(120)
@@ -280,6 +348,8 @@ namespace backend.Migrations
                         .HasColumnType("rowversion");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("BuildingId");
 
                     b.ToTable("Households");
                 });
@@ -451,6 +521,9 @@ namespace backend.Migrations
 
                     b.Property<Guid>("BuildingId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly?>("RetiredOn")
+                        .HasColumnType("date");
 
                     b.Property<string>("SerialNumber")
                         .IsRequired()
@@ -636,6 +709,9 @@ namespace backend.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("BuildingId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("DisplayName")
                         .IsRequired()
                         .HasMaxLength(120)
@@ -648,6 +724,8 @@ namespace backend.Migrations
                         .HasColumnType("rowversion");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("BuildingId");
 
                     b.ToTable("People");
                 });
@@ -1070,6 +1148,40 @@ namespace backend.Migrations
                     b.ToTable("Accounts");
                 });
 
+            modelBuilder.Entity("BuildingOperations.Shared.UserSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("LastSeenAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("UserAccountId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserAccountId", "RevokedAt");
+
+                    b.ToTable("Sessions");
+                });
+
             modelBuilder.Entity("BuildingOperations.Shared.WorkComment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1113,6 +1225,9 @@ namespace backend.Migrations
                         .HasColumnType("datetimeoffset");
 
                     b.Property<Guid>("BuildingId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("CategoryId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTimeOffset>("CreatedAt")
@@ -1159,6 +1274,8 @@ namespace backend.Migrations
                         .HasColumnType("rowversion");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CategoryId");
 
                     b.HasIndex("ReportedBy");
 
@@ -1210,6 +1327,14 @@ namespace backend.Migrations
                         .HasForeignKey("BuildingId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("BuildingOperations.Shared.Household", b =>
+                {
+                    b.HasOne("BuildingOperations.Shared.Building", null)
+                        .WithMany()
+                        .HasForeignKey("BuildingId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("BuildingOperations.Shared.HouseholdMember", b =>
@@ -1299,6 +1424,14 @@ namespace backend.Migrations
                         .HasForeignKey("LeaseId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("BuildingOperations.Shared.Person", b =>
+                {
+                    b.HasOne("BuildingOperations.Shared.Building", null)
+                        .WithMany()
+                        .HasForeignKey("BuildingId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("BuildingOperations.Shared.RoleAssignment", b =>
@@ -1406,6 +1539,15 @@ namespace backend.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("BuildingOperations.Shared.UserSession", b =>
+                {
+                    b.HasOne("BuildingOperations.Shared.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("BuildingOperations.Shared.WorkComment", b =>
                 {
                     b.HasOne("BuildingOperations.Shared.WorkOrder", null)
@@ -1417,6 +1559,11 @@ namespace backend.Migrations
 
             modelBuilder.Entity("BuildingOperations.Shared.WorkOrder", b =>
                 {
+                    b.HasOne("BuildingOperations.Shared.ConfigurationEntry", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("BuildingOperations.Shared.UserAccount", null)
                         .WithMany()
                         .HasForeignKey("ReportedBy")

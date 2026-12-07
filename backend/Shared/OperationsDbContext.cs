@@ -7,6 +7,7 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
     public DbSet<Person> People => Set<Person>();
     public DbSet<UserAccount> Accounts => Set<UserAccount>();
     public DbSet<LocalCredential> LocalCredentials => Set<LocalCredential>();
+    public DbSet<UserSession> Sessions => Set<UserSession>();
     public DbSet<RoleAssignment> Roles => Set<RoleAssignment>();
     public DbSet<Building> Buildings => Set<Building>();
     public DbSet<Floor> Floors => Set<Floor>();
@@ -17,6 +18,7 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
     public DbSet<Lease> Leases => Set<Lease>();
     public DbSet<Occupancy> Occupancies => Set<Occupancy>();
     public DbSet<SlaPolicy> SlaPolicies => Set<SlaPolicy>();
+    public DbSet<ConfigurationEntry> ConfigurationEntries => Set<ConfigurationEntry>();
     public DbSet<WorkOrder> WorkOrders => Set<WorkOrder>();
     public DbSet<StatusHistory> History => Set<StatusHistory>();
     public DbSet<WorkComment> Comments => Set<WorkComment>();
@@ -44,11 +46,14 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
                 p.SetScale(4);
             }
         }
+        b.Entity<Person>().HasOne<Building>().WithMany().HasForeignKey(x => x.BuildingId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<UserAccount>().HasIndex(x => x.ObjectId).IsUnique();
         b.Entity<LocalCredential>().HasIndex(x => x.NormalizedUserName).IsUnique();
         b.Entity<LocalCredential>().HasIndex(x => x.UserAccountId).IsUnique();
         b.Entity<LocalCredential>().HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserAccountId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<UserAccount>().HasIndex(x => x.PersonId).IsUnique();
+        b.Entity<UserSession>().HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserAccountId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<UserSession>().HasIndex(x => new { x.UserAccountId, x.RevokedAt });
         b.Entity<UserAccount>().HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<RoleAssignment>().HasIndex(x => new { x.UserAccountId, x.Role, x.BuildingId })
             .IsUnique().HasFilter(null);
@@ -63,6 +68,7 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
             .HasPrincipalKey(x => new { x.Id, x.BuildingId }).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Unit>().HasIndex(x => new { x.BuildingId, x.Number }).IsUnique();
         b.Entity<Unit>().ToTable(t => t.HasCheckConstraint("CK_Unit_Area", "[Area] > 0 AND [Width] > 0 AND [Height] > 0"));
+        b.Entity<Household>().HasOne<Building>().WithMany().HasForeignKey(x => x.BuildingId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<HouseholdMember>().HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<HouseholdMember>().HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<HouseholdMember>().ToTable(t => t.HasCheckConstraint("CK_Member_Dates", "[Until] IS NULL OR [Until] > [From]"));
@@ -84,6 +90,13 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
             new SlaPolicy { Id = Guid.Parse("30000000-0000-0000-0000-000000000003"), Priority = Priority.High, Hours = 24 },
             new SlaPolicy { Id = Guid.Parse("30000000-0000-0000-0000-000000000004"), Priority = Priority.Urgent, Hours = 4 });
         b.Entity<WorkOrder>().HasIndex(x => new { x.BuildingId, x.Status, x.CreatedAt });
+        b.Entity<ConfigurationEntry>().HasIndex(x => new { x.Kind, x.Name }).IsUnique();
+        b.Entity<ConfigurationEntry>().HasData(
+            new ConfigurationEntry { Id = Guid.Parse("40000000-0000-0000-0000-000000000001"), Kind = ConfigurationKind.UtilityType, Name = "water" },
+            new ConfigurationEntry { Id = Guid.Parse("40000000-0000-0000-0000-000000000002"), Kind = ConfigurationKind.UtilityType, Name = "electricity" },
+            new ConfigurationEntry { Id = Guid.Parse("40000000-0000-0000-0000-000000000003"), Kind = ConfigurationKind.UtilityType, Name = "gas" },
+            new ConfigurationEntry { Id = Guid.Parse("40000000-0000-0000-0000-000000000004"), Kind = ConfigurationKind.Category, Name = "general" });
+        b.Entity<WorkOrder>().HasOne<ConfigurationEntry>().WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<WorkOrder>().HasOne<Unit>().WithMany().HasForeignKey(x => x.UnitId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<WorkOrder>().HasOne<UserAccount>().WithMany().HasForeignKey(x => x.ReportedBy).OnDelete(DeleteBehavior.Restrict);
         b.Entity<WorkOrder>().HasOne<UserAccount>().WithMany().HasForeignKey(x => x.TechnicianId).OnDelete(DeleteBehavior.Restrict);

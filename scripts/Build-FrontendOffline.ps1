@@ -29,7 +29,21 @@ $cpu = switch -CaseSensitive ($platform) {
     default { throw "Unsupported Docker platform for the frontend cache: $platform" }
 }
 
-$registry = if ($env:NPM_REGISTRY) { $env:NPM_REGISTRY } else { 'https://registry.npmjs.org/' }
+$registry = $env:NPM_REGISTRY
+if (-not $registry) {
+    $npmConfiguration = & $npmCommand config list
+    if ($LASTEXITCODE -ne 0) { throw 'Could not read the configured npm feed.' }
+    $configuredRegistry = [regex]::Match(($npmConfiguration -join "`n"), '(?m)^registry = "([^"]+)"\s*$')
+    if ($configuredRegistry.Success) {
+        $registry = $configuredRegistry.Groups[1].Value
+    } elseif ($env:HTTPS_PROXY -or $env:HTTP_PROXY -or
+        ($npmConfiguration -match '^(https-proxy|proxy) = "')) {
+        $registry = & $npmCommand config get registry
+        if ($LASTEXITCODE -ne 0) { throw 'Could not read the proxied npm feed.' }
+    } else {
+        $registry = 'https://packagefeedproxy.microsoft.io/npm/'
+    }
+}
 $scratch = [IO.Directory]::CreateTempSubdirectory('buildingops-frontend-').FullName
 $npmCache = Join-Path $scratch 'npm-cache'
 $dependencies = Join-Path $scratch 'dependencies'

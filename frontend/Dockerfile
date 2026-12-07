@@ -6,15 +6,15 @@ WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 
 COPY package.json package-lock.json ./
-ARG NPM_REGISTRY=https://registry.npmjs.org/
+ARG NPM_REGISTRY=https://packagefeedproxy.microsoft.io/npm/
 ARG FRONTEND_NPM_OFFLINE=0
 RUN --mount=type=bind,from=frontend-npm-cache,target=/locked-cache,readonly \
     if [ "$FRONTEND_NPM_OFFLINE" = "1" ]; then \
       test -d /locked-cache/content-v2 || { echo "Missing npm cache. Run scripts/build-frontend-offline.sh." >&2; exit 1; }; \
-      mkdir -p /tmp/frontend-npm/_cacache && \
-      cp -a /locked-cache/content-v2 /tmp/frontend-npm/_cacache/ && \
-      npm ci --offline --cache=/tmp/frontend-npm --registry="$NPM_REGISTRY" --no-audit && \
-      rm -rf /tmp/frontend-npm; \
+      mkdir -p /app/.npm-cache/_cacache && \
+      cp -a /locked-cache/content-v2 /app/.npm-cache/_cacache/ && \
+      npm ci --offline --cache=/app/.npm-cache --registry="$NPM_REGISTRY" --no-audit && \
+      rm -rf /app/.npm-cache; \
     else \
       npm ci --registry="$NPM_REGISTRY" --no-audit; \
     fi
@@ -22,7 +22,7 @@ RUN --mount=type=bind,from=frontend-npm-cache,target=/locked-cache,readonly \
 COPY . .
 RUN npm run build && mkdir -p .next/standalone/.next/cache
 
-FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:675c532423b908f9e56f9d60a4e62309b63cd2a3175acb90a46b96f7ee68e121 AS runtime
+FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:205ca5a5517c7c6177471aa27774daa918e87e291796688877eded3b01e3f8b6 AS runtime
 WORKDIR /app
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
@@ -32,6 +32,7 @@ ENV NODE_ENV=production \
 COPY --from=build --chown=65532:65532 /app/.next/standalone ./
 COPY --from=build --chown=65532:65532 /app/.next/static ./.next/static
 COPY --from=build --chown=65532:65532 /app/public ./public
+COPY --from=build --chown=65532:65532 /app/server.cjs /app/runtime-config.cjs ./
 
 EXPOSE 8080
-CMD ["server.js"]
+CMD ["server.cjs"]

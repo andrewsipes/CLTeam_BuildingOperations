@@ -1,7 +1,7 @@
 const http = require('node:http');
 const https = require('node:https');
 const fs = require('node:fs/promises');
-const { createReadStream } = require('node:fs');
+const { createReadStream, readFileSync } = require('node:fs');
 const path = require('node:path');
 const { pipeline } = require('node:stream');
 
@@ -19,20 +19,45 @@ function cleanHeaders(headers) {
   const excluded = new Set([...hopByHop, ...(headers.connection || '').toLowerCase().split(',').map(s => s.trim())]);
   return Object.fromEntries(Object.entries(headers).filter(([name]) => !excluded.has(name.toLowerCase())));
 }
-function createServer({ root, backend, config }) {
+function createServer({ root = '.', backend, config, tls, nextOrigin }) {
   const base = path.resolve(root);
   const target = new URL(backend);
   if (!['http:', 'https:'].includes(target.protocol) || target.pathname !== '/' || target.username || target.password)
     throw new Error('BACKEND_URL must be an HTTP(S) origin without credentials or a path.');
   const transport = target.protocol === 'https:' ? https : http;
-  return http.createServer({ requestTimeout: 120000, headersTimeout: 15000 }, async (request, response) => {
+  const listener = tls ? https : http;
+  return listener.createServer({ ...tls, requestTimeout: 120000, headersTimeout: 15000 }, async (request, response) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Referrer-Policy', 'no-referrer');
     response.setHeader('X-Frame-Options', 'DENY');
-    response.setHeader('Content-Security-Policy', "default-src 'self'; connect-src 'self' https://login.microsoftonline.com; frame-src 'self' https://login.microsoftonline.com; img-src 'self' data:; style-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
+    if (!nextOrigin) response.setHeader('Content-Security-Policy', "default-src 'self'; connect-src 'self'; frame-src 'none'; img-src 'self' data:; style-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
+    if (request.socket.encrypted) response.setHeader('Strict-Transport-Security', 'max-age=31536000');
     let pathname, incoming;
     try { incoming = new URL(request.url, 'http://localhost'); pathname = decodeURIComponent(incoming.pathname); }
     catch { end(response, 400, 'Invalid request path.'); return; }
+    if (nextOrigin) {
+      const destination = new URL(nextOrigin);
+      destination.pathname = incoming.pathname;
+      destination.search = incoming.search;
+      const upstream = http.request(destination, {
+        method: request.method,
+        headers: { ...cleanHeaders(request.headers),
+          'x-forwarded-host': request.headers.host,
+          'x-forwarded-proto': request.socket.encrypted ? 'https' : 'http' },
+      }, result => {
+        response.writeHead(result.statusCode, cleanHeaders(result.headers));
+        pipeline(result, response, () => {});
+      });
+      upstream.on('error', () => {
+        if (!response.headersSent) end(response, 502, 'The frontend is starting. Retry shortly.');
+        else response.destroy();
+      });
+      request.on('aborted', () => upstream.destroy());
+      request.on('error', () => upstream.destroy());
+      response.on('close', () => { if (!response.writableFinished) upstream.destroy(); });
+      request.pipe(upstream);
+      return;
+    }
     if (['/api/', '/openapi/', '/health/'].some(prefix => pathname.startsWith(prefix))) {
       const upstreamUrl = new URL(target);
       upstreamUrl.pathname = incoming.pathname;
@@ -85,14 +110,29 @@ function createServer({ root, backend, config }) {
 if (require.main === module) {
   const port = Number(process.env.PORT || 8080);
   if (process.argv.includes('--health-check')) {
-    fetch(`http://127.0.0.1:${port}/health/ready`, { signal: AbortSignal.timeout(4000) })
+    fetch(`https://localhost:${port}/health/ready`, { signal: AbortSignal.timeout(4000) })
       .then(result => { process.exitCode = result.ok ? 0 : 1; })
       .catch(() => { process.exitCode = 1; });
   } else {
-    const server = createServer({ root: path.join(__dirname, 'build'), backend: process.env.BACKEND_URL || 'http://backend:8080',
-      config: environmentConfig(process.env) });
+    if (!process.env.TLS_CERT_FILE || !process.env.TLS_KEY_FILE)
+      throw new Error('TLS_CERT_FILE and TLS_KEY_FILE are required. Run scripts\\Initialize-LocalHttps.ps1 for local HTTPS.');
+    environmentConfig(process.env);
+    const tls = {
+      cert: readFileSync(process.env.TLS_CERT_FILE), key: readFileSync(process.env.TLS_KEY_FILE), minVersion: 'TLSv1.2',
+    };
+    const { spawn } = require('node:child_process');
+    const nextPort = Number(process.env.NEXT_INTERNAL_PORT || 3000);
+    const next = spawn(process.execPath, [path.join(__dirname, 'server.js')], {
+      env: { ...process.env, HOSTNAME: '127.0.0.1', PORT: String(nextPort) },
+      stdio: 'inherit',
+    });
+    const server = createServer({ backend: process.env.BACKEND_URL || 'https://backend:8443',
+      nextOrigin: `http://127.0.0.1:${nextPort}`, tls });
     server.listen(port, '0.0.0.0', () => console.log(`Building Operations web server listening on ${port}`));
-    const stop = () => server.close(() => process.exit(0));
+    const stop = () => { next.kill('SIGTERM'); server.close(() => process.exit(0)); };
+    server.on('error', error => { console.error('HTTPS host failed:', error.message); next.kill('SIGTERM'); process.exitCode = 1; });
+    next.on('error', error => { console.error('Next.js failed to start:', error.message); server.close(() => process.exit(1)); });
+    next.on('exit', code => server.close(() => process.exit(code ?? 1)));
     process.on('SIGTERM', stop); process.on('SIGINT', stop);
   }
 }
