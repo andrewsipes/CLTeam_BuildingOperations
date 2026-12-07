@@ -2,7 +2,7 @@ import { request } from './api';
 import { expectTypeOf } from 'vitest';
 import { post, read, readPage, type ReadResult } from './workspace-api';
 import { createWorkspaceCache } from './workspace-cache';
-import type { Page, TextEntry, WorkDetail } from './types';
+import type { Page, TextEntry, WorkDetail, WorkStatus } from './types';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -13,6 +13,7 @@ test('the client binds detail and nested list routes to distinct responses and t
   expectTypeOf<ReadResult<`/work-orders/${string}`>>().toEqualTypeOf<WorkDetail>();
   expectTypeOf<ReadResult<`/work-orders/${string}/internal-notes?pageSize=100`>>().toEqualTypeOf<Page<TextEntry>>();
   expectTypeOf<Parameters<typeof post<`/work-orders/${string}/comments`>>[2]>().toEqualTypeOf<{ text: string }>();
+  expectTypeOf<Parameters<typeof post<`/work-orders/${string}/transitions`>>[2]>().toEqualTypeOf<{ status: WorkStatus; version: string }>();
 });
 
 test('coalesces reads, separates scopes and pages, and reloads after expiry', async () => {

@@ -38,6 +38,8 @@ jobs:
         run: npm run lint
       - name: Check frontend foundation formatting
         run: npm run format:check
+      - name: Check generated OpenAPI types
+        run: npm run api:check
       - name: Type-check frontend
         # Run TypeScript type-checking for the frontend using the `typecheck` script defined in package.json
         run: npm run typecheck

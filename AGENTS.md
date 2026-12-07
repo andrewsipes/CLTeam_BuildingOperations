@@ -13,6 +13,12 @@
   Keep client-facing ProblemDetails free of rejected values, raw exception
   messages, and stack traces. Cover changed error contracts with integration
   tests, including the status, problem code, and correlation ID.
+- For new or changed API endpoints that return JSON, declare the success
+  response schema with `ActionResult<T>` or `[ProducesResponseType<T>(...)]`
+  (for example, `Page<Notification>` for the inbox). `IActionResult` with
+  `Ok(...)` alone does not document the body; leave `204 No Content` bodyless.
+  Regenerate the OpenAPI document and client types using the
+  [frontend guide](frontend/README.md#update-the-generated-api-client).
 - Follow the [project setup](README.md) for Compose and database bootstrap.
   Use synthetic development data. Never put secrets, access tokens, or real
   resident data in source, prompts, tool calls, or review evidence.

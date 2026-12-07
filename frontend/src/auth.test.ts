@@ -1,5 +1,6 @@
 export {};
 beforeEach(() => { vi.resetModules(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 test('rejects unknown cookie authentication modes', async () => {
   const { validateConfig } = await import('./auth');
@@ -20,9 +21,9 @@ test('Microsoft sign-in initializes a cookie session without browser tokens or s
   expect(fetchMock).toHaveBeenCalledWith('/api/v1/auth/session', expect.objectContaining({ credentials: 'same-origin' }));
   expect('token' in auth).toBe(false);
   expect(storage).not.toHaveBeenCalled();
-  storage.mockRestore();
 });
 test('local sign-in and sign-out use only cookie requests and CSRF protection', async () => {
+  const storage = vi.spyOn(Storage.prototype, 'setItem');
   const fetchMock = vi.fn().mockImplementation(async (url: string) => ({
     ok: true, status: url.endsWith('/logout') ? 204 : 200, headers: { get: () => null },
     json: async () => url.endsWith('/csrf') ? { token: 'csrf' } : { signedIn: false, name: 'Test' },
@@ -37,4 +38,5 @@ test('local sign-in and sign-out use only cookie requests and CSRF protection', 
     body: '{"userName":"testresident","password":"synthetic-password"}',
   }));
   expect(fetchMock).toHaveBeenCalledWith('/api/v1/auth/logout', expect.objectContaining({ method: 'POST', credentials: 'same-origin' }));
+  expect(storage).not.toHaveBeenCalled();
 });

@@ -57,13 +57,13 @@ or widget. A prerendered shell contains no account, session, or deployment data.
 See the [FE-C03 local routing checklist](../testing/frontend-routing-smoke.md)
 to verify direct access, role-aware navigation, sign-in, and error states.
 
-- Implement protected SSR only after the server can authenticate the request
-  without relying on browser-stored tokens. Track session hardening in
-  [SEC-02 (#131)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/131)
-  and browser token storage in
-  [ARC-05 (#206)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/206).
-  Until then, retain the current client-authenticated flow. Neither a server
-  shell nor hiding a client control replaces backend authorization.
+- [ARC-05 (#206)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/206)
+  is implemented in the current cookie-based flow: both sign-in modes use an
+  HttpOnly, Secure, SameSite=Strict application cookie, and Entra tokens are
+  handled server-side without storing them in the browser or session ticket.
+  Protected SSR is still future work; it must validate the cookie per request
+  and keep personalized responses out of shared caches. Neither a server shell
+  nor hiding a client control replaces backend authorization.
 - Start with ordinary SSR for the dashboard. Streaming SSR is not a baseline
   requirement for every route. Measure it for independent dashboard widgets
   under [FE-A01 (#160)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/160);
@@ -71,11 +71,13 @@ to verify direct access, role-aware navigation, sign-in, and error states.
 - [FE-C03 (#89)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/89)
   owns route structure and navigation. [FE-C04 (#90)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/90)
   owns the typed API client and revalidation implementation.
-- The [typed workspace client](../../frontend/src/workspace-api.ts) binds
-  methods and paths to request bodies and response models using the existing
-  same-origin cookie transport. OpenAPI does not describe many successful
-  response bodies (including notification and repair lists), so the client
-  uses the existing frontend models rather than generating incomplete types.
+- The [typed workspace client](../../frontend/src/workspace-api.ts) derives
+  methods, paths, request bodies, and documented responses from
+  [generated OpenAPI types](../../frontend/src/generated/openapi.ts), over the
+  existing same-origin cookie transport. Explicit response models cover
+  endpoints whose OpenAPI success response has no schema, such as repair
+  lists. The [frontend guide](../../frontend/README.md#update-the-generated-api-client)
+  documents regeneration; CI checks that generated types are current.
 - The workspace layout caches successful JSON reads in memory only, scoped to
   the API-confirmed account, role grants, and accessible buildings. The full
   request path includes the resource scope, filters, and page. Concurrent reads

@@ -94,6 +94,7 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
     }
 
     [HttpGet("notifications")]
+    [ProducesResponseType<Page<Notification>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Notifications(CancellationToken ct, int page = 1, int pageSize = 25)
     {
         var user = await access.AccountAsync(ct);

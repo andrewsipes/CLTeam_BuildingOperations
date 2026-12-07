@@ -29,13 +29,15 @@ public sealed class LocalAuthController(OperationsDbContext db, IConfiguration c
     }
 
     [HttpGet("session")]
+    [ProducesResponseType<SessionResponse>(StatusCodes.Status200OK)]
     public IActionResult Session()
     {
         Response.Headers.CacheControl = "no-store";
-        return Ok(new { signedIn = User.Identity?.IsAuthenticated == true, name = User.Identity?.Name ?? "" });
+        return Ok(new SessionResponse(User.Identity?.IsAuthenticated == true, User.Identity?.Name ?? ""));
     }
 
     [HttpPost("login"), EnableRateLimiting("login")]
+    [ProducesResponseType<LoginResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Login(LoginRequest request, CancellationToken ct)
     {
         RequireLocal();
@@ -81,7 +83,7 @@ public sealed class LocalAuthController(OperationsDbContext db, IConfiguration c
         var ticket = await sessions.CreateAsync(HttpContext, account, credential.UserName, ct);
         await tx.CommitAsync(ct);
         await HttpContext.SignInAsync(ticket.AuthenticationScheme, ticket.Principal, ticket.Properties);
-        return Ok(new { name = credential.UserName });
+        return Ok(new LoginResponse(credential.UserName));
     }
 
     [HttpPost("logout")]
@@ -121,3 +123,5 @@ public sealed class LocalAuthController(OperationsDbContext db, IConfiguration c
 }
 
 public sealed record LoginRequest([Required, StringLength(64)] string UserName, [Required, StringLength(128)] string Password);
+public sealed record SessionResponse(bool SignedIn, string Name);
+public sealed record LoginResponse(string Name);
