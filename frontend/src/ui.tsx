@@ -1,6 +1,7 @@
 import React, { FormEvent, useEffect, useState } from 'react';
 import { ApiError } from './api';
-import { Api, Page } from './types';
+import { Api } from './types';
+import { readPage, remove, type PagedPath, type PageItem, type VersionedDeletePath } from './workspace-api';
 
 export function ErrorMessage({ error }: { error: unknown }) {
   if (!error) return null;
@@ -42,9 +43,9 @@ export function Field({ label, children }: { label: string; children: React.Reac
   return <label className="field"><span>{label}</span>{children}</label>;
 }
 
-export function ActionForm({ title, children, onSubmit, submit = 'Save', onSuccess, onChange, destructive = false }: {
-  title: string; children: React.ReactNode; onSubmit: (data: FormData) => Promise<unknown>;
-  submit?: string; onSuccess?: (value: unknown) => void; onChange?: () => void; destructive?: boolean;
+export function ActionForm<T>({ title, children, onSubmit, submit = 'Save', onSuccess, onChange, destructive = false }: {
+  title: string; children: React.ReactNode; onSubmit: (data: FormData) => Promise<T>;
+  submit?: string; onSuccess?: (value: T) => void; onChange?: () => void; destructive?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
@@ -65,17 +66,14 @@ export function ActionForm({ title, children, onSubmit, submit = 'Save', onSucce
   </form></section>;
 }
 
-export function Collection<T extends { id: string }>({ api, path, revision, children, columns, loadPage }: {
-  api: Api; path: string; revision: number; children: (item: T) => React.ReactNode;
+export function Collection<P extends PagedPath>({ api, path, revision, children, columns }: {
+  api: Api; path: P; revision: number; children: (item: PageItem<P>) => React.ReactNode;
   columns?: string[];
-  loadPage?: (api: Api, page: number, pageSize: number) => Promise<Page<T>>;
 }) {
   const [pagination, setPagination] = useState({ path, page: 1 });
   const page = pagination.path === path ? pagination.page : 1;
   if (pagination.path !== path) setPagination({ path, page });
-  const separator = path.includes('?') ? '&' : '?';
-  const { data, error, loading } = useLoad(() => loadPage ? loadPage(api, page, 25) :
-    api<Page<T>>(`${path}${separator}page=${page}&pageSize=25`), [api, path, loadPage, page, revision]);
+  const { data, error, loading } = useLoad(() => readPage(api, path, page, 25), [api, path, page, revision]);
   return <section className="collection">
     <ErrorMessage error={error} />
     {loading && <p role="status">Loading...</p>}
@@ -94,10 +92,10 @@ export function Collection<T extends { id: string }>({ api, path, revision, chil
 }
 
 export function VersionedRemoval({ api, path, version, title, explanation, onSuccess, submit = 'Delete' }: {
-  api: Api; path: string; version: string; title: string; explanation: string; onSuccess: () => void; submit?: string;
+  api: Api; path: VersionedDeletePath; version: string; title: string; explanation: string; onSuccess: () => void; submit?: string;
 }) {
   return <ActionForm title={title} submit={submit} destructive onSuccess={onSuccess}
-    onSubmit={() => api(path, 'DELETE', { version })}>
+    onSubmit={() => remove(api, path, { version })}>
     <p>{explanation}</p>
     <Field label={`Confirm: ${title}`}><input type="checkbox" required /></Field>
   </ActionForm>;

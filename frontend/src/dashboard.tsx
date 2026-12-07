@@ -51,7 +51,7 @@ export function DashboardPage() {
 
 function WorkQueue({ role }: { role: Role }) {
   const { api, buildingId, profile, revision } = useApplication();
-  const work = useLoad(() => all<WorkOrder>(api, `/work-orders?buildingId=${buildingId}&sort=due`),
+  const work = useLoad(() => all(api, `/work-orders?buildingId=${buildingId}&sort=due`),
     [api, buildingId, revision, profile]);
   const now = new Date();
   const pending = work.data?.filter(w => w.buildingId === buildingId && !['Closed', 'Cancelled'].includes(w.status) &&

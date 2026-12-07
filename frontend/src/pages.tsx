@@ -1,17 +1,15 @@
-import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { post, put, read, remove, withBuilding, type PeriodUpdatePath } from './workspace-api';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { all, permits, readsBuilding, useApplication } from './context';
-import { notificationApi } from './notification-api';
 import { workOrdersHref } from './work-order-navigation';
 import { workspaceUrl } from './workspace-navigation';
-import { WorkspaceLayoutContext } from './workspace-layout';
-import type { Api } from './types';
-import { Account, Announcement, Audit, BuildingLease, BuildingMap, CatalogEntry, Household, HouseholdMember, Lease, Occupancy, Ownership, Person, Role, RoleGrant, Sla } from './types';
+import { Account, Announcement, BuildingMap, CatalogEntry, Household, Lease, Person, Role, RoleGrant } from './types';
 import { ActionForm, amount, Collection, date, ErrorMessage, Field, number, optional, text, today, useLoad, VersionedRemoval } from './ui';
 
 export function useMap() {
   const { api, buildingId, revision } = useApplication();
-  return useLoad(() => buildingId ? api<BuildingMap>(`/buildings/${buildingId}/map`) : Promise.resolve(null), [api, buildingId, revision]);
+  return useLoad(() => buildingId ? read(api, `/buildings/${buildingId}/map`) : Promise.resolve(null), [api, buildingId, revision]);
 }
 export function UnitOptions({ includeShared = true }: { includeShared?: boolean }) {
   const map = useMap();
@@ -67,7 +65,7 @@ function PropertyManagementPage() {
     {manager && <LeaseHistory />}
     <div className="form-grid">
       {permits(profile, 'Administrator') && <ActionForm title="Create building" onSuccess={refresh} onSubmit={f =>
-        api('/buildings', 'POST', { name: text(f, 'name'), address: text(f, 'address') })}>
+        post(api, '/buildings', { name: text(f, 'name'), address: text(f, 'address') })}>
         <Field label="Building name"><input name="name" required maxLength={120} /></Field>
         <Field label="Address"><input name="address" required maxLength={300} /></Field>
       </ActionForm>}
@@ -76,17 +74,17 @@ function PropertyManagementPage() {
         explanation="Only unused buildings can be deleted. Remove empty floors and role assignments first. Operational and financial history cannot be deleted here." />}
       {manager && buildingId && <>
         <ActionForm key={`edit-${buildingId}`} title="Edit building" onSuccess={refresh} onSubmit={f =>
-          api(`/buildings/${buildingId}`, 'PUT', { name: text(f, 'name'), address: text(f, 'address') })}>
+          put(api, `/buildings/${buildingId}`, { name: text(f, 'name'), address: text(f, 'address') })}>
           <Field label="Name"><input name="name" defaultValue={selected?.name} required maxLength={120} /></Field>
           <Field label="Address"><input name="address" defaultValue={selected?.address} required maxLength={300} /></Field>
         </ActionForm>
         <ActionForm title="Add floor" onSuccess={refresh} onSubmit={f =>
-          api(`/buildings/${buildingId}/floors`, 'POST', { name: text(f, 'name'), number: number(f, 'number') })}>
+          post(api, `/buildings/${buildingId}/floors`, { name: text(f, 'name'), number: number(f, 'number') })}>
           <Field label="Floor name"><input name="name" required maxLength={100} /></Field>
           <Field label="Floor number"><input name="number" type="number" required /></Field>
         </ActionForm>
         <ActionForm title="Add unit or shared space" onSuccess={refresh} onSubmit={f =>
-          api(`/buildings/${buildingId}/units`, 'POST', {
+          post(api, `/buildings/${buildingId}/units`, {
             floorId: text(f, 'floorId'), number: text(f, 'number'), area: number(f, 'area'),
             x: number(f, 'x'), y: number(f, 'y'), width: number(f, 'width'), height: number(f, 'height'),
             isCommonSpace: f.get('shared') === 'on',
@@ -116,7 +114,7 @@ function LayoutEditor() {
       <option value="">Choose floor</option>{map.data?.floors.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
     </select></Field>
     {floor && <ActionForm key={floor.id} title="Edit floor" onSuccess={refresh} onSubmit={f =>
-      api(`/buildings/${buildingId}/floors/${floor.id}`, 'PUT', { name: text(f, 'name'), number: number(f, 'number') })}>
+      put(api, `/buildings/${buildingId}/floors/${floor.id}`, { name: text(f, 'name'), number: number(f, 'number') })}>
       <Field label="Updated floor name"><input name="name" defaultValue={floor.name} required maxLength={100} /></Field>
       <Field label="Updated floor number"><input name="number" type="number" defaultValue={floor.number} required /></Field>
     </ActionForm>}
@@ -125,7 +123,7 @@ function LayoutEditor() {
       explanation="The floor must have no units or announcement history." />}
     <Field label="Unit to edit"><select value={unitId} onChange={e => setUnitId(e.target.value)}><UnitOptions /></select></Field>
     {unit && <ActionForm key={unit.id} title="Edit unit and layout" onSuccess={refresh} onSubmit={f =>
-      api(`/buildings/${buildingId}/units/${unit.id}`, 'PUT', {
+      put(api, `/buildings/${buildingId}/units/${unit.id}`, {
         floorId: text(f, 'floor'), number: text(f, 'number'), area: number(f, 'area'), x: number(f, 'x'), y: number(f, 'y'),
         width: number(f, 'width'), height: number(f, 'height'), isCommonSpace: f.get('shared') === 'on',
       })}>
@@ -151,19 +149,19 @@ function LeaseHistory() {
   const safeUnit = map.data?.units.some(u => u.id === unit) ? unit : '';
   return <section className="card"><h2>Lease and occupancy history</h2>
     <Field label="View leases for unit"><select value={safeUnit} onChange={e => setUnit(e.target.value)}><UnitOptions includeShared={false} /></select></Field>
-    {safeUnit && <Collection<Lease> api={api} revision={revision} path={`/units/${safeUnit}/leases`} columns={['Household', 'From', 'Until (exclusive)', 'Monthly rent', 'State']}>
+    {safeUnit && <Collection api={api} revision={revision} path={`/units/${safeUnit}/leases`} columns={['Household', 'From', 'Until (exclusive)', 'Monthly rent', 'State']}>
       {l => <><td>{l.householdName}</td><td>{l.from}</td><td>{l.until}</td><td>{amount(l.monthlyRent)}</td>
         <td>{l.cancelled ? 'Cancelled' : 'Recorded'}
           {permits(profile, 'BuildingManager', buildingId) && <details><summary>Change lease</summary><LeaseEditor lease={l} /></details>}</td></>}
     </Collection>}
-    {safeUnit && <Collection<Ownership> api={api} revision={revision}
+    {safeUnit && <Collection api={api} revision={revision}
       path={`/units/${safeUnit}/owners`} columns={['Owner', 'From', 'Until (exclusive)']}>
       {o => <><td>{o.personName}</td><td>{o.from}</td><td>{o.until || 'Open-ended'}
         {permits(profile, 'BuildingManager', buildingId) && <details><summary>Change ownership dates</summary>
           <PeriodEditor title={`Ownership for ${o.personName}`} path={`/units/${safeUnit}/owners/${o.id}`} period={o} />
         </details>}</td></>}
     </Collection>}
-    {safeUnit && readsBuilding(profile, buildingId) && <Collection<Occupancy> api={api} revision={revision}
+    {safeUnit && readsBuilding(profile, buildingId) && <Collection api={api} revision={revision}
       path={`/units/${safeUnit}/occupancy`} columns={['Household', 'Occupied from', 'Until (exclusive)']}>
       {o => <><td>{o.householdName}</td><td>{o.from}</td><td>{o.until || 'Open-ended'}
         {permits(profile, 'BuildingManager', buildingId) && <details><summary>Change occupancy dates</summary>
@@ -176,7 +174,7 @@ function LeaseHistory() {
 function LeaseEditor({ lease }: { lease: Lease }) {
   const { api, refresh } = useApplication();
   return <ActionForm title={`Edit lease for ${lease.householdName}`} onSuccess={refresh} onSubmit={f =>
-    api(`/leases/${lease.id}`, 'PUT', {
+    put(api, `/leases/${lease.id}`, {
       from: text(f, 'from'), until: text(f, 'until'), monthlyRent: number(f, 'rent'), cancelled: f.get('cancelled') === 'on', version: lease.version,
     })}>
     <Field label="Updated lease start"><input name="from" type="date" defaultValue={lease.from} required /></Field>
@@ -187,10 +185,10 @@ function LeaseEditor({ lease }: { lease: Lease }) {
   </ActionForm>;
 }
 
-function PeriodEditor({ title, path, period }: { title: string; path: string; period: { from: string; until: string | null; version: string } }) {
+function PeriodEditor({ title, path, period }: { title: string; path: PeriodUpdatePath; period: { from: string; until: string | null; version: string } }) {
   const { api, refresh } = useApplication();
   return <ActionForm title={title} onSuccess={refresh} onSubmit={f =>
-    api(path, 'PUT', { from: text(f, 'from'), until: optional(f, 'until'), version: period.version })}>
+    put(api, path, { from: text(f, 'from'), until: optional(f, 'until'), version: period.version })}>
     <Field label="Updated from"><input name="from" type="date" defaultValue={period.from} required /></Field>
     <Field label="Updated until (optional, exclusive)"><input name="until" type="date" defaultValue={period.until || ''} /></Field>
   </ActionForm>;
@@ -207,13 +205,13 @@ export function ResidentsPage() {
     setCreated(undefined); setCreatedHousehold(undefined); setExistingHousehold('');
   }
   const manager = permits(profile, 'BuildingManager', buildingId);
-  const people = useLoad(() => buildingId && manager ? all<Person>(api, `/buildings/${buildingId}/people`) : Promise.resolve([]),
+  const people = useLoad(() => buildingId && manager ? all(api, `/buildings/${buildingId}/people`) : Promise.resolve([]),
     [api, buildingId, manager, revision]);
-  const residents = useLoad(() => buildingId && manager ? all<Person>(api, `/buildings/${buildingId}/residents`) : Promise.resolve([]),
+  const residents = useLoad(() => buildingId && manager ? all(api, `/buildings/${buildingId}/residents`) : Promise.resolve([]),
     [api, buildingId, manager, revision]);
-  const households = useLoad(() => buildingId && manager ? all<Household>(api, `/buildings/${buildingId}/households`) : Promise.resolve([]),
+  const households = useLoad(() => buildingId && manager ? all(api, `/buildings/${buildingId}/households`) : Promise.resolve([]),
     [api, buildingId, manager, revision]);
-  const leases = useLoad(() => buildingId && manager ? all<Lease>(api, `/buildings/${buildingId}/leases`) : Promise.resolve([]),
+  const leases = useLoad(() => buildingId && manager ? all(api, `/buildings/${buildingId}/leases`) : Promise.resolve([]),
     [api, buildingId, manager, revision]);
   const householdChoices = [...(households.data || []), ...(createdHousehold && !households.data?.some(h => h.id === createdHousehold.id) ? [createdHousehold] : [])];
   const personOptions = <><option value="">Choose a person</option>{people.data?.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}</>;
@@ -224,7 +222,7 @@ export function ResidentsPage() {
     {readsBuilding(profile, buildingId) && <section className="card" aria-labelledby="existing-leases-title">
       <h2 id="existing-leases-title">Existing leases</h2>
       <p>View recorded leases with the residents linked to each household during the lease period. End dates are exclusive.</p>
-      <Collection<BuildingLease> api={api} revision={revision} path={`/buildings/${buildingId}/leases`}
+      <Collection api={api} revision={revision} path={`/buildings/${buildingId}/leases`}
         columns={['Residents', 'Household', 'Unit', 'From', 'Until (exclusive)', 'Monthly rent', 'Date status']}>
         {l => <><td>{l.residentNames.length ? l.residentNames.join(', ') : 'No household members recorded for this lease'}</td>
           <td>{l.householdName}</td><td>{l.unitNumber}</td><td>{l.from}</td><td>{l.until}</td><td>{amount(l.monthlyRent)}</td>
@@ -232,21 +230,21 @@ export function ResidentsPage() {
             {manager && <details><summary>Change lease</summary><LeaseEditor lease={l} /></details>}</td></>}
       </Collection>
     </section>}
-    <Collection<Person> api={api} revision={revision} path={`/buildings/${buildingId}/people`} columns={['Person']}>
+    <Collection api={api} revision={revision} path={`/buildings/${buildingId}/people`} columns={['Person']}>
       {p => <td>{p.displayName}</td>}
     </Collection>
-    <Collection<Person> api={api} revision={revision} path={`/buildings/${buildingId}/residents`} columns={['Resident']}>
+    <Collection api={api} revision={revision} path={`/buildings/${buildingId}/residents`} columns={['Resident']}>
       {p => <td>{p.displayName}</td>}
     </Collection>
     {!readsBuilding(profile, buildingId) && permits(profile, 'Resident', buildingId) && <LeaseHistory />}
     {created && <section className="notice success" role="status">Move-in recorded. Use Invite resident access below to create a login.</section>}
     {manager && <div className="form-grid">
       <ActionForm title="Create building person" onSuccess={refresh} onSubmit={f =>
-        api(`/buildings/${buildingId}/people`, 'POST', { displayName: text(f, 'name') })}>
+        post(api, `/buildings/${buildingId}/people`, { displayName: text(f, 'name') })}>
         <Field label="New person's display name"><input name="name" required maxLength={120} /></Field>
       </ActionForm>
       {profile.localAccountsEnabled && <ActionForm title="Invite resident with local login" submit="Create resident login" onSuccess={refresh}
-        onSubmit={f => api(`/buildings/${buildingId}/resident-invitations/local`, 'POST', {
+        onSubmit={f => post(api, `/buildings/${buildingId}/resident-invitations/local`, {
           personId: text(f, 'person'), userName: text(f, 'username'), password: text(f, 'password'),
         })}>
         <p>Development only. Creates a new resident account for this building; no email is sent. Existing accounts must use their current login.</p>
@@ -256,38 +254,38 @@ export function ResidentsPage() {
       </ActionForm>}
       <details><summary>Invite resident access (advanced Microsoft sign-in setup)</summary>
       <ActionForm key={created?.personId || 'existing'} title="Invite resident access" onSuccess={refresh} onSubmit={f =>
-        api(`/buildings/${buildingId}/resident-invitations`, 'POST', { personId: text(f, 'person'), objectId: text(f, 'object') })}>
+        post(api, `/buildings/${buildingId}/resident-invitations`, { personId: text(f, 'person'), objectId: text(f, 'object') })}>
         <p>Provision Resident access for an existing resident of this building. No email is sent. The resident signs in with their Entra account.</p>
         <Field label="Resident to invite"><select name="person" required defaultValue={created?.personId || ''}>
           <option value="">Choose a resident</option>{residents.data?.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}</select></Field>
         <Field label="Resident Entra object ID"><input name="object" required /></Field>
       </ActionForm></details>
       <ActionForm title="Update resident name" onSuccess={refresh} onSubmit={f =>
-        api(`/buildings/${buildingId}/people/${text(f, 'person')}`, 'PUT', { displayName: text(f, 'name') })}>
+        put(api, `/buildings/${buildingId}/people/${text(f, 'person')}`, { displayName: text(f, 'name') })}>
         <Field label="Person to update"><select name="person" required>{personOptions}</select></Field>
         <Field label="Updated display name"><input name="name" required maxLength={120} /></Field>
       </ActionForm>
       {householdChoices.some(h => h.id === existingHousehold) && <section className="card"><h3>Household membership dates</h3>
         <ActionForm title="Rename selected household" onSuccess={refresh} onSubmit={f =>
-          api(`/households/${existingHousehold}`, 'PUT', {
+          put(api, `/households/${existingHousehold}`, {
             name: text(f, 'name'), version: householdChoices.find(h => h.id === existingHousehold)!.version,
           })}>
           <Field label="Updated household name"><input name="name" required maxLength={120}
             key={existingHousehold} defaultValue={householdChoices.find(h => h.id === existingHousehold)?.name} /></Field>
         </ActionForm>
-        <Collection<HouseholdMember> api={api} revision={revision} path={`/households/${existingHousehold}/members`}>
+        <Collection api={api} revision={revision} path={`/households/${existingHousehold}/members`}>
           {m => <details><summary>{m.personName}: {m.from} to {m.until || 'Open-ended'}</summary>
             <PeriodEditor title={`Membership for ${m.personName}`} path={`/households/${existingHousehold}/members/${m.id}`} period={m} />
           </details>}
         </Collection>
       </section>}
       <ActionForm title="Create building household" onSubmit={f =>
-        api<{ id: string }>('/households', 'POST', { buildingId, name: text(f, 'name') })}
-        onSuccess={value => { const household = value as Household; setCreatedHousehold(household); setExistingHousehold(household.id); refresh(); }}>
+        post(api, '/households', { buildingId, name: text(f, 'name') })}
+        onSuccess={household => { setCreatedHousehold(household); setExistingHousehold(household.id); refresh(); }}>
         <Field label="New household name"><input name="name" required maxLength={120} /></Field>
       </ActionForm>
       <ActionForm title="Add household member" onSuccess={refresh} onSubmit={f =>
-        api(`/households/${text(f, 'household')}/members`, 'POST', {
+        post(api, `/households/${text(f, 'household')}/members`, {
           personId: text(f, 'person'), from: text(f, 'from'), until: optional(f, 'until'),
         })}>
         <Field label="Household for member"><select name="household" required value={existingHousehold} onChange={e => setExistingHousehold(e.target.value)}>{householdOptions}</select></Field>
@@ -295,14 +293,12 @@ export function ResidentsPage() {
         <Field label="Member from"><input name="from" type="date" defaultValue={today()} required /></Field>
         <Field label="Member until"><input name="until" type="date" /></Field>
       </ActionForm>
-      <ActionForm title="Move in a new resident" onSuccess={value => {
-        setCreated(value as { personId: string; householdId: string; leaseId: string });
-        refresh();
-      }} onSubmit={async f => {
-        const value = await api(`/buildings/${buildingId}/residents`, 'POST', {
+      <ActionForm title="Move in a new resident" onSuccess={refresh} onSubmit={async f => {
+        const value = await post(api, `/buildings/${buildingId}/residents`, {
           unitId: text(f, 'unitId'), displayName: text(f, 'displayName'), householdName: text(f, 'householdName'),
           from: text(f, 'from'), until: text(f, 'until'), monthlyRent: number(f, 'rent'),
         });
+        setCreated(value);
         return value;
       }}>
         <Field label="Resident name"><input name="displayName" required maxLength={120} /></Field>
@@ -310,11 +306,11 @@ export function ResidentsPage() {
         <LeaseFields />
       </ActionForm>
       <ActionForm title="Lease to an existing household" onSuccess={refresh} onSubmit={f =>
-        api(`/units/${text(f, 'unitId')}/leases`, 'POST', { householdId: text(f, 'householdId'), from: text(f, 'from'), until: text(f, 'until'), monthlyRent: number(f, 'rent') })}>
+        post(api, `/units/${text(f, 'unitId')}/leases`, { householdId: text(f, 'householdId'), from: text(f, 'from'), until: text(f, 'until'), monthlyRent: number(f, 'rent') })}>
         <Field label="Household to lease to"><select name="householdId" required value={existingHousehold} onChange={e => setExistingHousehold(e.target.value)}>{householdOptions}</select></Field>
         <LeaseFields />
       </ActionForm>
-      <ActionForm title="Record unit ownership" onSuccess={refresh} onSubmit={f => api(`/units/${text(f, 'unitId')}/owners`, 'POST', {
+      <ActionForm title="Record unit ownership" onSuccess={refresh} onSubmit={f => post(api, `/units/${text(f, 'unitId')}/owners`, {
         personId: text(f, 'personId'), from: text(f, 'from'), until: optional(f, 'until'),
       })}>
         <Field label="Unit"><select name="unitId" required><UnitOptions /></select></Field>
@@ -322,7 +318,7 @@ export function ResidentsPage() {
         <Field label="From"><input type="date" name="from" required defaultValue={today()} /></Field>
         <Field label="Until (optional, exclusive)"><input type="date" name="until" /></Field>
       </ActionForm>
-      <ActionForm title="Record occupancy history" onSuccess={refresh} onSubmit={f => api(`/leases/${text(f, 'lease')}/occupancy`, 'POST', {
+      <ActionForm title="Record occupancy history" onSuccess={refresh} onSubmit={f => post(api, `/leases/${text(f, 'lease')}/occupancy`, {
         from: text(f, 'from'), until: optional(f, 'until'),
       })}>
         <Field label="Lease"><select name="lease" required><option value="">Choose a lease</option>
@@ -346,15 +342,15 @@ export function AnnouncementsPage() {
   const { api, buildingId, profile, revision, refresh } = useApplication();
   const map = useMap();
   return <><h1>Announcements</h1>
-    <Collection<Announcement> api={api} revision={revision} path={`/announcements${buildingId ? `?buildingId=${buildingId}` : ''}`}>
+    <Collection api={api} revision={revision} path={withBuilding('/announcements', buildingId)}>
       {a => <article className="card"><h2>{a.title}</h2><p className="preserve">{a.body}</p>
         <small>{date(a.publishAt)} to {date(a.expiresAt)} · {a.expired ? 'Expired / withdrawn' : a.published ? 'Published' : 'Scheduled'}</small>
         {!a.expired && readsBuilding(profile, a.buildingId) && <details><summary>Edit or withdraw announcement</summary><AnnouncementEditor announcement={a} /></details>}
       </article>}
     </Collection>
     {buildingId && readsBuilding(profile, buildingId) && <ActionForm title="Schedule announcement" onSuccess={refresh}
-      onSubmit={f => api('/announcements', 'POST', {
-        buildingId, floorId: optional(f, 'floor'), targetRole: optional(f, 'role'), title: text(f, 'title'), body: text(f, 'body'),
+      onSubmit={f => post(api, '/announcements', {
+        buildingId, floorId: optional(f, 'floor'), targetRole: announcementRole(f), title: text(f, 'title'), body: text(f, 'body'),
         publishAt: new Date(text(f, 'publish')).toISOString(), expiresAt: new Date(text(f, 'expires')).toISOString(),
       })}>
       <Field label="Title"><input name="title" required maxLength={160} /></Field>
@@ -369,17 +365,23 @@ export function AnnouncementsPage() {
     </ActionForm>}</>;
 }
 
+function announcementRole(form: FormData): Role | null {
+  const role = optional(form, 'role');
+  if (role === null || role === 'Administrator' || role === 'BuildingManager' || role === 'Technician' || role === 'Resident') return role;
+  throw new Error('Select a valid announcement audience.');
+}
+
 function AnnouncementEditor({ announcement: a }: { announcement: Announcement }) {
-  const { api, refresh } = useApplication();
-  const map = useLoad(() => api<BuildingMap>(`/buildings/${a.buildingId}/map`), [api, a.buildingId]);
+  const { api, refresh, revision } = useApplication();
+  const map = useLoad(() => read(api, `/buildings/${a.buildingId}/map`), [api, a.buildingId, revision]);
   const localTime = (value: string) => {
     const instant = new Date(value);
     return new Date(instant.getTime() - instant.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   };
   return <><ErrorMessage error={map.error} /><ActionForm title={`Edit announcement ${a.title}`} onSuccess={refresh} onSubmit={f =>
-    api(`/announcements/${a.id}`, 'PUT', {
+    put(api, `/announcements/${a.id}`, {
       title: text(f, 'title'), body: text(f, 'body'), version: a.version,
-      floorId: a.published ? a.floorId : optional(f, 'floor'), targetRole: a.published ? a.targetRole : optional(f, 'role'),
+      floorId: a.published ? a.floorId : optional(f, 'floor'), targetRole: a.published ? a.targetRole : announcementRole(f),
       publishAt: a.published ? a.publishAt : new Date(text(f, 'publish')).toISOString(),
       expiresAt: new Date(text(f, 'expires')).toISOString(),
     })}>
@@ -402,29 +404,25 @@ function AnnouncementEditor({ announcement: a }: { announcement: Announcement })
 }
 
 export function NotificationsPage() {
-  const { api, buildingId, profile, revision, unreadCount, refresh } = useApplication();
-  const cache = useContext(WorkspaceLayoutContext)?.notifications;
-  const accountId = profile.id;
-  const loadPage = useCallback((api: Api, page: number, pageSize: number) =>
-    cache?.list(api, accountId, page, pageSize) ?? notificationApi.list(api, page, pageSize), [cache, accountId]);
+  const { api, buildingId, revision, unreadCount, refresh } = useApplication();
   const [error, setError] = useState<unknown>();
   const [updating, setUpdating] = useState(false);
   async function setRead(id: string, read: boolean) {
     setUpdating(true); setError(undefined);
-    try { await notificationApi.setRead(api, id, read); refresh(); }
+    try { await post(api, `/notifications/${encodeURIComponent(id)}/${read ? 'read' : 'unread'}`); refresh(); }
     catch (reason) { setError(reason); }
     finally { setUpdating(false); }
   }
   async function markAllRead() {
     setUpdating(true); setError(undefined);
-    try { await notificationApi.markAllRead(api); refresh(); }
+    try { await post(api, '/notifications/read-all'); refresh(); }
     catch (reason) { setError(reason); }
     finally { setUpdating(false); }
   }
   return <><h1>Notifications</h1><button onClick={refresh}>Refresh inbox</button>
     <button disabled={updating || unreadCount === 0} onClick={markAllRead}>Mark all as read</button>
     <ErrorMessage error={error} />
-    <Collection api={api} revision={revision} path="/notifications" loadPage={loadPage}>
+    <Collection api={api} revision={revision} path="/notifications">
       {n => <article className={`card ${n.read ? '' : 'unread'}`}><h2>{n.kind.replaceAll('.', ' ')}</h2><p>{date(n.at)}</p>
         {n.kind.startsWith('work_order.') && <Link href={workOrdersHref(buildingId, n.resourceId)}>Open repair</Link>}
         {n.kind.startsWith('statement.') && <Link href={workspaceUrl('/billing', buildingId)}>View statements</Link>}
@@ -445,13 +443,13 @@ export function AdministrationPage() {
   const [changingAccount, setChangingAccount] = useState<string>();
   const [statusError, setStatusError] = useState<unknown>();
   const [statusMessage, setStatusMessage] = useState('');
-  const people = useLoad(() => permits(profile, 'Administrator') ? all<Person>(api, '/people') : Promise.resolve([]), [api, profile, revision]);
+  const people = useLoad(() => permits(profile, 'Administrator') ? all(api, '/people') : Promise.resolve([]), [api, profile, revision]);
   async function changeAccountStatus(account: Account, name: string) {
     if (changingAccount) return;
     if (account.enabled && !window.confirm(`Disable ${name}'s account? This blocks application access without deleting their roles or records.`)) return;
     setChangingAccount(account.id); setStatusError(undefined); setStatusMessage('');
     try {
-      await api(`/accounts/${account.id}/status`, 'PUT', { enabled: !account.enabled, version: account.version });
+      await put(api, `/accounts/${account.id}/status`, { enabled: !account.enabled, version: account.version });
       setStatusMessage(`${name}'s account is now ${account.enabled ? 'disabled' : 'enabled'}.`);
       refresh();
     } catch (reason) { setStatusError(reason); }
@@ -461,7 +459,7 @@ export function AdministrationPage() {
   return <><h1>People & access</h1><p>Use the user list to manage roles or enable and disable accounts.</p>
     <ErrorMessage error={people.error || statusError} />
     {statusMessage && <p className="notice success" role="status">{statusMessage}</p>}
-    <Collection<Account> api={api} revision={revision} path="/accounts" columns={['Person', 'Login', 'State', 'Actions']}>
+    <Collection api={api} revision={revision} path="/accounts" columns={['Person', 'Login', 'State', 'Actions']}>
       {a => {
         const name = people.data?.find(p => p.id === a.personId)?.displayName;
         return <><td>{name || (people.loading ? 'Loading name...' : 'Name unavailable')}</td>
@@ -480,12 +478,12 @@ export function AdministrationPage() {
     {person && <div className="notice success">Created person: {person.displayName}
       <button onClick={refresh}>Refresh person choices</button></div>}
     <div className="form-grid">
-      <ActionForm title="Create person" onSubmit={f => api('/people', 'POST', { displayName: text(f, 'name') })}
-        onSuccess={value => { setPerson(value as Person); refresh(); }}>
+      <ActionForm title="Create person" onSubmit={f => post(api, '/people', { displayName: text(f, 'name') })}
+        onSuccess={value => { setPerson(value); refresh(); }}>
         <Field label="Display name"><input name="name" required maxLength={120} /></Field>
       </ActionForm>
       {profile.localAccountsEnabled && <ActionForm title="Create local login" submit="Create login" onSuccess={refresh}
-        onSubmit={f => api('/accounts/local', 'POST', {
+        onSubmit={f => post(api, '/accounts/local', {
           personId: text(f, 'person'), userName: text(f, 'username'), password: text(f, 'password'),
         })}>
         <p>Development only. Create the person first, create their login, then use the user list to grant roles. Existing passwords are never overwritten.</p>
@@ -495,7 +493,7 @@ export function AdministrationPage() {
       </ActionForm>}
       <details><summary>Connect an Entra account (advanced Microsoft sign-in setup)</summary>
       <ActionForm title="Connect Entra account" onSuccess={refresh} onSubmit={f =>
-        api('/accounts', 'POST', { personId: text(f, 'person'), objectId: text(f, 'object') })}>
+        post(api, '/accounts', { personId: text(f, 'person'), objectId: text(f, 'object') })}>
         <Field label="Person"><select name="person" required><option value="">Choose a person</option>
           {people.data?.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}</select></Field>
         <Field label="Entra user object ID (not the app client ID)"><input name="object" required /></Field>
@@ -519,7 +517,7 @@ function RoleEditor({ account, name, buildings, onClose }: {
   const [revoking, setRevoking] = useState(false);
   const [editing, setEditing] = useState<string>();
   const [saved, setSaved] = useState(false);
-  const grants = useLoad(() => api<RoleGrant[]>(`/accounts/${account.id}/roles`), [api, account.id, revision]);
+  const grants = useLoad(() => read(api, `/accounts/${account.id}/roles`), [api, account.id, revision]);
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;
@@ -545,7 +543,7 @@ function RoleEditor({ account, name, buildings, onClose }: {
           <button disabled={selfAdmin || revoking} aria-label={`Revoke ${roleName(grant.role)} for ${scope}`} onClick={async () => {
             if (!window.confirm(`Revoke ${roleName(grant.role)} for ${name} (${scope})?`)) return;
             setFailure(undefined); setRevoking(true);
-            try { await api(`/accounts/${account.id}/roles/${grant.id}`, 'DELETE'); refresh(); }
+            try { await remove(api, `/accounts/${account.id}/roles/${grant.id}`); refresh(); }
             catch (reason) { setFailure(reason); }
             finally { setRevoking(false); }
           }}>Revoke</button>{selfAdmin && <small>You cannot revoke your own administrator access.</small>}
@@ -557,7 +555,7 @@ function RoleEditor({ account, name, buildings, onClose }: {
         setEditing(undefined); setSaved(true); refresh();
       }} onCancel={() => setEditing(undefined)} />)}
     {account.enabled ? <ActionForm title="Grant Role" submit="Grant Role" onSuccess={refresh}
-      onSubmit={f => api(`/accounts/${account.id}/roles`, 'POST', {
+      onSubmit={f => post(api, `/accounts/${account.id}/roles`, {
         role, buildingId: role === 'Administrator' ? null : text(f, 'building'),
       })}>
       <Field label="Role"><select value={role} onChange={e => setRole(e.target.value as Role)}>
@@ -576,7 +574,7 @@ function RoleAssignmentEditor({ account, grant, buildings, onSaved, onCancel }: 
   const [role, setRole] = useState<Role>(grant.role);
   return <ActionForm title="Edit assigned role" submit="Save changes" onSuccess={onSaved} onSubmit={f => {
     if (!grant.version) throw new Error('Refresh the assigned roles before saving this change.');
-    return api(`/accounts/${account.id}/roles/${grant.id}`, 'PUT', {
+    return put(api, `/accounts/${account.id}/roles/${grant.id}`, {
       role, buildingId: role === 'Administrator' ? null : text(f, 'building'), version: grant.version,
     });
   }}>
@@ -598,7 +596,7 @@ export function AuditPage() {
   if (!readsBuilding(profile, buildingId) || (!buildingId && !admin)) return <p>Select a building you manage.</p>;
   return <><h1>Audit & export</h1><ErrorMessage error={error} />
     {buildingId && <button onClick={() => download(`/buildings/${buildingId}/work-orders.csv`, 'work-orders.csv').catch(setError)}>Download work-order CSV</button>}
-    <Collection<Audit> api={api} path={`/audit${buildingId ? `?buildingId=${buildingId}` : ''}`} revision={revision} columns={['When', 'Action', 'Performed by']}>
+    <Collection api={api} path={withBuilding('/audit', buildingId)} revision={revision} columns={['When', 'Action', 'Performed by']}>
       {a => <><td>{date(a.at)}</td><td>{a.action.replaceAll('.', ' ')}</td><td>{a.actorName || 'Name unavailable'}</td></>}
     </Collection></>;
 }
@@ -607,15 +605,15 @@ export function SettingsPage() {
   const { api, profile, revision, refresh } = useApplication();
   const admin = permits(profile, 'Administrator');
   const reader = readsBuilding(profile);
-  const policies = useLoad(() => reader ? api<Sla[]>('/settings/sla') : Promise.resolve([]), [api, reader, revision]);
-  const catalog = useLoad(() => reader ? api<CatalogEntry[]>('/settings/catalog') : Promise.resolve([]), [api, reader, revision]);
+  const policies = useLoad(() => reader ? read(api, '/settings/sla') : Promise.resolve([]), [api, reader, revision]);
+  const catalog = useLoad(() => reader ? read(api, '/settings/catalog') : Promise.resolve([]), [api, reader, revision]);
   if (!reader) return <p>Administrator or building manager access is required.</p>;
   return <><h1>Service-level settings</h1><p>Elapsed-hour deadlines apply to new work. Changing a policy does not silently rewrite existing deadlines.</p>
     <ErrorMessage error={policies.error || catalog.error} />
     {!admin && <section className="card"><h2>SLA policies (read only)</h2>{policies.data?.map(s =>
       <p key={s.priority}>{s.priority}: {s.hours} hours; auto-close after {s.autoCloseHours} hours.</p>)}</section>}
     <div className="form-grid">{admin && policies.data?.map(s => <ActionForm key={s.priority}
-      title={`${s.priority} priority`} onSuccess={refresh} onSubmit={f => api(`/settings/sla/${s.priority}`, 'PUT', {
+      title={`${s.priority} priority`} onSuccess={refresh} onSubmit={f => put(api, `/settings/sla/${s.priority}`, {
         hours: number(f, 'hours'), autoCloseHours: number(f, 'auto'),
       })}>
       <Field label="Resolution deadline (hours)"><input name="hours" type="number" min="1" max="8760" required defaultValue={s.hours} /></Field>
@@ -626,8 +624,11 @@ export function SettingsPage() {
       {c.kind}: {c.name} ({c.enabled ? 'Enabled' : 'Disabled'})
       {admin && <CatalogToggle entry={c} />}
     </p>)}</section>
-    {admin && <ActionForm title="Add category or utility type" onSuccess={refresh} onSubmit={f =>
-      api('/settings/catalog', 'POST', { kind: text(f, 'kind'), name: text(f, 'name'), enabled: true })}>
+    {admin && <ActionForm title="Add category or utility type" onSuccess={refresh} onSubmit={async f => {
+      const kind = text(f, 'kind');
+      if (kind !== 'Category' && kind !== 'UtilityType') throw new Error('Select a valid configuration type.');
+      return post(api, '/settings/catalog', { kind, name: text(f, 'name'), enabled: true });
+    }}>
       <Field label="Configuration type"><select name="kind"><option value="Category">Maintenance category</option><option value="UtilityType">Utility type</option></select></Field>
       <Field label="Configuration name"><input name="name" required maxLength={30} /></Field>
     </ActionForm>}
@@ -638,7 +639,7 @@ function CatalogToggle({ entry }: { entry: CatalogEntry }) {
   const { api, refresh } = useApplication();
   const [error, setError] = useState<unknown>();
   return <><button onClick={async () => {
-    try { await api(`/settings/catalog/${entry.id}`, 'PUT', { kind: entry.kind, name: entry.name, enabled: !entry.enabled }); refresh(); }
+    try { await put(api, `/settings/catalog/${entry.id}`, { kind: entry.kind, name: entry.name, enabled: !entry.enabled }); refresh(); }
     catch (reason) { setError(reason); }
   }}>{entry.enabled ? 'Disable' : 'Enable'} {entry.name}</button><ErrorMessage error={error} /></>;
 }

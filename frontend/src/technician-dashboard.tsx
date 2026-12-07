@@ -1,10 +1,11 @@
+import { post, read } from './workspace-api';
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { all, permits, useApplication } from './context';
 import { Facts, Widget } from './dashboard-widgets';
 import { actionLabel, availableTransitions, workStatusLabel } from './maintenance';
 import { FloorMap } from './pages';
-import { BuildingMap, WorkOrder } from './types';
+import { WorkOrder } from './types';
 import { ActionForm, date, ErrorMessage, Field, useLoad } from './ui';
 import { workspaceUrl } from './workspace-navigation';
 import { workOrdersHref } from './work-order-navigation';
@@ -12,9 +13,9 @@ import { workOrdersHref } from './work-order-navigation';
 export function TechnicianDashboard() {
   const { api, buildingId, profile, revision, refresh } = useApplication();
   const [filters, setFilters] = useState({ deadline: 'all', status: '', priority: '', search: '', page: 1 });
-  const work = useLoad(() => all<WorkOrder>(api, `/work-orders?buildingId=${buildingId}&sort=due`),
+  const work = useLoad(() => all(api, `/work-orders?buildingId=${buildingId}&sort=due`),
     [api, buildingId, revision, profile]);
-  const map = useLoad(() => api<BuildingMap>(`/buildings/${buildingId}/map`), [api, buildingId, revision, profile]);
+  const map = useLoad(() => read(api, `/buildings/${buildingId}/map`), [api, buildingId, revision, profile]);
   const pending = work.data?.filter(w => w.buildingId === buildingId && w.technicianId === profile.id &&
     permits(profile, 'Technician', w.buildingId) && !['Resolved', 'Closed', 'Cancelled'].includes(w.status)) || [];
   const now = new Date();
@@ -71,7 +72,7 @@ export function TechnicianDashboard() {
               <td className="dashboard-actions">{availableTransitions(w, false, true, false).map(next =>
                 <ActionForm key={`${w.version}-${next}`} title={`${actionLabel(w, next)}: ${w.title}`}
                   submit={actionLabel(w, next)} onSuccess={refresh} onSubmit={() =>
-                    api(`/work-orders/${w.id}/transitions`, 'POST', { status: next, version: w.version })}>{null}</ActionForm>)}
+                    post(api, `/work-orders/${w.id}/transitions`, { status: next, version: w.version })}>{null}</ActionForm>)}
                 <Link href={workOrdersHref(buildingId, w.id)}>Details, notes & photos</Link>
               </td>
             </tr>;

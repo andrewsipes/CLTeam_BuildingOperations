@@ -1,8 +1,8 @@
+import { read, withBuilding, type ReadPath, type ReadResult } from './workspace-api';
 import React from 'react';
 import Link from 'next/link';
 import { useApplication } from './context';
-import { Announcement, Audit, BuildingMap, Dashboard, Notification, Page } from './types';
-import { ManagerDashboard, MeteringSnapshot, PlatformDashboard, ResidentDashboard } from './dashboard-types';
+import { MeteringSnapshot } from './dashboard-types';
 import { amount, date, ErrorMessage, useLoad } from './ui';
 import { FloorMap } from './pages';
 import { workspaceUrl } from './workspace-navigation';
@@ -13,9 +13,9 @@ export function Widget({ title, children, className = '' }: { title: string; chi
 export function Facts({ values }: { values: [string, React.ReactNode][] }) {
   return <dl>{values.map(([label, value]) => <React.Fragment key={label}><dt>{label}</dt><dd>{value}</dd></React.Fragment>)}</dl>;
 }
-export function DashboardData<T>({ path, children }: { path: string; children: (data: T) => React.ReactNode }) {
+export function DashboardData<P extends ReadPath>({ path, children }: { path: P; children: (data: ReadResult<P>) => React.ReactNode }) {
   const { api, revision, buildingId, profile } = useApplication();
-  const result = useLoad(() => api<T>(path), [api, path, buildingId, profile, revision]);
+  const result = useLoad(() => read(api, path), [api, path, buildingId, profile, revision]);
   return <><ErrorMessage error={result.error} />
     {result.loading && <p role="status">Loading dashboard data...</p>}{result.data && children(result.data)}</>;
 }
@@ -35,7 +35,7 @@ function MeteringWidget({ data }: { data: MeteringSnapshot }) {
 
 export function ResidentOverview() {
   const { buildingId } = useApplication();
-  return <DashboardData<ResidentDashboard> path={`/dashboard/resident?buildingId=${buildingId}`}>{data => <>
+  return <DashboardData path={`/dashboard/resident?buildingId=${buildingId}`}>{data => <>
     <Widget title="My unit">
       {data.units.length === 0 && <p>No current lease. Contact your building manager.</p>}
       {data.units.map(u => <article key={u.id}><strong>Unit {u.number}</strong><p>{u.floor} · Area: {u.area}</p></article>)}
@@ -56,7 +56,7 @@ export function ResidentOverview() {
 
 export function ManagerOverview() {
   const { buildingId } = useApplication();
-  return <DashboardData<ManagerDashboard> path={`/dashboard/manager?buildingId=${buildingId}`}>{data => <>
+  return <DashboardData path={`/dashboard/manager?buildingId=${buildingId}`}>{data => <>
     <Widget title="Building & occupancy">
       <strong>{data.property.name}</strong>
       <Facts values={[[ 'Floors', data.property.floors ], ['Residential units', data.property.residentialUnits],
@@ -101,7 +101,7 @@ export function ManagerOverview() {
 
 export function PlatformOverview() {
   const { buildingId } = useApplication();
-  return <DashboardData<PlatformDashboard> path={`/dashboard/administrator${buildingId ? `?buildingId=${buildingId}` : ''}`}>{data => <>
+  return <DashboardData path={withBuilding('/dashboard/administrator', buildingId)}>{data => <>
     <Widget title="Users & roles">
       <Facts values={[[ 'User accounts', data.accounts ], ['Enabled accounts', data.enabledAccounts],
         ['Disabled accounts', data.disabledAccounts], ['Enabled without roles', data.accountsWithoutRoles]]} />
@@ -136,7 +136,7 @@ export function PlatformOverview() {
 
 export function AnnouncementWidget() {
   const { buildingId } = useApplication();
-  return <Widget title="Latest announcements"><DashboardData<Page<Announcement>>
+  return <Widget title="Latest announcements"><DashboardData
     path={`/announcements?buildingId=${buildingId}&page=1&pageSize=3`}>{data => <>
       {data.items.length === 0 && <p>No announcements available.</p>}
       {data.items.map(n => <article key={n.id}><h4>{n.title}</h4><p className="preserve">{n.body}</p>
@@ -149,7 +149,7 @@ export function AuditWidget() {
   const { buildingId, download } = useApplication();
   const [error, setError] = React.useState<unknown>();
   return <Widget title="Recent audit activity"><ErrorMessage error={error} />
-    <DashboardData<Page<Audit>> path={`/audit?page=1&pageSize=5${buildingId ? `&buildingId=${buildingId}` : ''}`}>{data => <>
+    <DashboardData path={`/audit?page=1&pageSize=5${buildingId ? `&buildingId=${buildingId}` : ''}`}>{data => <>
       {data.items.length === 0 && <p>No recent audit activity.</p>}
       {data.items.map(a => <p key={a.id}>{a.action} · {date(a.at)}</p>)}
       <Link href={workspaceUrl('/audit', buildingId)}>View audit trail</Link>
@@ -160,7 +160,7 @@ export function AuditWidget() {
 
 export function MapWidget() {
   const { api, buildingId, revision, profile } = useApplication();
-  const map = useLoad(() => api<BuildingMap>(`/buildings/${buildingId}/map`), [api, buildingId, profile, revision]);
+  const map = useLoad(() => read(api, `/buildings/${buildingId}/map`), [api, buildingId, profile, revision]);
   return <Widget title="2D floor map"><ErrorMessage error={map.error} />
     {map.loading && <p role="status">Loading floor map...</p>}
     {map.data && <FloorMap map={map.data} />}
@@ -171,9 +171,9 @@ export function MapWidget() {
 export function NotificationsWidget() {
   const { buildingId } = useApplication();
   return <Widget title="My notifications">
-    <DashboardData<Dashboard> path="/dashboard">{data =>
+    <DashboardData path="/dashboard">{data =>
       <Facts values={[[ 'Unread notifications', data.unreadNotifications ]]} />}</DashboardData>
-    <DashboardData<Page<Notification>> path="/notifications?page=1&pageSize=3">{data => <>
+    <DashboardData path="/notifications?page=1&pageSize=3">{data => <>
       {data.items.length === 0 && <p>No notifications yet.</p>}
       {data.items.map(n => <p key={n.id}>{n.kind.replaceAll('.', ' ')} · {n.read ? 'Read' : 'Unread'} · {date(n.at)}</p>)}
     </>}</DashboardData>
