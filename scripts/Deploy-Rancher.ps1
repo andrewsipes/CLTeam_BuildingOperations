@@ -5,11 +5,15 @@ param(
     [switch]$Seed,
     [ValidatePattern('^[a-z0-9][a-z0-9_-]*$')]
     [string]$ProjectName = 'clteam-building-operations',
-    [switch]$OfflineFrontend
+    [switch]$OfflineFrontend,
+    [switch]$PublishedImages
 )
 $ErrorActionPreference = 'Stop'
 if ($Bootstrap -and $EnsureLocalAdmin) {
     throw 'Choose either -Bootstrap or -EnsureLocalAdmin, not both.'
+}
+if ($OfflineFrontend -and $PublishedImages) {
+    throw '-OfflineFrontend builds from source and cannot be combined with -PublishedImages.'
 }
 $root = Split-Path $PSScriptRoot -Parent
 $envFile = Join-Path $root '.env'
@@ -23,6 +27,9 @@ if (!(Test-Path (Join-Path $root 'artifacts\https\localhost.pem')) -or
     throw 'Prepare local HTTPS first: .\scripts\Initialize-LocalHttps.ps1 -Trust'
 }
 $composeArgs = @('compose', '--project-directory', $root, '--env-file', $envFile, '--project-name', $ProjectName)
+if ($PublishedImages) {
+    $composeArgs += @('-f', (Join-Path $root 'docker-compose.yaml'), '-f', (Join-Path $root 'docker-compose.release.yaml'))
+}
 & docker @composeArgs config --quiet
 if ($LASTEXITCODE -ne 0) { throw 'Compose configuration is invalid. Correct .env and retry.' }
 if ($Bootstrap -or $EnsureLocalAdmin) {
@@ -48,14 +55,23 @@ if ($Bootstrap) {
         }
     }
 }
-Write-Host 'Building and starting the website, API, and SQL Server on Rancher Desktop...'
-if ($OfflineFrontend) {
-    & (Join-Path $PSScriptRoot 'Build-FrontendOffline.ps1') -Up -Wait -ProjectName $ProjectName
+if ($PublishedImages) {
+    Write-Host 'Pulling tagged images and starting the website, API, and SQL Server on Rancher Desktop...'
+    & docker @composeArgs up --no-build --pull always --wait --wait-timeout 180
+    if ($LASTEXITCODE -ne 0) {
+        throw "Published-image deployment did not become healthy. Check registry access, image tags, and logs for $ProjectName."
+    }
 }
 else {
-    & docker @composeArgs up --build --wait --wait-timeout 180
-    if ($LASTEXITCODE -ne 0) {
-        throw "Deployment did not become healthy. Inspect: docker compose --project-name $ProjectName logs --tail 100"
+    Write-Host 'Building and starting the website, API, and SQL Server on Rancher Desktop...'
+    if ($OfflineFrontend) {
+        & (Join-Path $PSScriptRoot 'Build-FrontendOffline.ps1') -Up -Wait -ProjectName $ProjectName
+    }
+    else {
+        & docker @composeArgs up --build --wait --wait-timeout 180
+        if ($LASTEXITCODE -ne 0) {
+            throw "Deployment did not become healthy. Inspect: docker compose --project-name $ProjectName logs --tail 100"
+        }
     }
 }
 if ($Bootstrap) {

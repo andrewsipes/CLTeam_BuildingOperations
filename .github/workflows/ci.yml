@@ -121,6 +121,20 @@ jobs:
           echo "MSSQL_SA_PASSWORD=$password" >> "$GITHUB_ENV"
       - name: Check Compose configuration
         run: docker compose config --quiet
+      - name: Verify tagged Compose configuration
+        env:
+          RELEASE_IMAGE_PREFIX: registry.example.test/building-operations
+          RELEASE_TAG: '1.3.0'
+        run: |
+          docker compose -f docker-compose.yaml -f docker-compose.release.yaml config --format json |
+            python3 -c '
+          import json, os, sys
+          services = json.load(sys.stdin)["services"]
+          for name in ("frontend", "backend"):
+              service = services[name]
+              expected = "{}-{}:{}".format(os.environ["RELEASE_IMAGE_PREFIX"], name, os.environ["RELEASE_TAG"])
+              assert service["image"] == expected and "build" not in service, name
+          '
       - name: Prepare temporary HTTPS certificate
         run: |
           mkdir -p artifacts/https
