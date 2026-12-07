@@ -71,6 +71,17 @@ to verify direct access, role-aware navigation, sign-in, and error states.
 - [FE-C03 (#89)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/89)
   owns route structure and navigation. [FE-C04 (#90)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/90)
   owns the typed API client and revalidation implementation.
+- The notification inbox and unread badge share typed API operations on the
+  existing same-origin cookie transport. Inbox tests cover loading, populated,
+  empty, and error states, including retry after a failed request. The OpenAPI
+  notification list documents pagination but not its response schema; the
+  client currently uses the frontend notification and page types.
+- Inbox and unread-count reads share a memory-only cache in the browser's
+  workspace layout. It keys by the API-confirmed account and by page and page
+  size, coalesces concurrent reads, and refetches expired entries on the next
+  read (30 seconds after success). Explicit refresh and successful writes
+  invalidate it; failures are retryable. Sign-out, expiry, and account changes
+  discard cached data. No tokens or data are added to browser storage.
 - When implemented, verify build output identifies the public shell as
   prerendered; compare server responses for two differently scoped accounts on
   the dashboard; and verify the map and its list remain in sync on scope changes

@@ -1,9 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { all, permits, readsBuilding, useApplication } from './context';
+import { notificationApi } from './notification-api';
 import { workOrdersHref } from './work-order-navigation';
 import { workspaceUrl } from './workspace-navigation';
-import { Account, Announcement, Audit, BuildingLease, BuildingMap, CatalogEntry, Household, HouseholdMember, Lease, Notification, Occupancy, Ownership, Person, Role, RoleGrant, Sla } from './types';
+import { WorkspaceLayoutContext } from './workspace-layout';
+import type { Api } from './types';
+import { Account, Announcement, Audit, BuildingLease, BuildingMap, CatalogEntry, Household, HouseholdMember, Lease, Occupancy, Ownership, Person, Role, RoleGrant, Sla } from './types';
 import { ActionForm, amount, Collection, date, ErrorMessage, Field, number, optional, text, today, useLoad, VersionedRemoval } from './ui';
 
 export function useMap() {
@@ -399,25 +402,29 @@ function AnnouncementEditor({ announcement: a }: { announcement: Announcement })
 }
 
 export function NotificationsPage() {
-  const { api, buildingId, revision, unreadCount, refresh } = useApplication();
+  const { api, buildingId, profile, revision, unreadCount, refresh } = useApplication();
+  const cache = useContext(WorkspaceLayoutContext)?.notifications;
+  const accountId = profile.id;
+  const loadPage = useCallback((api: Api, page: number, pageSize: number) =>
+    cache?.list(api, accountId, page, pageSize) ?? notificationApi.list(api, page, pageSize), [cache, accountId]);
   const [error, setError] = useState<unknown>();
   const [updating, setUpdating] = useState(false);
   async function setRead(id: string, read: boolean) {
     setUpdating(true); setError(undefined);
-    try { await api(`/notifications/${id}/${read ? 'read' : 'unread'}`, 'POST'); refresh(); }
+    try { await notificationApi.setRead(api, id, read); refresh(); }
     catch (reason) { setError(reason); }
     finally { setUpdating(false); }
   }
   async function markAllRead() {
     setUpdating(true); setError(undefined);
-    try { await api('/notifications/read-all', 'POST'); refresh(); }
+    try { await notificationApi.markAllRead(api); refresh(); }
     catch (reason) { setError(reason); }
     finally { setUpdating(false); }
   }
   return <><h1>Notifications</h1><button onClick={refresh}>Refresh inbox</button>
     <button disabled={updating || unreadCount === 0} onClick={markAllRead}>Mark all as read</button>
     <ErrorMessage error={error} />
-    <Collection<Notification> api={api} revision={revision} path="/notifications">
+    <Collection api={api} revision={revision} path="/notifications" loadPage={loadPage}>
       {n => <article className={`card ${n.read ? '' : 'unread'}`}><h2>{n.kind.replaceAll('.', ' ')}</h2><p>{date(n.at)}</p>
         {n.kind.startsWith('work_order.') && <Link href={workOrdersHref(buildingId, n.resourceId)}>Open repair</Link>}
         {n.kind.startsWith('statement.') && <Link href={workspaceUrl('/billing', buildingId)}>View statements</Link>}

@@ -65,15 +65,17 @@ export function ActionForm({ title, children, onSubmit, submit = 'Save', onSucce
   </form></section>;
 }
 
-export function Collection<T extends { id: string }>({ api, path, revision, children, columns }: {
+export function Collection<T extends { id: string }>({ api, path, revision, children, columns, loadPage }: {
   api: Api; path: string; revision: number; children: (item: T) => React.ReactNode;
   columns?: string[];
+  loadPage?: (api: Api, page: number, pageSize: number) => Promise<Page<T>>;
 }) {
   const [pagination, setPagination] = useState({ path, page: 1 });
   const page = pagination.path === path ? pagination.page : 1;
   if (pagination.path !== path) setPagination({ path, page });
   const separator = path.includes('?') ? '&' : '?';
-  const { data, error, loading } = useLoad(() => api<Page<T>>(`${path}${separator}page=${page}&pageSize=25`), [api, path, page, revision]);
+  const { data, error, loading } = useLoad(() => loadPage ? loadPage(api, page, 25) :
+    api<Page<T>>(`${path}${separator}page=${page}&pageSize=25`), [api, path, loadPage, page, revision]);
   return <section className="collection">
     <ErrorMessage error={error} />
     {loading && <p role="status">Loading...</p>}
