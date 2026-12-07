@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { initializeAuth, Auth } from './auth';
-import { request, download } from './api';
+import { ApiError, request, download } from './api';
 import { all, Application, canVisit, permits } from './context';
 import { Building, Profile, RuntimeConfig } from './types';
 import { ActionForm, ErrorMessage, Field, useLoad } from './ui';
@@ -11,17 +12,9 @@ import { DashboardPage } from './dashboard';
 import { MaintenancePage, WorkOrderPage } from './maintenance';
 import { BillingPage } from './billing';
 import { replaceSessionPage } from './session-navigation';
-import { workOrdersHref } from './work-order-navigation';
-
-type WorkspacePath = '/' | '/notifications' | '/work-orders';
-
-function workspaceHref(key: string, workspacePath: WorkspacePath, buildingId: string, workOrderId?: string) {
-  if (key === 'notifications') return '/notifications';
-  if (key === 'work-orders') {
-    return workspacePath === '/work-orders' && !workOrderId ? '#work-orders' : workOrdersHref(buildingId);
-  }
-  return `${workspacePath === '/' ? '' : '/'}#${key}`;
-}
+import { isWorkspaceScreen, microsoftReturnQuery, signInQuery, workspaceScreens, workspaceUrl, type WorkspacePath } from './workspace-navigation';
+import { WorkspaceLayoutContext } from './workspace-layout';
+import { RouteStatus } from './route-status';
 
 function App({ signInPage = false, workspacePath = '/', sessionExpired = false, workOrderId, initialBuildingId }: {
   signInPage?: boolean; workspacePath?: WorkspacePath; sessionExpired?: boolean;
@@ -57,14 +50,10 @@ function App({ signInPage = false, workspacePath = '/', sessionExpired = false, 
     const hash = window.location.hash;
     const fragment = workspacePath === '/' ||
       (workspacePath === '/work-orders' && !workOrderId && hash.startsWith('#work-orders/')) ? hash : '';
-    const query = new URLSearchParams();
-    if (workspacePath !== '/') query.set('next', workspacePath.slice(1));
-    if (workOrderId) query.set('repair', workOrderId);
-    if (initialBuildingId) query.set('buildingId', initialBuildingId);
+    const query = signInQuery(workspacePath, initialBuildingId, workOrderId);
     if (expiredSession) query.set('expired', '1');
     const signInPath = `/sign-in${query.size ? `?${query}` : ''}`;
-    const destination = workspacePath === '/work-orders'
-      ? workOrdersHref(initialBuildingId ?? '', workOrderId) : workspacePath;
+    const destination = workspaceUrl(workspacePath, initialBuildingId, workOrderId);
     replaceSessionPage(`${signInPage ? destination : signInPath}${fragment}`);
   }, [redirect, signInPage, workspacePath, expiredSession, workOrderId, initialBuildingId]);
 
@@ -84,7 +73,10 @@ function App({ signInPage = false, workspacePath = '/', sessionExpired = false, 
     }}>
       <Field label="Username"><input name="userName" autoComplete="username" required maxLength={64} defaultValue="admin" /></Field>
       <Field label="Password"><input name="password" type="password" autoComplete="current-password" required maxLength={128} /></Field>
-    </ActionForm> : <button className="primary" onClick={() => auth.signIn().catch(setError)}>Sign in with Microsoft</button>)}
+    </ActionForm> : <button className="primary" onClick={() => {
+      const target = microsoftReturnQuery(workspacePath, initialBuildingId, workOrderId, window.location.hash);
+      auth.signIn(undefined, undefined, target).catch(setError);
+    }}>Sign in with Microsoft</button>)}
     <p className="muted">Access is based on your assigned role and building.</p>
   </main>;
 }
@@ -104,10 +96,16 @@ function Workspace({ auth, onSignedOut, workspacePath, workOrderId, initialBuild
     request<T>(path, method, body), []);
   const saveFile = useCallback(async (path: string, name: string) => download(path, name), []);
   const refresh = useCallback(() => setRevision(r => r + 1), []);
-  const notificationCount = useLoad(() => api<{ count: number }>('/notifications/unread-count'), [api, revision]);
+  const sharedLayout = useContext(WorkspaceLayoutContext);
+  const notificationCount = useLoad(() => api<{ count: number }>('/notifications/unread-count'), [api, revision], true);
+  const updateUnreadCount = sharedLayout?.setUnreadCount;
+  const currentUnreadCount = notificationCount.data?.count;
+  useEffect(() => {
+    if (currentUnreadCount !== undefined) updateUnreadCount?.(currentUnreadCount);
+  }, [currentUnreadCount, updateUnreadCount]);
   const profile = useLoad(() => api<Profile>('/me'), [api, revision], true);
   const buildings = useLoad(() => all<Building>(api, '/buildings'), [api, revision], true);
-  const unreadCount = notificationCount.data?.count ?? 0;
+  const unreadCount = currentUnreadCount ?? sharedLayout?.unreadCount ?? 0;
   let buildingId = selection.id;
   if (profile.data && selection.buildings !== buildings.data) {
     if (buildings.data && !(buildingId === '' && profile.data && permits(profile.data, 'Administrator')) &&
@@ -117,27 +115,28 @@ function Workspace({ auth, onSignedOut, workspacePath, workOrderId, initialBuild
     setSelection({ buildings: buildings.data, id: buildingId });
   }
   useEffect(() => {
-    if (workspacePath === '/notifications' || workOrderId) return;
+    if ((workspacePath !== '/' && workspacePath !== '/work-orders') || workOrderId) return;
     const change = () => setLegacyRoute(window.location.hash.slice(1) || 'dashboard');
     window.addEventListener('hashchange', change);
     return () => window.removeEventListener('hashchange', change);
   }, [workspacePath, workOrderId]);
-  const links = [['dashboard', 'Overview'], ['properties', 'Properties'], ['map', 'Floor map'], ['work-orders', 'Maintenance'],
-    ['billing', 'Billing'], ['residents', 'Residents & leases'], ['announcements', 'Announcements'],
-    ['notifications', 'Notifications'], ['audit', 'Audit & export'], ['administration', 'People & access'],
-    ['settings', 'Configuration']].filter(([page]) => profile.data && canVisit(profile.data, page, buildingId));
-  const allowed = !!profile.data && canVisit(profile.data, route.split('/')[0], buildingId);
+  const links = Object.entries(workspaceScreens).filter(
+    ([page]) => isWorkspaceScreen(page) && profile.data && canVisit(profile.data, page, buildingId),
+  );
+  const page = route.split('/')[0];
+  const allowed = !!profile.data && isWorkspaceScreen(page) && canVisit(profile.data, page, buildingId);
+  const profileDenied = profile.error instanceof ApiError && profile.error.status === 403;
   return <div className="workspace">
     <a className="skip-link" href="#main-content" onClick={event => {
       event.preventDefault(); document.getElementById('main-content')?.focus();
     }}>Skip to content</a>
     <aside><div className="brand">BO <span>Building Operations</span></div>
-      <nav aria-label="Main navigation">{links.map(([key, label]) =>
-        <a href={workspaceHref(key, workspacePath, buildingId, workOrderId)}
-            aria-current={route.split('/')[0] === key ? 'page' : undefined}
+      <nav aria-label="Main navigation">{links.map(([key, label]) => isWorkspaceScreen(key) &&
+        <Link href={workspaceUrl(`/${key}`, buildingId)}
+            aria-current={page === key ? 'page' : undefined}
             aria-label={key === 'notifications' && unreadCount > 0 ? `Notifications, ${unreadCount} unread` : undefined}
             key={key}>{label}{key === 'notifications' && unreadCount > 0 &&
-              <span className="badge" aria-hidden="true">{unreadCount > 99 ? '99+' : unreadCount}</span>}</a>)}</nav>
+              <span className="badge" aria-hidden="true">{unreadCount > 99 ? '99+' : unreadCount}</span>}</Link>)}</nav>
       <p className="muted">Simulated payments only</p>
     </aside>
     <div className="workspace-content"><header className="topbar">
@@ -148,13 +147,14 @@ function Workspace({ auth, onSignedOut, workspacePath, workOrderId, initialBuild
       </select></label>
       <div><span>{auth.name}</span><button onClick={() => auth.signOut().then(onSignedOut).catch(setError)}>Sign out</button></div>
     </header><main id="main-content" tabIndex={-1}>
-      <ErrorMessage error={error || profile.error || buildings.error || notificationCount.error} />
-      {!!profile.error && <p>Your identity may not have an enabled application account. An administrator must provision it and assign roles.
+      {profileDenied ? <RouteStatus status={403} /> : <ErrorMessage error={error || profile.error || buildings.error || notificationCount.error} />}
+      {!!profile.error && !profileDenied && <p>Your identity may not have an enabled application account. An administrator must provision it and assign roles.
         <button onClick={refresh}>Retry</button></p>}
       {(profile.loading || buildings.loading) && !profile.data && <p role="status">Loading your workspace...</p>}
       {profile.data && buildings.data && <Application.Provider value={{
         api, profile: profile.data, buildings: buildings.data, buildingId, revision, unreadCount, refresh, download: saveFile,
-      }}>{allowed ? <Route key={buildingId} route={route} dedicatedRepair={!!workOrderId} /> : <p role="alert">Your role does not have access to this page.</p>}</Application.Provider>}
+      }}>{!isWorkspaceScreen(page) ? <RouteStatus status={404} /> : allowed ?
+        <Route key={buildingId} route={route} dedicatedRepair={!!workOrderId} /> : <RouteStatus status={403} />}</Application.Provider>}
     </main></div>
   </div>;
 }
@@ -173,7 +173,7 @@ function Route({ route, dedicatedRepair }: { route: string; dedicatedRepair: boo
     case 'administration': return <AdministrationPage />;
     case 'audit': return <AuditPage />;
     case 'settings': return <SettingsPage />;
-    default: return <section><h1>Page not found</h1><a href="#dashboard">Return to overview</a></section>;
+    default: return <RouteStatus status={404} />;
   }
 }
 export default App;

@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { all, permits, readsBuilding, useApplication } from './context';
 import { workOrdersHref } from './work-order-navigation';
+import { workspaceUrl } from './workspace-navigation';
 import { Account, Announcement, Audit, BuildingLease, BuildingMap, CatalogEntry, Household, HouseholdMember, Lease, Notification, Occupancy, Ownership, Person, Role, RoleGrant, Sla } from './types';
 import { ActionForm, amount, Collection, date, ErrorMessage, Field, number, optional, text, today, useLoad, VersionedRemoval } from './ui';
 
@@ -397,7 +399,7 @@ function AnnouncementEditor({ announcement: a }: { announcement: Announcement })
 }
 
 export function NotificationsPage() {
-  const { api, revision, unreadCount, refresh } = useApplication();
+  const { api, buildingId, revision, unreadCount, refresh } = useApplication();
   const [error, setError] = useState<unknown>();
   const [updating, setUpdating] = useState(false);
   async function setRead(id: string, read: boolean) {
@@ -417,15 +419,11 @@ export function NotificationsPage() {
     <ErrorMessage error={error} />
     <Collection<Notification> api={api} revision={revision} path="/notifications">
       {n => <article className={`card ${n.read ? '' : 'unread'}`}><h2>{n.kind.replaceAll('.', ' ')}</h2><p>{date(n.at)}</p>
-        {n.kind.startsWith('work_order.') && <a href={workOrdersHref('', n.resourceId)}>Open repair</a>}
-        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Native navigation replaces the legacy workspace hash. */}
-        {n.kind.startsWith('statement.') && <a href="/#billing">View statements</a>}
-        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Native navigation replaces the legacy workspace hash. */}
-        {n.kind === 'lease.expiring' && <a href="/#residents">View leases</a>}
-        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Native navigation replaces the legacy workspace hash. */}
-        {n.kind === 'announcement.published' && <a href="/#announcements">View announcement</a>}
-        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Native navigation replaces the legacy workspace hash. */}
-        {n.kind === 'meter.reading_recorded' && <a href="/#billing">Review meter readings</a>}
+        {n.kind.startsWith('work_order.') && <Link href={workOrdersHref(buildingId, n.resourceId)}>Open repair</Link>}
+        {n.kind.startsWith('statement.') && <Link href={workspaceUrl('/billing', buildingId)}>View statements</Link>}
+        {n.kind === 'lease.expiring' && <Link href={workspaceUrl('/residents', buildingId)}>View leases</Link>}
+        {n.kind === 'announcement.published' && <Link href={workspaceUrl('/announcements', buildingId)}>View announcement</Link>}
+        {n.kind === 'meter.reading_recorded' && <Link href={workspaceUrl('/billing', buildingId)}>Review meter readings</Link>}
         <p><small>Record: {n.resourceId}</small></p>
         <button disabled={updating} onClick={() => setRead(n.id, !n.read)}>
           Mark as {n.read ? 'unread' : 'read'}

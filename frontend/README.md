@@ -22,18 +22,19 @@ to use the normal build.
 
 ### Run the frontend without rebuilding the image
 
-With the API and SQL running and a local administrator already provisioned:
+With the Compose API and SQL running and a local administrator already
+provisioned, stop the Compose frontend before running Next.js directly:
 
 ```powershell
 Set-Location frontend
 npm ci --no-audit
 $env:AUTH_MODE = 'Local'
-$env:BACKEND_URL = 'https://localhost:8443'
+$env:BACKEND_URL = 'https://localhost:8080'
 $env:NODE_EXTRA_CA_CERTS = '<absolute path to trusted local CA certificate>'
-npm run dev -- --experimental-https
+npm run dev -- --port 8090 --experimental-https
 ```
 
-Open <https://localhost:3000>. The frontend forwards API calls to the specified
+Open <https://localhost:8090>. The frontend forwards API calls to the specified
 backend at runtime. Use the same hostname for the page and its sign-in flow.
 Do not run bootstrap or seed against an existing initialized database.
 
@@ -63,15 +64,16 @@ separate verification before cutover; see [SEC-02 / ARC-05 (#131)](https://githu
 
 ## Production HTTPS and cookie sessions
 
-The standalone image runs `server.cjs`, which terminates TLS on port 8080 and
+The standalone image runs `server.cjs`, which terminates TLS on port 8090 and
 streams requests to the generated Next.js standalone server bound only to
 loopback. Set `TLS_CERT_FILE` and `TLS_KEY_FILE` to mounted PEM files readable by
 UID 65532, `BACKEND_URL=https://backend:8443`, and
 `NODE_EXTRA_CA_CERTS=/certs/localhost.pem` to trust the backend and local frontend
 certificate. Certificate SANs must cover `localhost` and `backend` as appropriate.
-Only port 8080 is published. Do not expose the internal Next.js port (3000).
+Compose publishes frontend port 8090 as `https://localhost:8090`.
+Do not expose the internal Next.js port (3000).
 Compose can check readiness with `/nodejs/bin/node server.cjs --health-check`;
-this calls `https://localhost:8080/health/ready` with certificate verification.
+this calls `https://localhost:8090/health/ready` with certificate verification.
 
 Public `/config.json` returns exactly `{ "mode": "Local" }` or
 `{ "mode": "Entra" }`. Microsoft sign-in is a backend redirect; no MSAL,

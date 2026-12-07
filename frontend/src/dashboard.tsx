@@ -1,10 +1,12 @@
 import React from 'react';
+import Link from 'next/link';
 import { all, permits, useApplication } from './context';
 import { Role, WorkOrder } from './types';
 import { date, ErrorMessage, useLoad } from './ui';
 import { AnnouncementWidget, AuditWidget, Facts, ManagerOverview, MapWidget,
   NotificationsWidget, PlatformOverview, ResidentOverview, Widget } from './dashboard-widgets';
 import { TechnicianDashboard } from './technician-dashboard';
+import { workOrdersHref } from './work-order-navigation';
 
 const dashboards: { role: Role; title: string; description: string }[] = [
   { role: 'Administrator', title: 'Platform dashboard', description: 'Access, buildings, configuration, and measured worker health.' },
@@ -66,12 +68,12 @@ function WorkQueue({ role }: { role: Role }) {
         {pending.length === 0 ? <p className="empty">No matching open work orders.</p> :
           <div className="table-scroll"><table><thead><tr><th>Request</th><th>Status</th><th>Priority</th><th>Due</th></tr></thead>
             <tbody>{pending.slice(0, 5).map(w => <tr key={w.id}>
-              <td><a href={`#work-orders/${w.id}`}>{w.title}</a></td><td>{w.status}</td><td>{w.priority}</td>
+              <td><Link href={workOrdersHref(buildingId, w.id)}>{w.title}</Link></td><td>{w.status}</td><td>{w.priority}</td>
               <td>{date(w.dueAt)}{overdue(w) && ' · Overdue'}</td>
             </tr>)}</tbody></table></div>}
         {pending.length > 5 && <p>Showing the first 5 of {pending.length} open work orders.</p>}
       </>}
-      <a href="#work-orders">{role === 'Resident' ? 'Submit a request or open a timeline' : 'Open work-order details, status, notes & photos'}</a>
+      <Link href={workOrdersHref(buildingId)}>{role === 'Resident' ? 'Submit a request or open a timeline' : 'Open work-order details, status, notes & photos'}</Link>
     </Widget>
   </>;
 }

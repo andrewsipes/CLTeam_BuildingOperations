@@ -63,9 +63,9 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
     private HttpClient Client() => factory.CreateClient(new WebApplicationFactoryClientOptions
     { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
 
-    private async Task<HttpResponseMessage> SignInAsync(HttpClient client)
+    private async Task<HttpResponseMessage> SignInAsync(HttpClient client, string queryString = "")
     {
-        var challenge = await client.GetAsync("/api/v1/auth/microsoft");
+        var challenge = await client.GetAsync("/api/v1/auth/microsoft" + queryString);
         Assert.Equal(HttpStatusCode.Redirect, challenge.StatusCode);
         var query = QueryHelpers.ParseQuery(challenge.Headers.Location!.Query);
         factory.Nonce = query["nonce"].ToString();
@@ -134,6 +134,20 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Unauthorized, (await replay.GetAsync("/api/v1/me")).StatusCode);
         replay.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "synthetic-unused-access-token");
         Assert.Equal(HttpStatusCode.Unauthorized, (await replay.GetAsync("/openapi/v1.json")).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("?next=notifications", "/notifications")]
+    [InlineData("?next=work-orders&repair=20000000-0000-0000-0000-000000000001&buildingId=20000000-0000-0000-0000-000000000002",
+        "/work-orders/20000000-0000-0000-0000-000000000001?buildingId=20000000-0000-0000-0000-000000000002")]
+    [InlineData("?next=%2F%2Fexample.test", "/")]
+    [InlineData("?next=work-orders&repair=invalid&buildingId=invalid", "/work-orders")]
+    public async Task MicrosoftSignInReturnsOnlyToKnownWorkspaceRoutes(string query, string destination)
+    {
+        using var client = Client();
+        using var result = await SignInAsync(client, query);
+        Assert.Equal(HttpStatusCode.Redirect, result.StatusCode);
+        Assert.Equal(destination, result.Headers.Location!.ToString());
     }
 
     private sealed class SignInFactory(string connection, SecurityKey key) : WebApplicationFactory<Program>

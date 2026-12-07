@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { all, permits, useApplication } from './context';
 import { Facts, Widget } from './dashboard-widgets';
 import { actionLabel, availableTransitions, workStatusLabel } from './maintenance';
 import { FloorMap } from './pages';
 import { BuildingMap, WorkOrder } from './types';
 import { ActionForm, date, ErrorMessage, Field, useLoad } from './ui';
+import { workspaceUrl } from './workspace-navigation';
+import { workOrdersHref } from './work-order-navigation';
 
 export function TechnicianDashboard() {
   const { api, buildingId, profile, revision, refresh } = useApplication();
@@ -60,7 +63,7 @@ export function TechnicianDashboard() {
             const unit = map.data?.units.find(u => u.id === w.unitId);
             const floor = map.data?.floors.find(f => f.id === unit?.floorId);
             return <tr key={w.id}>
-              <td><a href={`#work-orders/${w.id}`}>{w.title}</a></td>
+              <td><Link href={workOrdersHref(buildingId, w.id)}>{w.title}</Link></td>
               <td>{unit ? `Unit ${unit.number}${floor ? ` · ${floor.name}` : ''}` :
                 map.loading ? 'Loading location...' : 'Location unavailable'}</td>
               <td>{workStatusLabel(w.status)}</td><td>{w.priority}</td>
@@ -69,7 +72,7 @@ export function TechnicianDashboard() {
                 <ActionForm key={`${w.version}-${next}`} title={`${actionLabel(w, next)}: ${w.title}`}
                   submit={actionLabel(w, next)} onSuccess={refresh} onSubmit={() =>
                     api(`/work-orders/${w.id}/transitions`, 'POST', { status: next, version: w.version })}>{null}</ActionForm>)}
-                <a href={`#work-orders/${w.id}`}>Details, notes & photos</a>
+                <Link href={workOrdersHref(buildingId, w.id)}>Details, notes & photos</Link>
               </td>
             </tr>;
           })}</tbody></table></div>}
@@ -87,7 +90,7 @@ export function TechnicianDashboard() {
         openWorkOrderUnitIds: pending.map(w => w.unitId) }} />}
       <p className="muted">Orange highlights your open assignments, regardless of queue filters. Read-only; no occupancy data shown.</p>
       {work.error ? <p>Assigned locations cannot be highlighted until the queue is available.</p> : null}
-      <a href="#map">Open floor map</a>
+      <Link href={workspaceUrl('/map', buildingId)}>Open floor map</Link>
     </Widget>
   </>;
 }

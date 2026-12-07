@@ -55,6 +55,13 @@ case "${engine,,}" in
     *) fail 'The selected engine is not identifiable as Rancher Desktop. No containers were started.' ;;
 esac
 
+cert_file="$root/artifacts/https/localhost.pem"
+key_file="$root/artifacts/https/localhost-key.pem"
+if [[ ! -f $cert_file || ! -r $cert_file || ! -s $cert_file ||
+      ! -f $key_file || ! -r $key_file || ! -s $key_file ]]; then
+    fail "Local HTTPS requires a readable certificate and key in $root/artifacts/https. From that worktree root, run: pwsh -NoProfile -File scripts/Initialize-LocalHttps.ps1"
+fi
+
 compose=(docker compose --project-directory "$root" --env-file "$env_file" --project-name "$project_name")
 if $published_images; then
     compose+=(-f "$root/docker-compose.yaml" -f "$root/docker-compose.release.yaml")
@@ -115,7 +122,7 @@ if $seed; then
     "${compose[@]}" run --rm --no-deps backend --seed --exit ||
         fail 'Synthetic seed failed. Seeding is permitted only with ASPNETCORE_ENVIRONMENT=Development.'
 fi
-status=$(curl --silent --show-error --max-time 10 --cacert "$root/artifacts/https/localhost.pem" \
+status=$(curl --silent --show-error --max-time 10 --cacert "$cert_file" \
     --output /dev/null --write-out '%{http_code}' \
     'https://localhost:8090/health/ready') || fail 'The website cannot reach the API/database.'
 [[ $status == 200 ]] || fail "The website cannot reach the API/database (HTTP $status)."

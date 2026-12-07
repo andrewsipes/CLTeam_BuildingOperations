@@ -2,12 +2,14 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
 import NotificationsRoute from './app/notifications/page';
+import WorkspacePage from './app/[surface]/page';
 import SignInPage from './app/sign-in/page';
 import WorkOrdersRoute from './app/work-orders/page';
 import WorkOrderRoute from './app/work-orders/[id]/page';
 import { initializeAuth } from './auth';
 import { replaceSessionPage } from './session-navigation';
 import { platformDashboard } from './test/dashboard-data';
+import type { BuildingMap } from './types';
 
 vi.mock('./auth', () => ({ initializeAuth: vi.fn() }));
 vi.mock('next/server', () => ({ connection: vi.fn() }));
@@ -15,6 +17,7 @@ vi.mock('./session-navigation', () => ({ replaceSessionPage: vi.fn() }));
 const navigate = vi.mocked(replaceSessionPage);
 const initialize = vi.mocked(initializeAuth);
 const fetchMock = vi.fn();
+const renderNotifications = () => NotificationsRoute({ params: Promise.resolve({}), searchParams: Promise.resolve({}) });
 const repairId = '20000000-0000-0000-0000-000000000001';
 const renderWorkOrders = (buildingId?: string) => WorkOrdersRoute({
   params: Promise.resolve({}), searchParams: Promise.resolve({ buildingId }),
@@ -102,7 +105,7 @@ test('routes to sign-in after the local session is signed out', async () => {
   expect(signOut).toHaveBeenCalledTimes(1);
 });
 test.each([
-  { route: 'notifications', heading: 'Notifications', Page: NotificationsRoute, fragment: '' },
+  { route: 'notifications', heading: 'Notifications', Page: renderNotifications, fragment: '' },
   { route: 'work-orders', heading: 'Maintenance', Page: renderWorkOrders, fragment: '' },
   { route: 'work-orders', heading: 'Repair details', Page: renderWorkOrders, fragment: '#work-orders/repair' },
 ])('returns a signed-out visitor to /$route$fragment after signing in', async ({ route, heading, Page, fragment }) => {
@@ -125,6 +128,46 @@ test('ignores a sign-in return target outside the fixed workspace routes', async
   initialize.mockResolvedValue({ signedIn: true, name: 'admin', signIn: vi.fn(), signOut: vi.fn() });
   render(await SignInPage({ searchParams: Promise.resolve({ next: '//example.test' }), params: Promise.resolve({}) }));
   await waitFor(() => expect(navigate).toHaveBeenCalledExactlyOnceWith('/'));
+});
+test('preserves the requested workspace screen for Microsoft sign-in', async () => {
+  const signIn = vi.fn().mockResolvedValue(undefined);
+  fetchMock.mockResolvedValue(Response.json({ mode: 'Entra' }));
+  initialize.mockResolvedValue({ mode: 'Entra', signedIn: false, name: '', signIn, signOut: vi.fn() });
+  render(await SignInPage({ params: Promise.resolve({}),
+    searchParams: Promise.resolve({ next: 'work-orders', repair: repairId, buildingId: 'two' }) }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign in with Microsoft' }));
+  expect(signIn).toHaveBeenCalledWith(undefined, undefined,
+    new URLSearchParams({ next: 'work-orders', repair: repairId, buildingId: 'two' }));
+});
+test.each([
+  ['Administrator', 'administration', 'People & access', true],
+  ['BuildingManager', 'administration', 'People & access', false],
+  ['BuildingManager', 'properties', 'Properties', true],
+  ['Resident', 'audit', 'Audit & export', false],
+  ['Technician', 'billing', 'Billing', false],
+] as const)('uses the role rules for direct navigation as %s to /%s', async (role, route, label, permitted) => {
+  const buildingMap: BuildingMap = {
+    floors: [{ id: 'floor', name: 'First floor', number: 1, version: 'v1' }],
+    units: [], occupiedUnitIds: [], openWorkOrderUnitIds: [],
+  };
+  fetchMock.mockImplementation(async (url: string) => Response.json(url.endsWith('/me') ?
+    { id: 'account', personId: 'person', roles: [{ role, buildingId: 'one' }] } :
+    url.includes('/buildings?') ? { items: [{ id: 'one', name: 'One' }], total: 1, page: 1, pageSize: 100 } :
+      url.endsWith('/buildings/one/map') ? buildingMap :
+        url.endsWith('/notifications/unread-count') ? { count: 0 } : { items: [], total: 0 }));
+  initialize.mockResolvedValue({ signedIn: true, name: role, signIn: vi.fn(), signOut: vi.fn() });
+  render(await WorkspacePage({ params: Promise.resolve({ surface: route }), searchParams: Promise.resolve({}) }));
+  if (permitted) {
+    expect(await screen.findByRole('link', { name: label })).toHaveAttribute('aria-current', 'page');
+    if (route === 'properties') {
+      expect(await screen.findByRole('img', { name: 'First floor unit layout' })).toBeVisible();
+    }
+    expect(screen.queryByRole('heading', { name: /403/ })).not.toBeInTheDocument();
+  } else {
+    expect(await screen.findByRole('heading', { name: /403.*Access denied/ })).toBeVisible();
+    expect(screen.queryByRole('link', { name: label })).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([url]) => url.includes(`/${route}?`))).toBe(false);
+  }
 });
 test('carries the selected building between the dedicated repair and list routes', async () => {
   const workOrder = {
@@ -191,14 +234,14 @@ test.each(['/', '/notifications'])('keeps inbox and destination links working fr
         { items: [], total: 0, page: 1, pageSize: 100 }));
   initialize.mockResolvedValue({ signedIn: true, name: 'Resident', signIn: vi.fn(), signOut: vi.fn() });
   if (path === '/') window.location.hash = '#notifications';
-  render(path === '/' ? <App /> : await NotificationsRoute());
+  render(path === '/' ? <App /> : await renderNotifications());
 
   expect(await screen.findByRole('heading', { name: 'Notifications' })).toBeVisible();
   const inbox = screen.getByRole('link', { name: 'Notifications, 1 unread' });
   expect(inbox).toHaveAttribute('href', '/notifications');
   expect(inbox).toHaveAttribute('aria-current', 'page');
   expect(await screen.findByRole('link', { name: 'Open repair' })).toHaveAttribute('href', `/work-orders/${repairId}`);
-  expect(screen.getByRole('link', { name: 'View statements' })).toHaveAttribute('href', '/#billing');
+  expect(screen.getByRole('link', { name: 'View statements' })).toHaveAttribute('href', '/billing');
 });
 
 test('marks notifications read or unread and clears all unread notifications', async () => {
@@ -231,7 +274,7 @@ test('marks notifications read or unread and clears all unread notifications', a
     return Response.json({ items: [], total: 0, page: 1, pageSize: 100 });
   });
   initialize.mockResolvedValue({ signedIn: true, name: 'Resident', signIn: vi.fn(), signOut: vi.fn() });
-  render(await NotificationsRoute());
+  render(await renderNotifications());
 
   async function statementButton(name: string) {
     const heading = await screen.findByRole('heading', { name: 'statement issued' });
@@ -301,6 +344,6 @@ test.each(['Resident', 'Technician'])('%s navigation hides property management a
   render(<App />);
   expect(await screen.findByRole('alert')).toHaveTextContent('Your role does not have access to this page.');
   expect(screen.queryByRole('link', { name: 'Properties' })).not.toBeInTheDocument();
-  expect(await screen.findByRole('link', { name: 'Floor map' })).toHaveAttribute('href', '#map');
+  expect(await screen.findByRole('link', { name: 'Floor map' })).toHaveAttribute('href', '/map?buildingId=building');
   expect(fetchMock.mock.calls.some(([url]) => url.endsWith('/map'))).toBe(false);
 });
