@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { all, permits, readsBuilding, useApplication } from './context';
+import { workOrdersHref } from './work-order-navigation';
 import { Account, Announcement, Audit, BuildingMap, CatalogEntry, Dashboard, Household, HouseholdMember, Lease, Notification, Occupancy, Ownership, Person, Role, RoleGrant, Sla } from './types';
 import { ActionForm, amount, Collection, date, ErrorMessage, Field, number, optional, text, today, useLoad, VersionedRemoval } from './ui';
 
@@ -423,7 +424,7 @@ export function NotificationsPage() {
     <ErrorMessage error={error} />
     <Collection<Notification> api={api} revision={revision} path="/notifications">
       {n => <article className={`card ${n.read ? '' : 'unread'}`}><h2>{n.kind.replaceAll('.', ' ')}</h2><p>{date(n.at)}</p>
-        {n.kind.startsWith('work_order.') && <a href={`/work-orders#work-orders/${n.resourceId}`}>Open repair</a>}
+        {n.kind.startsWith('work_order.') && <a href={workOrdersHref('', n.resourceId)}>Open repair</a>}
         {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Native navigation replaces the legacy workspace hash. */}
         {n.kind.startsWith('statement.') && <a href="/#billing">View statements</a>}
         {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Native navigation replaces the legacy workspace hash. */}

@@ -3,6 +3,7 @@ import { all, permits, readsBuilding, useApplication } from './context';
 import { Person, TextEntry, Unit, WorkDetail, WorkOrder, WorkStatus } from './types';
 import { ActionForm, Collection, date, ErrorMessage, Field, text, useLoad } from './ui';
 import { useMap } from './pages';
+import { workOrdersHref } from './work-order-navigation';
 
 const transitions: Record<WorkStatus, WorkStatus[]> = {
   Submitted: ['Triaged', 'Cancelled'], Triaged: ['Assigned', 'Cancelled'],
@@ -61,7 +62,7 @@ export function MaintenancePage() {
       <button onClick={refresh}>Refresh</button>
     </div>
     <Collection<WorkOrder> api={api} revision={revision} path={path} columns={['Repair', 'Status', 'Priority', 'Due']}>
-      {w => <><td><a href={`#work-orders/${w.id}`}>{w.title}</a></td><td><span className="badge">{workStatusLabel(w.status)}</span></td><td>{w.priority}</td><td>{date(w.dueAt)}{w.slaBreached && ' · SLA breached'}</td></>}
+      {w => <><td><a href={workOrdersHref(buildingId, w.id)}>{w.title}</a></td><td><span className="badge">{workStatusLabel(w.status)}</span></td><td>{w.priority}</td><td>{date(w.dueAt)}{w.slaBreached && ' · SLA breached'}</td></>}
     </Collection>
     {buildingId && canSubmit && <ActionForm title="Report a repair" submit="Submit repair" onSuccess={refresh}
       onSubmit={f => api('/work-orders', 'POST', { unitId: text(f, 'unit'), title: text(f, 'title'), description: text(f, 'description'),
@@ -82,8 +83,8 @@ export function MaintenancePage() {
     </ActionForm>}</>;
 }
 
-export function WorkOrderPage({ id }: { id: string }) {
-  const { api, profile, revision, refresh, download } = useApplication();
+export function WorkOrderPage({ id, dedicatedRoute = false }: { id: string; dedicatedRoute?: boolean }) {
+  const { api, profile, buildingId, revision, refresh, download } = useApplication();
   const [failure, setFailure] = useState<unknown>();
   const detail = useLoad(() => api<WorkDetail>(`/work-orders/${id}`), [api, id, revision]);
   const work = detail.data?.workOrder;
@@ -101,7 +102,7 @@ export function WorkOrderPage({ id }: { id: string }) {
   const own = work.reportedBy === profile.id && permits(profile, 'Resident', work.buildingId);
   const allowed = availableTransitions(work, triage, technician, own, detail.data!.canReopen === true);
   const writes = manager || technician || own;
-  return <><a href="#work-orders">Back to maintenance</a><button onClick={refresh}>Refresh repair</button><h1>{work.title}</h1>
+  return <><a href={dedicatedRoute ? workOrdersHref(buildingId) : '#work-orders'}>Back to maintenance</a><button onClick={refresh}>Refresh repair</button><h1>{work.title}</h1>
     <ErrorMessage error={failure || detail.error || technicians.error || notes.error} />
     <section className="card"><div className="section-heading"><span className="badge">{workStatusLabel(work.status)}</span><strong>{work.priority} priority</strong></div>
       <p className="preserve">{work.description}</p><p>Unit: {unit?.number || 'Unit name unavailable'}</p><p>Deadline: {date(work.dueAt)}</p>
