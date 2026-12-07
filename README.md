@@ -656,7 +656,7 @@ in the resident-facing detail response.
 | ADR | Decision | Rationale and trade-off |
 |---|---|---|
 | 001 | .NET 10 controllers and modular monolith | Clear request boundaries without distributed-service deployment overhead. Modules share a database/context for transactional workflows. |
-| 002 | SQL Server + EF Core | Foreign keys, decimal arithmetic, rowversion, SQL locks, migrations, and triggers protect related operational/financial data. SQL Server-specific locking reduces database portability. |
+| [002](docs/adr/002-database-engine-and-hosting.md) | SQL Server 2022 + EF Core on local Rancher Compose | DB-C01 compares SQL/NoSQL and hosting options against consistency, query patterns, and confirmed team familiarity. Transactions, domain rules, and SQL constraints protect financial/lease invariants; single-host operation and SQL-specific locking are explicit trade-offs. |
 | 003 | Server-side Entra authorization-code/PKCE and revocable cookie sessions; local password sign-in for development | HttpOnly/Secure/SameSite cookies, no browser token storage, CSRF, SQL revocation, 30-minute idle and 1-hour maximum lifetime. Local sign-in uses hashed credentials/lockout and is forbidden in Production. |
 | 004 | Transactional outbox + SQL-locked worker | State/history/audit/notification events commit together; in-app delivery retries without duplicates. External messaging and real-time transport are not included. |
 | 005 | Local bounded cache with explicit invalidation | Simple initial deployment. Multi-instance distributed invalidation is deferred and its 30-second staleness is explicit. |
