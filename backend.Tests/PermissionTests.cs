@@ -85,6 +85,38 @@ public sealed partial class ApiTests
         Assert.All(auditRows.GetProperty("items").EnumerateArray(), a => Assert.Equal("Synthetic BuildingManager", a.GetProperty("actorName").GetString()));
     }
 
+    [Fact]
+    public async Task BuildingLeaseResidentNamesFollowTheLeaseMembershipPeriod()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var lease = await db.Leases.SingleAsync(l => l.UnitId == factory.UnitId);
+        var residentName = await db.People.Where(p => db.Accounts.Any(a =>
+            a.Id == factory.ResidentId && a.PersonId == p.Id)).Select(p => p.DisplayName).SingleAsync();
+        var companion = new Person { DisplayName = "Synthetic companion" };
+        var outside = new Person { DisplayName = "Synthetic member outside lease dates" };
+        db.People.AddRange(companion, outside);
+        db.Members.AddRange(
+            new HouseholdMember { PersonId = companion.Id, HouseholdId = lease.HouseholdId,
+                From = lease.From, Until = lease.From.AddDays(1) },
+            new HouseholdMember { PersonId = companion.Id, HouseholdId = lease.HouseholdId,
+                From = lease.From.AddDays(1), Until = lease.Until },
+            new HouseholdMember { PersonId = outside.Id, HouseholdId = lease.HouseholdId,
+                From = lease.From.AddDays(-2), Until = lease.From },
+            new HouseholdMember { PersonId = outside.Id, HouseholdId = lease.HouseholdId,
+                From = lease.Until });
+        await db.SaveChangesAsync();
+        foreach (var oid in new[] { ApiFactory.ManagerOid, ApiFactory.AdminOid })
+        {
+            using var reader = factory.Client(oid);
+            var result = await reader.GetFromJsonAsync<JsonElement>($"/api/v1/buildings/{factory.BuildingId}/leases");
+            var row = Assert.Single(result.GetProperty("items").EnumerateArray(),
+                l => l.GetProperty("id").GetGuid() == lease.Id);
+            var names = row.GetProperty("residentNames").EnumerateArray().Select(n => n.GetString()).ToArray();
+            Assert.Equal(new[] { companion.DisplayName, residentName }.Order(), names.Order());
+        }
+    }
+
     [Theory]
     [InlineData(Role.Administrator)]
     [InlineData(Role.BuildingManager)]

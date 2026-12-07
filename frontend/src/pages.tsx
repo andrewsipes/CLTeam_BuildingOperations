@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { all, permits, readsBuilding, useApplication } from './context';
 import { workOrdersHref } from './work-order-navigation';
-import { Account, Announcement, Audit, BuildingMap, CatalogEntry, Dashboard, Household, HouseholdMember, Lease, Notification, Occupancy, Ownership, Person, Role, RoleGrant, Sla } from './types';
+import { Account, Announcement, Audit, BuildingLease, BuildingMap, CatalogEntry, Dashboard, Household, HouseholdMember, Lease, Notification, Occupancy, Ownership, Person, Role, RoleGrant, Sla } from './types';
 import { ActionForm, amount, Collection, date, ErrorMessage, Field, number, optional, text, today, useLoad, VersionedRemoval } from './ui';
 
 export function DashboardPage() {
@@ -234,6 +234,17 @@ export function ResidentsPage() {
   if (!buildingId || !(readsBuilding(profile, buildingId) || permits(profile, 'Resident', buildingId)))
     return <p>Select an authorized building to view resident records.</p>;
   return <><h1>Residents & leases</h1><ErrorMessage error={people.error || residents.error || households.error || leases.error} />
+    {readsBuilding(profile, buildingId) && <section className="card" aria-labelledby="existing-leases-title">
+      <h2 id="existing-leases-title">Existing leases</h2>
+      <p>View recorded leases with the residents linked to each household during the lease period. End dates are exclusive.</p>
+      <Collection<BuildingLease> api={api} revision={revision} path={`/buildings/${buildingId}/leases`}
+        columns={['Residents', 'Household', 'Unit', 'From', 'Until (exclusive)', 'Monthly rent', 'Date status']}>
+        {l => <><td>{l.residentNames.length ? l.residentNames.join(', ') : 'No household members recorded for this lease'}</td>
+          <td>{l.householdName}</td><td>{l.unitNumber}</td><td>{l.from}</td><td>{l.until}</td><td>{amount(l.monthlyRent)}</td>
+          <td>{l.cancelled ? 'Cancelled' : l.from > today() ? 'Upcoming' : l.until <= today() ? 'Ended' : 'Current'}
+            {manager && <details><summary>Change lease</summary><LeaseEditor lease={l} /></details>}</td></>}
+      </Collection>
+    </section>}
     <Collection<Person> api={api} revision={revision} path={`/buildings/${buildingId}/people`} columns={['Person']}>
       {p => <td>{p.displayName}</td>}
     </Collection>

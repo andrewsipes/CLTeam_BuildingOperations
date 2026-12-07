@@ -35,7 +35,11 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
                 l.Cancelled,
                 l.Version,
                 UnitNumber = db.Units.Where(u => u.Id == l.UnitId).Select(u => u.Number).First(),
-                HouseholdName = db.Households.Where(h => h.Id == l.HouseholdId).Select(h => h.Name).First()
+                HouseholdName = db.Households.Where(h => h.Id == l.HouseholdId).Select(h => h.Name).First(),
+                ResidentNames = db.People.Where(p => db.Members.Any(m => m.PersonId == p.Id &&
+                    m.HouseholdId == l.HouseholdId && m.From < l.Until &&
+                    (m.Until == null || m.Until > l.From)))
+                    .OrderBy(p => p.DisplayName).ThenBy(p => p.Id).Select(p => p.DisplayName).ToList()
             }).PageAsync(page, pageSize, ct));
     }
 

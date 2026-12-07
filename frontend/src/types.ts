@@ -33,6 +33,7 @@ export interface Household extends Entity { name: string }
 export interface Lease extends Entity {
   unitId: string; householdId: string; householdName: string; unitNumber?: string; from: string; until: string; monthlyRent: number; cancelled: boolean;
 }
+export interface BuildingLease extends Lease { unitNumber: string; residentNames: string[] }
 export interface Ownership extends Entity { unitId: string; personId: string; personName: string; from: string; until: string | null }
 export interface HouseholdMember extends Entity { personName: string; from: string; until: string | null }
 export interface Occupancy extends Entity { leaseId: string; householdName: string; from: string; until: string | null }
