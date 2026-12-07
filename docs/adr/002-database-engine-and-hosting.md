@@ -1,0 +1,198 @@
+# ADR 002: SQL Server and local Rancher Compose hosting
+
+- Status: Proposed for review; records the existing implementation
+- Requirement: [DB-C01 (#108)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/108)
+- Scope: Local development, testing, and project demonstrations; not production hosting
+- Inspected baseline: `preview` at `c12ff00300ce3c56efced5abefd22f782ef5cace`
+
+## Context
+
+Building Operations stores related buildings, units, people, household
+memberships, leases, meters, readings, tariffs, billing runs, statements, and
+payments. A statement must remain attributable to the household that was billed,
+even after a move-out. Conflicting lease writes must not reserve the same unit
+for overlapping dates, and shared charges must reconcile to the cent.
+
+The team confirmed general SQL familiarity and a preference for the Microsoft
+ecosystem. The repository already uses C#, EF Core's SQL Server provider,
+T-SQL migrations, and real-SQL integration tests. Retaining those tools builds
+on the project's existing experience; this is not a claim that every member
+has production database administration expertise.
+
+SQL is not mandated, and PostgreSQL is an example rather than a requirement.
+The choice must fit these invariants and access patterns, not just vendor
+preference. No measured workload currently justifies paying the complexity
+cost of a distributed, partitioned financial system.
+
+## Decision
+
+Retain **Microsoft SQL Server 2022 with Entity Framework Core**, hosted as the
+**`sql` Linux container in Docker Compose on Rancher Desktop's dockerd (moby)
+engine** for local development and demonstrations. Tests use an isolated SQL
+Server container instead of the application's database.
+
+Keep one relational `BuildingOperations` database shared by the backend modules.
+The ASP.NET Core API owns database access, authorization, and domain validation;
+the Next.js frontend never connects to SQL directly. This ADR formalizes the
+working design rather than introducing a database migration or another datastore.
+
+The selected hosting scope was explicitly confirmed as local/demo. It does not
+select, provision, or certify a production deployment.
+
+## Options considered
+
+| Option | Consistency and query fit | Team and hosting trade-off | Outcome |
+| --- | --- | --- | --- |
+| SQL Server 2022 + EF Core, local Rancher Compose | Transactions, foreign keys, exact decimal storage, joins, and the existing locking strategy fit related operational and financial records. | Matches the team's Microsoft preference/general SQL familiarity and existing provider, migrations, tests, and launcher. We own the single host and database operations. | Selected for the confirmed local/demo scope. |
+| PostgreSQL with an EF Core provider, local container | Also a suitable relational choice for transactions, joins, reference integrity, and exact numeric calculations. | Could meet DB-C01, but would require replacing the provider, migrations, SQL Server lock hints, `rowversion` handling, triggers, and SQL-specific backup tests. No team PostgreSQL advantage was supplied to justify that work. | Valid alternative, not a reason to migrate an already working implementation. |
+| Azure Cosmos DB for NoSQL, managed cloud service | Document aggregates can work, but the current model depends on cross-record relationships and building-wide billing. Transaction boundaries and reference enforcement would need redesign. | Introduces partitioning, conditional writes, denormalized read models, cloud configuration, and a new test/tooling path rather than reusing the team's SQL foundation. | Not selected; correctness is possible, but requires the additional design below. |
+| Azure SQL Database, managed cloud hosting | A relational hosting alternative that could retain much of the application model, subject to compatibility verification. | Adds remote connectivity, cloud access, and service costs to a project explicitly hosted locally. Managed hosting would reduce some operator duties, but is not the selected demonstration environment. | Reconsider for a separately scoped production deployment, not provisioned here. |
+
+### Expected access patterns
+
+| Pattern | Why the relational model fits |
+| --- | --- |
+| Units, people, households, and lease history | Joins and date predicates relate people to the correct unit/household interval without maintaining duplicate resident lists. The lease index starts with `UnitId` and includes its date boundaries. |
+| Billing a whole building for a bounded period | Query residential units, covering leases, boundary readings, and effective tariffs together; commit all issued statements and their lines in one database transaction. |
+| Resident statements and balances | Authorize household history, retrieve issued lines, and sum related payments without copying a mutable balance into several documents. |
+| Repairs, audit, and staff lists | Building/status/time filters, ordering, pagination, and aggregates fit SQL queries. Existing indexes include work-order building/status/creation time and audit building/time. |
+| Background notifications | Keep business changes, audit entries, and outbox records in the same commit, then deliver retry-safe in-app notifications. |
+
+Correct authoritative writes take priority over accepting conflicting writes
+during database unavailability. Billing does not rely on cached dashboard
+aggregates. This does not mean every read runs at serializable isolation:
+ordinary lists can change between requests, while issuance uses the stronger
+transaction and lock boundaries described below.
+
+## How the current implementation enforces correctness
+
+| Invariant | Implemented mechanism and source |
+| --- | --- |
+| Related records exist and history is retained | [OperationsDbContext](../../backend/Shared/OperationsDbContext.cs) defines foreign keys with restricted deletion, date/value checks, and unique keys. [Entities](../../backend/Shared/Entities.cs) use SQL `rowversion` through `[Timestamp]` to detect stale edits. Resource authorization remains in the backend. |
+| No overlapping non-cancelled leases | [LeaseRules](../../backend/Modules/Occupancy/LeaseRules.cs) locks the unit row with `UPDLOCK, HOLDLOCK` inside the caller's transaction, including when no lease exists yet. It rejects `existing.From < requested.Until && existing.Until > requested.From`. Dates are half-open `[From, Until)`, so adjacent leases are allowed. [Lease creation/amendment](../../backend/Modules/Occupancy/OccupancyController.cs) and [resident move-in](../../backend/Modules/Occupancy/ResidentsController.cs) use this shared rule. |
+| Exact financial calculation | [BillingCalculator](../../backend/Modules/Billing/BillingCalculator.cs) uses C# `decimal`, rounds money to two places away from zero, prorates rent by actual calendar days, and uses largest-remainder allocation with stable GUID tie-breaking. Shared allocations sum to the original charge. SQL decimal properties use precision 18, scale 4; final money values are rounded before storage. |
+| Consistent, all-or-nothing billing issuance | [BillingController](../../backend/Modules/Billing/BillingController.cs) uses a serializable transaction and a building-row update/hold lock. It requires exactly one non-cancelled lease covering the entire period for each residential unit, exact boundary readings, and an applicable tariff without a mid-period change. Issuance saves the run, statements, lines, audit, and outbox together. |
+| Retry-safe financial writes | Unique building/from/until and run/unit keys back issuance. Identical issuance replays return the original run; changed inputs and overlapping issued periods conflict. Optional submitted preview fingerprints reject a changed calculation. Payments lock the account and statement, use a unique actor/idempotency key, and reject overpayment. Payments are simulated, not a bank integration. |
+| Issued history cannot be silently rewritten | EF guards and the [immutable-history migration](../../backend/Migrations/ImmutableHistory.cs) protect issued financial records and other append-only history. Statement financial content cannot change; its overdue flag can. Lease/member edits affecting issued history are also rejected by the occupancy API. |
+
+Foreign keys and a lease date index alone do **not** prevent interval overlaps.
+That guarantee depends on every lease writer following the shared transactional
+locking protocol. Likewise, triggers protect changes to existing history, not
+the correctness of arbitrary inserted charges. Direct SQL writers must not
+bypass the application's validation/transaction paths; a database owner can
+also bypass database protections. SQL is the foundation, not a substitute for
+tested domain rules.
+
+### What a NoSQL choice would require instead
+
+Cosmos DB is not inherently incapable of enforcing these rules. An alternative
+design would need to:
+
+1. Co-locate each building's invariant-related unit, lease, reading, tariff,
+   billing, statement, and outbox documents in one logical partition/container.
+   The documented transaction boundary is a logical partition, not the entire
+   account.
+2. Check lease intervals and update a shared unit guard in the same transaction
+   as the lease write. Conditional versions/write conflicts on that guard must
+   serialize concurrent reservations, including an initially empty lease range;
+   a separate query followed by an unconditional insert is insufficient.
+3. Use a building guard and a transactionally validated billing snapshot, with
+   deterministic period/statement identifiers for idempotency. Validate
+   referenced units and households explicitly and preserve issued ownership
+   snapshots instead of relying on foreign keys. Restrict destructive reference
+   changes in every writer.
+4. Preserve exact decimal calculation in the backend. Store rounded money as
+   integer cents, and readings/rates with explicit fixed scales; do not use
+   JavaScript floating-point arithmetic for financial reconciliation. Commit
+   statement lines, totals, audit, and outbox atomically.
+5. Design authorized read models for people/lease history, balances, and
+   cross-building reports rather than assuming relational joins. Test
+   concurrency, read freshness, partition growth, transaction limits, and
+   cross-partition account/reference workflows. Do not silently replace atomic
+   billing with eventual consistency when a building exceeds those limits.
+
+This would be a new persistence architecture, not a provider swap. Strong read
+consistency alone would not create cross-partition transactions or foreign keys.
+The additional implementation and operating burden is not justified by the
+current access patterns or confirmed team familiarity.
+
+## Hosting, operations, and consequences
+
+- [Base Compose](../../docker-compose.yaml) uses
+  `mcr.microsoft.com/mssql/server:2022-latest`, mounts the `operations-sql`
+  named volume at `/var/opt/mssql`, and publishes no SQL host port. Only the
+  backend is configured with the database connection string. The
+  [published-image overlay](../../docker-compose.release.yaml) changes the
+  application images, not the SQL hosting model.
+- The [startup guide](../rancher-startup.md) describes the supported launchers.
+  Compose waits for SQL health before starting the API, which runs EF
+  migrations with `--migrate`. Keep the same project/volume and credentials
+  across restarts. A persistent volume survives container replacement; it is
+  **not a backup** and does not protect against host or volume loss.
+- This keeps development and demonstrations local and uses the existing
+  launcher and test tooling without requiring a cloud database subscription.
+  It also concentrates failure on one workstation: there is no configured
+  database failover or availability guarantee.
+- We own SQL image updates, resource capacity, credentials, backups, and recovery.
+  `2022-latest` is a moving tag, not a pinned cumulative update; validate image
+  updates with the SQL suite. Building/unit locks simplify correctness but can
+  cause contention. Revisit indexing and transaction scope based on measured
+  load rather than introducing sharding speculatively.
+- The backup/restore integration test exercises SQL backup with checksums,
+  restore to a separate disposable database, restored data, and an audit
+  trigger. It does not establish a scheduled, off-host backup service,
+  retention policy, or measured recovery-time/recovery-point objectives.
+- The local connection uses `sa` and `TrustServerCertificate=true`; these are
+  not production security settings. A production decision must address a
+  least-privilege runtime principal separate from migrations, validated TLS,
+  secret management, appropriate SQL licensing, capacity, backup retention,
+  restore drills, and availability/recovery targets. Developer edition is
+  licensed for non-production use; do not infer production rights from the
+  availability of the container image.
+- SQL Server-specific locking, migrations, triggers, and concurrency tokens
+  intentionally reduce portability. Reconsider the engine/host if production
+  operating costs, team expertise, required availability, or measured workload
+  change; rerun invariant/concurrency tests before accepting a replacement.
+
+## Verification and DB-C01 coverage
+
+This change adds a decision record, not runtime behavior. The mechanisms above
+were checked against the linked source at the inspected baseline. Existing
+checks that a reviewer can run are:
+
+| Evidence | Existing test |
+| --- | --- |
+| Concurrent reservations have exactly one winner | `ApiTests.ConcurrentLeasesAllowExactlyOneWinner` |
+| Shared charges conserve cents, including very small weighted totals | `DomainTests.AllocationPreservesEveryCentAndUsesStableTieBreaking`, `WeightedAllocationHandlesSmallTotals` |
+| Rent uses calendar-day proration | `DomainTests.RentIsProratedAcrossCalendarMonthsWithoutDoubleCharging` |
+| Preview changes are rejected without saving statements | `ApiTests.BillingIssueRejectsAChangedPreviewWithoutSavingStatements` |
+| Issuance/payment retries do not duplicate or overpay | `ApiTests.BillingPreviewIssueAndConcurrentPaymentAreRetrySafe` |
+| Immutable history rejects raw SQL edits | `ApiTests.AuditAndIssuedRecordsCannotBeModifiedEvenWithRawSql` |
+| Backup can be restored with data and an audit protection | `ApiTests.DatabaseBackupRestoresOperationalDataAndAuditProtections` |
+
+The tests live in [ApiTests](../../backend.Tests/ApiTests.cs) and
+[DomainTests](../../backend.Tests/DomainTests.cs). Run
+`.\scripts\Test-Backend.ps1 -KeepResults` from the repository root with Rancher
+Desktop running. The runner uses disposable SQL resources, not the deployed
+application database. Listing these tests is not a claim they were rerun for
+this documentation-only change.
+
+| DB-C01 acceptance point | Where addressed |
+| --- | --- |
+| Compare SQL and NoSQL options | Options considered; concrete Cosmos DB alternative design |
+| Select an engine and hosting | Decision; SQL Server 2022 on local Rancher Compose |
+| Explain consistency and invariants | Implemented mechanisms and their enforcement boundaries |
+| Explain expected query patterns | Access-pattern table |
+| Account for team skills | Confirmed general SQL familiarity, Microsoft preference, and existing project tooling |
+| Explain trade-offs | Migration/partitioning cost, portability, locking contention, and local hosting/operations limits |
+
+### Public reference checks
+
+The following Microsoft pages were fetched and read while preparing this ADR.
+They support the relevant product boundaries, not claims about a deployed cloud
+service:
+
+- [Cosmos DB transactions and optimistic concurrency](https://learn.microsoft.com/en-us/azure/cosmos-db/database-transactions-optimistic-concurrency):
+  logical-partition transactions and version-based conflict handling.
+- [SQL Server on Linux environment variables](https://learn.microsoft.com/en-us/sql/linux/configure/environment-variables?view=sql-server-ver16):
+  edition configuration and Developer edition's non-production scope.
