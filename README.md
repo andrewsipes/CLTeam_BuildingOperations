@@ -735,11 +735,11 @@ Both branches have the same parent paths; none is pulled in by React.
 | [`language-subtag-registry@0.3.23`](https://www.npmjs.com/package/language-subtag-registry/v/0.3.23), CC0-1.0 | `language-tags` | `eslint-config-next` → `eslint-plugin-jsx-a11y` → `language-tags` (development only) |
 | [`mdn-data@2.27.1`](https://www.npmjs.com/package/mdn-data/v/2.27.1), CC0-1.0 | `css-tree` | `jsdom` → `@asamuzakjp/dom-selector` → `css-tree`; Vitest also reaches it through jsdom (development only) |
 
-The Next.js requirement explains the framework and linting paths but does
-not itself establish a jury-approved exception for separately licensed
-data. Confirm whether ARC-10 applies to these datasets or obtain a ruling
-before claiming compliance. `type-fest@4.41.0` offers MIT as an alternative
-to CC0. Do not assume that a lockfile entry ships in a release image.
+The [team decision to retain the two Next.js data dependencies](docs/dependency-vetting.md#team-decision-nextjs-transitive-data)
+does not establish a jury-approved exception or cover `mdn-data`. Confirm
+ARC-10's treatment of these datasets before claiming compliance.
+`type-fest@4.41.0` offers MIT as an alternative to CC0. Do not assume that a
+lockfile entry ships in a release image.
 The registry also marks the locked `eslint@9.39.5` unsupported; that's a
 maintenance follow-up, not a license mismatch. Released-image component
 and notice verification remain outstanding.

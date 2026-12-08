@@ -10,6 +10,10 @@
 
 <!-- Record the checked preview/main revisions, relevant PRs and tests, and what this change reuses, extends, or preserves. Note any remaining overlap or recheck, or link to this evidence in the spec. -->
 
+## Spec and architecture impact (required)
+
+<!-- Link applicable specs and ADRs regardless of work-item status. For each, state what changed or why it remains accurate. If none apply, explain why. Document architecture changes in the ADR and affected architecture docs in this PR. See AGENTS.md. -->
+
 ## Validation
 
 <!-- List automated and manual checks and their results. Include screenshots for UI changes. Note anything not verified and why. -->
@@ -25,4 +29,4 @@
 
 ## Before requesting review
 
-<!-- Confirm CI results, documentation or ADR updates where needed, and that effort was logged. Keep this PR to one feature or work item. For large changes, explain why they belong together, give a review order, and identify risks and generated changes. -->
+<!-- Confirm CI results and that effort was logged. Keep this PR to one feature or work item. For large changes, explain why they belong together, give a review order, and identify risks and generated changes. -->

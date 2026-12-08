@@ -50,3 +50,20 @@ at Preview `13c0c9e` pin that version; `main` at `aab77de` does not declare it.
 This example verifies one exact dependency version. It does not establish
 that vetting occurred before #291 merged. The README records the broader
 ARC-10 inventory and checks that remain open.
+
+## Team decision: Next.js transitive data
+
+On 2026-12-08, the team accepted retaining these exact data packages
+through the required Next.js stack without changing dependencies:
+
+- `caniuse-lite@1.0.30001828` (CC-BY-4.0), brought in by Next.js and
+  also by Browserslist in the Next.js lint toolchain.
+- `language-subtag-registry@0.3.23` (CC0-1.0), brought in by
+  `eslint-config-next` through `eslint-plugin-jsx-a11y` and `language-tags`.
+
+See the [README inventory](../README.md#dependency-licenses) for the full
+paths. This is a team decision to retain those versions on those paths,
+not an OSI approval or a jury-approved ARC-10 exception. Recheck if the
+version, relationship, or license changes. `mdn-data@2.27.1` comes through
+jsdom and is not covered by this decision. Data-scope treatment and
+released-image component and notice verification remain open under ARC-10.
