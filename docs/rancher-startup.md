@@ -78,10 +78,14 @@ The workflow uses the `acr-preview` GitHub environment and its federated Azure
 identity. Set `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID`
 as environment configuration variables, not secrets. Use the
 [GitHub OIDC setup for Azure](https://learn.microsoft.com/azure/developer/github/connect-from-azure-openid-connect)
-with the `repo:andrewsipes/CLTeam_BuildingOperations:environment:acr-preview`
-subject. Grant the identity `AcrPush` on the registry, not the subscription,
+with the immutable subject reported by the Preview Azure Login step:
+`repo:andrewsipes@81642431/CLTeam_BuildingOperations@1470383736:environment:acr-preview`.
+Grant the identity `AcrPush` on the registry, not the subscription,
 and restrict `acr-preview` to the `preview` branch. No registry admin password
 or client secret is needed.
+
+See [Secrets and workload identity](operations/secrets-and-identity.md) for
+the repository's secret-handling rules and the Release approval boundary.
 
 ### Smoke-test a registry tag locally
 

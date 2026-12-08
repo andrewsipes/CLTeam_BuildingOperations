@@ -7,7 +7,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 & (Join-Path $PSScriptRoot 'Assert-RancherEngine.ps1') -AllowCiEngine
-$curl = Get-Command curl -CommandType Application
+$curl = Get-Command curl -CommandType Application -TotalCount 1
 $root = Split-Path $PSScriptRoot -Parent
 $project = "buildingops-image-test-$([Guid]::NewGuid().ToString('N'))"
 $scratch = [IO.Directory]::CreateTempSubdirectory('buildingops-image-test-').FullName
