@@ -2,6 +2,7 @@
 
 [Features](#current-features) | [Deployment](#start-locally) |
 [Testing](#tests) | [API](#api-guide) |
+[Dependency vetting](docs/dependency-vetting.md) |
 [Requirements and remaining work](#requirements-traceability-and-unresolved-pdf-requirements)
 
 ## Application

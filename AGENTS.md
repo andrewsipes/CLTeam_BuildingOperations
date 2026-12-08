@@ -22,6 +22,9 @@
 - Follow the [project setup](README.md) for Compose and database bootstrap.
   Use synthetic development data. Never put secrets, access tokens, or real
   resident data in source, prompts, tool calls, or review evidence.
+- Before adopting an AI-suggested dependency, follow the
+  [dependency-vetting checklist](docs/dependency-vetting.md) and record the
+  exact-version evidence in the PR. A passing scan is not a license check.
 - From `frontend`, install with `npm ci`; validate changes with `npm run lint`,
   `npm run format:check`, `npm run typecheck`, `npm test`,
   `npm run test:server`, and `npm run build` as applicable. Use
