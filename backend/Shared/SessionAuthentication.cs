@@ -83,8 +83,19 @@ public sealed class SessionService(OperationsDbContext db, TimeProvider time, Se
             UserAccountId = account.Id, CreatedAt = now, LastSeenAt = now, ExpiresAt = now + policy.MaximumLifetime
         };
         db.Sessions.Add(session);
+        db.Audit.Add(new AuditEntry
+        {
+            ActorId = account.Id, ActorType = "Account", EntityType = nameof(UserAccount),
+            Action = "session.signed_in", ResourceId = account.Id, At = now,
+            CorrelationId = context.TraceIdentifier,
+            ChangesJson = "{\"before\":{\"signedIn\":false},\"after\":{\"signedIn\":true}}"
+        });
         await db.SaveChangesAsync(ct);
-        if (transaction is not null) await transaction.CommitAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+            AuditRequestState.MarkCommitted(context);
+        }
         var principal = new ClaimsPrincipal(new ClaimsIdentity([
             new Claim(ClaimTypes.NameIdentifier, account.Id.ToString()), new Claim(ClaimTypes.Name, name),
             new Claim(SessionAuthentication.SessionClaim, session.Id.ToString())

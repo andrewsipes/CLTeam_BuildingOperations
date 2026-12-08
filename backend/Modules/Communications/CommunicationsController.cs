@@ -10,6 +10,7 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
     TimeProvider time, ReadCache cache) : ControllerBase
 {
     [HttpPost("announcements")]
+    [AuditOperation("announcement.created", nameof(Announcement))]
     public async Task<IActionResult> Create(AnnouncementRequest request, CancellationToken ct)
     {
         await access.RequirePropertyEditorAsync(request.BuildingId, ct);
@@ -55,6 +56,7 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
     }
 
     [HttpPut("announcements/{id:guid}")]
+    [AuditOperation("announcement.updated", nameof(Announcement))]
     public async Task<IActionResult> Update(Guid id, AnnouncementUpdateRequest request, CancellationToken ct)
     {
         var announcement = await db.Announcements.SingleOrDefaultAsync(a => a.Id == id, ct) ?? throw DomainException.NotFound();
@@ -81,6 +83,7 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
     }
 
     [HttpDelete("announcements/{id:guid}")]
+    [AuditOperation("announcement.withdrawn", nameof(Announcement))]
     public async Task<IActionResult> Withdraw(Guid id, VersionRequest request, CancellationToken ct)
     {
         var announcement = await db.Announcements.SingleOrDefaultAsync(a => a.Id == id, ct) ?? throw DomainException.NotFound();
@@ -185,6 +188,7 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
     }
 
     [HttpGet("audit")]
+    [ProducesResponseType<Page<AuditView>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Audit(CancellationToken ct, Guid? buildingId = null, int page = 1, int pageSize = 25)
     {
         var query = db.Audit.AsNoTracking();
@@ -194,17 +198,21 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
             query = query.Where(a => a.BuildingId == building);
         }
         else await access.RequireAdminAsync(ct);
-        return Ok(await query.OrderByDescending(a => a.At).ThenBy(a => a.Id).Select(a => new
+        return Ok(await query.OrderByDescending(a => a.At).ThenBy(a => a.Id).Select(a => new AuditView
         {
-            a.Id,
-            a.Action,
-            a.ResourceId,
-            a.ActorId,
-            a.BuildingId,
-            a.At,
-            a.CorrelationId,
-            a.Version,
-            ActorName = a.ActorId == null ? "Scheduler" :
+            Id = a.Id,
+            Action = a.Action,
+            EntityType = a.EntityType,
+            ResourceId = a.ResourceId,
+            ActorId = a.ActorId,
+            ActorType = a.ActorType,
+            BuildingId = a.BuildingId,
+            At = a.At,
+            CorrelationId = a.CorrelationId,
+            Outcome = a.Outcome,
+            ChangesJson = a.ChangesJson,
+            Version = a.Version,
+            ActorName = a.ActorId == null ? a.ActorType :
                 (from account in db.Accounts
                  join person in db.People on account.PersonId equals person.Id
                  where account.Id == a.ActorId

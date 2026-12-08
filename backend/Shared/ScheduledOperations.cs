@@ -3,9 +3,23 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BuildingOperations.Shared;
 
-public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider time, ReadCache cache)
+public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider time, ReadCache cache, AuditFailureWriter failures)
 {
+    private string correlationId = "";
+
     public async Task RunAsync(CancellationToken ct)
+    {
+        var runId = Guid.NewGuid();
+        correlationId = runId.ToString("N");
+        try { await ExecuteAsync(ct); }
+        catch (Exception exception) when (exception is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            await failures.WriteSystemAsync("scheduled.run", runId, correlationId, ApiErrors.Describe(exception).Code);
+            throw;
+        }
+    }
+
+    private async Task ExecuteAsync(CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         // Transaction-owned distributed lock: another worker waits, and crashes release it automatically.
@@ -117,7 +131,8 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
     }
 
     private void Audit(string action, Guid resource, Guid building, DateTimeOffset now) =>
-        db.Audit.Add(new AuditEntry { Action = action, ResourceId = resource, BuildingId = building, At = now, CorrelationId = "scheduled" });
+        db.Audit.Add(new AuditEntry { ActorType = "System", Action = action, ResourceId = resource,
+            BuildingId = building, At = now, CorrelationId = correlationId });
 }
 
 public sealed class OperationsWorker(IServiceScopeFactory scopes, IConfiguration configuration,

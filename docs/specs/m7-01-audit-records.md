@@ -62,3 +62,12 @@ See the proposed audit ADR. This is application capture, not a database-trigger
 replacement or direct-SQL change-data-capture promise. Existing immutable-history
 triggers remain. No new dependency or database-owner-approved CDC mechanism is
 assumed. Human review remains required; use non-closing issue references.
+
+## Implementation clarifications, 2026-12-08
+
+Successful no-op submissions retain their existing behavior and record equal
+before/after values. Where EF performs no write, the operation is `Unchanged`;
+existing concurrency enforcement may still write a `Modified` row with equal
+values. If a request fails after a known commit, retain both its committed success
+record and a correlated failure with `committed: true`; do not misrepresent
+response failure as rollback.

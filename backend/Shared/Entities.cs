@@ -182,6 +182,15 @@ public sealed class MeterReading : Entity
     public DateOnly Date { get; set; }
     public decimal Value { get; set; }
 }
+public sealed class MeterReadingCorrection : Entity
+{
+    public Guid ReadingId { get; set; }
+    public int Sequence { get; set; }
+    public decimal PreviousValue { get; set; }
+    public decimal Value { get; set; }
+    [MaxLength(500)] public string Reason { get; set; } = "";
+    public DateTimeOffset At { get; set; }
+}
 public sealed class Tariff : Entity
 {
     public Guid BuildingId { get; set; }
@@ -249,6 +258,10 @@ public sealed class AuditEntry : Entity
     public Guid ResourceId { get; set; }
     public DateTimeOffset At { get; set; }
     [MaxLength(100)] public string CorrelationId { get; set; } = "";
+    [MaxLength(80)] public string EntityType { get; set; } = "Unknown";
+    [MaxLength(20)] public string ActorType { get; set; } = "Unknown";
+    [MaxLength(20)] public string Outcome { get; set; } = "Unknown";
+    public string ChangesJson { get; set; } = "{}";
 }
 public sealed class OutboxMessage : Entity
 {
