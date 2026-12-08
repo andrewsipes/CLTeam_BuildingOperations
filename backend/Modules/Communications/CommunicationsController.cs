@@ -162,7 +162,8 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
             .OrderBy(l => l.Id).Select(l => new { l.Id, l.Version }).ToListAsync(ct);
         var membershipKey = string.Join(',', memberships.Select(m => $"{m.Id}:{Convert.ToBase64String(m.Version)}"));
         var leaseKey = string.Join(',', leaseScopes.Select(l => $"{l.Id}:{Convert.ToBase64String(l.Version)}"));
-        return Ok(await cache.GetAsync($"dashboard:{user.Id}:{buildingId}:{access.Today}:{string.Join(',', roles)}:{membershipKey}:{leaseKey}", async () =>
+        return Ok(await cache.GetAsync(ReadCacheTarget.LegacyDashboard,
+            $"{user.Id}:{buildingId}:{access.Today}:{string.Join(',', roles)}:{membershipKey}:{leaseKey}", async () =>
         {
             var work = await access.WorkOrdersAsync(ct);
             var statements = await access.StatementsAsync(ct);

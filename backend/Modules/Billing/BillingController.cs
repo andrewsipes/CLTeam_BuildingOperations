@@ -67,7 +67,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         db.Entry(meter).Property(m => m.SerialNumber).IsModified = true;
         await changes.RecordAsync("meter.updated", id, meter.BuildingId, ct);
         await changes.SaveAsync(ct);
-        await tx.CommitAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Ok(meter);
     }
 
@@ -98,7 +98,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         await changes.NotifyManagersAsync(meter.BuildingId, $"meter-reading:{reading.Id}",
             "meter.reading_recorded", reading.Id, ct, actor.Id);
         await changes.SaveAsync(ct);
-        await tx.CommitAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Ok(reading);
     }
 
@@ -124,7 +124,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         db.Tariffs.Add(tariff);
         await changes.RecordAsync("tariff.created", tariff.Id, tariff.BuildingId, ct);
         await changes.SaveAsync(ct);
-        await tx.CommitAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Ok(tariff);
     }
 
@@ -201,7 +201,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         }
         await changes.RecordAsync("billing_run.issued", run.Id, run.BuildingId, ct);
         await changes.SaveAsync(ct);
-        await tx.CommitAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Created($"/api/v1/statements?buildingId={run.BuildingId}", new { run.Id, Replayed = false });
     }
 
@@ -259,7 +259,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         await changes.RecordAsync("payment.simulated", payment.Id, run.BuildingId, ct);
         changes.Notify($"payment:{payment.Id}", "payment.recorded", id, actor.Id);
         await changes.SaveAsync(ct);
-        await tx.CommitAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Ok(new { payment.Id, Replayed = false, Simulated = true });
     }
 

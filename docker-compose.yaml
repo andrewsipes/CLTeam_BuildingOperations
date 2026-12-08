@@ -33,6 +33,7 @@ services:
         NUGET_SOURCE: ${NUGET_SOURCE:-https://packagefeedproxy.microsoft.io/nuget/v3/index.json}
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      Logging__LogLevel__BuildingOperations.Shared.ReadCache: ${READ_CACHE_LOG_LEVEL:-Information}
       Auth__Mode: ${AUTH_MODE:-Local}
       Auth__IdleTimeoutMinutes: ${SESSION_IDLE_TIMEOUT_MINUTES:-30}
       Auth__MaximumLifetimeMinutes: ${SESSION_MAXIMUM_LIFETIME_MINUTES:-60}

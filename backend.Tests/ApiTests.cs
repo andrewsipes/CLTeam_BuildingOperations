@@ -547,28 +547,79 @@ public sealed partial class ApiTests : IAsyncLifetime
     [Fact]
     public async Task MapCacheIsInvalidatedAfterUnitCreation()
     {
+        var logs = CaptureCacheLogs();
         using var client = factory.Client(ApiFactory.ManagerOid);
-        var first = await client.GetFromJsonAsync<JsonElement>($"/api/v1/buildings/{factory.BuildingId}/map");
+        using var outsider = factory.Client(ApiFactory.OutsiderOid);
+        var path = $"/api/v1/buildings/{factory.BuildingId}/map";
+        var first = await ReadCacheAsync(client, path, logs, "MapGeometry", "miss");
+        await ReadCacheAsync(client, path, logs, "MapGeometry", "hit");
+        using var denied = await outsider.GetAsync(path);
+        Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+        var deniedId = Assert.Single(denied.Headers.GetValues("X-Correlation-ID"));
+        Assert.DoesNotContain(logs.Entries, entry => entry.State.Contains(new("CorrelationId", deniedId))
+            && entry.State.Contains(new("CacheTarget", "MapGeometry")));
         var added = await client.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/units",
             new { floorId = factory.FloorId, number = "199", area = 70, x = 10, y = 10, width = 90, height = 80 });
         added.EnsureSuccessStatusCode();
-        var second = await client.GetFromJsonAsync<JsonElement>($"/api/v1/buildings/{factory.BuildingId}/map");
+        var second = await ReadCacheAsync(client, path, logs, "MapGeometry", "miss");
         Assert.Equal(first.GetProperty("units").GetArrayLength() + 1, second.GetProperty("units").GetArrayLength());
     }
 
     [Fact]
     public async Task DashboardCacheInvalidatesAndStaysScopedToTheCaller()
     {
+        var logs = CaptureCacheLogs();
         using var manager = factory.Client(ApiFactory.ManagerOid);
         using var resident = factory.Client(ApiFactory.ResidentOid);
         using var outsider = factory.Client(ApiFactory.OutsiderOid);
-        var before = await manager.GetFromJsonAsync<JsonElement>("/api/v1/dashboard");
+        const string path = "/api/v1/dashboard";
+        var before = await ReadCacheAsync(manager, path, logs, "LegacyDashboard", "miss");
+        await ReadCacheAsync(manager, path, logs, "LegacyDashboard", "hit");
+        var other = await ReadCacheAsync(outsider, path, logs, "LegacyDashboard", "miss");
+        Assert.Equal(0, other.GetProperty("openWorkOrders").GetInt32());
         (await resident.PostAsJsonAsync("/api/v1/work-orders", new
         { unitId = factory.UnitId, title = "Synthetic second issue", description = "Synthetic report" })).EnsureSuccessStatusCode();
-        var after = await manager.GetFromJsonAsync<JsonElement>("/api/v1/dashboard");
+        var after = await ReadCacheAsync(manager, path, logs, "LegacyDashboard", "miss");
         Assert.Equal(before.GetProperty("openWorkOrders").GetInt32() + 1, after.GetProperty("openWorkOrders").GetInt32());
-        var other = await outsider.GetFromJsonAsync<JsonElement>("/api/v1/dashboard");
-        Assert.Equal(0, other.GetProperty("openWorkOrders").GetInt32());
+        Assert.All(logs.Entries.Where(entry => entry.Level == LogLevel.Debug), entry =>
+        {
+            Assert.DoesNotContain(factory.BuildingId.ToString(), entry.Message);
+            Assert.DoesNotContain("Synthetic report", entry.Message);
+        });
+    }
+
+    [Fact]
+    public async Task CacheInvalidatesAfterCommitButNotOnSaveOrRollback()
+    {
+        var cache = factory.Services.GetRequiredService<ReadCache>();
+        Task<string> ReadGeometry(Func<Task<string>> load) => cache.GetAsync(ReadCacheTarget.MapGeometry, "transaction-test", load);
+        Task<string> UnneededLoad() => throw new InvalidOperationException("The warm entry should still be available.");
+        Assert.Equal("original", await ReadGeometry(() => Task.FromResult("original")));
+
+        foreach (var commit in new[] { false, true })
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+            var changes = scope.ServiceProvider.GetRequiredService<Changes>();
+            var floor = await db.Floors.SingleAsync(f => f.Id == factory.FloorId);
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            floor.Name = "Synthetic renamed floor";
+            await changes.SaveAsync(default);
+            Assert.Equal("original", await ReadGeometry(UnneededLoad));
+
+            if (commit)
+            {
+                await changes.CommitAsync(transaction, default);
+                using var readScope = factory.Services.CreateScope();
+                var readDb = readScope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+                Assert.Equal(floor.Name, await ReadGeometry(() => readDb.Floors.Where(f => f.Id == floor.Id).Select(f => f.Name).SingleAsync()));
+            }
+            else
+            {
+                await transaction.RollbackAsync();
+                Assert.Equal("original", await ReadGeometry(UnneededLoad));
+            }
+        }
     }
 
     [Fact]
@@ -715,11 +766,33 @@ public sealed partial class ApiTests : IAsyncLifetime
         return problem;
     }
 
-    private sealed class FailureLogCapture : ILoggerProvider, ILogger
+    private FailureLogCapture CaptureCacheLogs()
+    {
+        var logs = new FailureLogCapture(LogLevel.Debug);
+        factory.Services.GetRequiredService<ILoggerFactory>().AddProvider(logs);
+        return logs;
+    }
+
+    private static async Task<JsonElement> ReadCacheAsync(HttpClient client, string path, FailureLogCapture logs,
+        string target, string outcome)
+    {
+        using var response = await client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var id = Assert.Single(response.Headers.GetValues("X-Correlation-ID"));
+        var entry = Assert.Single(logs.Entries, entry => entry.State.Contains(new("CorrelationId", id))
+            && entry.State.Contains(new("CacheTarget", target)));
+        Assert.Equal(LogLevel.Debug, entry.Level);
+        Assert.Contains(new KeyValuePair<string, object?>("CacheOutcome", outcome), entry.State);
+        Assert.Equal(new[] { "CacheTarget", "CacheOutcome", "CorrelationId", "{OriginalFormat}" },
+            entry.State.Select(field => field.Key));
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private sealed class FailureLogCapture(LogLevel minimum = LogLevel.Warning) : ILoggerProvider, ILogger
     {
         public ConcurrentQueue<(LogLevel Level, string Message, bool HasException, KeyValuePair<string, object?>[] State)> Entries { get; } = new();
         public ILogger CreateLogger(string categoryName) => this;
-        public bool IsEnabled(LogLevel level) => level >= LogLevel.Warning;
+        public bool IsEnabled(LogLevel level) => level >= minimum;
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public void Dispose() { }
 

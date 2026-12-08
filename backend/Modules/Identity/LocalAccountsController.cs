@@ -61,7 +61,7 @@ public sealed class LocalAccountsController(OperationsDbContext db, Access acces
         }
         await changes.RecordAsync("account.local_provisioned", account.Id, residentBuilding, ct);
         await changes.SaveAsync(ct);
-        await tx.CommitAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Created($"/api/v1/accounts/{account.Id}", new { account.Id, UserName = userName, EmailSent = false });
     }
 }

@@ -115,7 +115,7 @@ public sealed class IdentityController(OperationsDbContext db, Access access, Ch
         if (!enabled)
             await db.Sessions.Where(s => s.UserAccountId == id && s.RevokedAt == null)
                 .ExecuteUpdateAsync(update => update.SetProperty(s => s.RevokedAt, DateTimeOffset.UtcNow), ct);
-        await tx.CommitAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Ok(new { account.Id, account.Enabled, account.Version });
     }
 

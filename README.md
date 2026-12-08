@@ -655,11 +655,13 @@ in the resident-facing detail response.
   dashboard reports observed starts, completions, failures, and staleness for this
   API instance since restart, plus the global pending-notification count. This is
   not durable execution history or a cluster-wide health guarantee.
-- Map geometry and the legacy `/dashboard` aggregates are cached for at most 30
-  seconds. Successful mutations and job runs explicitly invalidate the local
-  cache. Map statuses are queried with current authorization. With multiple API
-  instances, another instance may retain aggregates for the remainder of that
-  30-second window; distributed invalidation is not implemented.
+- Map geometry and the legacy `/dashboard` aggregates use an API-local
+  `IMemoryCache` with a 30-second expiration. Successful writes and job runs
+  invalidate it after commit. Map statuses are queried with current
+  authorization, and role-dashboard endpoints remain live. Other API instances
+  can serve older results until their own entries expire. See the
+  [BE-C07 local cache smoke test](docs/specs/be-c07-read-cache.md#local-rancher-smoke-test)
+  for opt-in hit/miss logs.
 - Role dashboard summaries are live, read-only projections with exact role and
   building checks. Resident units, meters, and statements remain personal even
   with additional staff roles; latest statements use the billing run's issue
@@ -701,7 +703,7 @@ in the resident-facing detail response.
 | [002](docs/adr/002-database-engine-and-hosting.md) | SQL Server 2022 + EF Core on local Rancher Compose | DB-C01 compares SQL/NoSQL and hosting options against consistency, query patterns, and confirmed team familiarity. Transactions, domain rules, and SQL constraints protect financial/lease invariants; single-host operation and SQL-specific locking are explicit trade-offs. |
 | 003 | Server-side Entra authorization-code/PKCE and revocable cookie sessions; local password sign-in for development | HttpOnly/Secure/SameSite cookies, no browser token storage, CSRF, SQL revocation, 30-minute idle and 1-hour maximum lifetime. Local sign-in uses hashed credentials/lockout and is forbidden in Production. |
 | 004 | Transactional outbox + SQL-locked worker | State/history/audit/notification events commit together; in-app delivery retries without duplicates. External messaging and real-time transport are not included. |
-| 005 | Local bounded cache with explicit invalidation | Simple initial deployment. Multi-instance distributed invalidation is deferred and its 30-second staleness is explicit. |
+| [005](docs/adr/005-local-read-cache.md) | Local read cache with explicit invalidation | Simple initial deployment. Multi-instance distributed invalidation is deferred and its 30-second staleness is explicit. |
 
 ### Dependency licenses
 

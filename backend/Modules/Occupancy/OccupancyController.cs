@@ -129,7 +129,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         db.Leases.Add(lease);
         await changes.RecordAsync("lease.created", lease.Id, unit.BuildingId, ct);
         await changes.SaveAsync(ct);
-        await tx.CommitAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Created($"/api/v1/units/{id}/leases", lease);
     }
 
@@ -197,7 +197,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         db.Occupancies.Add(occupancy);
         await changes.RecordAsync("occupancy.recorded", occupancy.Id, unit.BuildingId, ct);
         await changes.SaveAsync(ct);
-        await tx.CommitAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Ok(occupancy);
     }
 
@@ -219,7 +219,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         db.Entry(occupancy).Property(o => o.From).IsModified = true;
         await changes.RecordAsync("occupancy.updated", id, unit.BuildingId, ct);
         await changes.SaveAsync(ct);
-        await tx.CommitAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Ok(occupancy);
     }
 
@@ -293,7 +293,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         db.Entry(lease).Property(l => l.Cancelled).IsModified = true;
         await changes.RecordAsync(request.Cancelled ? "lease.cancelled" : "lease.updated", lease.Id, unit.BuildingId, ct);
         await changes.SaveAsync(ct);
-        await tx.CommitAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Ok(lease);
     }
 
@@ -355,7 +355,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         db.Entry(member).Property(m => m.From).IsModified = true;
         await changes.RecordAsync("household.member_updated", id, building, ct);
         await changes.SaveAsync(ct);
-        await tx.CommitAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Ok(member);
     }
 }
