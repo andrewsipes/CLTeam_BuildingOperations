@@ -52,18 +52,7 @@ public sealed class ApiExceptionHandler(IProblemDetailsService problems, ILogger
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext context, Exception exception, CancellationToken token)
     {
-        var (status, code, detail) = exception switch
-        {
-            DomainException e => (e.Status, e.Code, e.Message),
-            DbUpdateConcurrencyException => (409, "concurrent_change", "The record changed. Reload and retry."),
-            DbUpdateException { InnerException: SqlException { Number: 2601 or 2627 } } =>
-                (409, "duplicate", "A record with the same unique key already exists."),
-            DbUpdateException { InnerException: SqlException { Number: 547 } } =>
-                (409, "constraint_violation", "The operation violates a database relationship or rule."),
-            DbUpdateException { InnerException: SqlException { Number: 51001 } } =>
-                (409, "immutable_record", "Historical and issued records cannot be changed."),
-            _ => (500, "internal_error", "An unexpected error occurred. Use the trace ID when reporting it.")
-        };
+        var (status, code, detail) = ApiErrors.Describe(exception);
         var databaseFailure = FailureLog.IsDatabaseFailure(exception);
         if (databaseFailure)
             FailureLog.Write(logger, status == 500 ? LogLevel.Error : LogLevel.Warning, code, exception, context.TraceIdentifier);
@@ -86,6 +75,22 @@ public sealed class ApiExceptionHandler(IProblemDetailsService problems, ILogger
         // Keep the mapped status even when the client cannot accept a ProblemDetails body.
         return true;
     }
+}
+
+internal static class ApiErrors
+{
+    public static (int Status, string Code, string Detail) Describe(Exception exception) => exception switch
+    {
+        DomainException e => (e.Status, e.Code, e.Message),
+        DbUpdateConcurrencyException => (409, "concurrent_change", "The record changed. Reload and retry."),
+        DbUpdateException { InnerException: SqlException { Number: 2601 or 2627 } } =>
+            (409, "duplicate", "A record with the same unique key already exists."),
+        DbUpdateException { InnerException: SqlException { Number: 547 } } =>
+            (409, "constraint_violation", "The operation violates a database relationship or rule."),
+        DbUpdateException { InnerException: SqlException { Number: 51001 } } =>
+            (409, "immutable_record", "Historical and issued records cannot be changed."),
+        _ => (500, "internal_error", "An unexpected error occurred. Use the trace ID when reporting it.")
+    };
 }
 
 public sealed record Page<T>(IReadOnlyList<T> Items, int PageNumber, int PageSize, int Total);

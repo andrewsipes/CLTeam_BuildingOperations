@@ -37,6 +37,7 @@ public sealed class LocalAuthController(OperationsDbContext db, IConfiguration c
     }
 
     [HttpPost("login"), EnableRateLimiting("login")]
+    [AuditOperation("session.signed_in", nameof(UserAccount))]
     [ProducesResponseType<LoginResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Login(LoginRequest request, CancellationToken ct)
     {
@@ -71,17 +72,10 @@ public sealed class LocalAuthController(OperationsDbContext db, IConfiguration c
         credential.LockedUntil = null;
         if (result == PasswordVerificationResult.SuccessRehashNeeded)
             credential.PasswordHash = passwordHasher.HashPassword(credential, request.Password);
-        db.Audit.Add(new AuditEntry
-        {
-            ActorId = account.Id,
-            Action = "session.signed_in",
-            ResourceId = account.Id,
-            At = now,
-            CorrelationId = HttpContext.TraceIdentifier
-        });
         await db.SaveChangesAsync(ct);
         var ticket = await sessions.CreateAsync(HttpContext, account, credential.UserName, ct);
         await tx.CommitAsync(ct);
+        AuditRequestState.MarkCommitted(HttpContext);
         await HttpContext.SignInAsync(ticket.AuthenticationScheme, ticket.Principal, ticket.Properties);
         return Ok(new LoginResponse(credential.UserName));
     }

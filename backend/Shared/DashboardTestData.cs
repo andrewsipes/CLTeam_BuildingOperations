@@ -141,7 +141,8 @@ public static class DashboardTestData
         foreach (var account in accounts.Values)
             db.Notifications.Add(new Notification { UserAccountId = account.Id, ResourceId = BuildingId, Kind = "dashboard_demo.ready", At = now });
         db.Audit.Add(new AuditEntry { ActorId = accounts[Role.Administrator].Id, BuildingId = BuildingId,
-            ResourceId = BuildingId, Action = "dashboard_demo.seeded", CorrelationId = "dashboard-demo", At = now });
+            ResourceId = BuildingId, EntityType = nameof(Building), Action = "dashboard_demo.seeded",
+            ChangesJson = "{\"operation\":\"seed\",\"synthetic\":true}", CorrelationId = "dashboard-demo", At = now });
         await db.SaveChangesAsync();
         await tx.CommitAsync();
         return true;

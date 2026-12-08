@@ -86,6 +86,18 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
         {
             var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
             Assert.NotEqual(password, (await db.LocalCredentials.SingleAsync()).PasswordHash);
+            var signIns = await db.Audit.Where(a => a.Action == "session.signed_in").ToListAsync();
+            var success = Assert.Single(signIns, a => a.Outcome == "Success");
+            Assert.Equal("Account", success.ActorType);
+            Assert.Equal(nameof(UserAccount), success.EntityType);
+            Assert.Equal(Assert.Single(login.Headers.GetValues("X-Correlation-ID")), success.CorrelationId);
+            Assert.Equal(2, signIns.Count(a => a.Outcome == "Failure"));
+            Assert.All(signIns.Where(a => a.Outcome == "Failure"), failure =>
+            {
+                Assert.Equal("Anonymous", failure.ActorType);
+                Assert.Null(failure.ActorId);
+            });
+            Assert.All(signIns, entry => Assert.DoesNotContain(password, entry.ChangesJson));
         }
         await CsrfAsync(client);
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/v1/auth/logout", null)).StatusCode);
@@ -96,6 +108,43 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Unauthorized, (await replay.GetAsync("/api/v1/me")).StatusCode);
         await using var revokedScope = factory.Services.CreateAsyncScope();
         Assert.NotNull((await revokedScope.ServiceProvider.GetRequiredService<OperationsDbContext>().Sessions.SingleAsync()).RevokedAt);
+    }
+
+    [Fact]
+    public async Task FailureAfterLocalSignInCommitPreservesTheCommittedSessionAndAudit()
+    {
+        await BootstrapAsync();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var db = services.GetRequiredService<OperationsDbContext>();
+        using var body = new MemoryStream();
+        var context = new DefaultHttpContext
+        {
+            RequestServices = services, TraceIdentifier = $"local-after-commit-{Guid.NewGuid():N}"
+        };
+        context.Request.Scheme = "https";
+        context.Response.Body = body;
+        context.SetEndpoint(new Endpoint(_ => Task.CompletedTask,
+            new EndpointMetadataCollection(new AuditOperationAttribute("session.signed_in", nameof(UserAccount))),
+            "Synthetic local sign-in response failure"));
+        var controller = new BuildingOperations.Modules.Identity.LocalAuthController(db,
+            services.GetRequiredService<IConfiguration>(), services.GetRequiredService<IHostEnvironment>(),
+            services.GetRequiredService<SessionService>(), services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<IPasswordHasher<LocalCredential>>())
+        {
+            ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = context }
+        };
+        var middleware = new AuditFailureMiddleware(async _ =>
+        {
+            await controller.Login(new("admin", password), default);
+            throw new DomainException(500, "synthetic_after_commit", "Synthetic response failure after local sign-in.");
+        });
+        await Assert.ThrowsAsync<DomainException>(() =>
+            middleware.InvokeAsync(context, services.GetRequiredService<AuditFailureWriter>()));
+        Assert.Single(await db.Sessions.AsNoTracking().ToListAsync());
+        var audit = await db.Audit.AsNoTracking().Where(a => a.CorrelationId == context.TraceIdentifier).ToListAsync();
+        Assert.Single(audit, a => a.Outcome == "Success");
+        Assert.Contains("\"committed\":true", Assert.Single(audit, a => a.Outcome == "Failure").ChangesJson);
     }
 
     [Theory]

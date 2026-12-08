@@ -87,7 +87,10 @@ public sealed partial class ApiTests
         await ReadProblemAsync(response, HttpStatusCode.Conflict);
         var saved = await db.WorkOrders.AsNoTracking().SingleAsync(w => w.Id == work.Id);
         Assert.Equal(factory.TechnicianId, saved.TechnicianId);
-        Assert.Single(await db.Audit.Where(a => a.ResourceId == work.Id && a.Action == "work_order.assigned").ToListAsync());
+        Assert.Single(await db.Audit.Where(a => a.ResourceId == work.Id && a.Action == "work_order.assigned" &&
+            a.Outcome == "Success").ToListAsync());
+        Assert.Equal(2, await db.Audit.CountAsync(a => a.ResourceId == work.Id && a.Action == "work_order.assigned" &&
+            a.Outcome == "Failure"));
         Assert.False(await db.Outbox.AnyAsync(o => o.ResourceId == work.Id && o.RecipientId == replacement.Id));
 
         response = await manager.PutAsJsonAsync(path + "/assignment",
@@ -97,7 +100,8 @@ public sealed partial class ApiTests
         Assert.Equal(WorkStatus.Assigned, saved.Status);
         Assert.Equal(replacement.Id, saved.TechnicianId);
         Assert.Single(await db.History.Where(h => h.WorkOrderId == work.Id && h.Status == WorkStatus.Assigned).ToListAsync());
-        Assert.Equal(2, await db.Audit.CountAsync(a => a.ResourceId == work.Id && a.Action == "work_order.assigned"));
+        Assert.Equal(2, await db.Audit.CountAsync(a => a.ResourceId == work.Id && a.Action == "work_order.assigned" &&
+            a.Outcome == "Success"));
         Assert.Equal(HttpStatusCode.NotFound, (await originalTechnician.GetAsync(path)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await originalTechnician.GetAsync(path + "/internal-notes")).StatusCode);
         using var replacementClient = factory.Client(replacement.ObjectId);
@@ -130,7 +134,7 @@ public sealed partial class ApiTests
         Assert.Equal(WorkStatus.Triaged, work.Status);
         Assert.Equal(factory.TechnicianId, work.TechnicianId);
         Assert.False(await db.History.AnyAsync(h => h.WorkOrderId == work.Id));
-        Assert.False(await db.Audit.AnyAsync(a => a.ResourceId == work.Id));
+        Assert.False(await db.Audit.AnyAsync(a => a.ResourceId == work.Id && a.Outcome == "Success"));
         Assert.False(await db.Outbox.AnyAsync(o => o.ResourceId == work.Id));
     }
     [Theory]
@@ -221,7 +225,8 @@ public sealed partial class ApiTests
         Assert.True(detail.GetProperty("canReopen").GetBoolean());
 
         jobs = new ScheduledOperations(db, new WorkOrderClock(now.AddDays(1)),
-            scope.ServiceProvider.GetRequiredService<ReadCache>());
+            scope.ServiceProvider.GetRequiredService<ReadCache>(),
+            scope.ServiceProvider.GetRequiredService<AuditFailureWriter>());
         await jobs.RunAsync(default);
         await jobs.RunAsync(default);
         Assert.Equal(WorkStatus.Closed, work.Status);
