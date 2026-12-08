@@ -1,0 +1,109 @@
+name: Publish and verify Preview images
+
+on:
+  push:
+    branches: [preview]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      TAG: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build app images from the checked-out commit
+        run: |
+          docker build --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+            --tag "building-operations-frontend:$TAG" frontend
+          docker build --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+            --tag "building-operations-backend:$TAG" backend
+      - name: Scan frontend image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: building-operations-frontend:${{ env.TAG }}
+          severity: 'CRITICAL,HIGH'
+          vuln-type: 'os,library'
+          ignore-unfixed: 'true'
+          exit-code: '1'
+      - name: Scan backend image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: building-operations-backend:${{ env.TAG }}
+          severity: 'CRITICAL,HIGH'
+          vuln-type: 'os,library'
+          ignore-unfixed: 'true'
+          exit-code: '1'
+      - name: Save the scanned image pair
+        run: docker save --output "$RUNNER_TEMP/app-images.tar" "building-operations-frontend:$TAG" "building-operations-backend:$TAG"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: app-images
+          path: ${{ runner.temp }}/app-images.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: acr-preview
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ACR_NAME: clteambuildgoperationscontainerregistry
+      IMAGE_PREFIX: clteambuildgoperationscontainerregistry.azurecr.io/building-operations
+      TAG: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: app-images
+          path: ${{ runner.temp }}
+      - name: Load the scanned image pair
+        run: docker load --input "$RUNNER_TEMP/app-images.tar"
+      - name: Sign in to Azure using OIDC
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Push both images to ACR
+        shell: bash
+        run: |
+          az acr login --name "$ACR_NAME"
+          for service in frontend backend; do
+            image="$IMAGE_PREFIX-$service:$TAG"
+            docker tag "building-operations-$service:$TAG" "$image"
+            docker push "$image"
+            docker image rm "$image"
+          done
+      - name: Pull and smoke-test the published images
+        shell: pwsh
+        run: ./scripts/Test-PublishedImages.ps1 -ImagePrefix $env:IMAGE_PREFIX -Tag $env:TAG
+      - name: Record verified image digests
+        shell: bash
+        run: |
+          for service in frontend backend; do
+            built="$(docker image inspect --format '{{.Id}}' "building-operations-$service:$TAG")"
+            pulled="$(docker image inspect --format '{{.Id}}' "$IMAGE_PREFIX-$service:$TAG")"
+            if [[ "$built" != "$pulled" ]]; then
+              echo "::error::The pulled $service image does not match the scanned build."
+              exit 1
+            fi
+          done
+          {
+            echo "### Verified image pair ($TAG)"
+            echo '```'
+            docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' \
+              "$IMAGE_PREFIX-frontend:$TAG" "$IMAGE_PREFIX-backend:$TAG"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
