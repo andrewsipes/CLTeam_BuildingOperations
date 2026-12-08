@@ -1792,6 +1792,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/dashboard-layout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["DashboardLayoutResponse"];
+                        "application/json": components["schemas"]["DashboardLayoutResponse"];
+                        "text/json": components["schemas"]["DashboardLayoutResponse"];
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DashboardLayoutRequest"];
+                    "text/json": components["schemas"]["DashboardLayoutRequest"];
+                    "application/*+json": components["schemas"]["DashboardLayoutRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["DashboardLayoutResponse"];
+                        "application/json": components["schemas"]["DashboardLayoutResponse"];
+                        "text/json": components["schemas"]["DashboardLayoutResponse"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -3632,6 +3696,27 @@ export interface components {
             reportedBy?: null | string;
             /** Format: uuid */
             categoryId?: null | string;
+        };
+        DashboardLayout: {
+            order: string[];
+            sizes: {
+                [key: string]: components["schemas"]["DashboardModuleSize"];
+            };
+            hidden: string[];
+        };
+        DashboardLayoutRequest: {
+            layout: components["schemas"]["DashboardLayout"];
+            /** Format: byte */
+            version: null | string;
+        };
+        DashboardLayoutResponse: {
+            layout: components["schemas"]["DashboardLayout"];
+            /** Format: byte */
+            version: null | string;
+        };
+        DashboardModuleSize: {
+            width: string;
+            height: string;
         };
         FinanceSnapshot: {
             /** Format: double */

@@ -6,6 +6,7 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
 {
     public DbSet<Person> People => Set<Person>();
     public DbSet<UserAccount> Accounts => Set<UserAccount>();
+    public DbSet<DashboardPreference> DashboardPreferences => Set<DashboardPreference>();
     public DbSet<LocalCredential> LocalCredentials => Set<LocalCredential>();
     public DbSet<UserSession> Sessions => Set<UserSession>();
     public DbSet<RoleAssignment> Roles => Set<RoleAssignment>();
@@ -48,6 +49,8 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         }
         b.Entity<Person>().HasOne<Building>().WithMany().HasForeignKey(x => x.BuildingId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<UserAccount>().HasIndex(x => x.ObjectId).IsUnique();
+        b.Entity<DashboardPreference>().HasOne<UserAccount>().WithMany()
+            .HasForeignKey(x => x.UserAccountId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<LocalCredential>().HasIndex(x => x.NormalizedUserName).IsUnique();
         b.Entity<LocalCredential>().HasIndex(x => x.UserAccountId).IsUnique();
         b.Entity<LocalCredential>().HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserAccountId).OnDelete(DeleteBehavior.Restrict);
