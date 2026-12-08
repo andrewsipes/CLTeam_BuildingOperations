@@ -1,1 +1,2 @@
 scripts/build-frontend-offline.sh text eol=lf
+.githooks/pre-commit text eol=lf

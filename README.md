@@ -60,6 +60,9 @@ requirements. See the requirements section for the remaining decisions.
 
 ### Start locally
 
+Before committing, follow the [secret handling guide](docs/operations/secrets-and-identity.md)
+to enable the repository's Gitleaks hook.
+
 Run the quick start from **PowerShell 7.5+ on the Windows host**, not inside WSL.
 
 Prerequisites: a checkout containing this implementation,

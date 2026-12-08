@@ -6,6 +6,10 @@
 
 <!-- Link the GitHub issue(s) and include requirement IDs where applicable. Use non-closing references such as "Part of #123" until closure is approved. For release PRs, list all included work items. -->
 
+- [ ] For a PR into `preview`, link the issues in the PR sidebar under **Development** and verify they appear in the board's **Linked pull requests** column.
+
+<!-- A body reference alone does not populate the board column. For a PR into the default branch, add a Development link only after issue closure is approved: merging can automatically close linked issues. -->
+
 ## Existing behavior and integration
 
 <!-- Record the checked preview/main revisions, relevant PRs and tests, and what this change reuses, extends, or preserves. Note any remaining overlap or recheck, or link to this evidence in the spec. -->
