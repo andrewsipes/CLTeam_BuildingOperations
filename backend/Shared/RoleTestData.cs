@@ -138,7 +138,8 @@ public static class RoleTestData
                 PublishAt = now.AddMinutes(-1), ExpiresAt = now.AddDays(30) });
         }
         db.Audit.Add(new AuditEntry { ActorId = AccountId(Role.Administrator), BuildingId = BuildingId,
-            ResourceId = BuildingId, Action = "role_tests.seeded", CorrelationId = "role-test-seed", At = now });
+            ResourceId = BuildingId, EntityType = nameof(Building), Action = "role_tests.seeded",
+            ChangesJson = "{\"operation\":\"seed\",\"synthetic\":true}", CorrelationId = "role-test-seed", At = now });
         await db.SaveChangesAsync();
         await tx.CommitAsync();
     }

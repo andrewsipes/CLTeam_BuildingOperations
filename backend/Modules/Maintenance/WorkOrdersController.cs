@@ -59,6 +59,7 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
     }
 
     [HttpPost]
+    [AuditOperation("work_order.created", nameof(WorkOrder))]
     public async Task<IActionResult> Create(CreateWorkOrder request, CancellationToken ct)
     {
         var user = await access.AccountAsync(ct);
@@ -113,6 +114,7 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
     }
 
     [HttpPost("{id:guid}/transitions")]
+    [AuditOperation("work_order.transitioned", nameof(WorkOrder))]
     public async Task<IActionResult> Transition(Guid id, TransitionRequest request, CancellationToken ct)
     {
         var work = await VisibleAsync(id, ct);
@@ -158,6 +160,7 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
     }
 
     [HttpPut("{id:guid}/assignment")]
+    [AuditOperation("work_order.assigned", nameof(WorkOrder))]
     public async Task<IActionResult> Assign(Guid id, AssignmentRequest request, CancellationToken ct)
     {
         var work = await VisibleAsync(id, ct);
@@ -189,6 +192,7 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
     }
 
     [HttpPut("{id:guid}/priority")]
+    [AuditOperation("work_order.priority_changed", nameof(WorkOrder))]
     public async Task<IActionResult> SetPriority(Guid id, PriorityRequest request, CancellationToken ct)
     {
         var work = await VisibleAsync(id, ct);
@@ -207,6 +211,7 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
     }
 
     [HttpPost("{id:guid}/comments")]
+    [AuditOperation("work_order.commented", nameof(WorkOrder))]
     public async Task<IActionResult> Comment(Guid id, TextRequest request, CancellationToken ct)
     {
         var work = await VisibleAsync(id, ct);
@@ -235,6 +240,7 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
     }
 
     [HttpPost("{id:guid}/internal-notes")]
+    [AuditOperation("work_order.internal_note_added", nameof(WorkOrder))]
     public async Task<IActionResult> AddNote(Guid id, TextRequest request, CancellationToken ct)
     {
         var work = await VisibleAsync(id, ct);
@@ -247,6 +253,7 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
     }
 
     [HttpPost("{id:guid}/attachments"), RequestSizeLimit(2_200_000)]
+    [AuditOperation("work_order.attachment_added", nameof(WorkOrder))]
     public async Task<IActionResult> Upload(Guid id, IFormFile file, CancellationToken ct)
     {
         var work = await VisibleAsync(id, ct);

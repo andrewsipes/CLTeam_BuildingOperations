@@ -105,6 +105,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     }
 
     [HttpPost("units/{id:guid}/leases")]
+    [AuditOperation("lease.created", nameof(Unit))]
     public async Task<IActionResult> CreateLease(Guid id, LeaseRequest request, CancellationToken ct)
     {
         var unit = await db.Units.FindAsync([id], ct) ?? throw DomainException.NotFound();
@@ -254,6 +255,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     }
 
     [HttpPut("leases/{id:guid}")]
+    [AuditOperation("lease.updated", nameof(Lease))]
     public async Task<IActionResult> UpdateLease(Guid id, LeaseUpdateRequest request, CancellationToken ct)
     {
         var lease = await db.Leases.SingleOrDefaultAsync(l => l.Id == id, ct) ?? throw DomainException.NotFound();

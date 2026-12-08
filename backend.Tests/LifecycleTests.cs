@@ -287,6 +287,13 @@ public sealed partial class ApiTests
         Assert.True(stored.Expired);
         Assert.False(stored.Published);
         Assert.Equal("After editing", stored.Title);
+        var correlationId = Assert.Single(rejectedEdit.Headers.GetValues("X-Correlation-ID"));
+        var rejection = await db.Audit.SingleAsync(a => a.CorrelationId == correlationId);
+        Assert.Equal("announcement.updated", rejection.Action);
+        Assert.Equal("Failure", rejection.Outcome);
+        using var auditChanges = JsonDocument.Parse(rejection.ChangesJson!);
+        Assert.Equal((int)HttpStatusCode.Conflict, auditChanges.RootElement.GetProperty("status").GetInt32());
+        Assert.False(auditChanges.RootElement.GetProperty("committed").GetBoolean());
         Assert.Empty((await resident.GetFromJsonAsync<JsonElement>($"/api/v1/announcements?buildingId={factory.BuildingId}")).GetProperty("items").EnumerateArray());
         Assert.False(await db.Notifications.AnyAsync(n => n.ResourceId == id));
     }

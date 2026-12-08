@@ -50,6 +50,15 @@ scoped dashboard/cache behavior, and role denial for audit access. Verify
 the full audit event list, filter contract, scoped export boundaries and
 the deployed dashboards before claiming M7 acceptance.
 
+## M7-01 extension: structured capture
+
+**2026-12-08, M7-01 / BE-C09:** The structured audit extension is specified in
+[the versioned pre-implementation spec](m7-01-audit-records.md), with
+[ADR 007](../adr/007-structured-audit-records.md) and
+[capture architecture](../architecture/audit-capture.md). This extends the
+historical baseline above; it does not retroactively claim complete earlier
+records or M7-03 filter coverage.
+
 ## M7-04 extension: personal role dashboards
 
 Part of [M7-04 (#70)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/70).

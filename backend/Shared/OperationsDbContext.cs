@@ -27,6 +27,7 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
     public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<Meter> Meters => Set<Meter>();
     public DbSet<MeterReading> Readings => Set<MeterReading>();
+    public DbSet<MeterReadingCorrection> ReadingCorrections => Set<MeterReadingCorrection>();
     public DbSet<Tariff> Tariffs => Set<Tariff>();
     public DbSet<BillingRun> BillingRuns => Set<BillingRun>();
     public DbSet<Statement> Statements => Set<Statement>();
@@ -114,6 +115,14 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         b.Entity<MeterReading>().HasOne<Meter>().WithMany().HasForeignKey(x => x.MeterId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<MeterReading>().HasIndex(x => new { x.MeterId, x.Date }).IsUnique();
         b.Entity<MeterReading>().ToTable(t => t.HasCheckConstraint("CK_Reading_Value", "[Value] >= 0"));
+        b.Entity<MeterReadingCorrection>().HasOne<MeterReading>().WithMany()
+            .HasForeignKey(x => x.ReadingId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<MeterReadingCorrection>().HasIndex(x => new { x.ReadingId, x.Sequence }).IsUnique();
+        b.Entity<MeterReadingCorrection>().ToTable(t =>
+        {
+            t.UseSqlOutputClause(false);
+            t.HasCheckConstraint("CK_ReadingCorrection_Value", "[Value] >= 0 AND [PreviousValue] >= 0 AND [Sequence] > 0 AND LEN(LTRIM(RTRIM([Reason]))) > 0");
+        });
         b.Entity<Tariff>().HasOne<Building>().WithMany().HasForeignKey(x => x.BuildingId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Tariff>().HasIndex(x => new { x.BuildingId, x.Utility, x.EffectiveFrom }).IsUnique();
         b.Entity<Tariff>().ToTable(t => t.HasCheckConstraint("CK_Tariff_Rate", "[Rate] >= 0"));
@@ -146,16 +155,31 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
     }
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        => SaveChangesAsync(true, cancellationToken);
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        PrepareChanges();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        PrepareChanges();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    private void PrepareChanges()
     {
         foreach (var entry in ChangeTracker.Entries())
         {
-            if (entry.Entity is AuditEntry or StatusHistory or MeterReading or Tariff or StatementLine or SimulatedPayment or BillingRun &&
+            if (entry.Entity is AuditEntry or StatusHistory or MeterReading or MeterReadingCorrection or Tariff or StatementLine or SimulatedPayment or BillingRun &&
                 entry.State is EntityState.Modified or EntityState.Deleted)
                 throw DomainException.Conflict("immutable_record", "Historical and issued records cannot be changed.");
             if (entry.Entity is Statement && entry.State == EntityState.Modified &&
                 entry.Properties.Any(p => p.IsModified && p.Metadata.Name != nameof(Statement.Overdue)))
                 throw DomainException.Conflict("immutable_statement", "Issued statement amounts and ownership cannot be changed.");
         }
-        return base.SaveChangesAsync(cancellationToken);
+        AuditCapture.Enrich(this);
     }
 }

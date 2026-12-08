@@ -47,7 +47,7 @@ export interface Announcement extends Entity {
   targetRole: Role | null; published: boolean; expired: boolean;
 }
 export interface Notification { id: string; kind: string; resourceId: string; at: string; read: boolean }
-export interface Audit { id: string; action: string; resourceId: string; actorId: string | null; actorName: string | null; at: string; correlationId: string }
+export interface Audit { id: string; action: string; entityType: string; resourceId: string; actorId: string | null; actorType: string; actorName: string | null; at: string; correlationId: string; outcome: string; changesJson: string }
 export interface Sla { priority: string; hours: number; autoCloseHours: number }
 export interface CatalogEntry { id: string; kind: 'Category' | 'UtilityType'; name: string; enabled: boolean }
 export interface Dashboard { openWorkOrders: number; overdueWorkOrders: number; outstandingBalance: number; unreadNotifications: number }

@@ -36,11 +36,14 @@ public sealed class Changes(OperationsDbContext db, Access access, IHttpContextA
         db.Audit.Add(new AuditEntry
         {
             ActorId = actor.Id,
+            ActorType = "Account",
             BuildingId = buildingId,
             Action = action,
             ResourceId = resourceId,
             At = time.GetUtcNow(),
-            CorrelationId = http.HttpContext?.TraceIdentifier ?? "background"
+            CorrelationId = http.HttpContext?.TraceIdentifier ?? Guid.NewGuid().ToString("N"),
+            EntityType = action == "work_orders.exported" ? nameof(Building) : "Unknown",
+            ChangesJson = action == "work_orders.exported" ? "{\"operation\":\"export\",\"dataChanged\":false}" : "{}"
         });
     }
 
@@ -68,12 +71,16 @@ public sealed class Changes(OperationsDbContext db, Access access, IHttpContextA
     {
         await db.SaveChangesAsync(ct);
         if (db.Database.CurrentTransaction is null)
+        {
+            AuditRequestState.MarkCommitted(http.HttpContext);
             cache.Invalidate();
+        }
     }
 
     public async Task CommitAsync(IDbContextTransaction transaction, CancellationToken ct)
     {
         await transaction.CommitAsync(ct);
+        AuditRequestState.MarkCommitted(http.HttpContext);
         cache.Invalidate();
     }
 }

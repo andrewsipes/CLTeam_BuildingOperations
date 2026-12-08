@@ -3027,7 +3027,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["PageOfAuditView"];
+                        "application/json": components["schemas"]["PageOfAuditView"];
+                        "text/json": components["schemas"]["PageOfAuditView"];
+                    };
                 };
             };
         };
@@ -3286,7 +3290,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["PageOfReadingView"];
+                        "application/json": components["schemas"]["PageOfReadingView"];
+                        "text/json": components["schemas"]["PageOfReadingView"];
+                    };
                 };
             };
         };
@@ -3313,7 +3321,82 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["MeterReading"];
+                        "application/json": components["schemas"]["MeterReading"];
+                        "text/json": components["schemas"]["MeterReading"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/readings/{id}/corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    page?: number | string;
+                    pageSize?: number | string;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PageOfMeterReadingCorrection"];
+                        "application/json": components["schemas"]["PageOfMeterReadingCorrection"];
+                        "text/json": components["schemas"]["PageOfMeterReadingCorrection"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReadingCorrectionRequest"];
+                    "text/json": components["schemas"]["ReadingCorrectionRequest"];
+                    "application/*+json": components["schemas"]["ReadingCorrectionRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["MeterReadingCorrection"];
+                        "application/json": components["schemas"]["MeterReadingCorrection"];
+                        "text/json": components["schemas"]["MeterReadingCorrection"];
+                    };
                 };
             };
         };
@@ -3663,6 +3746,27 @@ export interface components {
             /** Format: byte */
             version: string;
         };
+        AuditView: {
+            /** Format: uuid */
+            id: string;
+            action: string;
+            entityType: string;
+            /** Format: uuid */
+            resourceId: string;
+            /** Format: uuid */
+            actorId?: null | string;
+            actorType: string;
+            actorName?: null | string;
+            /** Format: uuid */
+            buildingId?: null | string;
+            /** Format: date-time */
+            at: string;
+            correlationId: string;
+            outcome: string;
+            changesJson: string;
+            /** Format: byte */
+            version: string;
+        };
         BillingPeriodSnapshot: {
             /** Format: uuid */
             id: string;
@@ -3912,6 +4016,35 @@ export interface components {
             missingReadings: number | string;
             meters: components["schemas"]["MeterSnapshot"][];
         };
+        MeterReading: {
+            /** Format: uuid */
+            meterId?: string;
+            /** Format: date */
+            date?: string;
+            /** Format: double */
+            value?: number | string;
+            /** Format: uuid */
+            id?: string;
+            /** Format: byte */
+            version?: string;
+        };
+        MeterReadingCorrection: {
+            /** Format: uuid */
+            readingId?: string;
+            /** Format: int32 */
+            sequence?: number | string;
+            /** Format: double */
+            previousValue?: number | string;
+            /** Format: double */
+            value?: number | string;
+            reason?: string;
+            /** Format: date-time */
+            at?: string;
+            /** Format: uuid */
+            id?: string;
+            /** Format: byte */
+            version?: string;
+        };
         MeterRequest: {
             /** Format: uuid */
             buildingId: string;
@@ -3972,6 +4105,15 @@ export interface components {
             /** Format: date */
             until: null | string;
         };
+        PageOfAuditView: {
+            items: components["schemas"]["AuditView"][];
+            /** Format: int32 */
+            pageNumber: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
         /**
          * @example {
          *       "items": [
@@ -3996,8 +4138,26 @@ export interface components {
             /** Format: int32 */
             total: number | string;
         };
+        PageOfMeterReadingCorrection: {
+            items: components["schemas"]["MeterReadingCorrection"][];
+            /** Format: int32 */
+            pageNumber: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
         PageOfNotification: {
             items: components["schemas"]["Notification"][];
+            /** Format: int32 */
+            pageNumber: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
+        PageOfReadingView: {
+            items: components["schemas"]["ReadingView"][];
             /** Format: int32 */
             pageNumber: number | string;
             /** Format: int32 */
@@ -4070,11 +4230,34 @@ export interface components {
             /** Format: int32 */
             currentOwners: number | string;
         };
+        ReadingCorrectionRequest: {
+            /** Format: double */
+            value: number | string;
+            reason: string;
+            /** Format: int32 */
+            expectedSequence: number | string;
+        };
         ReadingRequest: {
             /** Format: date */
             date: string;
             /** Format: double */
             value: number | string;
+        };
+        ReadingView: {
+            /** Format: uuid */
+            id: string;
+            /** Format: byte */
+            version: string;
+            /** Format: uuid */
+            meterId: string;
+            /** Format: date */
+            date: string;
+            /** Format: double */
+            value: number | string;
+            /** Format: double */
+            originalValue: number | string;
+            /** Format: int32 */
+            correctionSequence: number | string;
         };
         ResidentDashboard: {
             units: components["schemas"]["HomeSnapshot"][];

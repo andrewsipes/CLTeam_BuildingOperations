@@ -5,7 +5,6 @@ import type { paths } from './generated/openapi';
 type UndocumentedPages = {
   '/accounts': Model.Account;
   '/announcements': Model.Announcement;
-  '/audit': Model.Audit;
   '/billing-runs': Model.BillingRun;
   '/buildings/{buildingId}/households': Model.Household;
   '/buildings/{buildingId}/leases': Model.BuildingLease;
@@ -15,7 +14,6 @@ type UndocumentedPages = {
   '/buildings/{buildingId}/technicians': Model.Person;
   '/households/{id}/members': Model.HouseholdMember;
   '/meters': Model.Meter;
-  '/meters/{id}/readings': Model.Reading;
   '/people': Model.Person;
   '/statements': Model.Statement;
   '/tariffs': Model.Tariff;

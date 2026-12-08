@@ -52,6 +52,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<ReadCache>();
 builder.Services.AddScoped<Changes>();
+builder.Services.AddSingleton<AuditFailureWriter>();
 builder.Services.AddScoped<ScheduledOperations>();
 builder.Services.AddSingleton<JobHealth>();
 builder.Services.AddHostedService<OperationsWorker>();
@@ -113,7 +114,9 @@ if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"
     app.UseHsts();
     app.UseHttpsRedirection();
 }
+app.UseRouting();
 app.UseCors();
+app.UseMiddleware<AuditFailureMiddleware>();
 app.UseAuthentication();
 app.UseRateLimiter();
 if (localAuthentication || !app.Environment.IsEnvironment("Testing"))

@@ -148,6 +148,7 @@ public sealed class IdentityController(OperationsDbContext db, Access access, Ch
     }
 
     [HttpPost("accounts/{id:guid}/roles")]
+    [AuditOperation("role.granted", nameof(UserAccount))]
     public async Task<IActionResult> Grant(Guid id, RoleRequest request, CancellationToken ct)
     {
         await access.RequireAdminAsync(ct);
@@ -160,6 +161,7 @@ public sealed class IdentityController(OperationsDbContext db, Access access, Ch
     }
 
     [HttpPut("accounts/{id:guid}/roles/{roleId:guid}")]
+    [AuditOperation("role.updated", nameof(RoleAssignment), "roleId")]
     public async Task<IActionResult> UpdateRole(Guid id, Guid roleId, UpdateRoleRequest request, CancellationToken ct)
     {
         await access.RequireAdminAsync(ct);
@@ -178,6 +180,7 @@ public sealed class IdentityController(OperationsDbContext db, Access access, Ch
     }
 
     [HttpDelete("accounts/{id:guid}/roles/{roleId:guid}")]
+    [AuditOperation("role.revoked", nameof(RoleAssignment), "roleId")]
     public async Task<IActionResult> Revoke(Guid id, Guid roleId, CancellationToken ct)
     {
         await access.RequireAdminAsync(ct);
