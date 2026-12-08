@@ -593,24 +593,7 @@ function RoleAssignmentEditor({ account, grant, buildings, onSaved, onCancel }: 
   </ActionForm>;
 }
 
-export function AuditPage() {
-  const { api, profile, buildingId, revision, download } = useApplication();
-  const [error, setError] = useState<unknown>();
-  const admin = permits(profile, 'Administrator');
-  if (!readsBuilding(profile, buildingId) || (!buildingId && !admin)) return <p>Select a building you manage.</p>;
-  return <><h1>Audit & export</h1><ErrorMessage error={error} />
-    {buildingId && <button onClick={() => download(`/buildings/${buildingId}/work-orders.csv`, 'work-orders.csv').catch(setError)}>Download work-order CSV</button>}
-    <p>Historical fields marked Unknown were not captured at the time. Failure records identify whether an operation committed.</p>
-    <Collection api={api} path={withBuilding('/audit', buildingId)} revision={revision}
-      columns={['When (UTC)', 'Action', 'Performed by', 'Entity', 'Outcome', 'Changes', 'Correlation ID']}>
-      {a => <><td><time dateTime={a.at}>{new Date(a.at).toISOString()}</time></td>
-        <td>{a.action.replaceAll('.', ' ')}</td>
-        <td>{a.actorName || 'Name unavailable'}<br />{a.actorType}{a.actorId && <><br /><code>{a.actorId}</code></>}</td>
-        <td>{a.entityType}<br /><code>{a.resourceId}</code></td><td>{a.outcome}</td>
-        <td><details><summary>View change set</summary><pre className="preserve">{a.changesJson}</pre></details></td>
-        <td><code>{a.correlationId}</code></td></>}
-    </Collection></>;
-}
+export { AuditPage } from './audit';
 
 export function SettingsPage() {
   const { api, profile, revision, refresh } = useApplication();

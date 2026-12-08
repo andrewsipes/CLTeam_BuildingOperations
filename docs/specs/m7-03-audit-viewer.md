@@ -1,6 +1,6 @@
 # Feature spec: M7-03 filterable audit viewer
 
-- Spec author: Andrew Sipes, with GitHub Copilot assistance.
+- Spec author: GitHub Copilot, at the engineer's request.
 - Date: 2026-12-08; written before implementation.
 - Work item: [M7-03 (#69)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/69).
 

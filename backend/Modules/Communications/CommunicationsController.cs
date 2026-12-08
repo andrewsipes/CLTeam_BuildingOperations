@@ -189,7 +189,11 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
 
     [HttpGet("audit")]
     [ProducesResponseType<Page<AuditView>>(StatusCodes.Status200OK)]
-    public async Task<IActionResult> Audit(CancellationToken ct, Guid? buildingId = null, int page = 1, int pageSize = 25)
+    public async Task<IActionResult> Audit(CancellationToken ct, Guid? buildingId = null, int page = 1, int pageSize = 25,
+        [StringLength(80)] string? entityType = null, Guid? entityId = null,
+        [StringLength(200)] string? actor = null, [StringLength(100)] string? action = null,
+        DateTimeOffset? from = null, DateTimeOffset? until = null,
+        [StringLength(200)] string? search = null, [RegularExpression("^(newest|oldest)$")] string sort = "newest")
     {
         var query = db.Audit.AsNoTracking();
         if (buildingId is { } building)
@@ -198,7 +202,14 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
             query = query.Where(a => a.BuildingId == building);
         }
         else await access.RequireAdminAsync(ct);
-        return Ok(await query.OrderByDescending(a => a.At).ThenBy(a => a.Id).Select(a => new AuditView
+        if (from is { } start && until is { } end && end <= start)
+            throw DomainException.Unprocessable("invalid_date_range", "The end of the UTC range must be after its start.");
+        if (!string.IsNullOrWhiteSpace(entityType)) query = query.Where(a => a.EntityType == entityType.Trim());
+        if (entityId is { } entity) query = query.Where(a => a.ResourceId == entity);
+        if (!string.IsNullOrWhiteSpace(action)) query = query.Where(a => a.Action.Contains(action.Trim()));
+        if (from is { } since) query = query.Where(a => a.At >= since);
+        if (until is { } before) query = query.Where(a => a.At < before);
+        var records = query.Select(a => new AuditView
         {
             Id = a.Id,
             Action = a.Action,
@@ -217,7 +228,26 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
                  join person in db.People on account.PersonId equals person.Id
                  where account.Id == a.ActorId
                  select person.DisplayName).FirstOrDefault()
-        }).PageAsync(page, pageSize, ct));
+        });
+        if (!string.IsNullOrWhiteSpace(actor))
+        {
+            var value = actor.Trim();
+            if (Guid.TryParse(value, out var actorId)) records = records.Where(a => a.ActorId == actorId);
+            else records = records.Where(a => a.ActorType.Contains(value) ||
+                (a.ActorName != null && a.ActorName.Contains(value)));
+        }
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var value = search.Trim();
+            var identifier = Guid.TryParse(value, out var id) ? (Guid?)id : null;
+            records = records.Where(a => a.Action.Contains(value) || a.EntityType.Contains(value) ||
+                a.ActorType.Contains(value) || (a.ActorName != null && a.ActorName.Contains(value)) ||
+                a.CorrelationId.Contains(value) ||
+                (identifier != null && (a.ResourceId == identifier || a.ActorId == identifier)));
+        }
+        var ordered = sort == "oldest" ? records.OrderBy(a => a.At).ThenBy(a => a.Id) :
+            records.OrderByDescending(a => a.At).ThenBy(a => a.Id);
+        return Ok(await ordered.PageAsync(page, pageSize, ct));
     }
 
     [HttpGet("buildings/{id:guid}/work-orders.csv")]
