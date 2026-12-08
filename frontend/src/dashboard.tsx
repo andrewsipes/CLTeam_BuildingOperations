@@ -3,10 +3,13 @@ import Link from 'next/link';
 import { all, permits, useApplication } from './context';
 import { Role, WorkOrder } from './types';
 import { date, ErrorMessage, useLoad } from './ui';
-import { AnnouncementWidget, AuditWidget, Facts, ManagerOverview, MapWidget,
-  NotificationsWidget, PlatformOverview, ResidentOverview, Widget } from './dashboard-widgets';
-import { TechnicianDashboard } from './technician-dashboard';
+import { AnnouncementWidget, AuditWidget, Facts, managerModules, MapWidget,
+  NotificationsWidget, platformModules, residentModules, Widget } from './dashboard-widgets';
+import { useTechnicianModules } from './technician-dashboard';
 import { workOrdersHref } from './work-order-navigation';
+import { workStatusLabel } from './maintenance';
+import { DashboardLayout } from './dashboard-layout';
+import { ManagerDashboard, PlatformDashboard, ResidentDashboard } from './dashboard-types';
 
 const dashboards: { role: Role; title: string; description: string }[] = [
   { role: 'Administrator', title: 'Platform dashboard', description: 'Access, buildings, configuration, and measured worker health.' },
@@ -16,27 +19,51 @@ const dashboards: { role: Role; title: string; description: string }[] = [
 ];
 
 export function DashboardPage() {
+  const { profile, buildingId } = useApplication();
+  return <DashboardContent key={`${profile.id}-${buildingId}`} />;
+}
+
+function useSummary<T>(enabled: boolean, path: string) {
+  const { api, profile, buildingId, revision } = useApplication();
+  return useLoad(() => enabled ? api<T>(path) : Promise.resolve(null), [api, profile, buildingId, revision, enabled, path]);
+}
+
+function summaryModules<T>(result: { data?: T | null; error?: unknown; loading: boolean },
+  title: string, modules: (data: T) => React.ReactNode) {
+  return result.data ? modules(result.data) : <Widget title={title}>
+    <ErrorMessage error={result.error} />
+    {result.loading && <p role="status">Loading dashboard data...</p>}
+    {!!result.error && <p>Use Refresh dashboard to try again. Other available modules remain usable.</p>}
+  </Widget>;
+}
+
+function DashboardContent() {
   const { buildingId, buildings, profile, refresh } = useApplication();
   const roles = dashboards.filter(d => d.role === 'Administrator'
     ? permits(profile, d.role) : !!buildingId && permits(profile, d.role, buildingId));
+  const has = (role: Role) => roles.some(d => d.role === role);
+  const administrator = has('Administrator'), manager = has('BuildingManager'), resident = has('Resident');
+  const platformData = useSummary<PlatformDashboard>(administrator, '/dashboard/administrator');
+  const managerData = useSummary<ManagerDashboard>(manager, `/dashboard/manager?buildingId=${buildingId}`);
+  const residentData = useSummary<ResidentDashboard>(resident, `/dashboard/resident?buildingId=${buildingId}`);
+  const technicianModules = useTechnicianModules(has('Technician'));
   return <>
-    <div className="section-heading"><h1>{roles.length === 1 ? roles[0].title : 'Your dashboards'}</h1>
+    <div className="section-heading dashboard-heading"><h1>{roles.length === 1 ? roles[0].title : 'Your dashboard'}</h1>
       <button onClick={refresh}>Refresh dashboard</button></div>
     <p className="muted">{buildings.find(b => b.id === buildingId)?.name || 'All authorized buildings'}.
       {' '}Only your assigned roles and accessible records are shown. Multiple roles remain additive.</p>
     {roles.length === 0 && <p>No dashboard role applies to this building. Select an assigned building or contact an administrator.</p>}
-    {roles.map(d => <section key={d.role} className="dashboard-role" aria-label={d.title}>
-      <h2>{d.title}</h2><p>{d.description}</p>
-      <div className="dashboard-grid">
-        {d.role === 'Administrator' && <><PlatformOverview /><AuditWidget /></>}
-        {d.role === 'BuildingManager' && <><ManagerOverview /><WorkQueue role={d.role} />
-          <MapWidget /><AnnouncementWidget /><AuditWidget /></>}
-        {d.role === 'Technician' && <TechnicianDashboard key={`${profile.id}-${buildingId}`} />}
-        {d.role === 'Resident' && <><ResidentOverview /><WorkQueue role={d.role} /><AnnouncementWidget /></>}
-      </div>
-    </section>)}
-    <div className="dashboard-grid">
-      <NotificationsWidget />
+    <section aria-label="Dashboard modules"><DashboardLayout>
+      {administrator && summaryModules(platformData, 'Platform summary', data => platformModules(data, buildingId))}
+      {manager && summaryModules(managerData, 'Building operations summary', data => managerModules(data, buildingId))}
+      {manager && <WorkQueue key="Open work orders" role="BuildingManager" />}
+      {manager && <MapWidget key="2D floor map" />}
+      {technicianModules}
+      {resident && summaryModules(residentData, 'Home & statement summary', data => residentModules(data, buildingId, !manager))}
+      {resident && <WorkQueue key="My open requests" role="Resident" />}
+      {(manager || resident) && <AnnouncementWidget key="Latest announcements" />}
+      {(administrator || manager) && <AuditWidget key="Recent audit activity" platform={administrator} />}
+      <NotificationsWidget key="My notifications" />
       <Widget title="My profile & access">
         <p>Your current role assignments are managed by an administrator.</p>
         <ul>{profile.roles.map(grant => <li key={grant.id}>
@@ -45,7 +72,7 @@ export function DashboardPage() {
             buildings.find(b => b.id === grant.buildingId)?.name || 'Assigned building'}
         </li>)}</ul>
       </Widget>
-    </div>
+    </DashboardLayout></section>
   </>;
 }
 
@@ -66,11 +93,11 @@ function WorkQueue({ role }: { role: Role }) {
         <Facts values={[[ 'Open', pending.length ], ['Due today', pending.filter(dueToday).length],
           ['Overdue', pending.filter(overdue).length]]} />
         {pending.length === 0 ? <p className="empty">No matching open work orders.</p> :
-          <div className="table-scroll"><table><thead><tr><th>Request</th><th>Status</th><th>Priority</th><th>Due</th></tr></thead>
-            <tbody>{pending.slice(0, 5).map(w => <tr key={w.id}>
-              <td><Link href={workOrdersHref(buildingId, w.id)}>{w.title}</Link></td><td>{w.status}</td><td>{w.priority}</td>
-              <td>{date(w.dueAt)}{overdue(w) && ' · Overdue'}</td>
-            </tr>)}</tbody></table></div>}
+          <ul className="dashboard-requests">{pending.slice(0, 5).map(w => <li key={w.id}>
+            <Link href={workOrdersHref(buildingId, w.id)}>{w.title}</Link>
+            <p>{workStatusLabel(w.status)} · {w.priority}</p>
+            <p>Due {date(w.dueAt)}{overdue(w) && ' · Overdue'}</p>
+          </li>)}</ul>}
         {pending.length > 5 && <p>Showing the first 5 of {pending.length} open work orders.</p>}
       </>}
       <Link href={workOrdersHref(buildingId)}>{role === 'Resident' ? 'Submit a request or open a timeline' : 'Open work-order details, status, notes & photos'}</Link>

@@ -34,14 +34,18 @@ export function BuildingMapPage() {
   </>;
 }
 
-export function FloorMap({ map, inventory = false }: { map: BuildingMap; inventory?: boolean }) {
-  return <section className="card"><h2>Building map</h2>
-    <p className="muted">Orange = open repair; green = occupied; gray = no visible status.</p>
+export function FloorMap({ map, inventory = false, embedded = false }: { map: BuildingMap; inventory?: boolean; embedded?: boolean }) {
+  return <section className={embedded ? 'dashboard-map' : 'card'}>
+    {!embedded && <h2>Building map</h2>}
+    <p className="muted">Orange = open repair; {map.occupiedUnitIds !== null && 'green = occupied; '}gray = no visible status.</p>
+    {map.floors.length === 0 && <p>No floors configured.</p>}
     {map.floors.map(floor => {
       const units = map.units.filter(u => u.floorId === floor.id);
       const width = Math.max(400, ...units.map(u => u.x + u.width + 10));
       const height = Math.max(100, ...units.map(u => u.y + u.height + 10));
-      return <div key={floor.id}><h3>{floor.name}</h3><svg className="floor-map" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${floor.name} unit layout`}>
+      return <div key={floor.id}>{embedded ? <h4>{floor.name}</h4> : <h3>{floor.name}</h3>}
+        {units.length === 0 && <p>No units configured on this floor.</p>}
+        <svg className="floor-map" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${floor.name} unit layout`}>
         {units.map(unit => <g key={unit.id}>
           <rect x={unit.x} y={unit.y} width={unit.width} height={unit.height} rx="4"
             fill={map.openWorkOrderUnitIds.includes(unit.id) ? '#f5be72' : map.occupiedUnitIds?.includes(unit.id) ? '#a7d8c4' : '#e1e6eb'} />

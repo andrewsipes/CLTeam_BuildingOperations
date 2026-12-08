@@ -2438,6 +2438,59 @@
         ]
       }
     },
+    "/api/v1/me/dashboard-layout": {
+      "get": {
+        "tags": [
+          "DashboardLayout"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ]
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "DashboardLayout"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DashboardLayoutRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DashboardLayoutRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/DashboardLayoutRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/me": {
       "get": {
         "tags": [
@@ -4819,6 +4872,68 @@
           }
         }
       },
+      "DashboardLayout": {
+        "required": [
+          "order",
+          "sizes",
+          "hidden"
+        ],
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sizes": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DashboardModuleSize"
+            }
+          },
+          "hidden": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "DashboardLayoutRequest": {
+        "required": [
+          "layout",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "layout": {
+            "$ref": "#/components/schemas/DashboardLayout"
+          },
+          "version": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "byte"
+          }
+        }
+      },
+      "DashboardModuleSize": {
+        "required": [
+          "width",
+          "height"
+        ],
+        "type": "object",
+        "properties": {
+          "width": {
+            "type": "string"
+          },
+          "height": {
+            "type": "string"
+          }
+        }
+      },
       "FinanceSnapshot": {
         "required": [
           "outstandingBalance",
@@ -6198,6 +6313,9 @@
     },
     {
       "name": "Configuration"
+    },
+    {
+      "name": "DashboardLayout"
     },
     {
       "name": "Identity"

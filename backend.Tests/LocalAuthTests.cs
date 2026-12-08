@@ -15,7 +15,7 @@ using Xunit;
 
 namespace BuildingOperations.Tests;
 
-public sealed class LocalAuthTests : IAsyncLifetime
+public sealed partial class LocalAuthTests : IAsyncLifetime
 {
     private readonly string password = $"Synthetic!{Guid.NewGuid():N}";
     private LocalFactory factory = null!;

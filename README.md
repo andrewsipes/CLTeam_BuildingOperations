@@ -213,6 +213,47 @@ It refuses username/identity collisions or changed account credentials/roles
 rather than overwriting them. It does not replace the original administrator.
 Compare roles in separate browser profiles, or sign out between accounts.
 
+#### Optional dashboard demonstration data
+
+With the four enabled `testadministrator`, `testbuildingmanager`, `testresident`,
+and `testtechnician` local logins already present, run:
+
+```powershell
+docker compose --project-name clteam-building-operations run --rm --no-deps backend --seed-dashboard-tests --exit
+```
+
+This Development/Local-only command creates **Dashboard Demo - Cedar Court** and
+**Dashboard Demo - Maple House**. It reuses the test logins without reading,
+changing, or requiring their passwords. Existing buildings and records are left
+alone. The manager and technician gain their matching roles in both demo
+buildings; the resident gains only Cedar Court access and a unit 101 lease.
+The administrator already has platform-wide access.
+
+| Dashboard | Initial demonstration data |
+|---|---|
+| Manager, Cedar Court | 3 of 4 residential units occupied (75%), plus a common lobby; 6 open requests across all 6 open statuses and 4 priorities; 2 unresolved SLA breaches; ageing counts 3 / 2 / 1 for up-to-7 / 8-to-30 / over-30 days; 2,200 outstanding across 3 statements; cumulative 30/60/90-day lease counts 1 / 2 / 3; 2 of 3 meters missing a current-month reading. |
+| Manager, Maple House | 1 of 2 units occupied (50%); 1 assigned request; no issued balances. Use the building selector to compare scopes. |
+| Technician | Cedar Court has 3 actionable assignments: one due at seed time today, one overdue from three days ago, and one on hold with a future deadline. Resolved and closed examples stay out of the actionable queue. Maple House has a separate future assignment. |
+| Resident | Cedar Court unit 101, 5 open personal requests, latest statement 1,250 with 300 paid and 950 remaining, current water reading, and 2 published notices. The technician-only notice and Maple House data are not visible. |
+| Administrator | Existing users counted by role, both demo buildings, explicitly labeled demo-seeding audit events, and actual worker health. The seed does not fabricate background-job runs, successes, or failures. |
+
+Dates are relative to the **first execution**, using UTC. Due-today display uses
+the browser's local timezone and includes deadlines already passed today.
+Counts naturally change as time passes or workflows are exercised. Running the
+command again does not duplicate records, refresh dates, reset workflow progress,
+or restore hidden dashboard modules. Use **Reset layout** if personal settings
+hide a module you want to inspect. Do not delete existing data to rerun this seed.
+
+Dashboards have one named module picker and drag-and-drop grid per account.
+Only widgets authorized for the account's roles in the selected building, plus
+shared notifications and profile widgets, are offered. Required modules start
+enabled and can be restored with **Reset layout**. Width, height, visibility,
+and placement save to the signed-in account across browsers/devices and follow
+it between buildings; permissions and displayed data remain independently scoped.
+The account layout replaces the earlier browser-only, separate role layouts.
+Failed saves keep an explicitly unsaved draft with a retry option. Concurrent
+edits require reloading saved account state rather than silently overwriting it.
+
 All roles are independent, not hierarchical: administrator read-only billing and
 technician inability to triage, for example, are intentional. Local accounts
 cannot test Entra authentication or an invited real identity's sign-in.

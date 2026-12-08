@@ -296,6 +296,27 @@ namespace backend.Migrations
                         });
                 });
 
+            modelBuilder.Entity("BuildingOperations.Shared.DashboardPreference", b =>
+                {
+                    b.Property<Guid>("UserAccountId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("LayoutJson")
+                        .IsRequired()
+                        .HasMaxLength(50000)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("UserAccountId");
+
+                    b.ToTable("DashboardPreferences");
+                });
+
             modelBuilder.Entity("BuildingOperations.Shared.Floor", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1316,6 +1337,15 @@ namespace backend.Migrations
                     b.HasOne("BuildingOperations.Shared.Building", null)
                         .WithMany()
                         .HasForeignKey("BuildingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("BuildingOperations.Shared.DashboardPreference", b =>
+                {
+                    b.HasOne("BuildingOperations.Shared.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserAccountId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
