@@ -1,8 +1,11 @@
 #requires -Version 7.5
 [CmdletBinding()]
-param([switch]$Trust)
+param(
+    [switch]$Trust,
+    [string]$OutputDirectory = (Join-Path (Split-Path $PSScriptRoot -Parent) 'artifacts\https')
+)
 $ErrorActionPreference = 'Stop'
-$directory = Join-Path (Split-Path $PSScriptRoot -Parent) 'artifacts\https'
+$directory = $OutputDirectory
 $certificatePath = Join-Path $directory 'localhost.pem'
 $keyPath = Join-Path $directory 'localhost-key.pem'
 New-Item -ItemType Directory -Path $directory -Force | Out-Null
@@ -44,4 +47,4 @@ try {
         } finally { $store.Dispose() }
     }
 } finally { $publicCertificate.Dispose() }
-Write-Host 'Local HTTPS certificate ready in artifacts\https. Keep the private key local; never commit it.'
+Write-Host "Local HTTPS certificate ready in $directory. Keep the private key local; never commit it."

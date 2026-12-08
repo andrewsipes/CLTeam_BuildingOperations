@@ -56,6 +56,73 @@ To try an older version, use a separate Compose project with a fresh volume
 and make sure the default ports are available; do not start it against a
 newer version's SQL volume.
 
+### Published tags and registry access
+
+The [publishing workflow](../.github/workflows/publish-images.yml) uses
+`clteambuildgoperationscontainerregistry.azurecr.io/building-operations` as the
+image prefix. Preview uses the full commit SHA as the image tag. Both
+image builds are scanned before publishing. A green publishing run also
+verifies a fresh pull and smoke test and records both registry digests in
+the run summary. This workflow does not publish Release tags.
+
+For your local pulls, sign in to Azure with an account that has pull access,
+then run:
+
+```powershell
+az acr login --name clteambuildgoperationscontainerregistry
+```
+
+### One-time CI setup
+
+The workflow uses the `acr-preview` GitHub environment and its federated Azure
+identity. Set `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID`
+as environment configuration variables, not secrets. Use the
+[GitHub OIDC setup for Azure](https://learn.microsoft.com/azure/developer/github/connect-from-azure-openid-connect)
+with the `repo:andrewsipes/CLTeam_BuildingOperations:environment:acr-preview`
+subject. Grant the identity `AcrPush` on the registry, not the subscription,
+and restrict `acr-preview` to the `preview` branch. No registry admin password
+or client secret is needed.
+
+### Smoke-test a registry tag locally
+
+With Rancher Desktop running and PowerShell 7.5+ available, run:
+
+```powershell
+.\scripts\Test-PublishedImages.ps1 -ImagePrefix registry.example/building-operations -Tag 1.3.0
+```
+
+Use a prefix and tag that actually exist in your registry. Authenticate first
+if needed. The check pulls both app images without building, allocates a
+temporary loopback port and SQL volume, and verifies HTTPS readiness, migrations,
+local admin provisioning, and the synthetic seed. It does not use your `.env`,
+modify system certificate trust, or stop your existing Compose project.
+
+If the team registry is not ready, you can test the same pull path with a
+disposable loopback registry. From the configured checkout:
+
+```powershell
+$probe = "buildingops-registry-test-$([Guid]::NewGuid().ToString('N'))"
+docker run --detach --name $probe --publish 127.0.0.1::5000 registry:3
+$prefix = "$(docker port $probe 5000/tcp)/building-operations"
+docker compose --project-name $probe build
+foreach ($service in 'frontend', 'backend') {
+    $image = "$prefix-${service}:local-test"
+    docker tag "$probe-$service" $image
+    docker push $image
+    docker image rm $image
+}
+.\scripts\Test-PublishedImages.ps1 -ImagePrefix $prefix -Tag local-test
+```
+
+After testing, remove just the disposable registry and image tags:
+
+```powershell
+docker rm --force --volumes $probe
+foreach ($service in 'frontend', 'backend') {
+    docker image rm "$prefix-${service}:local-test" "$probe-$service"
+}
+```
+
 ## Offline frontend helpers
 
 If registry access works from your shell but fails inside the Docker build,
