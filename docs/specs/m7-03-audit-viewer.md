@@ -69,3 +69,35 @@ frontend checks, real SQL suite and local deployed UI/API smoke separately.
 
 None blocking. This does not claim release acceptance of the full Scenario A/B
 domain workflows; the viewer must preserve and locate their recorded events.
+
+## Dropdown follow-up (2026-12-08)
+
+At the engineer's request, entity type, actor and action gain native dropdowns
+with All and Custom value choices. Custom inputs retain the original entity,
+actor-fragment/ID and action-fragment semantics. Dates remain calendar inputs;
+entity ID and metadata search remain text fields. Apply/Clear and server paging
+behavior remain unchanged.
+
+`GET /api/v1/audit/filter-options?buildingId=...` returns distinct entity types,
+actions and actor identities/names from the entire authorized audit scope, not
+just the visible page. Both read endpoints share authorization and actor-name
+projection. Managers cannot obtain other buildings' or global metadata.
+Options refresh on scope/data refresh; late responses cannot leak old-scope
+choices. Loading/failure is explicit, and custom values remain usable if option
+loading fails. No schema, mutation, capture or authentication change.
+
+Follow-up baseline: preview `241b0f1792c577fb2311a7e047124a7acbfc932a`,
+main `aab77de6d2835ee912275f60838b47f1be38e484`. Preview now contains
+the viewer implementation from PR #302. Open PRs #299/#300/#301 do not change
+the audit filter controls or options endpoint. Changes remain local; no push
+or PR update is authorized.
+
+The engineer subsequently requested preview integration and local redeployment.
+The branch was fast-forwarded to preview `543c628` on 2026-12-08, preserving
+the dropdown scope above. Generated contracts were refreshed against the
+combined implementation; deployment and regression evidence are in
+`docs/testing/m7-03-audit-viewer.md`. No publishing was requested.
+
+The engineer subsequently authorized creating a PR into `preview` on
+2026-12-08. Issue #69 remains open; this authorization does not approve
+issue closure or release acceptance.

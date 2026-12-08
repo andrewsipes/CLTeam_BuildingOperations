@@ -1,8 +1,30 @@
 import React, { useState } from 'react';
 import { permits, readsBuilding, useApplication } from './context';
-import { Collection, ErrorMessage, Field } from './ui';
+import { Collection, ErrorMessage, Field, useLoad } from './ui';
+import { read, withBuilding } from './workspace-api';
 
 const emptyFilters = { entityType: '', entityId: '', actor: '', action: '', from: '', through: '', search: '', sort: 'newest' };
+
+function FilterDropdown({ label, all, value, options, maxLength, onChange }: {
+  label: string; all: string; value: string; options: { value: string; label: string }[];
+  maxLength: number; onChange: (value: string) => void;
+}) {
+  const [custom, setCustom] = useState(false);
+  const isCustom = custom || Boolean(value && !options.some(option => option.value === value));
+  return <div>
+    <Field label={label}><select value={isCustom ? '__custom' : value} onChange={event => {
+      const selected = event.target.value;
+      setCustom(selected === '__custom');
+      if (selected !== '__custom') onChange(selected);
+    }}>
+      <option value="">{all}</option>
+      {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+      <option value="__custom">Custom value...</option>
+    </select></Field>
+    {isCustom && <Field label={`Custom ${label.toLowerCase()}`}><input value={value} maxLength={maxLength}
+      onChange={event => onChange(event.target.value)} /></Field>}
+  </div>;
+}
 
 function auditPath(buildingId: string, filters: typeof emptyFilters): '/audit' | `/audit?${string}` {
   const query = new URLSearchParams();
@@ -35,10 +57,23 @@ function AuditViewer({ initialBuildingId, admin }: { initialBuildingId: string; 
   const [pageSize, setPageSize] = useState(25);
   const [queryVersion, setQueryVersion] = useState(0);
   const [error, setError] = useState<unknown>();
+  const choices = useLoad(() => read(api, withBuilding('/audit/filter-options', buildingId)), [api, buildingId, revision]);
+  const entityOptions = (choices.data?.entityTypes ?? []).map(value => ({ value, label: value }));
+  const actionOptions = (choices.data?.actions ?? []).map(value => ({ value, label: value.replaceAll('.', ' ') }));
+  const actors = choices.data?.actors ?? [];
+  const actorOptions = [
+    ...Array.from(new Set(actors.map(actor => actor.actorType)), value => ({ value, label: value === 'Account' ? 'All accounts' : value })),
+    ...Array.from(new Map(actors.flatMap(actor => actor.actorId ? [[
+      actor.actorId, { value: actor.actorId, label: `${actor.actorName || 'Name unavailable'} (${actor.actorId})` },
+    ] as const] : [])).values()),
+  ];
   const path = auditPath(buildingId, applied);
   const input = (key: keyof typeof emptyFilters, value: string) => setDraft(current => ({ ...current, [key]: value }));
   return <><h1>Audit & export</h1>
     <p>Filter audit records below. Dates include the whole selected day in UTC. Filters and search combine; results and totals are calculated by the server.</p>
+    {choices.loading && <p role="status">Loading filter options...</p>}
+    {choices.error && <p>Filter options could not be loaded. Custom values are still available; use Refresh audit records to retry.</p>}
+    <ErrorMessage error={choices.error} />
     {admin && <Field label="Audit building"><select value={buildingId} onChange={event => {
       setBuildingId(event.target.value); setError(undefined);
     }}>
@@ -53,15 +88,15 @@ function AuditViewer({ initialBuildingId, admin }: { initialBuildingId: string; 
       setError(undefined); setApplied({ ...draft }); setQueryVersion(current => current + 1);
     }}>
       <div className="form-grid">
-        <Field label="Entity type"><input value={draft.entityType} maxLength={80} placeholder="For example, WorkOrder"
-          onChange={event => input('entityType', event.target.value)} /></Field>
+        <FilterDropdown key={`entity:${buildingId}:${queryVersion}`} label="Entity type" all="All entity types"
+          value={draft.entityType} options={entityOptions} maxLength={80} onChange={value => input('entityType', value)} />
         <Field label="Entity ID"><input value={draft.entityId} placeholder="Optional record GUID"
           pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
           onChange={event => input('entityId', event.target.value)} /></Field>
-        <Field label="Actor"><input value={draft.actor} maxLength={200} placeholder="Name, account GUID, System or Anonymous"
-          onChange={event => input('actor', event.target.value)} /></Field>
-        <Field label="Action contains"><input value={draft.action} maxLength={100} placeholder="For example, work_order"
-          onChange={event => input('action', event.target.value)} /></Field>
+        <FilterDropdown key={`actor:${buildingId}:${queryVersion}`} label="Actor" all="All actors"
+          value={draft.actor} options={actorOptions} maxLength={200} onChange={value => input('actor', value)} />
+        <FilterDropdown key={`action:${buildingId}:${queryVersion}`} label="Action" all="All actions"
+          value={draft.action} options={actionOptions} maxLength={100} onChange={value => input('action', value)} />
         <Field label="From date (UTC)"><input type="date" min="0001-01-01" max="9999-12-31" value={draft.from}
           onChange={event => input('from', event.target.value)} /></Field>
         <Field label="Through date (UTC)"><input type="date" min="0001-01-01" max="9999-12-30" value={draft.through}

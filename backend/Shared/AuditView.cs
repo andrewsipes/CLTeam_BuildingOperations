@@ -1,5 +1,8 @@
 namespace BuildingOperations.Shared;
 
+public sealed record AuditFilterOptions(string[] EntityTypes, string[] Actions, AuditActorOption[] Actors);
+public sealed record AuditActorOption(Guid? ActorId, string ActorType, string? ActorName);
+
 public sealed class AuditView
 {
     public required Guid Id { get; init; }
