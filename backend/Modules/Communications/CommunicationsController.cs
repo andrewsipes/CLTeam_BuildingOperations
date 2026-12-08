@@ -10,12 +10,12 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
     TimeProvider time, ReadCache cache) : ControllerBase
 {
     [HttpPost("announcements")]
+    [ProducesResponseType<Announcement>(StatusCodes.Status201Created, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity, "application/problem+json")]
     public async Task<IActionResult> Create(AnnouncementRequest request, CancellationToken ct)
     {
         await access.RequirePropertyEditorAsync(request.BuildingId, ct);
-        if (request.ExpiresAt <= request.PublishAt || request.ExpiresAt <= time.GetUtcNow() ||
-            request.TargetRole is { } role && !Enum.IsDefined(role))
-            throw new DomainException(400, "invalid_announcement", "Choose a valid audience and publication/expiry interval.");
+        ValidateAnnouncement(request.PublishAt, request.ExpiresAt, request.TargetRole);
         if (!await db.Buildings.AnyAsync(b => b.Id == request.BuildingId, ct) ||
             request.FloorId is { } floor && !await db.Floors.AnyAsync(f => f.Id == floor && f.BuildingId == request.BuildingId, ct))
             throw DomainException.NotFound();
@@ -55,13 +55,16 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
     }
 
     [HttpPut("announcements/{id:guid}")]
+    [ProducesResponseType<Announcement>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity, "application/problem+json")]
     public async Task<IActionResult> Update(Guid id, AnnouncementUpdateRequest request, CancellationToken ct)
     {
         var announcement = await db.Announcements.SingleOrDefaultAsync(a => a.Id == id, ct) ?? throw DomainException.NotFound();
         await access.RequirePropertyEditorAsync(announcement.BuildingId, ct);
-        if (announcement.Expired || request.ExpiresAt <= request.PublishAt || request.ExpiresAt <= time.GetUtcNow() ||
-            request.TargetRole is { } role && !Enum.IsDefined(role))
-            throw new DomainException(400, "invalid_announcement", "Choose valid dates and audience for a notice that has not expired or been withdrawn.");
+        if (announcement.Expired)
+            throw DomainException.Conflict("invalid_announcement", "Expired or withdrawn announcements cannot be edited.");
+        ValidateAnnouncement(request.PublishAt, request.ExpiresAt, request.TargetRole);
         if (request.FloorId is { } floor && !await db.Floors.AnyAsync(f => f.Id == floor && f.BuildingId == announcement.BuildingId, ct))
             throw DomainException.NotFound();
         if (announcement.Published && (request.FloorId != announcement.FloorId || request.TargetRole != announcement.TargetRole ||
@@ -78,6 +81,14 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
         await changes.RecordAsync("announcement.updated", id, announcement.BuildingId, ct);
         await changes.SaveAsync(ct);
         return Ok(announcement);
+    }
+
+    private void ValidateAnnouncement(DateTimeOffset publishAt, DateTimeOffset expiresAt, Role? targetRole)
+    {
+        if (expiresAt <= publishAt || expiresAt <= time.GetUtcNow())
+            throw DomainException.Unprocessable("invalid_announcement", "Choose a valid publication and expiry interval.");
+        if (targetRole is { } role && !Enum.IsDefined(role))
+            throw new DomainException(400, "invalid_announcement", "Choose a valid audience.");
     }
 
     [HttpDelete("announcements/{id:guid}")]

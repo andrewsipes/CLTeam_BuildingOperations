@@ -39,6 +39,12 @@ creation; `/announcements/{id}` supports updates and withdrawal.
 `POST /notifications/{id}/read`, `/notifications/{id}/unread`, and
 `/notifications/read-all`. See [OpenAPI](../openapi/v1.json).
 
+**2026-12-08, BE-C05:** Creating or editing an announcement with an invalid
+publication/expiry interval returns `422`. Editing a notice already marked
+expired or withdrawn returns `409`. Both use the existing
+`invalid_announcement` problem code; unrecognized audience values remain
+`400`. No lifecycle or audience rules changed.
+
 ## Data changes
 
 SQL Server stores announcement scope and timestamps, outbox messages,

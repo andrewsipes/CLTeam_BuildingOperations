@@ -40,6 +40,11 @@ the current preview. `/statements` exposes scoped history, and
 `POST /statements/{id}/simulated-payments` takes amount and idempotency key.
 See [OpenAPI](../openapi/v1.json).
 
+**2026-12-08, BE-C05:** A future retirement date returns `422`
+(`future_retirement`), like a future reading. Conflicts with recorded readings
+or issued billing periods still return `409`. Rejected retirement requests
+do not change the meter or record an update audit event.
+
 ## Data changes
 
 SQL Server stores meters, dated readings, effective tariffs, billing runs,
