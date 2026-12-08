@@ -2675,12 +2675,23 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description OK */
-                200: {
+                /** @description Created */
+                201: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Announcement"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
                 };
             };
         };
@@ -2720,7 +2731,27 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Announcement"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
                 };
             };
         };
@@ -3219,7 +3250,18 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Meter"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
                 };
             };
         };
@@ -3661,6 +3703,25 @@ export interface components {
         };
         /** @enum {string} */
         AllocationMethod: "Equal" | "FloorArea";
+        Announcement: {
+            /** Format: uuid */
+            buildingId?: string;
+            /** Format: uuid */
+            floorId?: null | string;
+            targetRole?: null | components["schemas"]["Role"];
+            title?: string;
+            body?: string;
+            /** Format: date-time */
+            publishAt?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            published?: boolean;
+            expired?: boolean;
+            /** Format: uuid */
+            id?: string;
+            /** Format: byte */
+            version?: string;
+        };
         AnnouncementRequest: {
             /** Format: uuid */
             buildingId: string;
@@ -3940,6 +4001,20 @@ export interface components {
             /** Format: date */
             until: null | string;
         };
+        Meter: {
+            /** Format: uuid */
+            buildingId?: string;
+            /** Format: uuid */
+            unitId?: null | string;
+            serialNumber?: string;
+            utility?: string;
+            /** Format: date */
+            retiredOn?: null | string;
+            /** Format: uuid */
+            id?: string;
+            /** Format: byte */
+            version?: string;
+        };
         MeteringSnapshot: {
             /** Format: date */
             periodStart: string;
@@ -4139,6 +4214,14 @@ export interface components {
             priority: components["schemas"]["Priority"];
             /** Format: byte */
             version: string;
+        };
+        ProblemDetails: {
+            type?: null | string;
+            title?: null | string;
+            /** Format: int32 */
+            status?: null | number | string;
+            detail?: null | string;
+            instance?: null | string;
         };
         PropertySnapshot: {
             name: string;

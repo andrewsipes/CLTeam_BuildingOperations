@@ -37,6 +37,8 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
     }
 
     [HttpPut("meters/{id:guid}")]
+    [ProducesResponseType<Meter>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity, "application/problem+json")]
     public async Task<IActionResult> UpdateMeter(Guid id, MeterUpdateRequest request, CancellationToken ct)
     {
         var meter = await db.Meters.SingleOrDefaultAsync(m => m.Id == id, ct) ?? throw DomainException.NotFound();
@@ -51,7 +53,8 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
             throw DomainException.Conflict("meter_history", "A meter with readings cannot change utility or scope. Retire it and create a replacement.");
         if (request.RetiredOn is { } retired)
         {
-            if (retired > access.Today) throw new DomainException(400, "future_retirement", "Retirement cannot be future dated.");
+            if (retired > access.Today)
+                throw DomainException.Unprocessable("future_retirement", "Retirement cannot be future dated.");
             if (await db.Readings.AnyAsync(r => r.MeterId == id && r.Date > retired, ct) ||
                 await db.BillingRuns.AnyAsync(r => r.BuildingId == meter.BuildingId && r.Until > retired, ct))
                 throw DomainException.Conflict("meter_history", "Retirement cannot precede recorded readings or an issued billing boundary.");
