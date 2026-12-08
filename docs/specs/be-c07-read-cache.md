@@ -2,7 +2,8 @@
 
 - Spec author: GitHub Copilot (AI-assisted implementation; human review pending)
 - Work item: [#103 / BE-C07](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/103)
-- Implementation PR and verification evidence: pending
+- Architecture decision: [ADR 005](../adr/005-local-read-cache.md)
+- Verification evidence: [browser and real-SQL checks](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/103#issuecomment-7521962448)
 
 ## Problem and scope
 
@@ -108,5 +109,6 @@ administrator's warmed map and saw only their scoped dashboard count.
 
 ## Open questions
 
-None blocking. The next review should confirm both branches still preserve
-the checked contracts before opening the implementation PR into `preview`.
+None blocking. On 2026-12-08, rechecked `main` at `aab77de` and integrated
+`preview` at `f791161`. The source and tests still match the browser-tested
+integration; the later Preview merge updated documentation and PR guidance.

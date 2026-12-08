@@ -45,6 +45,10 @@ are derived, not separate editable map states. No schema change in this PR.
 
 ## Test cases
 
+**2026-12-08, BE-C07:** The map geometry cache uses `IMemoryCache` with
+post-commit invalidation; live status and building authorization are unchanged.
+See the [cache spec and verification](be-c07-read-cache.md).
+
 [PermissionTests](../../backend.Tests/PermissionTests.cs) cover layout
 editing scope, resident map access with property management denied, and
 assigned-technician visibility. [LifecycleTests](../../backend.Tests/LifecycleTests.cs)

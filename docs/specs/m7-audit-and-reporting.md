@@ -41,6 +41,10 @@ derived views, not new stores. This backfill has no data changes.
 
 ## Test cases
 
+**2026-12-08, BE-C07:** The caller-scoped legacy dashboard cache uses
+`IMemoryCache` with post-commit invalidation. Role-specific dashboard endpoints
+are still live; see the [cache spec and verification](be-c07-read-cache.md).
+
 [ApiTests](../../backend.Tests/ApiTests.cs) cover direct-SQL immutability,
 scoped dashboard/cache behavior, and role denial for audit access. Verify
 the full audit event list, filter contract, scoped export boundaries and
