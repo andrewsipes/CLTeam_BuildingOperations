@@ -66,14 +66,14 @@ export function ActionForm<T>({ title, children, onSubmit, submit = 'Save', onSu
   </form></section>;
 }
 
-export function Collection<P extends PagedPath>({ api, path, revision, children, columns }: {
+export function Collection<P extends PagedPath>({ api, path, revision, children, columns, pageSize = 25 }: {
   api: Api; path: P; revision: number; children: (item: PageItem<P>) => React.ReactNode;
-  columns?: string[];
+  columns?: string[]; pageSize?: number;
 }) {
-  const [pagination, setPagination] = useState({ path, page: 1 });
-  const page = pagination.path === path ? pagination.page : 1;
-  if (pagination.path !== path) setPagination({ path, page });
-  const { data, error, loading } = useLoad(() => readPage(api, path, page, 25), [api, path, page, revision]);
+  const [pagination, setPagination] = useState({ path, pageSize, page: 1 });
+  const page = pagination.path === path && pagination.pageSize === pageSize ? pagination.page : 1;
+  if (pagination.path !== path || pagination.pageSize !== pageSize) setPagination({ path, pageSize, page });
+  const { data, error, loading } = useLoad(() => readPage(api, path, page, pageSize), [api, path, page, pageSize, revision]);
   return <section className="collection">
     <ErrorMessage error={error} />
     {loading && <p role="status">Loading...</p>}
@@ -83,9 +83,9 @@ export function Collection<P extends PagedPath>({ api, path, revision, children,
           <tbody>{data.items.map(item => <tr key={item.id}>{children(item)}</tr>)}</tbody></table></div> :
           <div className="cards">{data.items.map(item => <React.Fragment key={item.id}>{children(item)}</React.Fragment>)}</div>}
       <div className="pager">
-        <button disabled={page <= 1} onClick={() => setPagination({ path, page: page - 1 })}>Previous</button>
+        <button disabled={page <= 1} onClick={() => setPagination({ path, pageSize, page: page - 1 })}>Previous</button>
         <span>Page {page} · {data.total} records</span>
-        <button disabled={page * data.pageSize >= data.total} onClick={() => setPagination({ path, page: page + 1 })}>Next</button>
+        <button disabled={page * data.pageSize >= data.total} onClick={() => setPagination({ path, pageSize, page: page + 1 })}>Next</button>
       </div>
     </>}
   </section>;

@@ -2984,6 +2984,14 @@ export interface paths {
                     buildingId?: string;
                     page?: number | string;
                     pageSize?: number | string;
+                    entityType?: string;
+                    entityId?: string;
+                    actor?: string;
+                    action?: string;
+                    from?: string;
+                    until?: string;
+                    search?: string;
+                    sort?: string;
                 };
                 header?: never;
                 path?: never;

@@ -59,6 +59,18 @@ the deployed dashboards before claiming M7 acceptance.
 historical baseline above; it does not retroactively claim complete earlier
 records or M7-03 filter coverage.
 
+## M7-03 extension: filterable audit viewer
+
+**2026-12-08, M7-03 / #69:** The
+[pre-implementation viewer spec](m7-03-audit-viewer.md) extends the historical
+baseline with visible entity type/ID, actor, action and inclusive UTC calendar
+date filters, metadata search and newest/oldest ordering. The existing page
+contract now returns SQL-filtered totals and bounded pages, with stable ID
+tie-breaking. Administrator/global and manager/authorized-building scope,
+structured M7-01 details and append-only storage are preserved. No schema or
+capture changes are needed. Verification and manual procedures belong in
+[the M7-03 evidence guide](../testing/m7-03-audit-viewer.md).
+
 ## M7-04 extension: personal role dashboards
 
 Part of [M7-04 (#70)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/70).

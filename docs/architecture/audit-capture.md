@@ -74,3 +74,20 @@ actor kind, outcome and JSON change-set fields. The viewer shows all required
 fields, explicit UTC, expandable changes and correlation IDs. Legacy rows keep
 their original fields and receive Unknown metadata; no history is invented.
 Full M7-03 filtering and direct SQL change-data capture are separate work.
+
+## M7-03 viewer extension (2026-12-08)
+
+The [M7-03 spec](../specs/m7-03-audit-viewer.md) extends the historical read
+contract above. Entity type/ID, actor, action, instant range and metadata search
+are composable SQL predicates applied only within the previously authorized
+building/global query. Actor names resolve through account/person joins within
+that query; there is no separate unscoped identity lookup. Search excludes JSON
+change sets. EF executes filtering, deterministic timestamp/ID ordering,
+Skip/Take and filtered totals; the browser never downloads the whole audit log.
+
+The viewer submits filters on Apply, converts inclusive UTC calendar dates to
+an exclusive next-day upper bound, and resets pagination for query/scope/size
+changes. Administrators can explicitly select the global scope for unscoped
+authentication/failure records. Managers retain explicit building authorization.
+The read path is not cached, writes nothing and does not change SQL immutability,
+capture, deployment topology or ADR 007's Proposed status.
