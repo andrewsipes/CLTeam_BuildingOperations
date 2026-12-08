@@ -3002,6 +3002,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/audit/filter-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    buildingId?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["AuditFilterOptions"];
+                        "application/json": components["schemas"]["AuditFilterOptions"];
+                        "text/json": components["schemas"]["AuditFilterOptions"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit": {
         parameters: {
             query?: never;
@@ -3753,6 +3792,17 @@ export interface components {
             technicianId: string;
             /** Format: byte */
             version: string;
+        };
+        AuditActorOption: {
+            /** Format: uuid */
+            actorId: null | string;
+            actorType: string;
+            actorName: null | string;
+        };
+        AuditFilterOptions: {
+            entityTypes: string[];
+            actions: string[];
+            actors: components["schemas"]["AuditActorOption"][];
         };
         AuditView: {
             /** Format: uuid */

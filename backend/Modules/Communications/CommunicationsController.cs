@@ -198,13 +198,7 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
         }));
     }
 
-    [HttpGet("audit")]
-    [ProducesResponseType<Page<AuditView>>(StatusCodes.Status200OK)]
-    public async Task<IActionResult> Audit(CancellationToken ct, Guid? buildingId = null, int page = 1, int pageSize = 25,
-        [StringLength(80)] string? entityType = null, Guid? entityId = null,
-        [StringLength(200)] string? actor = null, [StringLength(100)] string? action = null,
-        DateTimeOffset? from = null, DateTimeOffset? until = null,
-        [StringLength(200)] string? search = null, [RegularExpression("^(newest|oldest)$")] string sort = "newest")
+    private async Task<IQueryable<AuditView>> AuditRecordsAsync(Guid? buildingId, CancellationToken ct)
     {
         var query = db.Audit.AsNoTracking();
         if (buildingId is { } building)
@@ -213,14 +207,7 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
             query = query.Where(a => a.BuildingId == building);
         }
         else await access.RequireAdminAsync(ct);
-        if (from is { } start && until is { } end && end <= start)
-            throw DomainException.Unprocessable("invalid_date_range", "The end of the UTC range must be after its start.");
-        if (!string.IsNullOrWhiteSpace(entityType)) query = query.Where(a => a.EntityType == entityType.Trim());
-        if (entityId is { } entity) query = query.Where(a => a.ResourceId == entity);
-        if (!string.IsNullOrWhiteSpace(action)) query = query.Where(a => a.Action.Contains(action.Trim()));
-        if (from is { } since) query = query.Where(a => a.At >= since);
-        if (until is { } before) query = query.Where(a => a.At < before);
-        var records = query.Select(a => new AuditView
+        return query.Select(a => new AuditView
         {
             Id = a.Id,
             Action = a.Action,
@@ -240,6 +227,37 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
                  where account.Id == a.ActorId
                  select person.DisplayName).FirstOrDefault()
         });
+    }
+
+    [HttpGet("audit/filter-options")]
+    [ProducesResponseType<AuditFilterOptions>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> AuditOptions(CancellationToken ct, Guid? buildingId = null)
+    {
+        var records = await AuditRecordsAsync(buildingId, ct);
+        var entities = await records.Select(a => a.EntityType).Distinct().OrderBy(value => value).ToArrayAsync(ct);
+        var actions = await records.Select(a => a.Action).Distinct().OrderBy(value => value).ToArrayAsync(ct);
+        var actors = await records.Select(a => new { a.ActorId, a.ActorType, a.ActorName }).Distinct()
+            .OrderBy(a => a.ActorName).ThenBy(a => a.ActorId).ThenBy(a => a.ActorType)
+            .Select(a => new AuditActorOption(a.ActorId, a.ActorType, a.ActorName)).ToArrayAsync(ct);
+        return Ok(new AuditFilterOptions(entities, actions, actors));
+    }
+
+    [HttpGet("audit")]
+    [ProducesResponseType<Page<AuditView>>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> Audit(CancellationToken ct, Guid? buildingId = null, int page = 1, int pageSize = 25,
+        [StringLength(80)] string? entityType = null, Guid? entityId = null,
+        [StringLength(200)] string? actor = null, [StringLength(100)] string? action = null,
+        DateTimeOffset? from = null, DateTimeOffset? until = null,
+        [StringLength(200)] string? search = null, [RegularExpression("^(newest|oldest)$")] string sort = "newest")
+    {
+        var records = await AuditRecordsAsync(buildingId, ct);
+        if (from is { } start && until is { } end && end <= start)
+            throw DomainException.Unprocessable("invalid_date_range", "The end of the UTC range must be after its start.");
+        if (!string.IsNullOrWhiteSpace(entityType)) records = records.Where(a => a.EntityType == entityType.Trim());
+        if (entityId is { } entity) records = records.Where(a => a.ResourceId == entity);
+        if (!string.IsNullOrWhiteSpace(action)) records = records.Where(a => a.Action.Contains(action.Trim()));
+        if (from is { } since) records = records.Where(a => a.At >= since);
+        if (until is { } before) records = records.Where(a => a.At < before);
         if (!string.IsNullOrWhiteSpace(actor))
         {
             var value = actor.Trim();

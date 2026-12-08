@@ -91,3 +91,13 @@ changes. Administrators can explicitly select the global scope for unscoped
 authentication/failure records. Managers retain explicit building authorization.
 The read path is not cached, writes nothing and does not change SQL immutability,
 capture, deployment topology or ADR 007's Proposed status.
+
+### Dropdown options follow-up (2026-12-08)
+
+The read-only `audit/filter-options` endpoint queries distinct entity, action
+and actor metadata across the authorized scope in SQL. It shares the audit
+record authorization/projection helper, returns no change sets or full records,
+and does not enumerate an unscoped directory of users. The viewer reloads
+options on scope or data refresh and discards obsolete responses. Native
+dropdowns retain Custom value inputs for existing text-filter behavior.
+No persistence, caching, authentication or ADR status changes are introduced.

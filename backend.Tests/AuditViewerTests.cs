@@ -126,6 +126,83 @@ public sealed partial class ApiTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(scoped)).StatusCode);
     }
 
+    [Fact]
+    public async Task AuditFilterOptionsCoverAllAuthorizedPagesAndDeduplicateActors()
+    {
+        var (actor, _, _) = await SeedAuditViewerAsync();
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+            for (var index = 0; index < 30; index++)
+                db.Audit.Add(new AuditEntry
+                {
+                    ActorId = actor, ActorType = "Account", BuildingId = factory.BuildingId,
+                    EntityType = $"DropdownEntity{index:D2}", Action = $"dropdown.action.{index:D2}",
+                    ResourceId = Guid.NewGuid(), At = DateTimeOffset.Parse("2040-01-01T00:00:00Z"),
+                    Outcome = "Success", CorrelationId = $"dropdown-{index}", ChangesJson = "{\"private\":\"excluded\"}"
+                });
+            await db.SaveChangesAsync();
+        }
+        using var admin = factory.Client(ApiFactory.AdminOid);
+        var firstPage = await admin.GetFromJsonAsync<Page<AuditView>>("/api/v1/audit", Json);
+        Assert.DoesNotContain(firstPage!.Items, a => a.EntityType == "WorkOrder");
+        var options = await admin.GetFromJsonAsync<AuditFilterOptions>("/api/v1/audit/filter-options", Json);
+        Assert.Contains("WorkOrder", options!.EntityTypes);
+        Assert.Contains("DropdownEntity29", options.EntityTypes);
+        Assert.Contains("viewer.work_order", options.Actions);
+        Assert.Contains("dropdown.action.29", options.Actions);
+        Assert.Equal(options.EntityTypes.Length, options.EntityTypes.Distinct().Count());
+        Assert.Equal(options.Actions.Length, options.Actions.Distinct().Count());
+        Assert.Equal("Synthetic BuildingManager", Assert.Single(options.Actors, a => a.ActorId == actor).ActorName);
+        Assert.Contains(options.Actors, a => a.ActorId == null && a.ActorType == "System");
+        Assert.Contains(options.Actors, a => a.ActorId == null && a.ActorType == "Anonymous");
+        var payload = await admin.GetStringAsync("/api/v1/audit/filter-options");
+        Assert.DoesNotContain("changesJson", payload);
+        Assert.DoesNotContain("correlationId", payload);
+    }
+
+    [Fact]
+    public async Task AuditFilterOptionsEnforceTheSameScopeAsAuditRecords()
+    {
+        await SeedAuditViewerAsync();
+        Guid otherActor;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+            otherActor = await db.Accounts.Where(a => a.ObjectId == ApiFactory.OutsiderOid).Select(a => a.Id).SingleAsync();
+            db.Audit.Add(new AuditEntry
+            {
+                ActorId = otherActor, ActorType = "Account", BuildingId = factory.OtherBuildingId,
+                EntityType = "OtherBuildingOnly", Action = "other_building.only", ResourceId = Guid.NewGuid(),
+                At = DateTimeOffset.UtcNow, Outcome = "Success", CorrelationId = "other-only", ChangesJson = "{\"note\":\"private\"}"
+            });
+            await db.SaveChangesAsync();
+        }
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var scoped = $"/api/v1/audit/filter-options?buildingId={factory.BuildingId}";
+        var options = await manager.GetFromJsonAsync<AuditFilterOptions>(scoped, Json);
+        Assert.Contains("WorkOrder", options!.EntityTypes);
+        Assert.DoesNotContain("OtherBuildingOnly", options.EntityTypes);
+        Assert.DoesNotContain("other_building.only", options.Actions);
+        Assert.DoesNotContain("viewer.tick", options.Actions);
+        Assert.DoesNotContain(options.Actors, a => a.ActorId == otherActor);
+        Assert.DoesNotContain(options.Actors, a => a.ActorType == "System");
+        using var admin = factory.Client(ApiFactory.AdminOid);
+        var global = await admin.GetFromJsonAsync<AuditFilterOptions>("/api/v1/audit/filter-options", Json);
+        Assert.Contains("OtherBuildingOnly", global!.EntityTypes);
+        Assert.Contains(global.Actors, a => a.ActorId == otherActor);
+        Assert.Equal(HttpStatusCode.Forbidden, (await manager.GetAsync("/api/v1/audit/filter-options")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await manager.GetAsync(
+            $"/api/v1/audit/filter-options?buildingId={factory.OtherBuildingId}")).StatusCode);
+        foreach (var identity in new[] { ApiFactory.ResidentOid, ApiFactory.TechnicianOid })
+        {
+            using var denied = factory.Client(identity);
+            Assert.Equal(HttpStatusCode.Forbidden, (await denied.GetAsync(scoped)).StatusCode);
+        }
+        using var anonymous = factory.Client();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(scoped)).StatusCode);
+    }
+
     [Theory]
     [InlineData("from=2030-01-02T00:00:00Z&until=2030-01-01T00:00:00Z", 422)]
     [InlineData("from=2030-01-01T00:00:00Z&until=2030-01-01T00:00:00Z", 422)]
