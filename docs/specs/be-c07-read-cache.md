@@ -6,8 +6,9 @@
 
 ## Problem and scope
 
-The API caches floor-map geometry and legacy dashboard aggregates for 30
-seconds in each API process. There is no hit/miss signal. Some explicit
+The API caches floor-map geometry and legacy dashboard aggregates in a custom
+dictionary for 30 seconds in each API process. It does not use one of the
+specified cache mechanisms, and there is no hit/miss signal. Some explicit
 transactions invalidate after saving but before committing, allowing a reader
 to repopulate the active cache from the previous committed state.
 
@@ -26,7 +27,8 @@ No overlapping open cache PR was found.
 
 ## Acceptance criteria
 
-- Repeated authorized reads of both targets hit the server cache within its TTL.
+- Use ASP.NET Core `IMemoryCache` behind the existing wrapper. Repeated
+  authorized reads of both targets hit the server cache within its TTL.
 - A successful write invalidates cached results after commit. A rolled-back
   write does not invalidate or publish stale data, and a fill started before
   invalidation cannot repopulate the active cache.
@@ -39,8 +41,8 @@ No overlapping open cache PR was found.
 
 No route, payload, authorization, or database schema changes. Preserve live
 map status projections and the legacy dashboard's caller-specific cache key.
-Distributed invalidation, new cached endpoints, and frontend caching are out
-of scope.
+Full HTTP output caching, distributed invalidation, new cached endpoints, and
+frontend caching are out of scope.
 
 ## Test cases
 
