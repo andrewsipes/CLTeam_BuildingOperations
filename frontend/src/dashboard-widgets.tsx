@@ -1,7 +1,8 @@
+import { read, type ReadPath, type ReadResult } from './workspace-api';
 import React from 'react';
 import Link from 'next/link';
 import { useApplication } from './context';
-import { Announcement, Audit, BuildingMap, Dashboard, Notification, Page, WorkStatus } from './types';
+import { WorkStatus } from './types';
 import { ManagerDashboard, MeteringSnapshot, PlatformDashboard, ResidentDashboard } from './dashboard-types';
 import { amount, date, ErrorMessage, useLoad } from './ui';
 import { FloorMap } from './pages';
@@ -14,11 +15,11 @@ export function Widget({ title, children, className = '' }: { title: string; chi
 export function Facts({ values }: { values: [string, React.ReactNode][] }) {
   return <dl>{values.map(([label, value]) => <React.Fragment key={label}><dt>{label}</dt><dd>{value}</dd></React.Fragment>)}</dl>;
 }
-export function DashboardData<T>({ path, children, title }: {
-  path: string; children: (data: T) => React.ReactNode; title?: string;
+export function DashboardData<P extends ReadPath>({ path, children, title }: {
+  path: P; children: (data: ReadResult<P>) => React.ReactNode; title?: string;
 }) {
   const { api, revision, buildingId, profile } = useApplication();
-  const result = useLoad(() => api<T>(path), [api, path, buildingId, profile, revision]);
+  const result = useLoad(() => read(api, path), [api, path, buildingId, profile, revision]);
   const status = <><ErrorMessage error={result.error} />
     {result.loading && <p role="status">Loading dashboard data...</p>}
     {!!result.error && <p>Use Refresh dashboard to try again. Other available modules remain usable.</p>}</>;
@@ -149,7 +150,7 @@ export function platformModules(data: PlatformDashboard, buildingId: string) {
 
 export function AnnouncementWidget() {
   const { buildingId } = useApplication();
-  return <Widget title="Latest announcements"><DashboardData<Page<Announcement>>
+  return <Widget title="Latest announcements"><DashboardData
     path={`/announcements?buildingId=${buildingId}&page=1&pageSize=3`}>{data => <>
       {data.items.length === 0 && <p>No announcements available.</p>}
       {data.items.map(n => <article key={n.id}><h4>{n.title}</h4><p className="preserve dashboard-announcement">{n.body}</p>
@@ -162,7 +163,7 @@ export function AuditWidget({ platform = false }: { platform?: boolean }) {
   const { buildingId, download } = useApplication();
   const [error, setError] = React.useState<unknown>();
   return <Widget title="Recent audit activity"><ErrorMessage error={error} />
-    <DashboardData<Page<Audit>> path={`/audit?page=1&pageSize=5${!platform && buildingId ? `&buildingId=${buildingId}` : ''}`}>{data => <>
+    <DashboardData path={`/audit?page=1&pageSize=5${!platform && buildingId ? `&buildingId=${buildingId}` : ''}`}>{data => <>
       {data.items.length === 0 && <p>No recent audit activity.</p>}
       {data.items.map(a => <article key={a.id}><strong>{a.action.replaceAll('.', ' ').replaceAll('_', ' ')}</strong>
         <p>{a.actorName || (a.actorId ? 'Unknown user' : 'Scheduler')} · {date(a.at)}</p></article>)}
@@ -174,7 +175,7 @@ export function AuditWidget({ platform = false }: { platform?: boolean }) {
 
 export function MapWidget() {
   const { api, buildingId, revision, profile } = useApplication();
-  const map = useLoad(() => api<BuildingMap>(`/buildings/${buildingId}/map`), [api, buildingId, profile, revision]);
+  const map = useLoad(() => read(api, `/buildings/${buildingId}/map`), [api, buildingId, profile, revision]);
   return <Widget title="2D floor map"><ErrorMessage error={map.error} />
     {map.loading && <p role="status">Loading floor map...</p>}
     {map.data && <FloorMap map={map.data} embedded />}
@@ -185,9 +186,9 @@ export function MapWidget() {
 export function NotificationsWidget() {
   const { buildingId } = useApplication();
   return <Widget title="My notifications">
-    <DashboardData<Dashboard> path="/dashboard">{data =>
+    <DashboardData path="/dashboard">{data =>
       <Facts values={[[ 'Unread notifications', data.unreadNotifications ]]} />}</DashboardData>
-    <DashboardData<Page<Notification>> path="/notifications?page=1&pageSize=3">{data => <>
+    <DashboardData path="/notifications?page=1&pageSize=3">{data => <>
       {data.items.length === 0 && <p>No notifications yet.</p>}
       {data.items.map(n => <p key={n.id}>{n.kind.replaceAll('.', ' ')} · {n.read ? 'Read' : 'Unread'} · {date(n.at)}</p>)}
     </>}</DashboardData>

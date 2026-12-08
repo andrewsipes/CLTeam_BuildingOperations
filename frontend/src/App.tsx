@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useCallback, useContext, useEffect, useState } from 'react';
+import { read, type DownloadPath } from './workspace-api';
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { initializeAuth, Auth } from './auth';
 import { ApiError, request, download } from './api';
 import { all, Application, canVisit, permits } from './context';
-import { Building, Profile, RuntimeConfig } from './types';
+import { Building, RuntimeConfig } from './types';
 import { ActionForm, ErrorMessage, Field, useLoad } from './ui';
 import { PropertiesPage, BuildingMapPage, ResidentsPage, AnnouncementsPage, NotificationsPage, AdministrationPage, AuditPage, SettingsPage } from './pages';
 import { DashboardPage } from './dashboard';
@@ -23,15 +24,17 @@ function App({ signInPage = false, workspacePath = '/', sessionExpired = false, 
   const [auth, setAuth] = useState<Auth>();
   const [expiredSession, setExpiredSession] = useState(sessionExpired);
   const [error, setError] = useState<unknown>(() => sessionExpired ? new Error('Your session expired. Sign in again.') : undefined);
+  const clearSessionData = useContext(WorkspaceLayoutContext)?.clearSessionData;
   useEffect(() => {
     const expired = () => {
+      clearSessionData?.();
       setAuth(current => current ? { ...current, signedIn: false, name: '' } : current);
       setExpiredSession(true);
       setError(new Error('Your session expired. Sign in again.'));
     };
     window.addEventListener('buildingops:session-expired', expired);
     return () => window.removeEventListener('buildingops:session-expired', expired);
-  }, []);
+  }, [clearSessionData]);
   useEffect(() => {
     let active = true;
     async function initialize() {
@@ -39,11 +42,14 @@ function App({ signInPage = false, workspacePath = '/', sessionExpired = false, 
       if (!response.ok) throw new Error('Cannot load application configuration. Check the deployment.');
       const config: RuntimeConfig = await response.json();
       const value = await initializeAuth(config);
-      if (active) setAuth(value);
+      if (active) {
+        if (!value.signedIn) clearSessionData?.();
+        setAuth(value);
+      }
     }
     initialize().catch(reason => { if (active) setError(reason); });
     return () => { active = false; };
-  }, []);
+  }, [clearSessionData]);
   const redirect = auth && auth.signedIn === signInPage;
   useEffect(() => {
     if (!redirect) return;
@@ -59,7 +65,10 @@ function App({ signInPage = false, workspacePath = '/', sessionExpired = false, 
 
   if (!signInPage && auth?.signedIn) {
     return <Workspace auth={auth} workspacePath={workspacePath} workOrderId={workOrderId} initialBuildingId={initialBuildingId}
-      onSignedOut={() => setAuth({ ...auth, signedIn: false, name: '' })} />;
+      onSignedOut={() => {
+        clearSessionData?.();
+        setAuth({ ...auth, signedIn: false, name: '' });
+      }} />;
   }
 
   return <main className="mx-auto my-[10vh] max-w-[38rem] rounded-2xl bg-white px-8 py-12 text-center shadow-[0_12px_40px_#19374612]">
@@ -92,20 +101,34 @@ function Workspace({ auth, onSignedOut, workspacePath, workOrderId, initialBuild
     (workspacePath === '/work-orders' && legacyRoute.startsWith('work-orders/'))
     ? legacyRoute : workspacePath.slice(1);
   const [error, setError] = useState<unknown>();
-  const api = useCallback(async <T,>(path: string, method?: string, body?: unknown) =>
-    request<T>(path, method, body), []);
-  const saveFile = useCallback(async (path: string, name: string) => download(path, name), []);
-  const refresh = useCallback(() => setRevision(r => r + 1), []);
+  const saveFile = useCallback((path: DownloadPath, name: string) => download(path, name), []);
   const sharedLayout = useContext(WorkspaceLayoutContext);
-  const notificationCount = useLoad(() => api<{ count: number }>('/notifications/unread-count'), [api, revision], true);
-  const updateUnreadCount = sharedLayout?.setUnreadCount;
+  const cache = sharedLayout?.cache;
+  const refresh = useCallback(() => {
+    cache?.clear();
+    setRevision(r => r + 1);
+  }, [cache]);
+  const profile = useLoad(() => read(request, '/me'), [revision], true);
+  const buildings = useLoad(() => all(request, '/buildings'), [revision], true);
+  const accountId = profile.data?.id;
+  const scope = profile.data && buildings.data ? JSON.stringify([
+    profile.data.id,
+    profile.data.roles.map(grant => `${grant.role}:${grant.buildingId ?? ''}`).sort(),
+    buildings.data.map(building => building.id).sort(),
+  ]) : undefined;
+  useLayoutEffect(() => {
+    if (scope || profile.error || buildings.error) cache?.activate(scope);
+  }, [cache, scope, profile.error, buildings.error]);
+  const api = useMemo(() => scope && cache ? cache.forScope(scope, request) : request, [scope, cache]);
+  const notificationCount = useLoad(() => scope ? read(api, '/notifications/unread-count') : Promise.resolve(undefined),
+    [api, scope, revision]);
+  const setBadge = sharedLayout?.setBadge;
   const currentUnreadCount = notificationCount.data?.count;
   useEffect(() => {
-    if (currentUnreadCount !== undefined) updateUnreadCount?.(currentUnreadCount);
-  }, [currentUnreadCount, updateUnreadCount]);
-  const profile = useLoad(() => api<Profile>('/me'), [api, revision], true);
-  const buildings = useLoad(() => all<Building>(api, '/buildings'), [api, revision], true);
-  const unreadCount = currentUnreadCount ?? sharedLayout?.unreadCount ?? 0;
+    if (accountId && currentUnreadCount !== undefined) setBadge?.({ accountId, count: currentUnreadCount });
+  }, [accountId, currentUnreadCount, setBadge]);
+  const badge = sharedLayout?.badge;
+  const unreadCount = currentUnreadCount ?? (badge?.accountId === accountId ? badge?.count : undefined) ?? 0;
   let buildingId = selection.id;
   if (profile.data && selection.buildings !== buildings.data) {
     if (buildings.data && !(buildingId === '' && profile.data && permits(profile.data, 'Administrator')) &&

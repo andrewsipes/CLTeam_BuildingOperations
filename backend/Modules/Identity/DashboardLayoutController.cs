@@ -12,6 +12,7 @@ public sealed class DashboardLayoutController(OperationsDbContext db, Access acc
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     [HttpGet]
+    [ProducesResponseType<DashboardLayoutResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Get(CancellationToken ct)
     {
         var account = await access.AccountAsync(ct);
@@ -24,6 +25,7 @@ public sealed class DashboardLayoutController(OperationsDbContext db, Access acc
     }
 
     [HttpPut]
+    [ProducesResponseType<DashboardLayoutResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Put(DashboardLayoutRequest request, CancellationToken ct)
     {
         var account = await access.AccountAsync(ct);

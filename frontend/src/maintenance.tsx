@@ -1,9 +1,10 @@
+import { post, put, read } from './workspace-api';
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { ApiError } from './api';
 import { RouteStatus } from './route-status';
 import { all, permits, readsBuilding, useApplication } from './context';
-import { Person, TextEntry, Unit, WorkDetail, WorkOrder, WorkStatus } from './types';
+import { WorkOrder, WorkStatus } from './types';
 import { ActionForm, Collection, date, ErrorMessage, Field, text, useLoad } from './ui';
 import { useMap } from './pages';
 import { workOrdersHref } from './work-order-navigation';
@@ -47,15 +48,15 @@ export function MaintenancePage() {
     setReportBuilding(buildingId);
     setReportUnit('');
   }
-  const path = `/work-orders?${new URLSearchParams({ ...(buildingId ? { buildingId } : {}), ...(status ? { status } : {}), sort, search })}`;
+  const path = `/work-orders?${new URLSearchParams({ ...(buildingId ? { buildingId } : {}), ...(status ? { status } : {}), sort, search })}` as const;
   const canSubmit = readsBuilding(profile, buildingId) || permits(profile, 'Resident', buildingId);
-  const units = useLoad(() => buildingId && canSubmit ? all<Unit>(api, `/buildings/${buildingId}/maintenance-units`) : Promise.resolve([]),
+  const units = useLoad(() => buildingId && canSubmit ? all(api, `/buildings/${buildingId}/maintenance-units`) : Promise.resolve([]),
     [api, buildingId, canSubmit, revision]);
   const manager = permits(profile, 'BuildingManager', buildingId);
   const residents = useLoad(() => buildingId && manager
-    ? all<Person>(api, `/buildings/${buildingId}/residents?current=true${reportUnit ? `&unitId=${reportUnit}` : ''}`) : Promise.resolve([]),
+    ? all(api, `/buildings/${buildingId}/residents?current=true${reportUnit ? `&unitId=${reportUnit}` : ''}`) : Promise.resolve([]),
     [api, buildingId, manager, reportUnit, revision]);
-  const categories = useLoad(() => canSubmit ? api<{ id: string; name: string }[]>('/maintenance-categories') : Promise.resolve([]),
+  const categories = useLoad(() => canSubmit ? read(api, '/maintenance-categories') : Promise.resolve([]),
     [api, canSubmit, revision]);
   return <><h1>Maintenance</h1><p>Follow a repair from submission to resolution, with a recorded history.</p>
     <ErrorMessage error={units.error || residents.error || categories.error} /><div className="filters">
@@ -65,11 +66,11 @@ export function MaintenancePage() {
       <Field label="Sort"><select value={sort} onChange={e => setSort(e.target.value)}><option value="newest">Newest first</option><option value="due">Due first</option></select></Field>
       <button onClick={refresh}>Refresh</button>
     </div>
-    <Collection<WorkOrder> api={api} revision={revision} path={path} columns={['Repair', 'Status', 'Priority', 'Due']}>
+    <Collection api={api} revision={revision} path={path} columns={['Repair', 'Status', 'Priority', 'Due']}>
       {w => <><td><Link href={workOrdersHref(buildingId, w.id)}>{w.title}</Link></td><td><span className="badge">{workStatusLabel(w.status)}</span></td><td>{w.priority}</td><td>{date(w.dueAt)}{w.slaBreached && ' · SLA breached'}</td></>}
     </Collection>
     {buildingId && canSubmit && <ActionForm title="Report a repair" submit="Submit repair" onSuccess={refresh}
-      onSubmit={f => api('/work-orders', 'POST', { unitId: text(f, 'unit'), title: text(f, 'title'), description: text(f, 'description'),
+      onSubmit={f => post(api, '/work-orders', { unitId: text(f, 'unit'), title: text(f, 'title'), description: text(f, 'description'),
         reportedBy: text(f, 'resident') || null, categoryId: text(f, 'category') || null })}>
       <Field label="Unit or shared space"><select name="unit" required value={reportUnit} onChange={e => setReportUnit(e.target.value)}><option value="">Select a unit</option>
         {units.data?.map(u => <option key={u.id} value={u.id}>{u.number}{u.isCommonSpace ? ' (shared)' : ''}</option>)}
@@ -90,16 +91,16 @@ export function MaintenancePage() {
 export function WorkOrderPage({ id, dedicatedRoute = false }: { id: string; dedicatedRoute?: boolean }) {
   const { api, profile, buildingId, revision, refresh, download } = useApplication();
   const [failure, setFailure] = useState<unknown>();
-  const detail = useLoad(() => api<WorkDetail>(`/work-orders/${id}`), [api, id, revision]);
+  const detail = useLoad(() => read(api, `/work-orders/${id}`), [api, id, revision]);
   const work = detail.data?.workOrder;
   const manager = !!work && permits(profile, 'BuildingManager', work.buildingId);
   const admin = permits(profile, 'Administrator');
   const triage = !!work && readsBuilding(profile, work.buildingId);
   const technician = !!work && work.technicianId === profile.id && permits(profile, 'Technician', work.buildingId);
-  const technicians = useLoad(() => triage && work ? all<Person>(api, `/buildings/${work.buildingId}/technicians`) : Promise.resolve([]),
-    [api, triage, work?.buildingId]);
+  const technicians = useLoad(() => triage && work ? all(api, `/buildings/${work.buildingId}/technicians`) : Promise.resolve([]),
+    [api, triage, work?.buildingId, revision]);
   const canReadNotes = !!work && (admin || manager || technician);
-  const notes = useLoad(() => canReadNotes ? api<{ items: TextEntry[]; total: number }>(`/work-orders/${id}/internal-notes?pageSize=100`) : Promise.resolve(null),
+  const notes = useLoad(() => canReadNotes ? read(api, `/work-orders/${id}/internal-notes?pageSize=100`) : Promise.resolve(null),
     [api, id, revision, canReadNotes]);
   const map = useMap();
   const unit = map.data?.units.find(u => u.id === work?.unitId);
@@ -132,20 +133,25 @@ export function WorkOrderPage({ id, dedicatedRoute = false }: { id: string; dedi
     <div className="form-grid">
       {allowed.map(next => <ActionForm key={`${work.version}-${next}`} title={actionLabel(work, next)} submit={actionLabel(work, next)}
         destructive={next === 'Cancelled'} onSuccess={refresh} onSubmit={() =>
-          api(`/work-orders/${id}/transitions`, 'POST', { status: next, version: work.version })}>
+          post(api, `/work-orders/${id}/transitions`, { status: next, version: work.version })}>
         {next === 'Closed' && <p>Confirm that the repair is complete. A closed repair cannot be reopened.</p>}
         {next === 'InProgress' && work.status === 'Resolved' && <p>The issue remains unresolved. Return it to the assigned technician.</p>}
         <p className="muted">If someone else updates this repair first, refresh before trying again.</p>
       </ActionForm>)}
       {triage && ['Triaged', 'Assigned'].includes(work.status) && <ActionForm key={`assignment-${work.version}`}
         title="Assign technician" submit={work.status === 'Assigned' ? 'Save assignment' : 'Assign technician'} onSuccess={refresh}
-        onSubmit={f => api(`/work-orders/${id}/assignment`, 'PUT', { technicianId: text(f, 'technician'), version: work.version })}>
+        onSubmit={f => put(api, `/work-orders/${id}/assignment`, { technicianId: text(f, 'technician'), version: work.version })}>
         <Field label="Building technician"><select name="technician" required defaultValue={work.technicianId || ''}><option value="">Choose technician</option>
           {technicians.data?.map(t => <option key={t.id} value={t.id}>{t.displayName}</option>)}</select></Field>
         <p className="muted">Saving sets the technician and marks triaged work Assigned. The assigned technician can then start work.</p>
       </ActionForm>}
       {triage && !['Resolved', 'Closed', 'Cancelled'].includes(work.status) && <ActionForm title="Change priority" onSuccess={refresh}
-        onSubmit={f => api(`/work-orders/${id}/priority`, 'PUT', { priority: text(f, 'priority'), version: work.version })}>
+        onSubmit={async f => {
+          const priority = text(f, 'priority');
+          if (priority !== 'Low' && priority !== 'Normal' && priority !== 'High' && priority !== 'Urgent')
+            throw new Error('Select a valid repair priority.');
+          return put(api, `/work-orders/${id}/priority`, { priority, version: work.version });
+        }}>
         <Field label="Priority"><select name="priority" defaultValue={work.priority}>{['Low', 'Normal', 'High', 'Urgent'].map(p => <option key={p}>{p}</option>)}</select></Field>
       </ActionForm>}
     </div>
@@ -155,7 +161,7 @@ export function WorkOrderPage({ id, dedicatedRoute = false }: { id: string; dedi
     <section className="card"><h2>Resident-visible comments</h2>{detail.data!.comments.length === 0 && <p>No comments yet.</p>}
       {detail.data!.comments.map(c => <article key={c.id}><p className="preserve">{c.text}</p>
         <small>{c.authorName || 'Author unavailable'} · {date(c.at)}</small></article>)}</section>
-    {writes && <ActionForm title="Add public comment" onSuccess={refresh} onSubmit={f => api(`/work-orders/${id}/comments`, 'POST', { text: text(f, 'text') })}>
+    {writes && <ActionForm title="Add public comment" onSuccess={refresh} onSubmit={f => post(api, `/work-orders/${id}/comments`, { text: text(f, 'text') })}>
       <Field label="Comment (visible to the resident)"><textarea name="text" required maxLength={4000} /></Field>
     </ActionForm>}
     {(admin || manager || technician) && <>
@@ -166,7 +172,7 @@ export function WorkOrderPage({ id, dedicatedRoute = false }: { id: string; dedi
           <small>{n.authorName || 'Author unavailable'} · {date(n.at)}</small></article>)}
         {(notes.data?.total || 0) > 100 && <p>Showing the first 100 notes in chronological order.</p>}
       </section>
-      {(manager || technician) && <ActionForm title="Add private staff note" onSuccess={refresh} onSubmit={f => api(`/work-orders/${id}/internal-notes`, 'POST', { text: text(f, 'text') })}>
+      {(manager || technician) && <ActionForm title="Add private staff note" onSuccess={refresh} onSubmit={f => post(api, `/work-orders/${id}/internal-notes`, { text: text(f, 'text') })}>
         <Field label="Private note"><textarea name="text" required maxLength={4000} /></Field>
       </ActionForm>}
     </>}
@@ -177,7 +183,7 @@ export function WorkOrderPage({ id, dedicatedRoute = false }: { id: string; dedi
       const file = f.get('file');
       if (!(file instanceof File) || file.size === 0 || file.size > 2 * 1024 * 1024) throw new Error('Choose a nonempty PNG or JPEG up to 2 MiB.');
       const form = new FormData(); form.set('file', file);
-      return api(`/work-orders/${id}/attachments`, 'POST', form);
+      return post(api, `/work-orders/${id}/attachments`, form);
     }}>
       <Field label="PNG or JPEG, maximum 2 MiB"><input type="file" name="file" accept="image/png,image/jpeg" required /></Field>
     </ActionForm>}

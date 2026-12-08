@@ -43,11 +43,11 @@ or widget. A prerendered shell contains no account, session, or deployment data.
 | `#dashboard` | `/dashboard` | Personalized SSR for role- and building-scoped counts and summaries. Client controls change the selected building and refresh. | Read authorized data per request with `no-store`; refresh after scope changes and relevant mutations. SSR puts the user's overview in the first response. |
 | `#properties` | `/properties` | Render the page shell on the server; render the floor map and its equivalent list in an interactive client component. | Fetch authorized geometry, occupancy, and work-order indicators after building or floor changes. Refresh on relevant mutations and manual refresh; show loading, empty, and error states. The interactive map and list share the same scoped data. |
 | `/work-orders` or `#work-orders` | `/work-orders` | Request-rendered shell with a client session check; CSR for the filters, pagination, list results, and repair form. | Read current results on filter, page, or building changes and refresh after mutations. Interactive filters don't need to rerender the whole page. |
-| `/work-orders/[id]` or `#work-orders/[id]` | `/work-orders/[id]` | Request-time shell and client session check today; authenticated detail SSR is future work. Client controls handle transitions, notes, uploads, and downloads. | Fetch by ID without caching and refresh after edits. The API authorizes details and staff notes separately. |
+| `/work-orders/[id]` or `#work-orders/[id]` | `/work-orders/[id]` | Request-time shell and client session check today; authenticated detail SSR is future work. Client controls handle transitions, notes, uploads, and downloads. | Read by ID in the active workspace scope and refresh after edits. The API authorizes details and staff notes separately. |
 | `#residents` | `/residents` | Protected server-rendered frame with client lists, filters, and forms for residency and leases. | No shared cache; refetch on scope, page, and mutation changes because occupancy affects other workflows. |
 | `#billing` | `/billing` | Protected server-rendered frame; CSR for readings, tariffs, statement detail, and billing preview or payment forms. | Fetch scoped records when selection changes. Refresh balances after confirmed mutations; invalidate a billing preview when its inputs change. Do not cache balances or previews across users. |
 | `#announcements` | `/announcements` | Request-time SSR for the visible announcements; client controls for filters and management actions. | Read current audience and publication status from the API per request. Refresh after mutations; avoid shared caching because targeting and expiry vary. |
-| `/notifications` or `#notifications` | `/notifications` | Request-rendered shell with a client session check; CSR for the inbox, unread state, and mark-read actions. | Read by user with `no-store`, then refresh after mutations or manual refresh. Live updates are separate work. |
+| `/notifications` or `#notifications` | `/notifications` | Request-rendered shell with a client session check; CSR for the inbox, unread state, and mark-read actions. | Read through the session-scoped cache and refresh after mutations or manual refresh. Live updates are separate work. |
 | `#administration` | `/administration` | Protected server-rendered frame; CSR for directory search, account forms, and role grants. | Read current scoped data on demand and after changes. Never share administrative data in a frontend cache. |
 | `#audit` | `/audit` | Protected server-rendered frame; CSR for scoped filters and pagination. Downloads remain authorized API requests. | Query on filter, page, or building changes. Generate exports on request. |
 | `#settings` | `/settings` | Request-time SSR for SLA policies with a client edit form. | Read policies on entry and refresh after a saved change. Keep API authorization authoritative for both reads and writes. |
@@ -57,13 +57,13 @@ or widget. A prerendered shell contains no account, session, or deployment data.
 See the [FE-C03 local routing checklist](../testing/frontend-routing-smoke.md)
 to verify direct access, role-aware navigation, sign-in, and error states.
 
-- Implement protected SSR only after the server can authenticate the request
-  without relying on browser-stored tokens. Track session hardening in
-  [SEC-02 (#131)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/131)
-  and browser token storage in
-  [ARC-05 (#206)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/206).
-  Until then, retain the current client-authenticated flow. Neither a server
-  shell nor hiding a client control replaces backend authorization.
+- [ARC-05 (#206)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/206)
+  is implemented in the current cookie-based flow: both sign-in modes use an
+  HttpOnly, Secure, SameSite=Strict application cookie, and Entra tokens are
+  handled server-side without storing them in the browser or session ticket.
+  Protected SSR is still future work; it must validate the cookie per request
+  and keep personalized responses out of shared caches. Neither a server shell
+  nor hiding a client control replaces backend authorization.
 - Start with ordinary SSR for the dashboard. Streaming SSR is not a baseline
   requirement for every route. Measure it for independent dashboard widgets
   under [FE-A01 (#160)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/160);
@@ -71,6 +71,27 @@ to verify direct access, role-aware navigation, sign-in, and error states.
 - [FE-C03 (#89)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/89)
   owns route structure and navigation. [FE-C04 (#90)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/90)
   owns the typed API client and revalidation implementation.
+- The [typed workspace client](../../frontend/src/workspace-api.ts) derives
+  methods, paths, request bodies, and documented responses from
+  [generated OpenAPI types](../../frontend/src/generated/openapi.ts), over the
+  existing same-origin cookie transport. Explicit response models cover
+  endpoints whose OpenAPI success response has no schema, such as repair
+  lists. The [frontend guide](../../frontend/README.md#update-the-generated-api-client)
+  documents regeneration; CI checks that generated types are current.
+- The workspace layout caches successful JSON reads in memory only, scoped to
+  the API-confirmed account, role grants, and accessible buildings. The full
+  request path includes the resource scope, filters, and page. Concurrent reads
+  of the same URL are coalesced; entries older than 30 seconds are fetched on
+  the next read. Explicit refresh and successful writes invalidate cached reads;
+  a failed read is not cached. Sign-out, expiry and scope changes discard the
+  cache. Session and access bootstrap, downloads, and writes are not cached.
+  HTTP requests still use `no-store`, and nothing is added to browser storage.
+- Paginated collections show loading, populated, empty, and error states.
+  The inbox demonstrates all four with synthetic data:
+  [loading](../images/fe-c04-inbox-loading.png),
+  [populated](../images/fe-c04-inbox-populated.png),
+  [empty](../images/fe-c04-inbox-empty.png), and
+  [error with retry](../images/fe-c04-inbox-error.png).
 - When implemented, verify build output identifies the public shell as
   prerendered; compare server responses for two differently scoped accounts on
   the dashboard; and verify the map and its list remain in sync on scope changes

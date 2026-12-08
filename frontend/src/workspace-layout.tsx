@@ -1,15 +1,24 @@
 'use client';
 
-import { createContext, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useState, type ReactNode } from 'react';
+import { createWorkspaceCache } from './workspace-cache';
 
+type UnreadBadge = { accountId: string; count: number };
 export const WorkspaceLayoutContext = createContext<{
-  unreadCount: number;
-  setUnreadCount: (count: number) => void;
+  badge?: UnreadBadge;
+  setBadge: (badge: UnreadBadge) => void;
+  cache: ReturnType<typeof createWorkspaceCache>;
+  clearSessionData: () => void;
 } | null>(null);
 
 export function WorkspaceLayout({ children }: { children: ReactNode }) {
-  const [unreadCount, setUnreadCount] = useState(0);
-  return <WorkspaceLayoutContext.Provider value={{ unreadCount, setUnreadCount }}>
+  const [badge, setBadge] = useState<UnreadBadge>();
+  const [cache] = useState(createWorkspaceCache);
+  const clearSessionData = useCallback(() => {
+    cache.activate(undefined);
+    setBadge(undefined);
+  }, [cache]);
+  return <WorkspaceLayoutContext.Provider value={{ badge, setBadge, cache, clearSessionData }}>
     {children}
   </WorkspaceLayoutContext.Provider>;
 }

@@ -9,7 +9,7 @@ import { useTechnicianModules } from './technician-dashboard';
 import { workOrdersHref } from './work-order-navigation';
 import { workStatusLabel } from './maintenance';
 import { DashboardLayout } from './dashboard-layout';
-import { ManagerDashboard, PlatformDashboard, ResidentDashboard } from './dashboard-types';
+import { read, type ReadPath } from './workspace-api';
 
 const dashboards: { role: Role; title: string; description: string }[] = [
   { role: 'Administrator', title: 'Platform dashboard', description: 'Access, buildings, configuration, and measured worker health.' },
@@ -23,9 +23,9 @@ export function DashboardPage() {
   return <DashboardContent key={`${profile.id}-${buildingId}`} />;
 }
 
-function useSummary<T>(enabled: boolean, path: string) {
+function useSummary<P extends ReadPath>(enabled: boolean, path: P) {
   const { api, profile, buildingId, revision } = useApplication();
-  return useLoad(() => enabled ? api<T>(path) : Promise.resolve(null), [api, profile, buildingId, revision, enabled, path]);
+  return useLoad(() => enabled ? read(api, path) : Promise.resolve(null), [api, profile, buildingId, revision, enabled, path]);
 }
 
 function summaryModules<T>(result: { data?: T | null; error?: unknown; loading: boolean },
@@ -43,9 +43,9 @@ function DashboardContent() {
     ? permits(profile, d.role) : !!buildingId && permits(profile, d.role, buildingId));
   const has = (role: Role) => roles.some(d => d.role === role);
   const administrator = has('Administrator'), manager = has('BuildingManager'), resident = has('Resident');
-  const platformData = useSummary<PlatformDashboard>(administrator, '/dashboard/administrator');
-  const managerData = useSummary<ManagerDashboard>(manager, `/dashboard/manager?buildingId=${buildingId}`);
-  const residentData = useSummary<ResidentDashboard>(resident, `/dashboard/resident?buildingId=${buildingId}`);
+  const platformData = useSummary(administrator, '/dashboard/administrator');
+  const managerData = useSummary(manager, `/dashboard/manager?buildingId=${buildingId}`);
+  const residentData = useSummary(resident, `/dashboard/resident?buildingId=${buildingId}`);
   const technicianModules = useTechnicianModules(has('Technician'));
   return <>
     <div className="section-heading dashboard-heading"><h1>{roles.length === 1 ? roles[0].title : 'Your dashboard'}</h1>
@@ -78,7 +78,7 @@ function DashboardContent() {
 
 function WorkQueue({ role }: { role: Role }) {
   const { api, buildingId, profile, revision } = useApplication();
-  const work = useLoad(() => all<WorkOrder>(api, `/work-orders?buildingId=${buildingId}&sort=due`),
+  const work = useLoad(() => all(api, `/work-orders?buildingId=${buildingId}&sort=due`),
     [api, buildingId, revision, profile]);
   const now = new Date();
   const pending = work.data?.filter(w => w.buildingId === buildingId && !['Closed', 'Cancelled'].includes(w.status) &&

@@ -14,6 +14,10 @@ See the [FE-C01 spec](./fe-c01-frontend-foundation.md) for a worked example.
 
 <!-- Who is affected, what problem are we solving, and what is out of scope? -->
 
+## Existing behavior and integration plan
+
+<!-- Follow ../../AGENTS.md. Record checked preview and main revisions and link relevant work items, PRs, code, contracts, and tests. Explain what to reuse or extend, what must remain compatible, and any overlap to resolve before implementation. If documenting work after implementation started, label it retrospective. -->
+
 ## Acceptance criteria
 
 <!-- List observable outcomes tied to requirement IDs. Use Given/When/Then where helpful. -->
