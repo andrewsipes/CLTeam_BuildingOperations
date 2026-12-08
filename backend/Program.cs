@@ -150,7 +150,8 @@ var bootstrap = args.Contains("--bootstrap");
 var ensureLocalAdmin = args.Contains("--ensure-local-admin");
 if (bootstrap && ensureLocalAdmin)
     throw new InvalidOperationException("Choose either --bootstrap or --ensure-local-admin, not both.");
-if (args.Contains("--migrate") || args.Contains("--seed") || bootstrap || ensureLocalAdmin || args.Contains("--seed-role-tests"))
+if (args.Contains("--migrate") || args.Contains("--seed") || bootstrap || ensureLocalAdmin ||
+    args.Contains("--seed-role-tests") || args.Contains("--seed-dashboard-tests"))
 {
     try
     {
@@ -174,6 +175,14 @@ if (args.Contains("--migrate") || args.Contains("--seed") || bootstrap || ensure
         {
             await RoleTestData.SeedAsync(db, app.Configuration, app.Environment, app.Services.GetRequiredService<TimeProvider>());
             app.Logger.LogInformation("Four local role-test accounts are ready in Role Test Building.");
+        }
+        if (args.Contains("--seed-dashboard-tests"))
+        {
+            var created = await DashboardTestData.SeedAsync(db, app.Configuration, app.Environment,
+                app.Services.GetRequiredService<TimeProvider>());
+            app.Logger.LogInformation(created
+                ? "Created Dashboard Demo buildings and role-dashboard scenarios. Existing passwords and data were preserved."
+                : "Dashboard Demo data already exists. Existing fixtures and workflow progress were left unchanged.");
         }
     }
     catch (Exception exception) when (FailureLog.IsDatabaseFailure(exception))

@@ -2,6 +2,7 @@
 
 [Features](#current-features) | [Deployment](#start-locally) |
 [Testing](#tests) | [API](#api-guide) |
+[Dependency licenses](#dependency-licenses) |
 [Requirements and remaining work](#requirements-traceability-and-unresolved-pdf-requirements)
 
 ## Application
@@ -212,6 +213,47 @@ Setup is repeatable without duplicating fixtures or resetting workflow progress.
 It refuses username/identity collisions or changed account credentials/roles
 rather than overwriting them. It does not replace the original administrator.
 Compare roles in separate browser profiles, or sign out between accounts.
+
+#### Optional dashboard demonstration data
+
+With the four enabled `testadministrator`, `testbuildingmanager`, `testresident`,
+and `testtechnician` local logins already present, run:
+
+```powershell
+docker compose --project-name clteam-building-operations run --rm --no-deps backend --seed-dashboard-tests --exit
+```
+
+This Development/Local-only command creates **Dashboard Demo - Cedar Court** and
+**Dashboard Demo - Maple House**. It reuses the test logins without reading,
+changing, or requiring their passwords. Existing buildings and records are left
+alone. The manager and technician gain their matching roles in both demo
+buildings; the resident gains only Cedar Court access and a unit 101 lease.
+The administrator already has platform-wide access.
+
+| Dashboard | Initial demonstration data |
+|---|---|
+| Manager, Cedar Court | 3 of 4 residential units occupied (75%), plus a common lobby; 6 open requests across all 6 open statuses and 4 priorities; 2 unresolved SLA breaches; ageing counts 3 / 2 / 1 for up-to-7 / 8-to-30 / over-30 days; 2,200 outstanding across 3 statements; cumulative 30/60/90-day lease counts 1 / 2 / 3; 2 of 3 meters missing a current-month reading. |
+| Manager, Maple House | 1 of 2 units occupied (50%); 1 assigned request; no issued balances. Use the building selector to compare scopes. |
+| Technician | Cedar Court has 3 actionable assignments: one due at seed time today, one overdue from three days ago, and one on hold with a future deadline. Resolved and closed examples stay out of the actionable queue. Maple House has a separate future assignment. |
+| Resident | Cedar Court unit 101, 5 open personal requests, latest statement 1,250 with 300 paid and 950 remaining, current water reading, and 2 published notices. The technician-only notice and Maple House data are not visible. |
+| Administrator | Existing users counted by role, both demo buildings, explicitly labeled demo-seeding audit events, and actual worker health. The seed does not fabricate background-job runs, successes, or failures. |
+
+Dates are relative to the **first execution**, using UTC. Due-today display uses
+the browser's local timezone and includes deadlines already passed today.
+Counts naturally change as time passes or workflows are exercised. Running the
+command again does not duplicate records, refresh dates, reset workflow progress,
+or restore hidden dashboard modules. Use **Reset layout** if personal settings
+hide a module you want to inspect. Do not delete existing data to rerun this seed.
+
+Dashboards have one named module picker and drag-and-drop grid per account.
+Only widgets authorized for the account's roles in the selected building, plus
+shared notifications and profile widgets, are offered. Required modules start
+enabled and can be restored with **Reset layout**. Width, height, visibility,
+and placement save to the signed-in account across browsers/devices and follow
+it between buildings; permissions and displayed data remain independently scoped.
+The account layout replaces the earlier browser-only, separate role layouts.
+Failed saves keep an explicitly unsaved draft with a retry option. Concurrent
+edits require reloading saved account state rather than silently overwriting it.
 
 All roles are independent, not hierarchical: administrator read-only billing and
 technician inability to triage, for example, are intentional. Local accounts
@@ -662,6 +704,88 @@ in the resident-facing detail response.
 | 003 | Server-side Entra authorization-code/PKCE and revocable cookie sessions; local password sign-in for development | HttpOnly/Secure/SameSite cookies, no browser token storage, CSRF, SQL revocation, 30-minute idle and 1-hour maximum lifetime. Local sign-in uses hashed credentials/lockout and is forbidden in Production. |
 | 004 | Transactional outbox + SQL-locked worker | State/history/audit/notification events commit together; in-app delivery retries without duplicates. External messaging and real-time transport are not included. |
 | 005 | Local bounded cache with explicit invalidation | Simple initial deployment. Multi-instance distributed invalidation is deferred and its 30-second staleness is explicit. |
+
+### Dependency licenses
+
+ARC-10 permits Microsoft products, software under an OSI-approved license,
+or an explicit jury-approved exception. See the
+[vetting checklist](docs/dependency-vetting.md) before adopting a dependency.
+This inventory records the main platforms and all direct npm and NuGet
+versions at [Preview `13c0c9e`](https://github.com/andrewsipes/CLTeam_BuildingOperations/commit/13c0c9ea99fc724ab39c28c3f8bfd34659e659af),
+checked on 2026-12-08. [Release `aab77de`](https://github.com/andrewsipes/CLTeam_BuildingOperations/commit/aab77de6d2835ee912275f60838b47f1be38e484)
+has the same direct package versions except that it does not yet include
+`openapi-typescript`. The NuGet review covers the resolved `net10.0` graphs;
+this is not a released-image SBOM.
+
+| Main platform | Version or source | License or terms |
+|---|---|---|
+| .NET SDK and ASP.NET Core | SDK `10.0.404` and runtime `10.0.15`; MCR digests in the [backend Dockerfile](backend/Dockerfile) | Microsoft product; [.NET MIT terms and notices](https://github.com/dotnet/dotnet/blob/main/LICENSE.TXT). Base image components have their own terms. |
+| Microsoft SQL Server | SQL Server 2022, `2022-latest` in [Compose](docker-compose.yaml); the registry returned `sha256:11927f5edc5122658e90b3a80ee36e8aef779310bf771415c1d89271859c73fd` on 2026-12-08 | [Microsoft SQL Server terms](https://www.microsoft.com/en-us/sql-server/sql-server-2022-pricing). Developer edition is for non-production use. The tag is mutable; record the digest and edition of the actual deployment separately. |
+| Microsoft Entra ID | Hosted identity service; no package version | Microsoft product under the applicable [Microsoft Product Terms](https://www.microsoft.com/licensing/terms/product/ForOnlineServices/all). |
+| Node.js and frontend images | Node.js [`24.22.3`](https://github.com/nodejs/node/blob/v24.22.3/LICENSE) build image and Node.js 24 on Debian 13 Distroless for runtime; both digests in the [frontend Dockerfile](frontend/Dockerfile) | Node.js: MIT plus bundled notices. [Distroless project: Apache-2.0](https://github.com/GoogleContainerTools/distroless/blob/main/LICENSE); the image is a collection of components with separate terms. |
+| Rancher Desktop and Docker Compose | Local tooling; installed versions are not pinned in the repository | [Rancher Desktop](https://github.com/rancher-sandbox/rancher-desktop/blob/main/LICENSE) and [Docker Compose](https://github.com/docker/compose/blob/main/LICENSE) projects: Apache-2.0. Check the installed builds and their bundled notices separately. |
+
+**Frontend.** The published archives for the [direct npm dependencies](frontend/package.json)
+matched the registry and [lockfile](frontend/package-lock.json) digests.
+Licenses below are the exact artifact's declarations; the ESLint Next
+configuration uses the [MIT license at the exact upstream tag](https://github.com/vercel/next.js/blob/v16.4.6/license.md).
+
+| Scope | Exact npm package versions | License |
+|---|---|---|
+| Runtime | [`next@16.4.6`](https://www.npmjs.com/package/next/v/16.4.6); [`react@19.3.0`](https://www.npmjs.com/package/react/v/19.3.0); [`react-dom@19.3.0`](https://www.npmjs.com/package/react-dom/v/19.3.0) | MIT |
+| Styles and build | [`tailwindcss@4.3.3`](https://www.npmjs.com/package/tailwindcss/v/4.3.3); [`@tailwindcss/turbopack@4.3.3`](https://www.npmjs.com/package/@tailwindcss/turbopack/v/4.3.3) | MIT |
+| Compiler | [`typescript@5.9.3`](https://www.npmjs.com/package/typescript/v/5.9.3) | Apache-2.0 |
+| Types | [`@types/node@20.19.43`](https://www.npmjs.com/package/@types/node/v/20.19.43); [`@types/react@19.3.3`](https://www.npmjs.com/package/@types/react/v/19.3.3); [`@types/react-dom@19.3.0`](https://www.npmjs.com/package/@types/react-dom/v/19.3.0) | MIT |
+| API code generation | [`openapi-typescript@7.13.0`](https://www.npmjs.com/package/openapi-typescript/v/7.13.0) | MIT |
+| Lint and format | [`eslint@9.39.5`](https://www.npmjs.com/package/eslint/v/9.39.5); [`eslint-config-next@16.4.6`](https://www.npmjs.com/package/eslint-config-next/v/16.4.6); [`prettier@3.10.1`](https://www.npmjs.com/package/prettier/v/3.10.1) | MIT |
+| Tests | [`vitest@4.1.12`](https://www.npmjs.com/package/vitest/v/4.1.12); [`jsdom@27.4.0`](https://www.npmjs.com/package/jsdom/v/27.4.0); [`@testing-library/dom@10.4.2`](https://www.npmjs.com/package/@testing-library/dom/v/10.4.2); [`@testing-library/jest-dom@6.9.1`](https://www.npmjs.com/package/@testing-library/jest-dom/v/6.9.1); [`@testing-library/react@16.3.3`](https://www.npmjs.com/package/@testing-library/react/v/16.3.3) | MIT |
+
+**Backend.** Verified the exact installed package metadata in the NuGet
+archives for the [API](backend/backend.csproj) and [test project](backend.Tests/backend.Tests.csproj).
+
+| Scope | Exact NuGet package versions | License |
+|---|---|---|
+| API and contract export | [Microsoft.AspNetCore.OpenApi](https://www.nuget.org/packages/Microsoft.AspNetCore.OpenApi/10.0.12), [Microsoft.AspNetCore.Authentication.OpenIdConnect](https://www.nuget.org/packages/Microsoft.AspNetCore.Authentication.OpenIdConnect/10.0.12), [Microsoft.Extensions.ApiDescription.Server](https://www.nuget.org/packages/Microsoft.Extensions.ApiDescription.Server/10.0.12): `10.0.12` each | MIT |
+| Persistence and health | [Microsoft.EntityFrameworkCore.SqlServer](https://www.nuget.org/packages/Microsoft.EntityFrameworkCore.SqlServer/10.0.12), [Microsoft.EntityFrameworkCore.Design](https://www.nuget.org/packages/Microsoft.EntityFrameworkCore.Design/10.0.12), [Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore](https://www.nuget.org/packages/Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore/10.0.12): `10.0.12` each | MIT |
+| API UI and cryptography | [Swashbuckle.AspNetCore.SwaggerUI `11.0.1`](https://www.nuget.org/packages/Swashbuckle.AspNetCore.SwaggerUI/11.0.1); [System.Security.Cryptography.Pkcs `10.0.13`](https://www.nuget.org/packages/System.Security.Cryptography.Pkcs/10.0.13) | MIT |
+| Test host and SDK | [Microsoft.AspNetCore.Mvc.Testing `10.0.12`](https://www.nuget.org/packages/Microsoft.AspNetCore.Mvc.Testing/10.0.12); [Microsoft.NET.Test.Sdk `17.12.0`](https://www.nuget.org/packages/Microsoft.NET.Test.Sdk/17.12.0) | MIT |
+| Test framework and runner | [xunit `2.9.3`](https://www.nuget.org/packages/xunit/2.9.3); [xunit.runner.visualstudio `3.0.0`](https://www.nuget.org/packages/xunit.runner.visualstudio/3.0.0) | Apache-2.0 |
+
+**Transitive NuGet.** A fresh restore using the configured feed resolved 46
+transitive packages for the API and 77 for the test project. Across both
+graphs, 95 distinct package/version pairs were transitive in at least one
+project. Their exact package archives or upstream sources support the
+following classification:
+
+| License or terms | Transitive package versions | Evidence |
+|---|---:|---|
+| MIT | 87 | Exact `.nuspec` license expressions in the restored archives. |
+| Apache-2.0 | 6 | Five exact `.nuspec` expressions and test-only [`xunit.abstractions@2.0.3`](https://www.nuget.org/packages/xunit.abstractions/2.0.3). Its older metadata links to a mutable license URL; upstream [added the Apache-2.0 notice without changing the tagged source](https://github.com/xunit/abstractions.xunit/compare/489a2b3949a9ae8587201a22a8ecfc1d791fa1f3...f62f6907f7a209865fe9cbbd99612c0a28fe4bf5) before NuGet publication. |
+| Microsoft product terms | 2 | [`Microsoft.Data.SqlClient.SNI.runtime@6.0.2`](https://www.nuget.org/packages/Microsoft.Data.SqlClient.SNI.runtime/6.0.2) and [`Microsoft.Identity.Client.NativeInterop@0.20.6`](https://www.nuget.org/packages/Microsoft.Identity.Client.NativeInterop/0.20.6). Both ship license files and come through the EF Core SQL Server provider and `Microsoft.Data.SqlClient`; NativeInterop is reached via `Microsoft.Identity.Client.Broker`. They qualify under ARC-10's Microsoft-product allowance, not as OSI-licensed packages. |
+
+This records the graph resolved on 2026-12-08. NuGet transitive versions
+are not pinned by a checked-in lockfile, and restore does not prove which
+assets ship in a released image or that all redistribution notices ship.
+
+**Transitive npm data.** Screening all 583 npm lockfile entries against
+the [SPDX license list's OSI flags](https://spdx.org/licenses/) identified
+three transitive data packages without an OSI-approved license option.
+Both branches have the same parent paths; none is pulled in by React.
+
+| Data package and terms | Immediate parent | Direct dependency path |
+|---|---|---|
+| [`caniuse-lite@1.0.30001828`](https://www.npmjs.com/package/caniuse-lite/v/1.0.30001828), CC-BY-4.0 | `next` and `browserslist` | `next` directly; also `eslint-config-next` → `eslint-plugin-react-hooks` → `@babel/core` → `@babel/helper-compilation-targets` → `browserslist` |
+| [`language-subtag-registry@0.3.23`](https://www.npmjs.com/package/language-subtag-registry/v/0.3.23), CC0-1.0 | `language-tags` | `eslint-config-next` → `eslint-plugin-jsx-a11y` → `language-tags` (development only) |
+| [`mdn-data@2.27.1`](https://www.npmjs.com/package/mdn-data/v/2.27.1), CC0-1.0 | `css-tree` | `jsdom` → `@asamuzakjp/dom-selector` → `css-tree`; Vitest also reaches it through jsdom (development only) |
+
+The [team decision to retain the two Next.js data dependencies](docs/dependency-vetting.md#team-decision-nextjs-transitive-data)
+does not establish a jury-approved exception or cover `mdn-data`. Confirm
+ARC-10's treatment of these datasets before claiming compliance.
+`type-fest@4.41.0` offers MIT as an alternative to CC0. Do not assume that a
+lockfile entry ships in a release image.
+The registry also marks the locked `eslint@9.39.5` unsupported; that's a
+maintenance follow-up, not a license mismatch. Released-image component
+and notice verification remain outstanding.
 
 ### Tests
 

@@ -24,6 +24,12 @@ public sealed class UserAccount : Entity
     public Guid PersonId { get; set; }
     public bool Enabled { get; set; } = true;
 }
+public sealed class DashboardPreference
+{
+    [Key] public Guid UserAccountId { get; set; }
+    [MaxLength(50000)] public string LayoutJson { get; set; } = "";
+    [Timestamp] public byte[] Version { get; set; } = [];
+}
 public sealed class LocalCredential : Entity
 {
     public Guid UserAccountId { get; set; }

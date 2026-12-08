@@ -1,0 +1,69 @@
+# Vetting AI-suggested dependencies
+
+Apply this checklist before adding or upgrading a dependency on an AI
+recommendation, including development-only tools. It supports
+[AI-06 (#227)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/227)
+and the license policy in
+[ARC-10 (#133)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/133).
+
+1. **Check the need.** Look for an existing dependency, platform API, or
+   repository helper before adding another package. Record what the package
+   is for and whether it is needed at runtime, during development, or in CI.
+2. **Verify identity and availability.** Confirm the exact name, including
+   scope, and resolved version exist. Cross-check registry metadata against
+   the official upstream docs or release. Use the project's configured feed
+   for installation; do not switch feeds or execute an unverified suggestion.
+3. **Check maintenance.** Link evidence such as a recent release, supported
+   version policy, or upstream activity. Check whether the project is archived
+   or the package is deprecated. If the maintenance evidence is unclear,
+   flag it for human review before adoption.
+4. **Check the exact license.** Verify the published artifact's license
+   file or the license at the exact upstream version, not just a badge or
+   the default branch. ARC-10 permits Microsoft products, OSI-approved open
+   source, or jury-approved exceptions. Record the license, its source,
+   and any obligations or exception. If allowed use cannot be verified,
+   do not adopt the dependency until the gap is resolved.
+
+Record the package and resolved version, purpose and scope, registry/upstream
+links, maintenance evidence, and license decision in the PR. Review
+manifest and lockfile changes, including new transitives, and run the
+normal dependency scans and relevant tests. Update the
+[README license inventory](../README.md#dependency-licenses) when a listed
+dependency changes. Audits are separate from identity, maintenance, and
+license checks.
+
+## Worked example: OpenAPI type generation
+
+**Retrospective check, 2026-12-08.** [PR #291](https://github.com/andrewsipes/CLTeam_BuildingOperations/pull/291)
+added `openapi-typescript@7.13.0` as a direct development dependency for
+generating TypeScript types from the checked-in OpenAPI contract. The
+[manifest](../frontend/package.json) and [lockfile](../frontend/package-lock.json)
+at Preview `13c0c9e` pin that version; `main` at `aab77de` does not declare it.
+
+| Check | Evidence |
+|---|---|
+| Identity and availability | The [exact npm release](https://www.npmjs.com/package/openapi-typescript/v/7.13.0) and [upstream release tag](https://github.com/openapi-ts/openapi-typescript/releases/tag/openapi-typescript%407.13.0) agree on the name and version. The published npm tarball matched both the registry SHA-512 and the project lockfile SHA-1; the check did not install or execute it. |
+| Maintenance | The [upstream repository](https://github.com/openapi-ts/openapi-typescript) was not archived and reported activity on 2026-11-29. The tagged release documents changes for this version. |
+| Exact-version license | The published tarball declares `MIT` and includes the matching license file. [MIT is OSI-approved](https://opensource.org/license/mit); retain the copyright and license notice if redistributing covered material. |
+| Project validation | #291 records generated-type drift checks, frontend and backend contract tests, and green hosted CI. This documentation PR did not rerun them. |
+
+This example verifies one exact dependency version. It does not establish
+that vetting occurred before #291 merged. The README records the broader
+ARC-10 inventory and checks that remain open.
+
+## Team decision: Next.js transitive data
+
+On 2026-12-08, the team accepted retaining these exact data packages
+through the required Next.js stack without changing dependencies:
+
+- `caniuse-lite@1.0.30001828` (CC-BY-4.0), brought in by Next.js and
+  also by Browserslist in the Next.js lint toolchain.
+- `language-subtag-registry@0.3.23` (CC0-1.0), brought in by
+  `eslint-config-next` through `eslint-plugin-jsx-a11y` and `language-tags`.
+
+See the [README inventory](../README.md#dependency-licenses) for the full
+paths. This is a team decision to retain those versions on those paths,
+not an OSI approval or a jury-approved ARC-10 exception. Recheck if the
+version, relationship, or license changes. `mdn-data@2.27.1` comes through
+jsdom and is not covered by this decision. Data-scope treatment and
+released-image component and notice verification remain open under ARC-10.

@@ -96,12 +96,14 @@ test('routes to sign-in after the local session is signed out', async () => {
   fetchMock.mockImplementation(async (url: string) => ({
     ok: true, status: 200, json: async () => url.endsWith('/me') ?
       { id: 'admin', personId: 'person', roles: [{ role: 'Administrator' }] } : url.includes('/dashboard/administrator') ? platformDashboard :
+      url.endsWith('/me/dashboard-layout') ? { layout: { order: [], sizes: {}, hidden: [] }, version: null } :
       { items: [], total: 0, page: 1, pageSize: 100 },
   }));
   const signOut = vi.fn().mockResolvedValue(undefined);
   initialize.mockResolvedValue({ mode: 'Local', signedIn: true, name: 'admin', signIn: vi.fn(), signOut });
   render(<App />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+  const signOutButton = await screen.findByRole('button', { name: 'Sign out' });
+  await act(async () => fireEvent.click(signOutButton));
   await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sign-in'));
   expect(signOut).toHaveBeenCalledTimes(1);
 });

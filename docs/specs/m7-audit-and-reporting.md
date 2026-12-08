@@ -45,3 +45,34 @@ derived views, not new stores. This backfill has no data changes.
 scoped dashboard/cache behavior, and role denial for audit access. Verify
 the full audit event list, filter contract, scoped export boundaries and
 the deployed dashboards before claiming M7 acceptance.
+
+## M7-04 extension: personal role dashboards
+
+Part of [M7-04 (#70)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/70).
+The dashboard extension adds one named module pool containing only the selected
+building's authorized role widgets and shared notification/profile widgets.
+Required modules start enabled; users can hide, reorder by drag and drop or
+keyboard/touch controls, resize, and reset them. Multiple roles remain additive
+without duplicate metering, announcement, or audit widgets.
+
+Personal layouts follow the signed-in account across buildings and browsers.
+`GET` and `PUT /api/v1/me/dashboard-layout` derive the account from the session;
+they never accept a target user. An additive `DashboardPreferences` table stores
+layout metadata with SQL rowversion concurrency. Saved module names do not
+authorize data access. Failed loads block edits, failed saves retain an explicitly
+unsaved draft, and stale saves require reloading current account state.
+
+The technician queue defaults to the combined Due today and Overdue filters.
+Overdue rows are red; due-today rows that are not overdue are yellow. Assignment,
+building scope, permitted actions, and local-time deadline semantics are retained.
+Development/Local-only synthetic dashboard fixtures preserve existing passwords
+and data and are not automatically seeded by migration or deployment.
+
+Regression evidence lives in
+`backend.Tests/DashboardLayoutTests.cs`, `backend.Tests/DashboardTestDataTests.cs`,
+and `frontend/src/dashboard.test.tsx`. The role matrix, browser procedures, and
+account-layout failure checks are in
+[the routing smoke guide](../testing/frontend-routing-smoke.md#m7-04-dashboard-acceptance).
+Synthetic browser screenshots demonstrate UI behavior, not backend authorization
+or a real Entra sign-in. Direct authorization and cross-session persistence are
+covered separately by real-cookie, SQL-backed integration tests.
