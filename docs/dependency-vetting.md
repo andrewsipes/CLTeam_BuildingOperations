@@ -26,8 +26,10 @@ and the license policy in
 
 Record the package and resolved version, purpose and scope, registry/upstream
 links, maintenance evidence, and license decision in the PR. Review
-manifest and lockfile changes and run the normal dependency scans and
-relevant tests. Audits are separate from identity, maintenance, and
+manifest and lockfile changes, including new transitives, and run the
+normal dependency scans and relevant tests. Update the
+[README license inventory](../README.md#dependency-licenses) when a listed
+dependency changes. Audits are separate from identity, maintenance, and
 license checks.
 
 ## Worked example: OpenAPI type generation
@@ -46,5 +48,5 @@ at Preview `13c0c9e` pin that version; `main` at `aab77de` does not declare it.
 | Project validation | #291 records generated-type drift checks, frontend and backend contract tests, and green hosted CI. This documentation PR did not rerun them. |
 
 This example verifies one exact dependency version. It does not establish
-that vetting occurred before #291 merged or replace the full ARC-10
-dependency inventory.
+that vetting occurred before #291 merged. The README records the broader
+ARC-10 inventory and checks that remain open.
