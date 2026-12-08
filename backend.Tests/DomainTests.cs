@@ -1,6 +1,8 @@
 using BuildingOperations.Modules.Billing;
 using BuildingOperations.Modules.Maintenance;
 using BuildingOperations.Shared;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace BuildingOperations.Tests;
@@ -56,15 +58,17 @@ public sealed class DomainTests
     }
 
     [Fact]
-    public async Task CachedReadsReloadAfterInvalidation()
+    public async Task InFlightFillCannotReplaceDataAfterInvalidation()
     {
-        var cache = new ReadCache(TimeProvider.System);
-        var loads = 0;
-        Task<int> Load() => Task.FromResult(++loads);
-        Assert.Equal(1, await cache.GetAsync("map", Load));
-        Assert.Equal(1, await cache.GetAsync("map", Load));
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var cache = new ReadCache(memory, NullLogger<ReadCache>.Instance, new Microsoft.AspNetCore.Http.HttpContextAccessor());
+        var stale = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = cache.GetAsync(ReadCacheTarget.MapGeometry, "example", () => stale.Task);
         cache.Invalidate();
-        Assert.Equal(2, await cache.GetAsync("map", Load));
+        stale.SetResult(1);
+        Assert.Equal(1, await pending);
+        Assert.Equal(2, await cache.GetAsync(ReadCacheTarget.MapGeometry, "example", () => Task.FromResult(2)));
+        Assert.Equal(2, await cache.GetAsync(ReadCacheTarget.MapGeometry, "example", () => Task.FromResult(3)));
     }
 
     [Fact]

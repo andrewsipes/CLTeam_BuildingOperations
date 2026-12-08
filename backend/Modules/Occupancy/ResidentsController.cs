@@ -74,7 +74,7 @@ public sealed class ResidentsController(OperationsDbContext db, Access access, C
         db.Occupancies.Add(new Shared.Occupancy { LeaseId = lease.Id, From = request.From, Until = request.Until });
         await changes.RecordAsync("resident.move_in_recorded", person.Id, buildingId, ct);
         await changes.SaveAsync(ct);
-        await tx.CommitAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Created($"/api/v1/buildings/{buildingId}/residents", new { PersonId = person.Id, HouseholdId = household.Id, LeaseId = lease.Id });
     }
 

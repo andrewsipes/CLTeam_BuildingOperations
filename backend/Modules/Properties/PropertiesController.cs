@@ -95,7 +95,7 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
         var staff = await access.IsPropertyEditorAsync(id, ct);
         var visibleWork = await access.WorkOrdersAsync(ct);
         // Geometry is shared; live statuses are scoped to this caller and never contain personal data.
-        var geometry = await cache.GetAsync($"map:{id}", async () => new
+        var geometry = await cache.GetAsync(ReadCacheTarget.MapGeometry, id.ToString(), async () => new
         {
             Floors = await db.Floors.AsNoTracking().Where(f => f.BuildingId == id)
                 .OrderBy(f => f.Number).Select(f => new { f.Id, f.Number, f.Name, f.Version }).ToListAsync(ct),

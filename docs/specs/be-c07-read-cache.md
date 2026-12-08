@@ -55,6 +55,57 @@ frontend caching are out of scope.
 - Run the full backend suite, including OpenAPI drift. Verify representative
   diagnostics from a local run without relying on request duration.
 
+### Local Rancher smoke test
+
+Configure a private `.env` for `Development` and `AUTH_MODE=Local`. Follow the
+[HTTPS and Rancher startup guide](../rancher-startup.md). From the feature
+worktree in WSL, with ports 8090 and 8080 free:
+
+```bash
+pwsh -NoProfile -File scripts/Initialize-LocalHttps.ps1
+READ_CACHE_LOG_LEVEL=Debug bash scripts/deploy-rancher.sh \
+  --project-name be-c07-smoke --offline-frontend --ensure-local-admin --seed
+docker compose --project-name be-c07-smoke logs --no-log-prefix backend \
+  | grep '"CacheOutcome"'
+```
+
+Sign in at `https://localhost:8090`, then open `https://localhost:8080/swagger`
+in the same browser. Get a synthetic building ID from `GET /api/v1/buildings`.
+
+1. Request `GET /api/v1/buildings/{id}/map` twice within 30 seconds, without
+   writing between reads. Expect `MapGeometry` `miss`, then `hit`. Add a
+   synthetic unit to that building using its Properties screen. The screen's
+   automatic map refresh may be the first `miss`; a subsequent Swagger read
+   may already hit the refreshed entry. Both should include the new unit.
+2. Request `GET /api/v1/dashboard` twice within 30 seconds as the same
+   administrator. Expect `LegacyDashboard` `miss`, then `hit`. Create a
+   synthetic repair for a unit in that building. The next dashboard read should
+   miss and show the larger `openWorkOrders` count. Use the legacy API endpoint
+   in Swagger, not the live role dashboard UI.
+3. Check `State.CacheTarget`, `State.CacheOutcome`, and `State.CorrelationId`
+   in the backend JSON logs. A successful background job also invalidates the
+   cache; if one runs between the two reads, repeat the pair.
+
+Run the launcher without `READ_CACHE_LOG_LEVEL=Debug` to stop emitting debug
+cache logs. Stop the test project with `docker compose --project-name
+be-c07-smoke stop` to retain its synthetic SQL volume.
+
+### Browser verification
+
+On 2026-12-08, the feature patch was applied to refreshed `preview` at
+`509ca75` for a disposable source-built Rancher stack over HTTPS. Chromium
+used the real frontend sign-in form and Swagger **Try it out**, with only
+synthetic records:
+
+| Target | Observed sequence |
+| --- | --- |
+| Map geometry | `miss`, `hit`, then `miss` after adding a unit in Properties; the refreshed UI and Swagger both showed the new unit. |
+| Legacy dashboard | `miss`, `hit`, then `miss` after submitting a repair in Maintenance; the API's open repair count increased by one. |
+
+Backend JSON events matched each response's correlation ID and contained no
+cache keys or payloads. A separately signed-in manager received `404` for the
+administrator's warmed map and saw only their scoped dashboard count.
+
 ## Open questions
 
 None blocking. The next review should confirm both branches still preserve

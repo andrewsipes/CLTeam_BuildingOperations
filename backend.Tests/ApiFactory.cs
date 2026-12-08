@@ -44,6 +44,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
             ["Entra:TenantId"] = "20000000-0000-0000-0000-000000000001",
             ["Entra:Audience"] = "test-api",
             ["Logging:LogLevel:Default"] = "Warning",
+            ["Logging:LogLevel:BuildingOperations.Shared.ReadCache"] = "Debug",
             ["Logging:LogLevel:Microsoft.EntityFrameworkCore"] = "Warning"
         }));
         builder.ConfigureServices(services =>

@@ -613,11 +613,13 @@ in the resident-facing detail response.
   dashboard reports observed starts, completions, failures, and staleness for this
   API instance since restart, plus the global pending-notification count. This is
   not durable execution history or a cluster-wide health guarantee.
-- Map geometry and the legacy `/dashboard` aggregates are cached for at most 30
-  seconds. Successful mutations and job runs explicitly invalidate the local
-  cache. Map statuses are queried with current authorization. With multiple API
-  instances, another instance may retain aggregates for the remainder of that
-  30-second window; distributed invalidation is not implemented.
+- Map geometry and the legacy `/dashboard` aggregates use an API-local
+  `IMemoryCache` with a 30-second expiration. Successful writes and job runs
+  invalidate it after commit. Map statuses are queried with current
+  authorization, and role-dashboard endpoints remain live. Other API instances
+  can serve older results until their own entries expire. See the
+  [BE-C07 local cache smoke test](docs/specs/be-c07-read-cache.md#local-rancher-smoke-test)
+  for opt-in hit/miss logs.
 - Role dashboard summaries are live, read-only projections with exact role and
   building checks. Resident units, meters, and statements remain personal even
   with additional staff roles; latest statements use the billing run's issue

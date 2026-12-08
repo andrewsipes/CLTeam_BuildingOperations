@@ -49,6 +49,7 @@ builder.Services.AddDbContext<OperationsDbContext>(options => options.UseSqlServ
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<Access>();
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<ReadCache>();
 builder.Services.AddScoped<Changes>();
 builder.Services.AddScoped<ScheduledOperations>();
