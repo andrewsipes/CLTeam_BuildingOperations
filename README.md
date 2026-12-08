@@ -671,7 +671,8 @@ This inventory records the main platforms and all direct npm and NuGet
 versions at [Preview `13c0c9e`](https://github.com/andrewsipes/CLTeam_BuildingOperations/commit/13c0c9ea99fc724ab39c28c3f8bfd34659e659af),
 checked on 2026-12-08. [Release `aab77de`](https://github.com/andrewsipes/CLTeam_BuildingOperations/commit/aab77de6d2835ee912275f60838b47f1be38e484)
 has the same direct package versions except that it does not yet include
-`openapi-typescript`. This is not an SBOM or a full transitive license review.
+`openapi-typescript`. The NuGet review covers the resolved `net10.0` graphs;
+this is not a released-image SBOM.
 
 | Main platform | Version or source | License or terms |
 |---|---|---|
@@ -707,20 +708,41 @@ archives for the [API](backend/backend.csproj) and [test project](backend.Tests/
 | Test host and SDK | [Microsoft.AspNetCore.Mvc.Testing `10.0.12`](https://www.nuget.org/packages/Microsoft.AspNetCore.Mvc.Testing/10.0.12); [Microsoft.NET.Test.Sdk `17.12.0`](https://www.nuget.org/packages/Microsoft.NET.Test.Sdk/17.12.0) | MIT |
 | Test framework and runner | [xunit `2.9.3`](https://www.nuget.org/packages/xunit/2.9.3); [xunit.runner.visualstudio `3.0.0`](https://www.nuget.org/packages/xunit.runner.visualstudio/3.0.0) | Apache-2.0 |
 
-**Unresolved ARC-10 checks.** Screening all 583 npm lockfile entries against
+**Transitive NuGet.** A fresh restore using the configured feed resolved 46
+transitive packages for the API and 77 for the test project. Across both
+graphs, 95 distinct package/version pairs were transitive in at least one
+project. Their exact package archives or upstream sources support the
+following classification:
+
+| License or terms | Transitive package versions | Evidence |
+|---|---:|---|
+| MIT | 87 | Exact `.nuspec` license expressions in the restored archives. |
+| Apache-2.0 | 6 | Five exact `.nuspec` expressions and test-only [`xunit.abstractions@2.0.3`](https://www.nuget.org/packages/xunit.abstractions/2.0.3). Its older metadata links to a mutable license URL; upstream [added the Apache-2.0 notice without changing the tagged source](https://github.com/xunit/abstractions.xunit/compare/489a2b3949a9ae8587201a22a8ecfc1d791fa1f3...f62f6907f7a209865fe9cbbd99612c0a28fe4bf5) before NuGet publication. |
+| Microsoft product terms | 2 | [`Microsoft.Data.SqlClient.SNI.runtime@6.0.2`](https://www.nuget.org/packages/Microsoft.Data.SqlClient.SNI.runtime/6.0.2) and [`Microsoft.Identity.Client.NativeInterop@0.20.6`](https://www.nuget.org/packages/Microsoft.Identity.Client.NativeInterop/0.20.6). Both ship license files and come through the EF Core SQL Server provider and `Microsoft.Data.SqlClient`; NativeInterop is reached via `Microsoft.Identity.Client.Broker`. They qualify under ARC-10's Microsoft-product allowance, not as OSI-licensed packages. |
+
+This records the graph resolved on 2026-12-08. NuGet transitive versions
+are not pinned by a checked-in lockfile, and restore does not prove which
+assets ship in a released image or that all redistribution notices ship.
+
+**Transitive npm data.** Screening all 583 npm lockfile entries against
 the [SPDX license list's OSI flags](https://spdx.org/licenses/) identified
-three transitive data packages without an OSI-approved license option:
-[`caniuse-lite@1.0.30001828`](https://www.npmjs.com/package/caniuse-lite/v/1.0.30001828)
-(`CC-BY-4.0`, reachable from Next.js),
-[`language-subtag-registry@0.3.23`](https://www.npmjs.com/package/language-subtag-registry/v/0.3.23)
-and [`mdn-data@2.27.1`](https://www.npmjs.com/package/mdn-data/v/2.27.1)
-(`CC0-1.0`, development dependencies). `type-fest@4.41.0` offers MIT as an
-alternative to CC0. The three flags need an explicit ruling on data scope,
-or an approved exception/replacement if ARC-10 applies. Do not assume
-an exception or that a lockfile entry proves inclusion in a release image.
+three transitive data packages without an OSI-approved license option.
+Both branches have the same parent paths; none is pulled in by React.
+
+| Data package and terms | Immediate parent | Direct dependency path |
+|---|---|---|
+| [`caniuse-lite@1.0.30001828`](https://www.npmjs.com/package/caniuse-lite/v/1.0.30001828), CC-BY-4.0 | `next` and `browserslist` | `next` directly; also `eslint-config-next` → `eslint-plugin-react-hooks` → `@babel/core` → `@babel/helper-compilation-targets` → `browserslist` |
+| [`language-subtag-registry@0.3.23`](https://www.npmjs.com/package/language-subtag-registry/v/0.3.23), CC0-1.0 | `language-tags` | `eslint-config-next` → `eslint-plugin-jsx-a11y` → `language-tags` (development only) |
+| [`mdn-data@2.27.1`](https://www.npmjs.com/package/mdn-data/v/2.27.1), CC0-1.0 | `css-tree` | `jsdom` → `@asamuzakjp/dom-selector` → `css-tree`; Vitest also reaches it through jsdom (development only) |
+
+The Next.js requirement explains the framework and linting paths but does
+not itself establish a jury-approved exception for separately licensed
+data. Confirm whether ARC-10 applies to these datasets or obtain a ruling
+before claiming compliance. `type-fest@4.41.0` offers MIT as an alternative
+to CC0. Do not assume that a lockfile entry ships in a release image.
 The registry also marks the locked `eslint@9.39.5` unsupported; that's a
-maintenance follow-up, not a license mismatch. Full transitive NuGet and
-released-image component and notice verification were not performed here.
+maintenance follow-up, not a license mismatch. Released-image component
+and notice verification remain outstanding.
 
 ### Tests
 
