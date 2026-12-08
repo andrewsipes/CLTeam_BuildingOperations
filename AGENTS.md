@@ -22,6 +22,9 @@
 - Follow the [project setup](README.md) for Compose and database bootstrap.
   Use synthetic development data. Never put secrets, access tokens, or real
   resident data in source, prompts, tool calls, or review evidence.
+- Before adopting an AI-suggested dependency, follow the
+  [dependency-vetting checklist](docs/dependency-vetting.md) and record the
+  exact-version evidence in the PR. A passing scan is not a license check.
 - From `frontend`, install with `npm ci`; validate changes with `npm run lint`,
   `npm run format:check`, `npm run typecheck`, `npm test`,
   `npm run test:server`, and `npm run build` as applicable. Use
@@ -43,7 +46,7 @@
 - Before implementing or reviewing any change, refresh and inspect both
   `origin/preview` and `origin/main` for the affected workflow. Also check the
   [project backlog](https://github.com/users/andrewsipes/projects/5/views/1)
-  for relevant **In progress** and **Done** items, their acceptance criteria,
+  for relevant work items and their acceptance criteria, regardless of status,
   and overlapping open and merged PRs. Inspect the existing code, contracts,
   and regression tests, not just the PR titles.
   If you cannot access the board, say so and ask for the relevant issues.
@@ -52,6 +55,26 @@
   conflicts and agree on scope before proceeding. If either branch moves
   before review is requested, recheck the affected areas. Comparing `main`
   does not require merging it into the topic branch.
+
+## Specs and architecture
+
+- Before implementing or reviewing any change, identify and read the applicable
+  [feature specs](docs/specs/README.md), ADRs in `docs/adr/`, and architecture
+  docs in `docs/architecture/`. A work item's status or a spec's age does not
+  make it irrelevant. Read later updates before relying on a pinned historical
+  baseline.
+- Preserve the applicable behavior, contracts, and tests. If the change
+  intentionally alters them, agree on scope first and update the spec,
+  affected contracts, and regression tests in the same PR. Add a dated or
+  revision-pinned update rather than rewriting historical evidence.
+- Assess architecture impact on every PR. Changes to service boundaries,
+  persistence, authentication, caching, messaging, or deployment architecture
+  must add or update the relevant ADR and architecture docs in the same PR.
+  Do not mark a proposed decision accepted without approval.
+- In the PR, link the applicable specs and ADRs and state what changed or why
+  no update is needed. If no spec or ADR applies, say why. Reviewers must check
+  these claims against the diff; flag missing or stale documentation even if
+  tests pass. Copilot comments supplement, not replace, this check.
 
 ## Pull requests
 
