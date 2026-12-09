@@ -1,23 +1,62 @@
-name: Publish and verify Preview images
+name: Publish and verify app images
 
 on:
   push:
     branches: [preview]
+    tags: ['v[0-9]*']
 
 permissions:
   contents: read
 
 jobs:
+  version:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.select.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ github.ref_type == 'tag' && '0' || '1' }}
+          persist-credentials: false
+      - name: Validate source and select image tag
+        id: select
+        shell: bash
+        run: |
+          commit="$(git rev-parse HEAD)"
+          if [[ "$GITHUB_REF" == refs/heads/preview ]]; then
+            tag="$commit"
+          else
+            tag="$GITHUB_REF_NAME"
+            if [[ "$GITHUB_REF_TYPE" != tag || ! "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ || ${#tag} -gt 128 ]]; then
+              echo "::error::Release tags must use vMAJOR.MINOR.PATCH."
+              exit 1
+            fi
+            if ! git rev-list --first-parent refs/remotes/origin/main | grep -Fx "$commit" >/dev/null; then
+              echo "::error::The release tag must point to a commit on the main branch's first-parent history."
+              exit 1
+            fi
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  release-ci:
+    needs: version
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/ci.yml
+
   build:
+    needs: version
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      TAG: ${{ github.sha }}
+      TAG: ${{ needs.version.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Build app images from the checked-out commit
+        id: build-images
         run: |
           docker build --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
             --tag "building-operations-frontend:$TAG" frontend
@@ -25,20 +64,63 @@ jobs:
             --tag "building-operations-backend:$TAG" backend
       - name: Scan frontend image
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IGNOREFILE: '${{ github.workspace }}/.github/trivyignore-frontend-image.yaml'
+          TRIVY_SHOW_SUPPRESSED: 'true'
         with:
+          version: 'v0.70.0'
+          scanners: 'vuln,secret'
           image-ref: building-operations-frontend:${{ env.TAG }}
           severity: 'CRITICAL,HIGH'
           vuln-type: 'os,library'
-          ignore-unfixed: 'true'
+          ignore-unfixed: 'false'
           exit-code: '1'
+          format: 'json'
+          output: ${{ runner.temp }}/frontend-image-scan.json
       - name: Scan backend image
+        if: ${{ !cancelled() && steps.build-images.outcome == 'success' }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IGNOREFILE: '${{ github.workspace }}/.github/trivyignore-backend-image.yaml'
+          TRIVY_SHOW_SUPPRESSED: 'true'
         with:
+          version: 'v0.70.0'
+          scanners: 'vuln,secret'
           image-ref: building-operations-backend:${{ env.TAG }}
           severity: 'CRITICAL,HIGH'
           vuln-type: 'os,library'
-          ignore-unfixed: 'true'
+          ignore-unfixed: 'false'
           exit-code: '1'
+          format: 'json'
+          output: ${{ runner.temp }}/backend-image-scan.json
+      - name: Prepare vulnerability-only scan evidence
+        if: ${{ !cancelled() && steps.build-images.outcome == 'success' }}
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/image-scan-evidence"
+          missing=0
+          for service in frontend backend; do
+            report="$RUNNER_TEMP/$service-image-scan.json"
+            if [[ ! -s "$report" ]]; then
+              echo "::error::Trivy did not produce the $service report."
+              missing=1
+              continue
+            fi
+            jq '{SchemaVersion, ArtifactName, ArtifactType, Results: [
+              .Results[]? | select(.Class == "os-pkgs" or .Class == "lang-pkgs") |
+              {Target, Class, Type, Vulnerabilities,
+               ExperimentalModifiedFindings: [.ExperimentalModifiedFindings[]? | select(.Type == "vulnerability")]}
+            ]}' "$report" > "$RUNNER_TEMP/image-scan-evidence/$service.json"
+          done
+          exit "$missing"
+      - name: Retain image scan evidence
+        if: ${{ !cancelled() && steps.build-images.outcome == 'success' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: image-scans-${{ github.sha }}
+          path: ${{ runner.temp }}/image-scan-evidence
+          if-no-files-found: error
+          retention-days: 30
       - name: Save the scanned image pair
         run: docker save --output "$RUNNER_TEMP/app-images.tar" "building-operations-frontend:$TAG" "building-operations-backend:$TAG"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -49,17 +131,21 @@ jobs:
           retention-days: 1
 
   publish:
-    needs: build
+    needs: [version, build, release-ci]
+    if: >-
+      ${{ !cancelled() && needs.version.result == 'success' && needs.build.result == 'success' &&
+      ((github.ref == 'refs/heads/preview' && needs.release-ci.result == 'skipped') ||
+      (github.ref_type == 'tag' && needs.release-ci.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    environment: acr-preview
+    environment: ${{ github.ref == 'refs/heads/preview' && 'acr-preview' || 'acr-release' }}
     permissions:
       contents: read
       id-token: write
     env:
       ACR_NAME: clteambuildgoperationscontainerregistry
       IMAGE_PREFIX: clteambuildgoperationscontainerregistry.azurecr.io/building-operations
-      TAG: ${{ github.sha }}
+      TAG: ${{ needs.version.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

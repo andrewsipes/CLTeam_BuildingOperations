@@ -1,6 +1,7 @@
 name: PR CI
 
 on:
+  workflow_call:
   pull_request:
     branches: [preview, main]
 
@@ -8,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: pr-ci-${{ github.event.pull_request.number }}
+  group: pr-ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -167,22 +168,32 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --cacert artifacts/https/localhost.pem https://127.0.0.1:8090/api/v1/me)" = "401"
       - name: Scan frontend image with Trivy
         if: ${{ !cancelled() && steps.compose-up.outcome == 'success' }}
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IGNOREFILE: '${{ github.workspace }}/.github/trivyignore-frontend-image.yaml'
+          TRIVY_SHOW_SUPPRESSED: 'true'
         with:
+          version: 'v0.70.0'
+          scanners: 'vuln,secret'
           image-ref: 'building-operations-ci-frontend'
           format: 'table'
           exit-code: '1'
-          ignore-unfixed: true
+          ignore-unfixed: 'false'
           vuln-type: 'os,library'
           severity: 'CRITICAL,HIGH'
       - name: Scan API image with Trivy
         if: ${{ !cancelled() && steps.compose-up.outcome == 'success' }}
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IGNOREFILE: '${{ github.workspace }}/.github/trivyignore-backend-image.yaml'
+          TRIVY_SHOW_SUPPRESSED: 'true'
         with:
+          version: 'v0.70.0'
+          scanners: 'vuln,secret'
           image-ref: 'building-operations-ci-backend'
           format: 'table'
           exit-code: '1'
-          ignore-unfixed: true
+          ignore-unfixed: 'false'
           vuln-type: 'os,library'
           severity: 'CRITICAL,HIGH'
       - name: Show Compose logs on failure
