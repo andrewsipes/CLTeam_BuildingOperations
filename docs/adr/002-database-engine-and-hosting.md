@@ -83,6 +83,14 @@ bypass the application's validation/transaction paths; a database owner can
 also bypass database protections. SQL is the foundation, not a substitute for
 tested domain rules.
 
+**DB-C03 follow-up (2026-12-09):** strengthens the SQL implementation with composite ancestor-scope FKs,
+closed integer-enum CHECKs and an explicit transaction precondition on the shared
+unit guard, rejecting dirty-read/snapshot isolation. Lease and occupancy writers
+pin the same primary-key index so covering indexes cannot split the lock boundary.
+The [integrity evidence](../architecture/data-integrity.md) documents the
+migration, controlled contention tests and validation commands. This follow-up
+does not change this ADR's Proposed status or introduce a different lease story.
+
 ### What a NoSQL choice would require instead
 
 Cosmos DB is not inherently incapable of enforcing these rules. An alternative
