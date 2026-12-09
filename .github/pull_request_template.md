@@ -29,6 +29,10 @@
 
 <!-- Note migrations or data fixes and any effects on authorization, inputs, personal data, or secrets. Write "None" if not applicable. -->
 
+## Dependency changes (AI-06 / ARC-10)
+
+<!-- For each new external dependency, record the exact package/version, purpose, registry/upstream identity, maintenance and license evidence, and who approved adoption, when, and where. Approval is required before adding, installing, or using it. For AI-suggested upgrades, record the exact-version vetting evidence. Write "None" if no dependencies changed. -->
+
 ## AI assistance
 
 <!-- Indicate no AI use, minor assistance, or material assistance. For material assistance, name the tools, explain what they helped with, and describe how you verified the result. Note any limitations or corrections relevant to review. -->
