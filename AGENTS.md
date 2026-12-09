@@ -86,6 +86,11 @@
 
 ## Pull requests
 
+- Use the [Appendix D contributor templates](docs/templates/README.md) for
+  feature PRs, weekly release PRs, ADRs, and feature specs. Assign directly
+  relevant tasks to the contributing engineer and record this change's
+  allocated time in the linked tasks' **Hours Logged** field, not on the PR's
+  project item; include the allocation and updated totals in the PR.
 - Scope each PR to one coherent feature or work item. Keep the implementation,
   tests, and relevant documentation together. Split out unrelated work, not
   tests or prerequisites needed to verify the feature. There is no fixed

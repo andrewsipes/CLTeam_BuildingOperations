@@ -1,4 +1,4 @@
-# Feature spec: <feature name>
+# Spec: <feature>
 
 Copy this template to `docs/specs/<feature>.md`. Write and version the spec
 before starting AI-assisted implementation of a major feature, then link it
@@ -10,7 +10,7 @@ See the [FE-C01 spec](./fe-c01-frontend-foundation.md) for a worked example.
 - Work item and requirement IDs:
 - Implementation PR(s) and verification evidence (add as available):
 
-## Problem and scope
+## Problem and users
 
 <!-- Who is affected, what problem are we solving, and what is out of scope? -->
 
@@ -18,19 +18,25 @@ See the [FE-C01 spec](./fe-c01-frontend-foundation.md) for a worked example.
 
 <!-- Follow ../../AGENTS.md. Record checked preview and main revisions and link relevant work items, PRs, code, contracts, and tests. Explain what to reuse or extend, what must remain compatible, and any overlap to resolve before implementation. If documenting work after implementation started, label it retrospective. -->
 
-## Acceptance criteria
+## Acceptance criteria (Given / When / Then)
 
-<!-- List observable outcomes tied to requirement IDs. Use Given/When/Then where helpful. -->
+<!-- Tie each observable outcome to a requirement ID and write it as Given / When / Then. -->
 
-## API contract
+- Given <initial state>, when <action>, then <observable result> (requirement <ID>).
+
+## API contract (endpoints, payloads, errors)
 
 <!-- Describe affected endpoints, request/response shapes, authorization, errors, and compatibility. Link the contract if available. -->
 
-## Data changes
+## Data changes (entities, migrations, indexes)
 
-<!-- List changes to schema, stored data, or migrations. Describe backfill and rollback where applicable. -->
+<!-- List affected entities, constraints, indexes, migrations, and stored-data changes, or state None. Describe backfill, compatibility, and rollback where applicable. Update affected architecture/model/dictionary documents with the implementation. -->
 
-## Test cases
+## Edge cases and failure modes
+
+<!-- Address applicable invalid/boundary inputs, authorization denials, empty/missing data, retries/duplicates, concurrency, stale updates, dependency failures, and recovery. State exclusions and unresolved risks instead of assuming success. -->
+
+## Test plan
 
 <!-- Map cases to acceptance criteria. Include failure and regression cases where relevant, and state what needs real-browser, integration, or deployment evidence. -->
 
