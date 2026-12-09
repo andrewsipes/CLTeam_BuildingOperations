@@ -37,6 +37,15 @@ export function availableTransitions(work: WorkOrder, manager: boolean, technici
     (own && work.status === 'Resolved' && ['Closed', 'InProgress'].includes(next))));
 }
 
+function validateRepair(data: FormData) {
+  const errors: Record<string, string[]> = {};
+  const title = text(data, 'title');
+  const description = text(data, 'description');
+  if (!title.trim() || title.length > 160) errors.title = ['Enter a repair title of 1–160 characters.'];
+  if (!description.trim() || description.length > 4000) errors.description = ['Enter a repair description of 1–4000 characters.'];
+  return errors;
+}
+
 export function MaintenancePage() {
   const { api, profile, buildingId, revision, refresh } = useApplication();
   const [status, setStatus] = useState('');
@@ -69,16 +78,16 @@ export function MaintenancePage() {
     <Collection api={api} revision={revision} path={path} columns={['Repair', 'Status', 'Priority', 'Due']}>
       {w => <><td><Link href={workOrdersHref(buildingId, w.id)}>{w.title}</Link></td><td><span className="badge">{workStatusLabel(w.status)}</span></td><td>{w.priority}</td><td>{date(w.dueAt)}{w.slaBreached && ' · SLA breached'}</td></>}
     </Collection>
-    {buildingId && canSubmit && <ActionForm title="Report a repair" submit="Submit repair" onSuccess={refresh}
+    {buildingId && canSubmit && <ActionForm title="Report a repair" submit="Submit repair" onSuccess={refresh} validate={validateRepair}
       onSubmit={f => post(api, '/work-orders', { unitId: text(f, 'unit'), title: text(f, 'title'), description: text(f, 'description'),
         reportedBy: text(f, 'resident') || null, categoryId: text(f, 'category') || null })}>
-      <Field label="Unit or shared space"><select name="unit" required value={reportUnit} onChange={e => setReportUnit(e.target.value)}><option value="">Select a unit</option>
+      <Field label="Unit or shared space" errorKey="unitId"><select name="unit" required value={reportUnit} onChange={e => setReportUnit(e.target.value)}><option value="">Select a unit</option>
         {units.data?.map(u => <option key={u.id} value={u.id}>{u.number}{u.isCommonSpace ? ' (shared)' : ''}</option>)}
       </select></Field>
-      {manager && <Field label="On behalf of resident"><select name="resident"><option value="">My request</option>
+      {manager && <Field label="On behalf of resident" errorKey="reportedBy"><select name="resident"><option value="">My request</option>
         {residents.data?.filter(p => p.accountId).map(p => <option key={p.id} value={p.accountId!}>{p.displayName}</option>)}
       </select></Field>}
-      <Field label="Maintenance category"><select name="category"><option value="">Uncategorized</option>
+      <Field label="Maintenance category" errorKey="categoryId"><select name="category"><option value="">Uncategorized</option>
         {categories.data?.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
       </select></Field>
       <p className="muted">Residents can submit only for their current leased unit or their building&apos;s shared spaces.</p>
@@ -141,7 +150,7 @@ export function WorkOrderPage({ id, dedicatedRoute = false }: { id: string; dedi
       {triage && ['Triaged', 'Assigned'].includes(work.status) && <ActionForm key={`assignment-${work.version}`}
         title="Assign technician" submit={work.status === 'Assigned' ? 'Save assignment' : 'Assign technician'} onSuccess={refresh}
         onSubmit={f => put(api, `/work-orders/${id}/assignment`, { technicianId: text(f, 'technician'), version: work.version })}>
-        <Field label="Building technician"><select name="technician" required defaultValue={work.technicianId || ''}><option value="">Choose technician</option>
+        <Field label="Building technician" errorKey="technicianId"><select name="technician" required defaultValue={work.technicianId || ''}><option value="">Choose technician</option>
           {technicians.data?.map(t => <option key={t.id} value={t.id}>{t.displayName}</option>)}</select></Field>
         <p className="muted">Saving sets the technician and marks triaged work Assigned. The assigned technician can then start work.</p>
       </ActionForm>}

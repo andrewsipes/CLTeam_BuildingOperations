@@ -63,6 +63,23 @@ the Next.js forwarding checks run under Vitest. The live Entra browser flow
 needs separate verification before cutover; see [SEC-02 (#131)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/131)
 and [ARC-05 (#206)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/206).
 
+## Forms and validation
+
+Use the shared `ActionForm` and `Field` for API-backed forms. The client React
+Action sends requests through the existing typed cookie/CSRF client. Pending
+submissions disable the fieldset; failed submissions preserve input values.
+Match field names to the API DTO, or set `Field`'s `errorKey` for an alias
+such as `unitId`. MVC `ProblemDetails.errors` render alongside their controls;
+the first invalid control in form order receives focus, and errors without a
+matching control remain visible in the form alert.
+
+Use native constraints for required values, lengths, ranges, and number
+precision. Mirror payload-only rules that need multiple fields or whitespace
+checks in the `validate` callback, as in repair reporting and billing preview.
+The generated OpenAPI types check request shapes, not validation at runtime.
+Leave authorization, concurrency, and database-dependent rules to the API.
+These changes do not alter the data model or API contracts.
+
 ## Update the generated API client
 
 After an API contract change, run `pwsh -File scripts/Update-OpenApi.ps1`
