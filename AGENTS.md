@@ -71,6 +71,14 @@
   persistence, authentication, caching, messaging, or deployment architecture
   must add or update the relevant ADR and architecture docs in the same PR.
   Do not mark a proposed decision accepted without approval.
+- For every design or architecture change, review
+  `docs/architecture/data-model.md` and `docs/architecture/data-dictionary.md`.
+  Update affected ERDs, module/access-pattern coverage, columns and types,
+  nullability, keys/relationships/indexes/checks, and deliberate denormalization
+  or embedding decisions in the same change as the implementation/migrations.
+  Distinguish SQL constraints from application-only rules. If the model is
+  unaffected, explain why in the PR's architecture section; do not silently
+  leave stale diagrams or dictionary entries.
 - In the PR, link the applicable specs and ADRs and state what changed or why
   no update is needed. If no spec or ADR applies, say why. Reviewers must check
   these claims against the diff; flag missing or stale documentation even if
