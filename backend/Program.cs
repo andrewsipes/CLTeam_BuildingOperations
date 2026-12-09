@@ -42,9 +42,9 @@ builder.Services.AddControllers(options =>
     options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
 });
 builder.Services.AddOpenApi(ApiContract.Configure);
+// Local SqlClient pooling keeps its defaults; the opt-in Azure SQL profile is documented in docs/architecture/sql-transactions-and-pooling.md.
 builder.Services.AddDbContext<OperationsDbContext>(options => options.UseSqlServer(
-    builder.Configuration.GetConnectionString("Operations")
-        ?? throw new InvalidOperationException("ConnectionStrings:Operations is required."))
+    SqlConnectionSettings.GetOperationsConnectionString(builder.Configuration))
     .ConfigureWarnings(warnings => warnings.Ignore(CoreEventId.SaveChangesFailed, CoreEventId.QueryIterationFailed)));
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<Access>();

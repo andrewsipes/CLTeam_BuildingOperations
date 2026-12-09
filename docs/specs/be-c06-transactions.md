@@ -33,3 +33,18 @@ applicable. DB-C07's broader isolation review is separate.
   cache, and OpenAPI checks. Document a reproducible synthetic local workflow.
 
 No API, frontend, authentication, migration, or schema changes.
+
+The [maintenance lifecycle](m4-maintenance-lifecycle.md) and
+[structured audit capture](m7-01-audit-records.md) requirements remain
+unchanged: keep their transitions, authorization, and success/failure
+outcomes when changing the transaction boundary.
+
+See the [architecture note and local verification steps](../architecture/sql-transactions-and-pooling.md).
+
+**2026-12-09 follow-up:** The backend applies the Azure SQL profile at runtime
+only when `Database__UseAzureSqlManagedIdentity=true`. It uses system-assigned
+managed identity, certificate validation, and bounded connection pooling;
+local defaults and EF retries are unchanged. Tests inspect the configured EF
+connection and reject conflicting settings without connecting to Azure.
+Host selection, identity provisioning, and live load/failover tests remain
+deployment work. The data model and dictionary are unchanged.
