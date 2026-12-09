@@ -66,6 +66,11 @@ transaction and lock boundaries described below.
 
 ## How the current implementation enforces correctness
 
+**BE-C06 update (2026-12-08):** See the
+[transaction and connection-pooling note](../architecture/sql-transactions-and-pooling.md)
+for the shared explicit write boundary, effective driver defaults, and
+rollback verification. The engine and hosting decision is unchanged.
+
 | Invariant | Implemented mechanism and source |
 | --- | --- |
 | Related records exist and history is retained | [OperationsDbContext](../../backend/Shared/OperationsDbContext.cs) defines foreign keys with restricted deletion, date/value checks, and unique keys. [Entities](../../backend/Shared/Entities.cs) use SQL `rowversion` through `[Timestamp]` to detect stale edits. Resource authorization remains in the backend. |
