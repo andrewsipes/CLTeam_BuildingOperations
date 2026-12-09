@@ -16,5 +16,12 @@ Run the smallest appropriate validation and report its results separately
 from checks not run. If the change is a major feature and its prior linked
 spec is missing, flag that before coding.
 
+Assess architecture impact before editing. Update affected feature specs,
+architecture documents and ADRs alongside the implementation, following
+[Specs and architecture](../../AGENTS.md#specs-and-architecture). Review the
+M1-M7 data model and dictionary for changes to entities, access patterns,
+constraints or normalization/embedding decisions; update them when affected,
+or explain why they remain accurate.
+
 Report the checked revisions, evidence links, what was reused, and any
 overlap or outstanding verification. Do not close issues or merge a PR.

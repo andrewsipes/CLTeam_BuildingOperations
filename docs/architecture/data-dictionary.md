@@ -1,0 +1,555 @@
+# M1-M7 SQL data dictionary
+
+Part of [DB-C02 (#109)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/109).
+Read with the [ERDs, access patterns and normalization decisions](data-model.md).
+Reviewed 2026-12-09 at preview `1ad9bb440b74dcd7bd2741458db3f35855b49a1f`.
+
+## Reading the dictionary
+
+The 33 headings below use physical table names, with the C# entity in parentheses.
+SQL types/nullability come from the
+[EF snapshot](../../backend/Migrations/OperationsDbContextModelSnapshot.cs);
+business meanings come from [entities](../../backend/Shared/Entities.cs) and
+their writers. Relationships, checks and indexes also use
+[OperationsDbContext](../../backend/Shared/OperationsDbContext.cs).
+No sample customer values, credentials or runtime data are included.
+
+Every table **except DashboardPreferences** includes both common columns below.
+They are defined once rather than omitted implicitly from the inventory.
+DashboardPreferences has its own PK and explicitly repeats Version.
+
+| Common column | SQL type | Null | Meaning / generation |
+|---|---|---|---|
+| `Id` | `uniqueidentifier` | No | PK. Application normally creates a GUID (`Entity.Id`); not a SQL identity counter or a universal database GUID default. Notification delivery deliberately reuses the outbox GUID. |
+| `Version` | `rowversion` | No | SQL-generated 8-byte optimistic concurrency token on insert/update. Not a date/time; API serializes bytes as base64. Does not itself make records immutable. |
+
+`FK -> Table.Column` means a real restricted-delete SQL FK. **Soft reference**
+means application attribution/resolution, not a SQL constraint. A nullable FK
+permits no parent; required FKs require one parent. Unique FK/PK relationships
+are one-to-zero-or-one from the parent; others are one-to-zero-or-many.
+All declared FKs restrict deletion. Index tuples preserve column order;
+PKs and explicitly listed alternate keys are unique too.
+
+`date` is a calendar date, not a timestamp. Dated intervals use exclusive
+`Until` and include `From`; nullable Until means open-ended where supported.
+Event times use `datetimeoffset` and application UTC time. SQL does not force
+zero offsets or enforce all temporal ordering rules. Decimal fields are
+`decimal(18,4)`; financial output is rounded by billing rules to two places,
+not a blanket SQL scale-2 constraint. Quantities/areas have no stored unit-of-
+measure column; do not infer a configurable measurement system.
+
+C# initializers (for example Enabled=true, Width=1 or Status=Submitted) are
+application defaults, not guaranteed SQL DEFAULT constraints. Migration
+backfill defaults are not newly proven business history. Non-null strings
+may still be blank unless API validation or a specific CHECK rejects them.
+No column is a computed column in this model.
+
+## Enumerations and structured values
+
+| Domain | Persisted values / interpretation |
+|---|---|
+| `Role` | int: 0 Administrator, 1 BuildingManager, 2 Resident, 3 Technician. Nullable announcement target means all eligible roles, not public access. |
+| `WorkStatus` | int: 0 Submitted, 1 Triaged, 2 Assigned, 3 InProgress, 4 Resolved, 5 Closed, 6 Cancelled, 7 OnHold. Rejection uses Cancelled; reopen uses InProgress, not extra stored values. |
+| `Priority` | int: 0 Low, 1 Normal, 2 High, 3 Urgent. |
+| `AllocationMethod` | int: 0 Equal, 1 FloorArea. |
+| `ConfigurationKind` | int: 0 Category, 1 UtilityType. |
+| Audit classification | Strings: actor kind Account/System/Anonymous/Unknown and outcome Success/Failure/Unknown. EntityType uses application entity names or explicit operation-attempt context. These are not SQL enums/CHECK lists. |
+| `Audit.ChangesJson` | JSON object. Successful entity changes normally have `changes[]` with `entityType`, `entityId`, `operation`, `before`, `after`; operation/failure records use explicit structured context instead. Fields are allowlisted; free text is redacted. Legacy rows may contain `{}`. No SQL JSON validity CHECK. |
+| `DashboardPreferences.LayoutJson` | JSON aggregate with `order` (module ID array), `sizes` (module ID -> width/height object), `hidden` (module ID array). API validates uniqueness/length/count and size domains; no SQL JSON validity CHECK. |
+| Utility and event labels | Utility names are normalized strings checked against enabled UtilityType configuration at relevant writes. Notification/outbox Kind and audit Action are semantic labels, not a closed schema enum. |
+
+## M1: identity and personal settings
+
+### People (Person)
+
+Shared with M3. One person can have no account or one account.
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `BuildingId` | `uniqueidentifier` | Yes | FK -> Buildings.Id; management scope, not necessarily current residence. Null supports global/legacy people. |
+| `DisplayName` | `nvarchar(120)` | No | Current person's display name; not a historical snapshot in audit views. |
+
+Indexes: nonunique `(BuildingId)`. No unique-name constraint.
+
+### Accounts (UserAccount)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `ObjectId` | `uniqueidentifier` | No | Unique identity object mapping; Entra object ID for linked sign-in, generated synthetic ID for local-only provisioning. Not an access token or tenant ID. |
+| `PersonId` | `uniqueidentifier` | No | FK -> People.Id; unique, at most one account per person. |
+| `Enabled` | `bit` | No | Account access switch. Disable also revokes sessions through application logic. |
+
+Unique indexes: `(ObjectId)`, `(PersonId)`.
+
+### LocalCredentials (LocalCredential)
+
+Development/local-auth storage; not a public registration system.
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `UserAccountId` | `uniqueidentifier` | No | FK -> Accounts.Id; unique, at most one local credential per account. |
+| `UserName` | `nvarchar(64)` | No | Display/input username retained after trimming. |
+| `NormalizedUserName` | `nvarchar(64)` | No | Uppercase-invariant username lookup/uniqueness key, derived by provisioning. |
+| `PasswordHash` | `nvarchar(512)` | No | Sensitive salted password-hash representation; never return, log or audit. No plaintext password column. |
+| `FailedAttempts` | `int` | No | Failed-password count for lockout processing. |
+| `LockedUntil` | `datetimeoffset` | Yes | Lockout deadline; null when not set. |
+
+Unique indexes: `(NormalizedUserName)`, `(UserAccountId)`. Lockout thresholds
+and password rules are application configuration/validation, not SQL CHECKs.
+
+### Sessions (UserSession)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `UserAccountId` | `uniqueidentifier` | No | FK -> Accounts.Id; owner of a revocable application session. |
+| `CreatedAt` | `datetimeoffset` | No | Creation time used for absolute lifetime. |
+| `LastSeenAt` | `datetimeoffset` | No | Last accepted activity for idle expiry. |
+| `ExpiresAt` | `datetimeoffset` | No | Persisted maximum session expiry deadline. |
+| `RevokedAt` | `datetimeoffset` | Yes | Revocation time; null means not explicitly revoked, not necessarily unexpired. |
+
+Nonunique index: `(UserAccountId, RevokedAt)`; PK supports ticket/session lookup.
+No stored provider token/cookie/password. Session validity also checks enabled
+account and idle/absolute timeout rules.
+
+### Roles (RoleAssignment)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `UserAccountId` | `uniqueidentifier` | No | FK -> Accounts.Id. Multiple additive grants per account. |
+| `Role` | `int` | No | Role ordinal defined above. |
+| `BuildingId` | `uniqueidentifier` | Yes | FK -> Buildings.Id; null only for Administrator under CK_Role_Scope. |
+
+Unique index `(UserAccountId, Role, BuildingId)` is **unfiltered**, including
+null scope; nonunique `(BuildingId)`.
+`CK_Role_Scope`: `(Role=0 AND BuildingId IS NULL) OR
+(Role BETWEEN 1 AND 3 AND BuildingId IS NOT NULL)`.
+
+### DashboardPreferences (DashboardPreference)
+
+M1 account ownership / M7 dashboard presentation. **No common Id column.**
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `UserAccountId` | `uniqueidentifier` | No | PK and FK -> Accounts.Id; optional one saved layout per account across buildings. |
+| `LayoutJson` | `nvarchar(max)` | No | Account-owned module layout aggregate; EF MaxLength metadata is 50,000, not a bounded SQL nvarchar(50000) type or SQL length CHECK. |
+| `Version` | `rowversion` | No | SQL-generated concurrency token; stale saves conflict. |
+
+No additional indexes. API only accepts the current account; module names
+never authorize access to underlying data.
+
+## M2: properties and floor maps
+
+### Buildings (Building)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `Name` | `nvarchar(120)` | No | Display label. |
+| `Address` | `nvarchar(300)` | No | Whole display address; no structured postcode/street columns. |
+
+No secondary indexes or unique-name constraint.
+
+### Floors (Floor)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `BuildingId` | `uniqueidentifier` | No | FK -> Buildings.Id. |
+| `Number` | `int` | No | Floor number, unique within a building. |
+| `Name` | `nvarchar(100)` | No | Human-readable floor label. |
+
+Unique index `(BuildingId, Number)`; alternate key `(Id, BuildingId)` is the
+principal key for Units' composite FK.
+
+### Units (Unit)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `BuildingId` | `uniqueidentifier` | No | Part of composite FK -> Floors(Id, BuildingId); repeated building scope, not an independent Buildings FK. |
+| `FloorId` | `uniqueidentifier` | No | With BuildingId, FK -> Floors(Id, BuildingId). |
+| `Number` | `nvarchar(30)` | No | Unit/common-space label, unique within building. |
+| `Area` | `decimal(18,4)` | No | Positive floor area used for weighted allocation. |
+| `X` | `decimal(18,4)` | No | Floor-map rectangle origin x. |
+| `Y` | `decimal(18,4)` | No | Floor-map rectangle origin y. |
+| `Width` | `decimal(18,4)` | No | Positive rectangle width; application initializer 1. |
+| `Height` | `decimal(18,4)` | No | Positive rectangle height; application initializer 1. |
+| `IsCommonSpace` | `bit` | No | Common-space versus residential inventory. |
+
+Unique index `(BuildingId, Number)`; nonunique `(FloorId, BuildingId)`.
+`CK_Unit_Area`: `Area > 0 AND Width > 0 AND Height > 0`.
+No SQL bound on X/Y or map overlap. Occupied/open-repair indicators are derived.
+
+## M3: households, ownership, leases and occupancy
+
+### Households (Household)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `BuildingId` | `uniqueidentifier` | Yes | FK -> Buildings.Id; management scope supports a household before its first lease; null supports legacy rows. |
+| `Name` | `nvarchar(120)` | No | Household label, not a copied member list. |
+
+Nonunique index `(BuildingId)`. Current APIs require a building when creating;
+nullable storage does not make all households globally visible.
+
+### Members (HouseholdMember)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `HouseholdId` | `uniqueidentifier` | No | FK -> Households.Id. |
+| `PersonId` | `uniqueidentifier` | No | FK -> People.Id. |
+| `From` | `date` | No | Inclusive membership start. |
+| `Until` | `date` | Yes | Exclusive membership end, null for open-ended. |
+
+Nonunique indexes `(HouseholdId)`, `(PersonId)`.
+`CK_Member_Dates`: `Until IS NULL OR Until > From`.
+No unique person/household/date or SQL overlap exclusion is declared.
+
+### Ownerships (UnitOwnership)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `UnitId` | `uniqueidentifier` | No | FK -> Units.Id. |
+| `PersonId` | `uniqueidentifier` | No | FK -> People.Id. |
+| `From` | `date` | No | Inclusive ownership start. |
+| `Until` | `date` | Yes | Exclusive ownership end. |
+
+Nonunique indexes `(UnitId)`, `(PersonId)`.
+`CK_Owner_Dates`: `Until IS NULL OR Until > From`.
+No ownership-share percentage or unique-owner rule exists.
+
+### Leases (Lease)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `UnitId` | `uniqueidentifier` | No | FK -> Units.Id; API rejects common-space leases. |
+| `HouseholdId` | `uniqueidentifier` | No | FK -> Households.Id; scope also validated by API. |
+| `From` | `date` | No | Inclusive lease start. |
+| `Until` | `date` | No | Exclusive lease end. |
+| `MonthlyRent` | `decimal(18,4)` | No | Nonnegative agreed monthly rent. |
+| `Cancelled` | `bit` | No | Cancellation flag; no separate Draft/Active/Ended state column. |
+
+Nonunique indexes `(UnitId, From, Until)`, `(HouseholdId)`.
+`CK_Lease_Dates`: `Until > From AND MonthlyRent >= 0`.
+Non-overlap needs the shared unit-row transactional lock/rule; no SQL exclusion
+constraint. Writers also protect already-issued billing history.
+
+### Occupancies (Occupancy)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `LeaseId` | `uniqueidentifier` | No | FK -> Leases.Id; unique, at most one occupancy record per lease. |
+| `From` | `date` | No | Actual occupancy start, separate from contractual dates. |
+| `Until` | `date` | Yes | Actual exclusive occupancy end. |
+
+Unique index `(LeaseId)`.
+`CK_Occupancy_Dates`: `Until IS NULL OR Until > From`.
+No SQL CHECK joins dates to the lease interval.
+
+## M4: maintenance
+
+### ConfigurationEntries (ConfigurationEntry)
+
+Also supplies M5 utility-name configuration.
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `Kind` | `int` | No | Category or UtilityType discriminator. |
+| `Name` | `nvarchar(30)` | No | Label/key within kind. Utility consumers store the normalized name, not this GUID. |
+| `Enabled` | `bit` | No | Availability for eligible new writes; not permission to erase history. |
+
+Unique index `(Kind, Name)`. Seed kinds include general category and
+water/electricity/gas utility types. No FK from utility strings or CHECK on Kind.
+
+### SlaPolicies (SlaPolicy)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `Priority` | `int` | No | Unique priority ordinal; logical lookup from work order, not an FK target there. |
+| `Hours` | `int` | No | Positive response/resolution deadline interval used by work-order rules. |
+| `AutoCloseHours` | `int` | No | Positive configured auto-close interval; application also enforces the reopen-window minimum. |
+
+Unique index `(Priority)`.
+`CK_Sla_Hours`: `Hours > 0 AND AutoCloseHours > 0`.
+Seed Hours by priority: Low 168, Normal 72, High 24, Urgent 4;
+AutoCloseHours initializer is 72, not proof of effective seven-day behavior.
+
+### WorkOrders (WorkOrder)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `BuildingId` | `uniqueidentifier` | No | Application-derived unit building, **no direct SQL FK**. |
+| `UnitId` | `uniqueidentifier` | No | FK -> Units.Id; residential unit or common space. |
+| `ReportedBy` | `uniqueidentifier` | No | FK -> Accounts.Id; eligible reporter, possibly selected by staff. |
+| `TechnicianId` | `uniqueidentifier` | Yes | FK -> Accounts.Id; assigned technician, eligibility checked by API. |
+| `CategoryId` | `uniqueidentifier` | Yes | FK -> ConfigurationEntries.Id; API requires enabled Category kind. |
+| `Title` | `nvarchar(160)` | No | Public-facing work-order subject. |
+| `Description` | `nvarchar(4000)` | No | Repair description; not automatically copied into audit. |
+| `Status` | `int` | No | Current WorkStatus. |
+| `Priority` | `int` | No | Current Priority; policy lookup is application-owned. |
+| `CreatedAt` | `datetimeoffset` | No | Submission instant. |
+| `DueAt` | `datetimeoffset` | No | Persisted SLA deadline. |
+| `ResolvedAt` | `datetimeoffset` | Yes | Resolution timestamp used for reopen/auto-close eligibility. |
+| `AutoCloseAt` | `datetimeoffset` | Yes | Scheduled auto-close threshold; other eligibility checks still apply. |
+| `SlaBreached` | `bit` | No | Processed breach marker, not a replacement for live date comparison. |
+
+Nonunique indexes `(BuildingId, Status, CreatedAt)`, `(UnitId)`, `(ReportedBy)`,
+`(TechnicianId)`, `(CategoryId)`. State transitions, reporter scope, category kind,
+technician role, deadlines and enum validity are application rules, not SQL CHECKs.
+
+### History (StatusHistory)
+
+Append-only status history, distinct from structured audit.
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `WorkOrderId` | `uniqueidentifier` | No | FK -> WorkOrders.Id. |
+| `Status` | `int` | No | Resulting WorkStatus after transition. |
+| `ActorId` | `uniqueidentifier` | Yes | Soft reference to Accounts.Id; null for system transition. |
+| `At` | `datetimeoffset` | No | Transition time. |
+
+Nonunique index `(WorkOrderId)`. No old-status, reason or assignee snapshot column.
+
+### Comments (WorkComment)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `WorkOrderId` | `uniqueidentifier` | No | FK -> WorkOrders.Id. |
+| `AuthorId` | `uniqueidentifier` | No | Soft reference to authenticated Accounts.Id. |
+| `Text` | `nvarchar(4000)` | No | Resident-visible comment within order authorization. |
+| `At` | `datetimeoffset` | No | Comment time. |
+
+Nonunique index `(WorkOrderId)`.
+
+### Notes (InternalNote)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `WorkOrderId` | `uniqueidentifier` | No | FK -> WorkOrders.Id. |
+| `AuthorId` | `uniqueidentifier` | No | Soft reference to authenticated Accounts.Id. |
+| `Text` | `nvarchar(4000)` | No | Staff-only note; separate API checks, not resident detail content. |
+| `At` | `datetimeoffset` | No | Note time. |
+
+Nonunique index `(WorkOrderId)`. Separate table/read path preserves visibility
+separation; database table access alone does not implement end-user permissions.
+
+### Attachments (Attachment)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `WorkOrderId` | `uniqueidentifier` | No | FK -> WorkOrders.Id. |
+| `UploadedBy` | `uniqueidentifier` | No | Soft reference to uploader Accounts.Id. |
+| `ContentType` | `nvarchar(20)` | No | Validated media type; API accepts PNG/JPEG with signature checks. |
+| `Content` | `varbinary(max)` | No | Private photo bytes, not a public file URL. |
+
+Nonunique index `(WorkOrderId)`.
+`CK_Attachment_Size`: `DATALENGTH(Content) BETWEEN 1 AND 2097152`.
+SQL does not enforce media signature or a three-attachment limit per order.
+
+## M5: utilities and billing
+
+### Meters (Meter)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `BuildingId` | `uniqueidentifier` | No | FK -> Buildings.Id. |
+| `UnitId` | `uniqueidentifier` | Yes | FK -> Units.Id; null means building-level/shared meter. API checks same-building scope. |
+| `SerialNumber` | `nvarchar(60)` | No | Globally unique serial identifier. |
+| `Utility` | `nvarchar(30)` | No | Normalized configured utility name; no FK to ConfigurationEntries. |
+| `RetiredOn` | `date` | Yes | Final operating date; history retained, later readings rejected. |
+
+Unique index `(SerialNumber)`; nonunique `(BuildingId)`, `(UnitId)`.
+No SQL retirement-date CHECK; API enforces final-reading and billing boundaries.
+
+### Readings (MeterReading)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `MeterId` | `uniqueidentifier` | No | FK -> Meters.Id. |
+| `Date` | `date` | No | Reading date, unique per meter. |
+| `Value` | `decimal(18,4)` | No | Original nonnegative cumulative reading; never overwritten by a correction. |
+
+Unique index `(MeterId, Date)`; `CK_Reading_Value`: `Value >= 0`.
+Append-only. Future-date, monotonic, retirement and issued-boundary checks
+are application rules, not SQL cross-row constraints.
+
+### ReadingCorrections (MeterReadingCorrection)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `ReadingId` | `uniqueidentifier` | No | FK -> Readings.Id. |
+| `Sequence` | `int` | No | Positive append-only correction order within reading. |
+| `PreviousValue` | `decimal(18,4)` | No | Effective reading before this correction. |
+| `Value` | `decimal(18,4)` | No | New effective cumulative reading. |
+| `Reason` | `nvarchar(500)` | No | Required explanation, manager-only history; redacted from generic audit. |
+| `At` | `datetimeoffset` | No | Correction time. Actor is recorded in correlated audit, not a separate correction ActorId. |
+
+Unique index `(ReadingId, Sequence)`.
+`CK_ReadingCorrection_Value`: `Value >= 0 AND PreviousValue >= 0 AND
+Sequence > 0 AND LEN(LTRIM(RTRIM(Reason))) > 0`.
+Append-only. Latest sequence supplies effective value; none means original.
+Sequence continuity, expected-sequence concurrency and issued-period protection
+are enforced by the API under the building lock.
+
+### Tariffs (Tariff)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `BuildingId` | `uniqueidentifier` | No | FK -> Buildings.Id. |
+| `Utility` | `nvarchar(30)` | No | Configured normalized utility name; no configuration FK. |
+| `EffectiveFrom` | `date` | No | Inclusive start; next tariff's start supplies the effective end. |
+| `Rate` | `decimal(18,4)` | No | Nonnegative consumption rate. |
+
+Unique index `(BuildingId, Utility, EffectiveFrom)`.
+`CK_Tariff_Rate`: `Rate >= 0`. Append-only. No explicit Until or currency column.
+
+### BillingRuns (BillingRun)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `BuildingId` | `uniqueidentifier` | No | FK -> Buildings.Id. |
+| `From` | `date` | No | Inclusive billed-period start. |
+| `Until` | `date` | No | Exclusive billed-period end; boundary readings are required on both dates. |
+| `SharedCost` | `decimal(18,4)` | No | Nonnegative shared charge input to allocation. |
+| `Allocation` | `int` | No | AllocationMethod ordinal. |
+| `IssuedAt` | `datetimeoffset` | No | Issuance time; this table represents issued runs, not editable previews. |
+| `DueDate` | `date` | No | Statement payment due date for the run, at/after Until. |
+
+Unique index `(BuildingId, From, Until)`.
+`CK_Billing_Dates`: `Until > From AND SharedCost >= 0 AND DueDate >= Until`.
+Append-only. Overlapping but non-identical periods and changed retries require
+application checks; exact-period uniqueness alone does not prevent overlaps.
+
+### Statements (Statement)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `BillingRunId` | `uniqueidentifier` | No | FK -> BillingRuns.Id. |
+| `UnitId` | `uniqueidentifier` | No | FK -> Units.Id; billed unit snapshot. |
+| `HouseholdId` | `uniqueidentifier` | No | FK -> Households.Id; billed household snapshot, not today's tenant lookup. |
+| `Total` | `decimal(18,4)` | No | Issued sum of rounded charge lines. |
+| `Overdue` | `bit` | No | Mutable scheduler processing marker; not recomputed unpaid balance. |
+
+Unique index `(BillingRunId, UnitId)`; nonunique `(UnitId)`, `(HouseholdId)`.
+Financial/ownership identity is immutable; Overdue can change. Total-versus-line
+sum, same-building ownership and overpayment are application invariants.
+No persisted currency, balance, lease FK or preview fingerprint.
+
+### StatementLines (StatementLine)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `StatementId` | `uniqueidentifier` | No | FK -> Statements.Id. |
+| `Description` | `nvarchar(160)` | No | Issued rendered charge label (rent, shared cost or utility); historical snapshot. |
+| `Amount` | `decimal(18,4)` | No | Issued rounded charge amount. |
+
+Nonunique index `(StatementId)`. Append-only. No tariff, reading, quantity or
+rate FK/column; do not present this as a complete calculation-provenance ledger.
+
+### Payments (SimulatedPayment)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `StatementId` | `uniqueidentifier` | No | FK -> Statements.Id. |
+| `ActorId` | `uniqueidentifier` | No | Soft reference to authenticated Accounts.Id; also scopes idempotency. |
+| `IdempotencyKey` | `uniqueidentifier` | No | Caller-supplied retry key; API rejects empty GUID. |
+| `Amount` | `decimal(18,4)` | No | Positive amount with at most two nonzero fractional digits. |
+| `At` | `datetimeoffset` | No | Recorded payment time. |
+
+Unique index `(ActorId, IdempotencyKey)`; nonunique `(StatementId)`.
+`CK_Payment_Amount`: `Amount > 0 AND Amount = ROUND(Amount, 2)`.
+Append-only simulated entries, not bank transactions. API locks and sums prior
+payments to reject overpayment and conflicting retries; balance is derived.
+
+## M6: communications and delivery
+
+### Announcements (Announcement)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `BuildingId` | `uniqueidentifier` | No | FK -> Buildings.Id. |
+| `FloorId` | `uniqueidentifier` | Yes | FK -> Floors.Id; null means no floor restriction. API checks matching building. |
+| `TargetRole` | `int` | Yes | Optional Role ordinal; audience, not an authorization grant. |
+| `Title` | `nvarchar(160)` | No | Notice title. |
+| `Body` | `nvarchar(4000)` | No | Notice content. |
+| `PublishAt` | `datetimeoffset` | No | Earliest scheduled publication time. |
+| `ExpiresAt` | `datetimeoffset` | No | Natural expiry boundary. |
+| `Published` | `bit` | No | Worker processed publication. |
+| `Expired` | `bit` | No | Expired or explicitly withdrawn; not purely a calculated time predicate. |
+
+Nonunique indexes `(BuildingId)`, `(FloorId)`.
+`CK_Announcement_Dates`: `ExpiresAt > PublishAt`.
+Published-audience edits, role values, current visibility and withdrawal
+semantics are API/worker rules, not a full Draft-to-Archived status column.
+
+### Outbox (OutboxMessage)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `Key` | `nvarchar(200)` | No | Unique business-event/recipient deduplication key. |
+| `Kind` | `nvarchar(100)` | No | Event label used for in-app delivery. |
+| `ResourceId` | `uniqueidentifier` | No | Polymorphic resource selected by Kind; no FK. |
+| `RecipientId` | `uniqueidentifier` | No | Soft reference to Accounts.Id; no FK. |
+| `CreatedAt` | `datetimeoffset` | No | Enqueue time in the business transaction. |
+| `DeliveredAt` | `datetimeoffset` | Yes | Null until worker commits inbox creation; otherwise delivery time. |
+
+Unique index `(Key)`; nonunique `(DeliveredAt)`. No separate notification FK:
+worker assigns `Notifications.Id = Outbox.Id` by convention. No external
+email/Teams payload or transport is modeled.
+
+### Notifications (Notification)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `UserAccountId` | `uniqueidentifier` | No | FK -> Accounts.Id; inbox owner. |
+| `Kind` | `nvarchar(160)` | No | Delivered event label. |
+| `ResourceId` | `uniqueidentifier` | No | Polymorphic reference resolved by Kind; no resource FK. |
+| `At` | `datetimeoffset` | No | Delivery/inbox creation time, not necessarily original event time. |
+| `Read` | `bit` | No | Owner-controlled read/unread state. |
+
+Nonunique index `(UserAccountId)`. Notification PK convention supports outbox
+replay safety; no unique resource/kind/account tuple is declared.
+
+## M7: audit and reporting
+
+### Audit (AuditEntry)
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `ActorId` | `uniqueidentifier` | Yes | Soft reference to Accounts.Id; null for system/anonymous/unknown identities. |
+| `BuildingId` | `uniqueidentifier` | Yes | Verified operation building scope, soft reference with no FK; null for unscoped events. |
+| `Action` | `nvarchar(80)` | No | Semantic operation label, e.g. sign-in or work-order transition category. |
+| `ResourceId` | `uniqueidentifier` | No | Primary entity or attempted-operation GUID interpreted with EntityType/action; no universal FK. |
+| `At` | `datetimeoffset` | No | UTC event time, normalized by capture. |
+| `CorrelationId` | `nvarchar(100)` | No | Request/job correlation value; shared across related records, **not unique** and not an FK. |
+| `EntityType` | `nvarchar(80)` | No | Primary entity type or operation-attempt classification; Unknown for unbackfilled history. |
+| `ActorType` | `nvarchar(20)` | No | Account/System/Anonymous/Unknown classification. |
+| `Outcome` | `nvarchar(20)` | No | Success/Failure/Unknown. Does not imply a failed operation committed its changes. |
+| `ChangesJson` | `nvarchar(max)` | No | Allowlisted before/after change set or explicit structured operation/failure context; no SQL JSON CHECK. |
+
+Nonunique index `(BuildingId, At)`. Append-only, with no ActorId, BuildingId
+or ResourceId FK. Administrator global scope includes unscoped records;
+managers require their explicit building. Actor display names are joined from
+current Accounts/People, not persisted in audit. Metadata search excludes
+ChangesJson. See [audit architecture](audit-capture.md).
+
+Dashboards use DashboardPreferences for presentation and derived SQL
+aggregates for data. There is no separate dashboard-balance, CSV-export,
+audit-filter-option or report table.
+
+## Cross-table protections and current limits
+
+The [ERD integrity section](data-model.md#application-only-references-and-integrity-boundaries)
+lists every application-only reference and ancestor-equality boundary.
+The [normalization register](data-model.md#denormalization-snapshots-embedding-and-trade-offs)
+documents repeated scope keys, snapshots, derived fields and JSON/binary storage.
+
+SQL immutability triggers and EF guards cover Audit, History, Readings,
+ReadingCorrections, Tariffs, BillingRuns, StatementLines and Payments.
+Statements preserve issued identity/ownership/total while allowing Overdue.
+These controls do not certify arbitrary SQL inserts, provide SQL row-level
+security, or replace application transactions/authorization. EF migration
+history and ASP.NET Data Protection key files are infrastructure outside the
+33-table domain dictionary; key files reside in their persistent volume.
+
+Maintain this file together with the ERDs, migrations, mappings and affected
+access patterns in every design change. Distinguish application validation,
+EF metadata and actual SQL constraints; never add a diagram edge just because
+a GUID column resembles a foreign key.

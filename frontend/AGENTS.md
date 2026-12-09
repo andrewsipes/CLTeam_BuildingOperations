@@ -16,3 +16,13 @@ still authorizes every request. Scope PRs by feature and include its tests and
 docs. For routing changes, provide a reproducible local HTTPS and synthetic
 role smoke test, including direct allowed and denied visits, sign-in return,
 and any affected legacy bookmarks.
+
+## Architecture documentation
+
+Follow the root [Specs and architecture](../AGENTS.md#specs-and-architecture)
+rules for every change, including frontend-only work. Update affected rendering,
+routing, authentication, caching, and deployment architecture documents and ADRs
+in the same change. Review the [data model](../docs/architecture/data-model.md)
+and [dictionary](../docs/architecture/data-dictionary.md) for persistence or
+access-pattern impact; update them when affected, or record why they remain
+accurate. A UI layout must never be documented as granting API authorization.

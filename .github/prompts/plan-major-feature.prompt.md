@@ -16,3 +16,11 @@ Return a concise spec with a work-item link, observable acceptance criteria,
 API and data impact, and tests tied to those criteria. Separate intended
 changes from behavior already implemented. Do not invent approvals, start
 implementation, or mark the work item complete.
+
+Include an architecture-impact assessment identifying the feature specs,
+architecture documents and ADRs that implementation must update in the same
+change. Review the M1-M7 data model and dictionary; identify affected entities,
+relationships, constraints, access patterns and normalization/embedding
+decisions, or explain why they remain accurate. Follow
+[Specs and architecture](../../AGENTS.md#specs-and-architecture); planning a
+decision does not change an ADR's approval status.
