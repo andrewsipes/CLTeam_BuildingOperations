@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Caching.Memory;
@@ -69,12 +70,15 @@ public sealed class Changes(OperationsDbContext db, Access access, IHttpContextA
 
     public async Task SaveAsync(CancellationToken ct)
     {
-        await db.SaveChangesAsync(ct);
-        if (db.Database.CurrentTransaction is null)
+        if (db.Database.CurrentTransaction is not null)
         {
-            AuditRequestState.MarkCommitted(http.HttpContext);
-            cache.Invalidate();
+            await db.SaveChangesAsync(ct);
+            return;
         }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        await db.SaveChangesAsync(ct);
+        await CommitAsync(transaction, ct);
     }
 
     public async Task CommitAsync(IDbContextTransaction transaction, CancellationToken ct)

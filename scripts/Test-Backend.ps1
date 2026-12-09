@@ -1,4 +1,4 @@
-param([switch]$KeepResults)
+param([switch]$KeepResults, [string]$Filter)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -36,6 +36,7 @@ try {
         '-p:RunAnalyzersDuringBuild=true', '--logger', 'console;verbosity=normal'
     )
     if ($KeepResults) { $arguments += @('--logger', 'trx', '--results-directory', '/src/artifacts/tests') }
+    if ($Filter) { $arguments += @('--filter', $Filter) }
     & docker @arguments
     if ($LASTEXITCODE -ne 0) { throw 'Backend tests failed.' }
 }

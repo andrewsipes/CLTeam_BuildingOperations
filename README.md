@@ -20,6 +20,8 @@ export, and administration.
 The [M1-M7 relational model](docs/architecture/data-model.md) and
 [data dictionary](docs/architecture/data-dictionary.md) document the current
 SQL schema, access patterns, and deliberate normalization exceptions (DB-C02).
+The [DB-C03 integrity evidence](docs/architecture/data-integrity.md) covers SQL
+constraints, lease concurrency, migration safety, and focused/full test commands.
 
 The local deployment has three containers:
 

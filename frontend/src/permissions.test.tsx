@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Application, canVisit, permits, readsBuilding } from './context';
+import { ApiError } from './api';
 import { BillingPage, StatementView } from './billing';
 import { availableTransitions, MaintenancePage, WorkOrderPage } from './maintenance';
 import { AdministrationPage, AnnouncementsPage, BuildingMapPage, PropertiesPage, ResidentsPage, SettingsPage } from './pages';
@@ -542,4 +543,20 @@ test('administrator can create and disable configuration without changing a cata
   await waitFor(() => expect(api).toHaveBeenCalledWith('/settings/catalog', 'POST', {
     kind: 'Category', name: 'plumbing', enabled: true,
   }));
+});
+
+test('Settings focuses the SLA auto-close field when the API rejects it', async () => {
+  const api = vi.fn(async (path: string, method?: string) => {
+    if (method === 'PUT') throw new ApiError(400, 'Validation failed.', undefined, {
+      AutoCloseHours: ['Enter a valid auto-close interval.'],
+    });
+    return path === '/settings/sla' ? [{ priority: 'Normal', hours: 72, autoCloseHours: 72 }] : [];
+  });
+  workspace(<SettingsPage />, api, 'Administrator');
+  const form = within(await screen.findByRole('form', { name: 'Normal priority' }));
+  const autoClose = form.getByRole('spinbutton', { name: 'Auto-close after resolution (hours)' });
+  fireEvent.click(form.getByRole('button', { name: 'Save' }));
+
+  await waitFor(() => expect(autoClose).toHaveFocus());
+  expect(autoClose).toHaveAccessibleDescription('Enter a valid auto-close interval.');
 });

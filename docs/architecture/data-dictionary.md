@@ -3,6 +3,8 @@
 Part of [DB-C02 (#109)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/109).
 Read with the [ERDs, access patterns and normalization decisions](data-model.md).
 Reviewed 2026-12-09 at preview `1ad9bb440b74dcd7bd2741458db3f35855b49a1f`.
+Constraint definitions below include the subsequent
+[DB-C03 migration and integrity evidence](data-integrity.md).
 
 ## Reading the dictionary
 
@@ -57,6 +59,10 @@ No column is a computed column in this model.
 | `Audit.ChangesJson` | JSON object. Successful entity changes normally have `changes[]` with `entityType`, `entityId`, `operation`, `before`, `after`; operation/failure records use explicit structured context instead. Fields are allowlisted; free text is redacted. Legacy rows may contain `{}`. No SQL JSON validity CHECK. |
 | `DashboardPreferences.LayoutJson` | JSON aggregate with `order` (module ID array), `sizes` (module ID -> width/height object), `hidden` (module ID array). API validates uniqueness/length/count and size domains; no SQL JSON validity CHECK. |
 | Utility and event labels | Utility names are normalized strings checked against enabled UtilityType configuration at relevant writes. Notification/outbox Kind and audit Action are semantic labels, not a closed schema enum. |
+
+Named SQL CHECKs constrain every persisted integer enum to these values.
+Role assignments additionally enforce global-versus-building scope. Checks do
+not validate permitted status transitions, role eligibility or SLA selection.
 
 ## M1: identity and personal settings
 
@@ -174,6 +180,7 @@ principal key for Units' composite FK.
 | `IsCommonSpace` | `bit` | No | Common-space versus residential inventory. |
 
 Unique index `(BuildingId, Number)`; nonunique `(FloorId, BuildingId)`.
+Alternate key `(Id, BuildingId)` targets the composite work-order and meter FKs.
 `CK_Unit_Area`: `Area > 0 AND Width > 0 AND Height > 0`.
 No SQL bound on X/Y or map overlap. Occupied/open-repair indicators are derived.
 
@@ -228,8 +235,12 @@ No ownership-share percentage or unique-owner rule exists.
 
 Nonunique indexes `(UnitId, From, Until)`, `(HouseholdId)`.
 `CK_Lease_Dates`: `Until > From AND MonthlyRent >= 0`.
-Non-overlap needs the shared unit-row transactional lock/rule; no SQL exclusion
-constraint. Writers also protect already-issued billing history.
+Non-overlap uses the shared unit-row transactional lock/rule; no SQL exclusion
+constraint. The helper requires an explicit transaction held through the write
+and commit, rejects dirty-read/snapshot isolation, and pins `PK_Units` for lease
+and occupancy guards. Direct SQL must
+use that protocol too; see [integrity evidence](data-integrity.md).
+Writers also protect already-issued billing history.
 
 ### Occupancies (Occupancy)
 
@@ -256,7 +267,8 @@ Also supplies M5 utility-name configuration.
 | `Enabled` | `bit` | No | Availability for eligible new writes; not permission to erase history. |
 
 Unique index `(Kind, Name)`. Seed kinds include general category and
-water/electricity/gas utility types. No FK from utility strings or CHECK on Kind.
+water/electricity/gas utility types. `CK_Configuration_Kind`: `Kind BETWEEN 0 AND 1`.
+No FK from utility strings.
 
 ### SlaPolicies (SlaPolicy)
 
@@ -268,6 +280,7 @@ water/electricity/gas utility types. No FK from utility strings or CHECK on Kind
 
 Unique index `(Priority)`.
 `CK_Sla_Hours`: `Hours > 0 AND AutoCloseHours > 0`.
+`CK_Sla_Priority`: `Priority BETWEEN 0 AND 3`.
 Seed Hours by priority: Low 168, Normal 72, High 24, Urgent 4;
 AutoCloseHours initializer is 72, not proof of effective seven-day behavior.
 
@@ -275,8 +288,8 @@ AutoCloseHours initializer is 72, not proof of effective seven-day behavior.
 
 | Column | SQL type | Null | Meaning / reference |
 |---|---|---|---|
-| `BuildingId` | `uniqueidentifier` | No | Application-derived unit building, **no direct SQL FK**. |
-| `UnitId` | `uniqueidentifier` | No | FK -> Units.Id; residential unit or common space. |
+| `BuildingId` | `uniqueidentifier` | No | With UnitId, composite FK -> Units(Id, BuildingId); no separate Buildings FK. |
+| `UnitId` | `uniqueidentifier` | No | With BuildingId, composite FK -> Units(Id, BuildingId); residential unit or common space. |
 | `ReportedBy` | `uniqueidentifier` | No | FK -> Accounts.Id; eligible reporter, possibly selected by staff. |
 | `TechnicianId` | `uniqueidentifier` | Yes | FK -> Accounts.Id; assigned technician, eligibility checked by API. |
 | `CategoryId` | `uniqueidentifier` | Yes | FK -> ConfigurationEntries.Id; API requires enabled Category kind. |
@@ -290,9 +303,11 @@ AutoCloseHours initializer is 72, not proof of effective seven-day behavior.
 | `AutoCloseAt` | `datetimeoffset` | Yes | Scheduled auto-close threshold; other eligibility checks still apply. |
 | `SlaBreached` | `bit` | No | Processed breach marker, not a replacement for live date comparison. |
 
-Nonunique indexes `(BuildingId, Status, CreatedAt)`, `(UnitId)`, `(ReportedBy)`,
-`(TechnicianId)`, `(CategoryId)`. State transitions, reporter scope, category kind,
-technician role, deadlines and enum validity are application rules, not SQL CHECKs.
+Nonunique indexes `(BuildingId, Status, CreatedAt)`, `(UnitId, BuildingId)`, `(ReportedBy)`,
+`(TechnicianId)`, `(CategoryId)`.
+`CK_WorkOrder_Enums`: `Status BETWEEN 0 AND 7 AND Priority BETWEEN 0 AND 3`.
+State transitions, reporter scope, category kind, technician role and deadlines
+remain application rules.
 
 ### History (StatusHistory)
 
@@ -306,6 +321,7 @@ Append-only status history, distinct from structured audit.
 | `At` | `datetimeoffset` | No | Transition time. |
 
 Nonunique index `(WorkOrderId)`. No old-status, reason or assignee snapshot column.
+`CK_History_Status`: `Status BETWEEN 0 AND 7`.
 
 ### Comments (WorkComment)
 
@@ -350,12 +366,12 @@ SQL does not enforce media signature or a three-attachment limit per order.
 | Column | SQL type | Null | Meaning / reference |
 |---|---|---|---|
 | `BuildingId` | `uniqueidentifier` | No | FK -> Buildings.Id. |
-| `UnitId` | `uniqueidentifier` | Yes | FK -> Units.Id; null means building-level/shared meter. API checks same-building scope. |
+| `UnitId` | `uniqueidentifier` | Yes | With BuildingId, composite FK -> Units(Id, BuildingId); null means building-level/shared meter. |
 | `SerialNumber` | `nvarchar(60)` | No | Globally unique serial identifier. |
 | `Utility` | `nvarchar(30)` | No | Normalized configured utility name; no FK to ConfigurationEntries. |
 | `RetiredOn` | `date` | Yes | Final operating date; history retained, later readings rejected. |
 
-Unique index `(SerialNumber)`; nonunique `(BuildingId)`, `(UnitId)`.
+Unique index `(SerialNumber)`; nonunique `(BuildingId)`, `(UnitId, BuildingId)`.
 No SQL retirement-date CHECK; API enforces final-reading and billing boundaries.
 
 ### Readings (MeterReading)
@@ -414,6 +430,7 @@ Unique index `(BuildingId, Utility, EffectiveFrom)`.
 
 Unique index `(BuildingId, From, Until)`.
 `CK_Billing_Dates`: `Until > From AND SharedCost >= 0 AND DueDate >= Until`.
+`CK_Billing_Allocation`: `Allocation BETWEEN 0 AND 1`.
 Append-only. Overlapping but non-identical periods and changed retries require
 application checks; exact-period uniqueness alone does not prevent overlaps.
 
@@ -465,7 +482,7 @@ payments to reject overpayment and conflicting retries; balance is derived.
 | Column | SQL type | Null | Meaning / reference |
 |---|---|---|---|
 | `BuildingId` | `uniqueidentifier` | No | FK -> Buildings.Id. |
-| `FloorId` | `uniqueidentifier` | Yes | FK -> Floors.Id; null means no floor restriction. API checks matching building. |
+| `FloorId` | `uniqueidentifier` | Yes | With BuildingId, composite FK -> Floors(Id, BuildingId); null means no floor restriction. |
 | `TargetRole` | `int` | Yes | Optional Role ordinal; audience, not an authorization grant. |
 | `Title` | `nvarchar(160)` | No | Notice title. |
 | `Body` | `nvarchar(4000)` | No | Notice content. |
@@ -474,9 +491,10 @@ payments to reject overpayment and conflicting retries; balance is derived.
 | `Published` | `bit` | No | Worker processed publication. |
 | `Expired` | `bit` | No | Expired or explicitly withdrawn; not purely a calculated time predicate. |
 
-Nonunique indexes `(BuildingId)`, `(FloorId)`.
+Nonunique indexes `(BuildingId)`, `(FloorId, BuildingId)`.
 `CK_Announcement_Dates`: `ExpiresAt > PublishAt`.
-Published-audience edits, role values, current visibility and withdrawal
+`CK_Announcement_Role`: `TargetRole IS NULL OR TargetRole BETWEEN 0 AND 3`.
+Published-audience edits, role eligibility, current visibility and withdrawal
 semantics are API/worker rules, not a full Draft-to-Archived status column.
 
 ### Outbox (OutboxMessage)

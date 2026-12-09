@@ -69,11 +69,13 @@ namespace backend.Migrations
 
                     b.HasIndex("BuildingId");
 
-                    b.HasIndex("FloorId");
+                    b.HasIndex("FloorId", "BuildingId");
 
                     b.ToTable("Announcements", t =>
                         {
                             t.HasCheckConstraint("CK_Announcement_Dates", "[ExpiresAt] > [PublishAt]");
+
+                            t.HasCheckConstraint("CK_Announcement_Role", "[TargetRole] IS NULL OR [TargetRole] BETWEEN 0 AND 3");
                         });
                 });
 
@@ -217,6 +219,8 @@ namespace backend.Migrations
 
                     b.ToTable("BillingRuns", t =>
                         {
+                            t.HasCheckConstraint("CK_Billing_Allocation", "[Allocation] BETWEEN 0 AND 1");
+
                             t.HasCheckConstraint("CK_Billing_Dates", "[Until] > [From] AND [SharedCost] >= 0 AND [DueDate] >= [Until]");
                         });
 
@@ -278,7 +282,10 @@ namespace backend.Migrations
                     b.HasIndex("Kind", "Name")
                         .IsUnique();
 
-                    b.ToTable("ConfigurationEntries");
+                    b.ToTable("ConfigurationEntries", t =>
+                        {
+                            t.HasCheckConstraint("CK_Configuration_Kind", "[Kind] BETWEEN 0 AND 1");
+                        });
 
                     b.HasData(
                         new
@@ -591,7 +598,7 @@ namespace backend.Migrations
                     b.HasIndex("SerialNumber")
                         .IsUnique();
 
-                    b.HasIndex("UnitId");
+                    b.HasIndex("UnitId", "BuildingId");
 
                     b.ToTable("Meters");
                 });
@@ -923,6 +930,8 @@ namespace backend.Migrations
                     b.ToTable("SlaPolicies", t =>
                         {
                             t.HasCheckConstraint("CK_Sla_Hours", "[Hours] > 0 AND [AutoCloseHours] > 0");
+
+                            t.HasCheckConstraint("CK_Sla_Priority", "[Priority] BETWEEN 0 AND 3");
                         });
 
                     b.HasData(
@@ -1063,7 +1072,10 @@ namespace backend.Migrations
 
                     b.HasIndex("WorkOrderId");
 
-                    b.ToTable("History");
+                    b.ToTable("History", t =>
+                        {
+                            t.HasCheckConstraint("CK_History_Status", "[Status] BETWEEN 0 AND 7");
+                        });
 
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
@@ -1368,11 +1380,14 @@ namespace backend.Migrations
 
                     b.HasIndex("TechnicianId");
 
-                    b.HasIndex("UnitId");
+                    b.HasIndex("UnitId", "BuildingId");
 
                     b.HasIndex("BuildingId", "Status", "CreatedAt");
 
-                    b.ToTable("WorkOrders");
+                    b.ToTable("WorkOrders", t =>
+                        {
+                            t.HasCheckConstraint("CK_WorkOrder_Enums", "[Status] BETWEEN 0 AND 7 AND [Priority] BETWEEN 0 AND 3");
+                        });
                 });
 
             modelBuilder.Entity("BuildingOperations.Shared.Announcement", b =>
@@ -1385,7 +1400,8 @@ namespace backend.Migrations
 
                     b.HasOne("BuildingOperations.Shared.Floor", null)
                         .WithMany()
-                        .HasForeignKey("FloorId")
+                        .HasForeignKey("FloorId", "BuildingId")
+                        .HasPrincipalKey("Id", "BuildingId")
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
@@ -1491,7 +1507,8 @@ namespace backend.Migrations
 
                     b.HasOne("BuildingOperations.Shared.Unit", null)
                         .WithMany()
-                        .HasForeignKey("UnitId")
+                        .HasForeignKey("UnitId", "BuildingId")
+                        .HasPrincipalKey("Id", "BuildingId")
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
@@ -1682,7 +1699,8 @@ namespace backend.Migrations
 
                     b.HasOne("BuildingOperations.Shared.Unit", null)
                         .WithMany()
-                        .HasForeignKey("UnitId")
+                        .HasForeignKey("UnitId", "BuildingId")
+                        .HasPrincipalKey("Id", "BuildingId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

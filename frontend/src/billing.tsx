@@ -5,6 +5,19 @@ import { Meter, Preview } from './types';
 import { ActionForm, amount, Collection, ErrorMessage, Field, number, optional, text, today, useLoad } from './ui';
 import { UnitOptions, useMap } from './pages';
 
+function validateBillingPeriod(data: FormData) {
+  const errors: Record<string, string[]> = {};
+  const from = text(data, 'from');
+  const until = text(data, 'until');
+  const due = text(data, 'due');
+  if (until <= from) errors.until = ['The period must end after it starts.'];
+  else if (until > today()) errors.until = ['The period must already be complete.'];
+  else if (Date.parse(until) - Date.parse(from) > 366 * 86_400_000)
+    errors.until = ['The period cannot exceed 366 days.'];
+  if (due < until) errors.dueDate = ['The due date must be on or after the period end.'];
+  return errors;
+}
+
 export function BillingPage() {
   const { api, buildingId, profile, revision, refresh } = useApplication();
   const [statementId, setStatementId] = useState('');
@@ -38,7 +51,8 @@ export function BillingPage() {
     {manager && <>
       <h2>Issue a billing period</h2><p>The end date is exclusive. Every residential unit needs a lease covering the full period.
         Meters need readings at both boundaries. Review the preview before issuing immutable statements.</p>
-      <ActionForm title="Calculate billing preview" submit="Preview charges" onChange={() => { setPreview(undefined); setIssueBody(undefined); }} onSubmit={async f => {
+      <ActionForm title="Calculate billing preview" submit="Preview charges" validate={validateBillingPeriod}
+        onChange={() => { setPreview(undefined); setIssueBody(undefined); }} onSubmit={async f => {
         setPreview(undefined); setIssueBody(undefined);
         const allocation = text(f, 'allocation');
         if (allocation !== 'Equal' && allocation !== 'FloorArea') throw new Error('Select a valid shared cost allocation.');
@@ -50,8 +64,8 @@ export function BillingPage() {
       }}>
         <Field label="Period starts"><input type="date" name="from" required /></Field>
         <Field label="Period ends (exclusive)"><input type="date" name="until" max={today()} required /></Field>
-        <Field label="Payment due date"><input type="date" name="due" required /></Field>
-        <Field label="Shared costs"><input type="number" name="cost" min="0" max="100000000" step="0.01" required defaultValue="0" /></Field>
+        <Field label="Payment due date" errorKey="dueDate"><input type="date" name="due" required /></Field>
+        <Field label="Shared costs" errorKey="sharedCost"><input type="number" name="cost" min="0" max="100000000" step="0.01" required defaultValue="0" /></Field>
         <Field label="Shared allocation"><select name="allocation"><option value="Equal">Equal per unit</option><option value="FloorArea">By floor area</option></select></Field>
       </ActionForm>
       {preview && issueBody && <section className="card"><h3>Preview (not yet issued)</h3>
@@ -82,11 +96,11 @@ export function BillingPage() {
           serialNumber: text(f, 'serial'), utility: text(f, 'utility'), unitId: optional(f, 'unit'),
           retiredOn: optional(f, 'retired'), version: editingMeter.version,
         })}>
-        <Field label="Updated serial number"><input name="serial" defaultValue={editingMeter.serialNumber} maxLength={60} required /></Field>
+        <Field label="Updated serial number" errorKey="serialNumber"><input name="serial" defaultValue={editingMeter.serialNumber} maxLength={60} required /></Field>
         <Field label="Updated meter utility"><select name="utility" defaultValue={editingMeter.utility} required>
           {!utilities?.some(u => u.name === editingMeter.utility) && <option>{editingMeter.utility}</option>}
           {utilities?.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}</select></Field>
-        <Field label="Updated meter scope"><select name="unit" defaultValue={editingMeter.unitId || ''}>
+        <Field label="Updated meter scope" errorKey="unitId"><select name="unit" defaultValue={editingMeter.unitId || ''}>
           <option value="">Shared building meter</option><UnitOptions includeShared={false} /></select></Field>
         <Field label="Retirement date (optional)"><input name="retired" type="date" max={today()} defaultValue={editingMeter.retiredOn || ''} /></Field>
         <p>Readings and issued bills are retained. Utility and scope cannot change after readings exist. Record a final reading before retirement,
@@ -106,17 +120,17 @@ export function BillingPage() {
         <ActionForm title="Add meter" onSuccess={refresh} onSubmit={f => post(api, '/meters', {
           buildingId, unitId: optional(f, 'unit'), serialNumber: text(f, 'serial'), utility: text(f, 'utility'),
         })}>
-          <Field label="Serial number"><input name="serial" required maxLength={60} /></Field>
+          <Field label="Serial number" errorKey="serialNumber"><input name="serial" required maxLength={60} /></Field>
           <Field label="Utility"><select name="utility" required><option value="">Choose utility</option>
             {utilities?.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}</select></Field>
-          <Field label="Meter scope"><select name="unit"><option value="">Shared building meter</option><UnitOptions includeShared={false} /></select></Field>
+          <Field label="Meter scope" errorKey="unitId"><select name="unit"><option value="">Shared building meter</option><UnitOptions includeShared={false} /></select></Field>
         </ActionForm>
         <ActionForm title="Add utility tariff" onSuccess={refresh} onSubmit={f => post(api, '/tariffs', {
           buildingId, utility: text(f, 'utility'), effectiveFrom: text(f, 'from'), rate: number(f, 'rate'),
         })}>
           <Field label="Tariff utility"><select name="utility" required><option value="">Choose utility</option>
             {utilities?.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}</select></Field>
-          <Field label="Effective from"><input name="from" type="date" required /></Field>
+          <Field label="Effective from" errorKey="effectiveFrom"><input name="from" type="date" required /></Field>
           <Field label="Rate per unit"><input name="rate" type="number" min="0" max="1000000" step="0.0001" required /></Field>
         </ActionForm>
       </div>}

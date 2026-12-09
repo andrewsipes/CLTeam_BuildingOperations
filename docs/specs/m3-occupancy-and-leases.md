@@ -51,6 +51,9 @@ does not change existing data or lifecycle rules.
 and state errors, concurrent overlap, and repeat-run expiry processing.
 [LifecycleTests](../../backend.Tests/LifecycleTests.cs) cover versioned
 amendments, scoped editors, and billing-history protection.
+[DB-C03 integrity evidence](../architecture/data-integrity.md) adds controlled
+SQL lock contention, commit/rollback, interval-boundary and cross-writer proofs
+for this same invariant, without expanding the product lifecycle.
 [PermissionTests](../../backend.Tests/PermissionTests.cs) cover
 cross-building denial. Verify complete lifecycle and recipient behavior
 before claiming M3 completion.

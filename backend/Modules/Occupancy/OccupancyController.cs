@@ -190,8 +190,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         var unit = await db.Units.SingleAsync(u => u.Id == lease.UnitId, ct);
         await access.RequireManagerAsync(unit.BuildingId, ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT [Id] FROM [Units] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {unit.Id}", ct);
+        await LeaseRules.LockUnitAsync(db, unit.Id, ct);
         await db.Entry(lease).ReloadAsync(ct);
         ValidateOccupancy(lease, request.From, request.Until);
         var occupancy = new Shared.Occupancy { LeaseId = id, From = request.From, Until = request.Until };
@@ -209,8 +208,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         var unit = await db.Units.SingleAsync(u => u.Id == lease.UnitId, ct);
         await access.RequireManagerAsync(unit.BuildingId, ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT [Id] FROM [Units] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {unit.Id}", ct);
+        await LeaseRules.LockUnitAsync(db, unit.Id, ct);
         await db.Entry(lease).ReloadAsync(ct);
         ValidateOccupancy(lease, request.From, request.Until);
         var occupancy = await db.Occupancies.SingleOrDefaultAsync(o => o.Id == id && o.LeaseId == leaseId, ct) ?? throw DomainException.NotFound();

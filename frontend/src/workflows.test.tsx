@@ -2,7 +2,8 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Application } from './context';
 import { BillingPage, StatementView } from './billing';
-import { WorkOrderPage } from './maintenance';
+import { MaintenancePage, WorkOrderPage } from './maintenance';
+import { ApiError } from './api';
 import { Role, WorkOrder } from './types';
 import type { Mock } from 'vitest';
 
@@ -101,6 +102,41 @@ test('a simulated payment retry reuses its key after an uncertain network failur
   expect(posts[0][2]).toEqual(posts[1][2]);
   expect(posts[1][2].amount).toBe(100);
 });
+test('repair submission preserves values, blocks duplicate writes, and focuses the first API error in form order', async () => {
+  const pending = Promise.withResolvers<never>();
+  const api = vi.fn().mockImplementation(async (path: string, method?: string) =>
+    method === 'POST' ? pending.promise :
+      path === '/maintenance-categories' ? [] :
+        { items: path.includes('maintenance-units') ? [{ id: 'unit', number: '101' }] : [], total: 0, page: 1, pageSize: 25 });
+  workspace(<MaintenancePage />, api, 'Resident');
+  await screen.findByRole('option', { name: '101' });
+  const unit = screen.getByLabelText('Unit or shared space');
+  const title = screen.getByLabelText('Short title');
+  fireEvent.change(unit, { target: { value: 'unit' } });
+  fireEvent.change(title, { target: { value: '   ' } });
+  fireEvent.change(screen.getByLabelText('What needs repair?'), { target: { value: 'The kitchen tap is leaking.' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Submit repair' }));
+  await screen.findByText('Enter a repair title of 1–160 characters.');
+  expect(title).toHaveFocus();
+  expect(api.mock.calls.filter(([, method]) => method === 'POST')).toHaveLength(0);
+
+  fireEvent.change(title, { target: { value: 'Kitchen tap' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Submit repair' }));
+  expect(await screen.findByRole('button', { name: 'Working...' })).toBeDisabled();
+  fireEvent.submit(screen.getByRole('form', { name: 'Report a repair' }));
+  expect(api.mock.calls.filter(([, method]) => method === 'POST')).toHaveLength(1);
+  pending.reject(new ApiError(400, 'Validation failed.', 'fixture-ref', {
+    Title: ['Choose another title.'], '$.unitId': ['Choose a valid unit.'],
+  }));
+  await waitFor(() => expect(unit).toHaveFocus());
+  expect(unit).toHaveAccessibleName('Unit or shared space');
+  expect(unit).toHaveAccessibleDescription('Choose a valid unit.');
+  expect(title).toHaveAttribute('aria-invalid', 'true');
+  expect(title).toHaveAccessibleDescription('Choose another title.');
+  expect(title).toHaveValue('Kitchen tap');
+  expect(screen.queryByText('Completed successfully.')).not.toBeInTheDocument();
+});
+
 test('changing billing inputs invalidates a preview before statements can be issued', async () => {
   const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/preview')
     ? [{ unitId: 'unit', total: 100, lines: [{ description: 'Rent', amount: 100 }] }]
@@ -108,7 +144,13 @@ test('changing billing inputs invalidates a preview before statements can be iss
   workspace(<BillingPage />, api, 'BuildingManager', 'manager');
   fireEvent.change(screen.getByLabelText('Period starts'), { target: { value: '2026-10-01' } });
   fireEvent.change(screen.getByLabelText('Period ends (exclusive)'), { target: { value: '2026-11-01' } });
-  fireEvent.change(screen.getByLabelText('Payment due date'), { target: { value: '2026-11-15' } });
+  const due = screen.getByLabelText('Payment due date');
+  fireEvent.change(due, { target: { value: '2026-10-15' } });
+  fireEvent.submit(screen.getByRole('form', { name: 'Calculate billing preview' }));
+  await waitFor(() => expect(due).toHaveFocus());
+  expect(due).toHaveAccessibleDescription('The due date must be on or after the period end.');
+  expect(api.mock.calls.some(([, method]) => method === 'POST')).toBe(false);
+  fireEvent.change(due, { target: { value: '2026-11-15' } });
   fireEvent.submit(screen.getByRole('form', { name: 'Calculate billing preview' }));
   expect(await screen.findByRole('button', { name: 'Confirm and issue statements' })).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Shared costs'), { target: { value: '50' } });

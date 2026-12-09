@@ -1,0 +1,257 @@
+using System.Data;
+using System.Net;
+using System.Net.Http.Json;
+using BuildingOperations.Modules.Occupancy;
+using BuildingOperations.Shared;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace BuildingOperations.Tests;
+
+public sealed partial class ApiTests
+{
+    [Fact]
+    public async Task LeaseIntegrityRequiresAnExplicitTransaction()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => LeaseRules.RequireAvailableAsync(
+            db, factory.UnitId, new DateOnly(2035, 1, 1), new DateOnly(2035, 2, 1), CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData(IsolationLevel.ReadUncommitted)]
+    [InlineData(IsolationLevel.Snapshot)]
+    public async Task LeaseIntegrityRejectsIsolationThatCanHideConflicts(IsolationLevel isolation)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        await using var tx = await db.Database.BeginTransactionAsync(isolation);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => LeaseRules.RequireAvailableAsync(
+            db, factory.UnitId, new DateOnly(2035, 1, 1), new DateOnly(2035, 2, 1), CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LeaseIntegritySerializesAnEmptyUnitAndRechecksAfterCommitOrRollback(bool commitFirst)
+    {
+        var unit = await IntegrityUnitAsync();
+        await using var firstScope = factory.Services.CreateAsyncScope();
+        await using var secondScope = factory.Services.CreateAsyncScope();
+        await using var observerScope = factory.Services.CreateAsyncScope();
+        var first = firstScope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var second = secondScope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var observer = observerScope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        var from = new DateOnly(2035, 1, 1);
+        var until = from.AddMonths(1);
+        await using var firstTx = await first.Database.BeginTransactionAsync(ct);
+        await LeaseRules.RequireAvailableAsync(first, unit.Id, from, until, ct);
+        var holder = await first.Database.SqlQuery<short>($"SELECT @@SPID AS [Value]").SingleAsync(ct);
+        var primaryKeyLocks = await observer.Database.SqlQuery<int>($"""
+            SELECT COUNT(*) AS [Value]
+            FROM sys.dm_tran_locks AS l
+            JOIN sys.partitions AS p ON p.hobt_id = l.resource_associated_entity_id
+            JOIN sys.indexes AS i ON i.object_id = p.object_id AND i.index_id = p.index_id
+            WHERE l.resource_database_id = DB_ID() AND l.request_session_id = {holder}
+              AND i.object_id = OBJECT_ID(N'Units') AND i.is_primary_key = 1
+              AND l.resource_type = N'KEY' AND l.request_status = N'GRANT'
+              AND l.request_mode IN (N'U', N'X', N'RangeS-U')
+            """).SingleAsync(ct);
+        Assert.True(primaryKeyLocks > 0, "The unit guard must hold the shared primary-key index lock.");
+        await using var secondTx = await second.Database.BeginTransactionAsync(ct);
+        var waiter = await second.Database.SqlQuery<short>($"SELECT @@SPID AS [Value]").SingleAsync(ct);
+        var secondAttempt = Record.ExceptionAsync(async () =>
+        {
+            await LeaseRules.RequireAvailableAsync(second, unit.Id, from, until, ct);
+            second.Leases.Add(new Lease { UnitId = unit.Id, HouseholdId = factory.HouseholdId, From = from, Until = until });
+            await second.SaveChangesAsync(ct);
+            await secondTx.CommitAsync(ct);
+        });
+        var blocked = false;
+        try
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (DateTime.UtcNow < deadline)
+            {
+                blocked = await observer.Database.SqlQuery<int>($"""
+                    SELECT COUNT(*) AS [Value] FROM sys.dm_exec_requests
+                    WHERE session_id = {waiter} AND blocking_session_id = {holder}
+                    """).SingleAsync(ct) == 1;
+                if (blocked) break;
+                await Task.Delay(25, ct);
+            }
+            // Prove the parent lock blocks the waiter before any lease row exists.
+            first.Leases.Add(new Lease { UnitId = unit.Id, HouseholdId = factory.HouseholdId, From = from, Until = until });
+            await first.SaveChangesAsync(ct);
+        }
+        finally
+        {
+            if (commitFirst) await firstTx.CommitAsync(ct);
+            else await firstTx.RollbackAsync(ct);
+        }
+        var failure = await secondAttempt;
+        if (failure is not null) await secondTx.RollbackAsync(ct);
+        Assert.True(blocked, "The second SQL session must demonstrably wait on the first unit-row lock.");
+        if (commitFirst)
+            Assert.Equal("lease_overlap", Assert.IsType<DomainException>(failure).Code);
+        else
+            Assert.Null(failure);
+        Assert.Equal(1, await observer.Leases.CountAsync(l => l.UnitId == unit.Id, ct));
+    }
+
+    [Fact]
+    public async Task LeaseIntegrityDoesNotSerializeDifferentUnits()
+    {
+        var firstUnit = await IntegrityUnitAsync();
+        var secondUnit = await IntegrityUnitAsync();
+        await using var firstScope = factory.Services.CreateAsyncScope();
+        await using var secondScope = factory.Services.CreateAsyncScope();
+        var first = firstScope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var second = secondScope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var ct = timeout.Token;
+        var from = new DateOnly(2035, 1, 1);
+        var until = from.AddDays(1);
+        await using var firstTx = await first.Database.BeginTransactionAsync(ct);
+        await LeaseRules.RequireAvailableAsync(first, firstUnit.Id, from, until, ct);
+        await using var secondTx = await second.Database.BeginTransactionAsync(ct);
+        await LeaseRules.RequireAvailableAsync(second, secondUnit.Id, from, until, ct);
+        second.Leases.Add(new Lease { UnitId = secondUnit.Id, HouseholdId = factory.HouseholdId, From = from, Until = until });
+        await second.SaveChangesAsync(ct);
+        await secondTx.CommitAsync(ct);
+        await firstTx.RollbackAsync(ct);
+    }
+
+    [Theory]
+    [InlineData(0, 10, false, false)]
+    [InlineData(-5, 5, false, false)]
+    [InlineData(5, 15, false, false)]
+    [InlineData(2, 8, false, false)]
+    [InlineData(-5, 15, false, false)]
+    [InlineData(0, 5, false, false)]
+    [InlineData(5, 10, false, false)]
+    [InlineData(-10, 0, false, true)]
+    [InlineData(10, 20, false, true)]
+    [InlineData(0, 10, true, true)]
+    [InlineData(3, 3, true, false)]
+    [InlineData(8, 2, true, false)]
+    public async Task LeaseIntegrityUsesHalfOpenIntervalsAndIgnoresOnlyCancelledConflicts(
+        int start, int end, bool cancelled, bool accepted)
+    {
+        var unit = await IntegrityUnitAsync();
+        var from = new DateOnly(2035, 1, 1);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+            db.Leases.Add(new Lease { UnitId = unit.Id, HouseholdId = factory.HouseholdId,
+                From = from, Until = from.AddDays(10), Cancelled = cancelled });
+            await db.SaveChangesAsync();
+        }
+        using var client = factory.Client(ApiFactory.ManagerOid);
+        using var response = await client.PostAsJsonAsync($"/api/v1/units/{unit.Id}/leases",
+            new { householdId = factory.HouseholdId, from = from.AddDays(start), until = from.AddDays(end), monthlyRent = 0 });
+        if (accepted)
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        else
+        {
+            var invalidDates = end <= start;
+            var problem = await ReadProblemAsync(response,
+                invalidDates ? HttpStatusCode.UnprocessableEntity : HttpStatusCode.Conflict);
+            Assert.Equal(invalidDates ? "invalid_lease" : "lease_overlap", problem.GetProperty("title").GetString());
+        }
+    }
+
+    [Theory]
+    [InlineData(1, 1, 1, 1, 1, 2)]
+    [InlineData(9999, 12, 30, 9999, 12, 31)]
+    public async Task LeaseIntegrityPreservesSqlDateExtremesAndZeroRent(
+        int fromYear, int fromMonth, int fromDay, int untilYear, int untilMonth, int untilDay)
+    {
+        var unit = await IntegrityUnitAsync();
+        var from = new DateOnly(fromYear, fromMonth, fromDay);
+        var until = new DateOnly(untilYear, untilMonth, untilDay);
+        using var client = factory.Client(ApiFactory.ManagerOid);
+        using var response = await client.PostAsJsonAsync($"/api/v1/units/{unit.Id}/leases",
+            new { householdId = factory.HouseholdId, from, until, monthlyRent = 0 });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var lease = await scope.ServiceProvider.GetRequiredService<OperationsDbContext>()
+            .Leases.SingleAsync(l => l.UnitId == unit.Id);
+        Assert.Equal(from, lease.From);
+        Assert.Equal(until, lease.Until);
+        Assert.Equal(0, lease.MonthlyRent);
+    }
+
+    [Theory]
+    [InlineData("create", "move-in")]
+    [InlineData("move-in", "move-in")]
+    [InlineData("create", "amend")]
+    [InlineData("amend", "amend")]
+    [InlineData("create", "reactivate")]
+    [InlineData("reactivate", "reactivate")]
+    public async Task LeaseIntegrityAllApiWritersShareTheSameBoundary(string firstWriter, string secondWriter)
+    {
+        var unit = await IntegrityUnitAsync();
+        var from = new DateOnly(2035, 1, 1);
+        var until = from.AddDays(10);
+        using var client = factory.Client(ApiFactory.ManagerOid);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var peopleBefore = await db.People.CountAsync();
+        var householdsBefore = await db.Households.CountAsync();
+        var membersBefore = await db.Members.CountAsync();
+        var occupantsBefore = await db.Occupancies.CountAsync();
+        var first = await PrepareWriter(firstWriter, 1);
+        var second = await PrepareWriter(secondWriter, 2);
+        var results = await Task.WhenAll(first(), second());
+        try
+        {
+            Assert.Single(results, r => r.IsSuccessStatusCode);
+            var conflict = Assert.Single(results, r => r.StatusCode == HttpStatusCode.Conflict);
+            Assert.Equal("lease_overlap",
+                (await ReadProblemAsync(conflict, HttpStatusCode.Conflict)).GetProperty("title").GetString());
+            Assert.Equal(1, await db.Leases.CountAsync(l => l.UnitId == unit.Id && !l.Cancelled && l.From < until && l.Until > from));
+            var moveInWinner = results.Select((r, i) => (Response: r, Writer: i == 0 ? firstWriter : secondWriter))
+                .Count(x => x.Response.IsSuccessStatusCode && x.Writer == "move-in");
+            Assert.Equal(peopleBefore + moveInWinner, await db.People.CountAsync());
+            Assert.Equal(householdsBefore + moveInWinner, await db.Households.CountAsync());
+            Assert.Equal(membersBefore + moveInWinner, await db.Members.CountAsync());
+            Assert.Equal(occupantsBefore + moveInWinner, await db.Occupancies.CountAsync());
+        }
+        finally
+        {
+            foreach (var response in results) response.Dispose();
+        }
+
+        async Task<Func<Task<HttpResponseMessage>>> PrepareWriter(string writer, int ordinal)
+        {
+            if (writer == "create")
+                return () => client.PostAsJsonAsync($"/api/v1/units/{unit.Id}/leases",
+                    new { householdId = factory.HouseholdId, from, until, monthlyRent = 0 });
+            if (writer == "move-in")
+                return () => client.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/residents",
+                    new { unitId = unit.Id, displayName = "Integrity resident", householdName = "Integrity household", from, until, monthlyRent = 0 });
+            var lease = new Lease { UnitId = unit.Id, HouseholdId = factory.HouseholdId,
+                From = from.AddDays(ordinal * 30), Until = until.AddDays(ordinal * 30), Cancelled = writer == "reactivate" };
+            db.Leases.Add(lease);
+            await db.SaveChangesAsync();
+            return () => client.PutAsJsonAsync($"/api/v1/leases/{lease.Id}",
+                new { from, until, monthlyRent = 0, cancelled = false, version = Convert.ToBase64String(lease.Version) });
+        }
+    }
+
+    private async Task<Unit> IntegrityUnitAsync()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var unit = new Unit { BuildingId = factory.BuildingId, FloorId = factory.FloorId,
+            Number = $"I-{Guid.NewGuid():N}"[..30], Area = 1, Width = 1, Height = 1 };
+        db.Units.Add(unit);
+        await db.SaveChangesAsync();
+        return unit;
+    }
+}

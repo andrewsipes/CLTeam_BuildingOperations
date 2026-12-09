@@ -4,6 +4,8 @@ Requirement: [DB-C02 (#109)](https://github.com/andrewsipes/CLTeam_BuildingOpera
 Reviewed 2026-12-09 against `preview` at
 `1ad9bb440b74dcd7bd2741458db3f35855b49a1f`; `main` was checked at
 `aab77de6d2835ee912275f60838b47f1be38e484`.
+DB-C03 subsequently updates the constraints and enforcement boundaries below;
+see [integrity evidence and validation](data-integrity.md).
 
 ## Scope and sources
 
@@ -11,7 +13,8 @@ This is the implemented SQL Server model, not a proposed NoSQL design or a
 claim that every M1-M7 feature has release acceptance. The 33 application
 tables are covered below and in the [column-level data dictionary](data-dictionary.md).
 EF's `__EFMigrationsHistory` is infrastructure bookkeeping, not a domain entity.
-No schema, data, migration, or deployment changes accompany this documentation.
+DB-C02 introduced documentation only. The DB-C03 constraint migration retains
+the same 33 tables and 223 columns; it does not deploy or repair existing data.
 
 Authoritative sources:
 
@@ -203,7 +206,7 @@ existing global/legacy records; null does not authorize global access.
 
 ```mermaid
 erDiagram
-    Units ||--o{ WorkOrders : UnitId
+    Units ||--o{ WorkOrders : "UnitId_BuildingId"
     Accounts ||--o{ WorkOrders : ReportedBy
     Accounts |o--o{ WorkOrders : TechnicianId
     ConfigurationEntries |o--o{ WorkOrders : CategoryId
@@ -231,7 +234,7 @@ erDiagram
     WorkOrders {
         uuid Id PK
         uuid UnitId FK
-        uuid BuildingId "application scope"
+        uuid BuildingId FK "composite unit scope"
         uuid ReportedBy FK
         uuid TechnicianId FK "nullable"
         uuid CategoryId FK "nullable"
@@ -270,7 +273,7 @@ The category FK verifies row existence; the API additionally requires
 ```mermaid
 erDiagram
     Buildings ||--o{ Meters : BuildingId
-    Units |o--o{ Meters : UnitId
+    Units |o--o{ Meters : "UnitId_BuildingId"
     Meters ||--o{ Readings : MeterId
     Readings ||--o{ ReadingCorrections : ReadingId
     Buildings ||--o{ Tariffs : BuildingId
@@ -281,7 +284,7 @@ erDiagram
     Statements ||--o{ StatementLines : StatementId
     Statements ||--o{ Payments : StatementId
     Buildings ||--o{ Announcements : BuildingId
-    Floors |o--o{ Announcements : FloorId
+    Floors |o--o{ Announcements : "FloorId_BuildingId"
     Accounts ||--o{ Notifications : UserAccountId
     Buildings {
         uuid Id PK
@@ -383,16 +386,18 @@ does not make it database-enforced.
 
 | Source | Logical target / access rule | Enforcement and limitation |
 |---|---|---|
-| `WorkOrders.BuildingId` | `Buildings.Id`; must equal the selected unit's building | Derived from the selected unit by the writer; no direct FK or composite unit/building FK. |
 | `History.ActorId`, `Comments.AuthorId`, `Notes.AuthorId`, `Attachments.UploadedBy`, `Payments.ActorId` | `Accounts.Id` | Writers attribute the authenticated account; system history may have null actor. No account FK; direct SQL can create dangling references. |
 | `Outbox.RecipientId` | `Accounts.Id` | Selected by business recipient rules. Delivery creates `Notifications.UserAccountId`, which does have an FK. No outbox-recipient FK. |
 | `Outbox.ResourceId`, `Notifications.ResourceId` | Resource selected by `Kind` | Polymorphic references resolve by event kind; no universal resource FK. Resource access must be checked again when opening a notification. |
 | `Audit.ActorId`, `Audit.BuildingId`, `Audit.ResourceId` | Account, authorized building, and `EntityType`/action-specific entity or attempted operation | No FKs. Audit can retain deleted resources, system/anonymous actors, and failed attempts with no committed entity. Scope comes from the verified operation, not an untrusted request building ID. |
 | `Meters.Utility`, `Tariffs.Utility` | `ConfigurationEntries(Kind=UtilityType, Name)` | Names are normalized/validated by the API when required; no FK or SQL enum constraint. Existing historical labels are not rewritten when a type is disabled. |
-| `WorkOrders.Priority`, `Announcements.TargetRole` | Priority/SLA and role enum domains | Policy selection/audience validation is application-owned, not a relational FK. |
+| `WorkOrders.Priority`, `Announcements.TargetRole` | Priority/SLA policy selection and eligible audience | SQL CHECKs enforce defined integer ordinals; policy selection and audience authorization remain application-owned, not relational FKs. |
 
-Meter/unit and announcement/floor each have separate existence FKs; the API
-additionally verifies that the optional child belongs to the same building.
+Work-order/unit and meter/unit use composite `(UnitId, BuildingId)` FKs;
+announcement/floor uses `(FloorId, BuildingId)`. These enforce ancestor equality
+in SQL. Unit and floor alternate keys `(Id, BuildingId)` are their targets.
+The nullable meter unit and announcement floor still permit building-wide rows;
+their direct building FKs prevent dangling buildings when the child is null.
 Household/member/lease scope and technician eligibility likewise require
 backend rules beyond referential integrity. All configured FKs use restricted
 deletion; none of these relationships implies cascade deletion.
@@ -426,7 +431,7 @@ embedded aggregate relationally normalized.
 | 1NF: no repeating relational groups | Each role grant, household member, owner, meter reading, charge line and payment is a separate row. Scalar address/text values are treated as whole values by current queries. | No `Resident1/Resident2`, repeated payment columns or comma-separated member IDs. Dashboard and audit JSON are explicit aggregate exceptions, not hidden normalized child tables. |
 | 2NF: non-key facts depend on the whole candidate key | `(BuildingId, Number)` identifies a floor/unit; `(MeterId, Date)` identifies an original reading and its value; `(BuildingId, Utility, EffectiveFrom)` identifies a tariff and its rate. Building names live in Buildings, meter serials in Meters, not in those dependent rows. | Changing a building name or meter serial does not require updating every floor or reading. `(BillingRunId, UnitId)` identifies an issued statement; billed household and total describe that issued fact. |
 | 3NF: separate independent non-key facts | `Accounts.PersonId -> People.DisplayName`; a lease references its unit and household rather than storing their current labels. Membership and ownership hold dated relationships, not copies of a person's identity. SLA hours belong to the priority policy, not every order. | Person/profile or policy edits do not create inconsistent copies across current operational rows. Persisted order deadlines are intentional historical/workflow facts, not a second editable SLA policy. |
-| Transitive ancestor dependency | `Units.FloorId -> Floors.BuildingId` and `WorkOrders.UnitId -> Units.BuildingId` while child rows also store BuildingId. | These are deliberate exceptions. The unit composite FK enforces agreement; the work-order writer enforces it in the application. Neither exception is called strict 3NF. |
+| Transitive ancestor dependency | `Units.FloorId -> Floors.BuildingId` and `WorkOrders.UnitId -> Units.BuildingId` while child rows also store BuildingId. | These are deliberate exceptions. Composite FKs enforce agreement for both. Neither exception is called strict 3NF. |
 | Derived and historical facts | Statement total is the issued sum of lines; normalized username is derived from username; current order status is also represented in transition history. | These are deliberate duplication choices documented below, with the write boundary responsible for consistency. Current tariffs, membership or profile edits must not rewrite issued history. |
 | Associative versus embedded state | Household membership and ownership are relational associations; dashboard layout and heterogeneous audit changes are stored JSON aggregates. | Relational joins and constraints remain available for associations. JSON accepts weaker SQL structure enforcement in exchange for atomic aggregate storage; API validation/redaction owns that boundary. |
 
@@ -441,8 +446,8 @@ migrate the working schema to claim an entirely strict-3NF database.
 
 | Decision / affected fields | Why retained | Consistency owner and trade-off |
 |---|---|---|
-| `Units.BuildingId` repeats the floor's building; `WorkOrders.BuildingId` repeats the unit's building | Fast building scope, indexes and authorization paths | Unit composite FK enforces consistency. Work-order writer derives building from unit; no equivalent database constraint. Direct SQL must not bypass this rule. |
-| `Meters.BuildingId` plus optional `UnitId`; announcement building plus optional floor | A shared meter or whole-building notice has independent building scope, while unit/floor targeting repeats an ancestor | API validates ancestor equality; separate FKs do not. Keep building scope even when optional target is null. |
+| `Units.BuildingId` repeats the floor's building; `WorkOrders.BuildingId` repeats the unit's building | Fast building scope, indexes and authorization paths | Composite FKs enforce floor/unit and unit/work-order agreement. The API still derives scope from the authorized target. |
+| `Meters.BuildingId` plus optional `UnitId`; announcement building plus optional floor | A shared meter or whole-building notice has independent building scope, while unit/floor targeting repeats an ancestor | Composite FKs enforce ancestor equality when a child is present. Direct building FKs retain valid scope when the optional target is null. |
 | `People.BuildingId`, `Households.BuildingId` | Explicit management scope for records before a lease exists; legacy null scope remains supported | These are scope facts, not authoritative current residence. Current occupancy is derived from dated associations. Avoid trying to synchronize them to every move automatically. |
 | `LocalCredentials.NormalizedUserName` | Derived uppercase lookup key with uniqueness while preserving entered username | Provisioning derives both atomically. No SQL computed-column expression; direct SQL could desynchronize them. Password hashes are credentials, never dictionary examples or audit payloads. |
 | `WorkOrders.Status` alongside append-only `History.Status` | Efficient current queue plus historical transitions | Transition/job writers save current status, history, audit and notices transactionally. History has resulting status/time, not a complete old/new assignee or reason model. |
@@ -456,7 +461,7 @@ migrate the working schema to claim an entirely strict-3NF database.
 | `DashboardPreferences.LayoutJson` | One account-owned UI aggregate: ordered module IDs, size map and hidden-module list; changes are saved together | API validates names/sizes/limits and rowversion. SQL stores `nvarchar(max)` (EF max-length metadata 50,000), not child rows or JSON-enforced schema. Layout never grants resource access. |
 | `Attachments.Content` as `varbinary(max)` with media metadata | Keep a bounded photo and its order record in the same SQL storage/backup boundary | SQL size check and API PNG/JPEG signature validation; more database/backup size than object storage. Not a base64/JSON document or external public URL. |
 | Building `Address`, user text and statement line `Description` are scalar strings | Current reads display whole values; no address-component queries or structured line subtype is implemented | Do not pretend street/postcode, unit-of-measure or source-charge columns exist. Split them in a future model change if requirements need structured predicates. |
-| Enum integers and utility/event kind strings instead of reference tables for every domain | Small code-owned domains and extensible event labels avoid artificial joins | Preserve exact persisted enum ordinals. Except for the role-scope CHECK, integer domain validity is not comprehensively constrained in SQL; changing ordinals requires a migration/compatibility plan. Utility-type validation is described above. |
+| Enum integers and utility/event kind strings instead of reference tables for every domain | Small code-owned domains and extensible event labels avoid artificial joins | Named SQL CHECKs enforce Role, WorkStatus, Priority, ConfigurationKind and AllocationMethod ordinals, including optional announcement roles. Changing or extending a domain requires a migration/compatibility plan. Utility and event strings remain application-owned. |
 
 No persisted paid balance, occupied-map bit, repair-map marker, dashboard
 financial summary, billing preview/fingerprint, or resident-name list is added.
@@ -468,8 +473,12 @@ See [ADR 005](../adr/005-local-read-cache.md) for existing bounded read caches.
 Use the [ADR 002 invariant table](../adr/002-database-engine-and-hosting.md#how-the-current-implementation-enforces-correctness)
 and [audit architecture](audit-capture.md) with this model:
 
-- Lease writers lock the unit row even when no lease exists. A unique interval
-  index alone cannot prevent overlaps.
+- Lease writers must hold an explicit transaction, lock the unit row even when
+  no lease exists, and recheck availability before writing and committing.
+  Lease and occupancy guards pin the same `PK_Units` index. The helper rejects
+  transactionless use and unsafe dirty-read/snapshot isolation. A unique interval
+  index alone cannot
+  prevent overlaps; see the [controlled SQL race proof](data-integrity.md).
 - Billing uses a building lock/serializable transaction; run, statements,
   lines, success audit and outbox commit together. Payments lock account and
   statement, validate remaining balance, and use actor/idempotency uniqueness.
@@ -503,7 +512,7 @@ publish a diagram.
 
 ## DB-C02 acceptance evidence
 
-### Verification performed (2026-12-09)
+### Initial DB-C02 verification performed (2026-12-09)
 
 - Compared the dictionary with the revision-pinned EF snapshot: **33 tables,
   223 columns**, including exact SQL types and nullability. Common Id/Version
