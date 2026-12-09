@@ -42,6 +42,25 @@ are explicit options, not reset instructions. Apply the existing migrations
 under controlled startup and supply credentials through private configuration;
 this spec changes neither the schema nor stored data.
 
+## Runtime security maintenance (2026-12-09)
+
+For [OPS-C07 (#122)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/122),
+the API keeps ASP.NET Core `10.0.15` on Ubuntu Noble chiseled-extra, with a
+refreshed image digest. The frontend keeps the same Node.js 24 / Debian 13
+non-root distroless runtime. Until that upstream image is rebuilt, a
+build-only stage extracts Debian's fixed `libc6=2.41-12+deb13u6` package over
+the runtime, including its loader, libraries, copyright notices, package
+control record, and checksums. No package manager, shell, or npm tooling is
+copied from the build image.
+
+The fixed package version is explicit: a missing version fails the build
+rather than silently falling back. Replace this temporary package overlay
+with a refreshed upstream digest when that image contains the fix. Existing
+Compose HTTPS/readiness/proxy checks and High/Critical image scans remain
+the validation gates. This changes neither deployment topology, API behavior,
+SQL schema, data-model relationships, nor the data dictionary; no ADR decision
+or acceptance status changes.
+
 ## Test cases
 
 [LocalAuthTests](../../backend.Tests/LocalAuthTests.cs) cover repeated
