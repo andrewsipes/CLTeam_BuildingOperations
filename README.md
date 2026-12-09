@@ -874,6 +874,25 @@ local-cookie integration tests use the actual cookie/password/CSRF pipeline,
 not the test principal handler.
 CI runs the same domain, HTTP
 authorization, database, concurrency, and API workflow tests.
+
+Backend verification for [BE-C11 (#107)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/107):
+
+| What to verify | Representative tests |
+| --- | --- |
+| Work-order transitions, allocation and rent rounding, and half-open lease overlap | [DomainTests](backend.Tests/DomainTests.cs); the lease tests exercise the same predicate used by the SQL query. |
+| HTTP endpoints, persisted data, safe error contracts, and cache invalidation after commit | [ApiTests](backend.Tests/ApiTests.cs) against disposable SQL Server. |
+| Transaction ownership, rollback, and concurrent lease writes | [TransactionTests](backend.Tests/TransactionTests.cs) and [LeaseIntegrityTests](backend.Tests/LeaseIntegrityTests.cs) against disposable SQL Server. |
+| Role and resource authorization | [PermissionTests](backend.Tests/PermissionTests.cs), included in the unfiltered [backend CI job](.github/workflows/ci.yml). |
+
+For a focused check of the domain rules and SQL lease behavior:
+
+```powershell
+.\scripts\Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~DomainTests|FullyQualifiedName~LeaseIntegrity'
+```
+
+Run the unfiltered command above for full verification, including the
+permission matrix. The focused run does not replace it.
+
 The suite also validates the real OpenID Connect code flow using a local fake
 token endpoint and synthetic signing keys (no real Entra sign-in), including
 invalid signatures, issuer/audience/tenant/nonce/expiry, missing identities,
