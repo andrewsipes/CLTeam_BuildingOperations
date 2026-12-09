@@ -131,7 +131,7 @@ function LayoutEditor() {
         floorId: text(f, 'floor'), number: text(f, 'number'), area: number(f, 'area'), x: number(f, 'x'), y: number(f, 'y'),
         width: number(f, 'width'), height: number(f, 'height'), isCommonSpace: f.get('shared') === 'on',
       })}>
-      <Field label="Updated unit floor"><select name="floor" defaultValue={unit.floorId} required>
+      <Field label="Updated unit floor" errorKey="floorId"><select name="floor" defaultValue={unit.floorId} required>
         {map.data?.floors.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></Field>
       <Field label="Updated unit number"><input name="number" defaultValue={unit.number} required maxLength={30} /></Field>
       <Field label="Updated unit area"><input name="area" type="number" defaultValue={unit.area} min="0.0001" step="0.0001" max="1000000" required /></Field>
@@ -183,7 +183,7 @@ function LeaseEditor({ lease }: { lease: Lease }) {
     })}>
     <Field label="Updated lease start"><input name="from" type="date" defaultValue={lease.from} required /></Field>
     <Field label="Updated lease end (exclusive)"><input name="until" type="date" defaultValue={lease.until} required /></Field>
-    <Field label="Updated monthly rent"><input name="rent" type="number" defaultValue={lease.monthlyRent} min="0" max="100000000" step="0.01" required /></Field>
+    <Field label="Updated monthly rent" errorKey="monthlyRent"><input name="rent" type="number" defaultValue={lease.monthlyRent} min="0" max="100000000" step="0.01" required /></Field>
     <Field label="Cancel lease"><input name="cancelled" type="checkbox" defaultChecked={lease.cancelled} /></Field>
     <p>To end a tenancy, set its end date. Issued rent and periods cannot be changed or cancelled; records are retained.</p>
   </ActionForm>;
@@ -245,14 +245,14 @@ export function ResidentsPage() {
     {manager && <div className="form-grid">
       <ActionForm title="Create building person" onSuccess={refresh} onSubmit={f =>
         post(api, `/buildings/${buildingId}/people`, { displayName: text(f, 'name') })}>
-        <Field label="New person's display name"><input name="name" required maxLength={120} /></Field>
+        <Field label="New person's display name" errorKey="displayName"><input name="name" required maxLength={120} /></Field>
       </ActionForm>
       {profile.localAccountsEnabled && <ActionForm title="Invite resident with local login" submit="Create resident login" onSuccess={refresh}
         onSubmit={f => post(api, `/buildings/${buildingId}/resident-invitations/local`, {
           personId: text(f, 'person'), userName: text(f, 'username'), password: text(f, 'password'),
         })}>
         <p>Development only. Creates a new resident account for this building; no email is sent. Existing accounts must use their current login.</p>
-        <Field label="Resident for local login"><select name="person" required defaultValue={created?.personId || ''}>
+        <Field label="Resident for local login" errorKey="personId"><select name="person" required defaultValue={created?.personId || ''}>
           <option value="">Choose a resident</option>{residents.data?.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}</select></Field>
         <LocalLoginFields />
       </ActionForm>}
@@ -260,14 +260,14 @@ export function ResidentsPage() {
       <ActionForm key={created?.personId || 'existing'} title="Invite resident access" onSuccess={refresh} onSubmit={f =>
         post(api, `/buildings/${buildingId}/resident-invitations`, { personId: text(f, 'person'), objectId: text(f, 'object') })}>
         <p>Provision Resident access for an existing resident of this building. No email is sent. The resident signs in with their Entra account.</p>
-        <Field label="Resident to invite"><select name="person" required defaultValue={created?.personId || ''}>
+        <Field label="Resident to invite" errorKey="personId"><select name="person" required defaultValue={created?.personId || ''}>
           <option value="">Choose a resident</option>{residents.data?.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}</select></Field>
-        <Field label="Resident Entra object ID"><input name="object" required /></Field>
+        <Field label="Resident Entra object ID" errorKey="objectId"><input name="object" required /></Field>
       </ActionForm></details>
       <ActionForm title="Update resident name" onSuccess={refresh} onSubmit={f =>
         put(api, `/buildings/${buildingId}/people/${text(f, 'person')}`, { displayName: text(f, 'name') })}>
         <Field label="Person to update"><select name="person" required>{personOptions}</select></Field>
-        <Field label="Updated display name"><input name="name" required maxLength={120} /></Field>
+        <Field label="Updated display name" errorKey="displayName"><input name="name" required maxLength={120} /></Field>
       </ActionForm>
       {householdChoices.some(h => h.id === existingHousehold) && <section className="card"><h3>Household membership dates</h3>
         <ActionForm title="Rename selected household" onSuccess={refresh} onSubmit={f =>
@@ -293,7 +293,7 @@ export function ResidentsPage() {
           personId: text(f, 'person'), from: text(f, 'from'), until: optional(f, 'until'),
         })}>
         <Field label="Household for member"><select name="household" required value={existingHousehold} onChange={e => setExistingHousehold(e.target.value)}>{householdOptions}</select></Field>
-        <Field label="Household member"><select name="person" required>{personOptions}</select></Field>
+        <Field label="Household member" errorKey="personId"><select name="person" required>{personOptions}</select></Field>
         <Field label="Member from"><input name="from" type="date" defaultValue={today()} required /></Field>
         <Field label="Member until"><input name="until" type="date" /></Field>
       </ActionForm>
@@ -339,7 +339,7 @@ function LeaseFields() {
   return <><Field label="Residential unit"><select name="unitId" required><UnitOptions includeShared={false} /></select></Field>
     <Field label="Lease start"><input name="from" type="date" defaultValue={today()} required /></Field>
     <Field label="Lease end (exclusive)"><input name="until" type="date" required /></Field>
-    <Field label="Monthly rent"><input name="rent" type="number" min="0" max="100000000" step="0.01" required /></Field></>;
+    <Field label="Monthly rent" errorKey="monthlyRent"><input name="rent" type="number" min="0" max="100000000" step="0.01" required /></Field></>;
 }
 
 export function AnnouncementsPage() {
@@ -359,12 +359,12 @@ export function AnnouncementsPage() {
       })}>
       <Field label="Title"><input name="title" required maxLength={160} /></Field>
       <Field label="Message"><textarea name="body" required maxLength={4000} /></Field>
-      <Field label="Floor audience"><select name="floor"><option value="">Entire building</option>
+      <Field label="Floor audience" errorKey="floorId"><select name="floor"><option value="">Entire building</option>
         {map.data?.floors.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></Field>
-      <Field label="Role audience"><select name="role"><option value="">All roles</option>
+      <Field label="Role audience" errorKey="targetRole"><select name="role"><option value="">All roles</option>
         {['Resident', 'Technician', 'BuildingManager'].map(r => <option key={r}>{r}</option>)}</select></Field>
-      <Field label="Publish at (your local time)"><input name="publish" type="datetime-local" required /></Field>
-      <Field label="Expires at (your local time)"><input name="expires" type="datetime-local" required /></Field>
+      <Field label="Publish at (your local time)" errorKey="publishAt"><input name="publish" type="datetime-local" required /></Field>
+      <Field label="Expires at (your local time)" errorKey="expiresAt"><input name="expires" type="datetime-local" required /></Field>
       <p className="muted">The scheduler publishes and expires announcements within its next 30-second tick.</p>
     </ActionForm>}</>;
 }
@@ -392,13 +392,13 @@ function AnnouncementEditor({ announcement: a }: { announcement: Announcement })
     <Field label="Updated announcement title"><input name="title" defaultValue={a.title} maxLength={160} required /></Field>
     <Field label="Updated announcement message"><textarea name="body" defaultValue={a.body} maxLength={4000} required /></Field>
     {!a.published && <>
-      <Field label="Updated floor audience"><select name="floor" defaultValue={a.floorId || ''}><option value="">Entire building</option>
+      <Field label="Updated floor audience" errorKey="floorId"><select name="floor" defaultValue={a.floorId || ''}><option value="">Entire building</option>
         {map.data?.floors.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></Field>
-      <Field label="Updated role audience"><select name="role" defaultValue={a.targetRole || ''}><option value="">All roles</option>
+      <Field label="Updated role audience" errorKey="targetRole"><select name="role" defaultValue={a.targetRole || ''}><option value="">All roles</option>
         {['Resident', 'Technician', 'BuildingManager'].map(r => <option key={r}>{r}</option>)}</select></Field>
-      <Field label="Updated publish time"><input name="publish" type="datetime-local" defaultValue={localTime(a.publishAt)} required /></Field>
+      <Field label="Updated publish time" errorKey="publishAt"><input name="publish" type="datetime-local" defaultValue={localTime(a.publishAt)} required /></Field>
     </>}
-    <Field label="Updated expiry time"><input name="expires" type="datetime-local" defaultValue={localTime(a.expiresAt)} required /></Field>
+    <Field label="Updated expiry time" errorKey="expiresAt"><input name="expires" type="datetime-local" defaultValue={localTime(a.expiresAt)} required /></Field>
     <p>Published audiences cannot be changed. Withdraw and recreate a notice to change its audience.</p>
   </ActionForm>
     <VersionedRemoval api={api} path={`/announcements/${a.id}`} version={a.version} title={`Withdraw announcement ${a.title}`}
@@ -484,23 +484,23 @@ export function AdministrationPage() {
     <div className="form-grid">
       <ActionForm title="Create person" onSubmit={f => post(api, '/people', { displayName: text(f, 'name') })}
         onSuccess={value => { setPerson(value); refresh(); }}>
-        <Field label="Display name"><input name="name" required maxLength={120} /></Field>
+        <Field label="Display name" errorKey="displayName"><input name="name" required maxLength={120} /></Field>
       </ActionForm>
       {profile.localAccountsEnabled && <ActionForm title="Create local login" submit="Create login" onSuccess={refresh}
         onSubmit={f => post(api, '/accounts/local', {
           personId: text(f, 'person'), userName: text(f, 'username'), password: text(f, 'password'),
         })}>
         <p>Development only. Create the person first, create their login, then use the user list to grant roles. Existing passwords are never overwritten.</p>
-        <Field label="Person for local login"><select name="person" required defaultValue={person?.id || ''}>
+        <Field label="Person for local login" errorKey="personId"><select name="person" required defaultValue={person?.id || ''}>
           <option value="">Choose a person</option>{people.data?.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}</select></Field>
         <LocalLoginFields />
       </ActionForm>}
       <details><summary>Connect an Entra account (advanced Microsoft sign-in setup)</summary>
       <ActionForm title="Connect Entra account" onSuccess={refresh} onSubmit={f =>
         post(api, '/accounts', { personId: text(f, 'person'), objectId: text(f, 'object') })}>
-        <Field label="Person"><select name="person" required><option value="">Choose a person</option>
+        <Field label="Person" errorKey="personId"><select name="person" required><option value="">Choose a person</option>
           {people.data?.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}</select></Field>
-        <Field label="Entra user object ID (not the app client ID)"><input name="object" required /></Field>
+        <Field label="Entra user object ID (not the app client ID)" errorKey="objectId"><input name="object" required /></Field>
       </ActionForm></details>
     </div>
   </>;
@@ -562,10 +562,10 @@ function RoleEditor({ account, name, buildings, onClose }: {
       onSubmit={f => post(api, `/accounts/${account.id}/roles`, {
         role, buildingId: role === 'Administrator' ? null : text(f, 'building'),
       })}>
-      <Field label="Role"><select value={role} onChange={e => setRole(e.target.value as Role)}>
+      <Field label="Role"><select name="role" value={role} onChange={e => setRole(e.target.value as Role)}>
         {(['Resident', 'Technician', 'BuildingManager', 'Administrator'] as const).map(r =>
           <option key={r} value={r}>{roleName(r)}</option>)}</select></Field>
-      {role !== 'Administrator' && <Field label="Building"><select name="building" required><option value="">Choose building</option>
+      {role !== 'Administrator' && <Field label="Building" errorKey="buildingId"><select name="building" required><option value="">Choose building</option>
         {buildings.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>}
     </ActionForm> : <p>This account is disabled. New roles cannot be granted.</p>}
   </dialog>;
@@ -582,11 +582,11 @@ function RoleAssignmentEditor({ account, grant, buildings, onSaved, onCancel }: 
       role, buildingId: role === 'Administrator' ? null : text(f, 'building'), version: grant.version,
     });
   }}>
-    <Field label="Assigned role"><select value={role} onChange={e => setRole(e.target.value as Role)}>
+    <Field label="Assigned role"><select name="role" value={role} onChange={e => setRole(e.target.value as Role)}>
       {(['Resident', 'Technician', 'BuildingManager', 'Administrator'] as const).map(value => <option key={value} value={value}>
         {value === 'BuildingManager' ? 'Building manager' : value}</option>)}
     </select></Field>
-    {role !== 'Administrator' && <Field label="Assigned building"><select name="building" defaultValue={grant.buildingId || ''} required>
+    {role !== 'Administrator' && <Field label="Assigned building" errorKey="buildingId"><select name="building" defaultValue={grant.buildingId || ''} required>
       <option value="">Choose building</option>{buildings.map(building => <option key={building.id} value={building.id}>{building.name}</option>)}
     </select></Field>}
     <button type="button" onClick={onCancel}>Cancel changes</button>
@@ -611,7 +611,7 @@ export function SettingsPage() {
         hours: number(f, 'hours'), autoCloseHours: number(f, 'auto'),
       })}>
       <Field label="Resolution deadline (hours)"><input name="hours" type="number" min="1" max="8760" required defaultValue={s.hours} /></Field>
-      <Field label="Auto-close after resolution (hours)"><input name="auto" type="number" min="1" max="8760" required defaultValue={s.autoCloseHours} /></Field>
+      <Field label="Auto-close after resolution (hours)" errorKey="autoCloseHours"><input name="auto" type="number" min="1" max="8760" required defaultValue={s.autoCloseHours} /></Field>
       <p>Repairs remain open for at least seven days after resolution so residents can reopen them, even if a shorter auto-close period is configured.</p>
     </ActionForm>)}</div>
     <section className="card"><h2>Categories and utility types</h2>{catalog.data?.map(c => <p key={c.id}>
