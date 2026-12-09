@@ -33,6 +33,10 @@ none | migration <name> | data fix (describe)
 
 <!-- Describe effects on authorization, personal data, inputs, and secrets. "None" is a valid answer. For dependency changes, include the exact-version evidence required by docs/dependency-vetting.md. -->
 
+## Dependency changes (AI-06 / ARC-10)
+
+<!-- For each new external dependency, record the exact package/version, purpose, registry/upstream identity, maintenance and license evidence, and who approved adoption, when, and where. Approval is required before adding, installing, or using it. For AI-suggested upgrades, record the exact-version vetting evidence. Write "None" if no dependencies changed. -->
+
 ## AI assistance
 
 - [ ] None

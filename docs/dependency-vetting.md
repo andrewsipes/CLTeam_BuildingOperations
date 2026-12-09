@@ -23,9 +23,22 @@ and the license policy in
    source, or jury-approved exceptions. Record the license, its source,
    and any obligations or exception. If allowed use cannot be verified,
    do not adopt the dependency until the gap is resolved.
+5. **Get human approval before adding a new dependency.** For any new
+   external dependency, including development, test, and CI tools, share
+   the exact package/version, purpose, and vetting evidence with a human
+   reviewer. Wait for explicit approval before adding it to a manifest,
+   installing it, or using it. Automated checks and AI review are not
+   approval. Routine restores of existing locked dependencies and use of
+   APIs already provided by Next.js/React or the .NET framework/SDK do not
+   require new approval. Adding an existing transitive package as a new
+   direct dependency does require approval.
 
 Record the package and resolved version, purpose and scope, registry/upstream
-links, maintenance evidence, and license decision in the PR. Review
+links, maintenance evidence, and license decision in the PR description. For
+new dependencies, also record the human approval (reviewer, date, and link or
+reference). If required approval is missing, stop before adoption; do not
+infer it from a passing audit, framework ancestry, or approval of unrelated
+work. Review
 manifest and lockfile changes, including new transitives, and run the
 normal dependency scans and relevant tests. Update the
 [README license inventory](../README.md#dependency-licenses) when a listed
