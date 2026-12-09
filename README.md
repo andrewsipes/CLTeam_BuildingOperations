@@ -17,6 +17,10 @@ and lease history, maintenance workflows and attachments, utility readings,
 billing previews and simulated payments, announcements, notifications, audit
 export, and administration.
 
+The [M1-M7 relational model](docs/architecture/data-model.md) and
+[data dictionary](docs/architecture/data-dictionary.md) document the current
+SQL schema, access patterns, and deliberate normalization exceptions (DB-C02).
+
 The local deployment has three containers:
 
 ```text

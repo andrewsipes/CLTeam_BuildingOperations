@@ -1,6 +1,19 @@
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.15-noble-chiseled-extra@sha256:c8dd08a50d8ffd19bd8da72edee05a7ac15b486a5b1869cf46fdb370bf1fbc76 AS base
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.15-noble-chiseled-extra@sha256:34effe1dcde0312696c4d45bcb8782f8b3f8dbc7b05510e4c80b3d7ba23252b6 AS base
 WORKDIR /app
 EXPOSE 8080
+
+FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS runtime-libc
+WORKDIR /runtime-libc
+COPY --from=base /var/lib/dpkg/status base-status
+# Update the real package payload and inventory while the chiseled base lags.
+RUN apt-get update \
+    && apt-get download libc6=2.39-0ubuntu8.13 \
+    && mkdir -p rootfs/var/lib/dpkg/info control \
+    && dpkg-deb --extract libc6_*.deb rootfs \
+    && dpkg-deb --control libc6_*.deb control \
+    && awk 'BEGIN { RS = ""; ORS = "\n\n" } !/^Package: libc6\n/' base-status > rootfs/var/lib/dpkg/status \
+    && cat control/control >> rootfs/var/lib/dpkg/status \
+    && cp control/md5sums "rootfs/var/lib/dpkg/info/libc6:$(dpkg --print-architecture).md5sums"
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0.404-resolute@sha256:2d64f50ba64d62b05c0154d81a219f18f0dc5e71cb6c852199d4022edf4daec9 AS build
 WORKDIR /src
@@ -15,6 +28,7 @@ FROM build AS publish
 RUN dotnet publish "backend.csproj" -c Release --no-restore -o /app/publish && mkdir -p /app/keys
 
 FROM base AS final
+COPY --from=runtime-libc /runtime-libc/rootfs/ /
 WORKDIR /app
 COPY --from=publish /app/publish .
 COPY --from=publish --chown=app:app /app/keys /keys

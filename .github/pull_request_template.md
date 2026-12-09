@@ -18,6 +18,8 @@
 
 <!-- Link applicable specs and ADRs regardless of work-item status. For each, state what changed or why it remains accurate. If none apply, explain why. Document architecture changes in the ADR and affected architecture docs in this PR. See AGENTS.md. -->
 
+- [ ] Reviewed `docs/architecture/data-model.md` and `docs/architecture/data-dictionary.md`; updated affected diagrams, access patterns, schema details and normalization/embedding decisions in this change, or explained above why the model is unaffected.
+
 ## Validation
 
 <!-- List automated and manual checks and their results. Include screenshots for UI changes. Note anything not verified and why. -->
