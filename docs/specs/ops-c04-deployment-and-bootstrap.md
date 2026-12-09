@@ -46,16 +46,20 @@ this spec changes neither the schema nor stored data.
 
 For [OPS-C07 (#122)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/122),
 the API keeps ASP.NET Core `10.0.15` on Ubuntu Noble chiseled-extra, with a
-refreshed image digest. The frontend keeps the same Node.js 24 / Debian 13
-non-root distroless runtime. Until that upstream image is rebuilt, a
-build-only stage extracts Debian's fixed `libc6=2.41-12+deb13u6` package over
-the runtime, including its loader, libraries, copyright notices, package
-control record, and checksums. No package manager, shell, or npm tooling is
-copied from the build image.
+refreshed image digest. That digest still needs Ubuntu's fixed
+`libc6=2.39-0ubuntu8.13`. The frontend keeps the same Node.js 24 / Debian 13
+non-root distroless runtime and needs Debian's fixed
+`libc6=2.41-12+deb13u6`. Until the upstream images include these fixes,
+build-only stages extract each distribution's matching package over its
+runtime, including the loader, libraries, copyright notices, package control
+record, and checksums. The API's other package records are preserved; the
+frontend's distroless per-package record is replaced with the actual updated
+package record. No package manager, shell, or npm tooling is copied from
+either build image.
 
 The fixed package version is explicit: a missing version fails the build
 rather than silently falling back. Replace this temporary package overlay
-with a refreshed upstream digest when that image contains the fix. Existing
+with refreshed upstream digests when those images contain the fixes. Existing
 Compose HTTPS/readiness/proxy checks and High/Critical image scans remain
 the validation gates. This changes neither deployment topology, API behavior,
 SQL schema, data-model relationships, nor the data dictionary; no ADR decision
