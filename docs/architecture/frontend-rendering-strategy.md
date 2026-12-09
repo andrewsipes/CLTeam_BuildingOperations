@@ -64,6 +64,11 @@ to verify direct access, role-aware navigation, sign-in, and error states.
   Protected SSR is still future work; it must validate the cookie per request
   and keep personalized responses out of shared caches. Neither a server shell
   nor hiding a client control replaces backend authorization.
+- Local Compose serves the browser-facing frontend at HTTP on loopback by
+  default; the same-origin proxy continues to use HTTPS to the API. Secure
+  cookies remain enabled, and developers must use `localhost` for the browser
+  origin. Optional frontend TLS supports Entra callbacks and direct Swagger
+  use. This deployment-only setting does not change rendering or data access.
 - Start with ordinary SSR for the dashboard. Streaming SSR is not a baseline
   requirement for every route. Measure it for independent dashboard widgets
   under [FE-A01 (#160)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/160);

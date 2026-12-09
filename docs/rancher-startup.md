@@ -3,8 +3,9 @@
 Use **PowerShell 7 on Windows** for the standard setup. Bash equivalents are
 available if you prefer them. Follow the [local setup](../README.md#start-locally),
 including the private `.env`, then run the commands from the repository root.
-Use Rancher Desktop with **dockerd (moby)**, not Docker Desktop. Both startup
-modes use the local HTTPS certificate described in the local setup.
+Use Rancher Desktop with **dockerd (moby)**, not Docker Desktop. The local API
+uses the generated development certificate. Ordinary browser testing uses HTTP
+and does not require trusting a website certificate.
 
 ## Choose a launcher
 
@@ -109,8 +110,8 @@ With Rancher Desktop running and PowerShell 7.5+ available, run:
 
 Use a prefix and tag that actually exist in your registry. Authenticate first
 if needed. The check pulls both app images without building, allocates a
-temporary loopback port and SQL volume, and verifies HTTPS readiness, migrations,
-local admin provisioning, and the synthetic seed. It does not use your `.env`,
+temporary loopback port and SQL volume, and verifies HTTP website readiness,
+migrations, local admin provisioning, and the synthetic seed. It does not use your `.env`,
 modify system certificate trust, or stop your existing Compose project.
 
 If the team registry is not ready, you can test the same pull path with a

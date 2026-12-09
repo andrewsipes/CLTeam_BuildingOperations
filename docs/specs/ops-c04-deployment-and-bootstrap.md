@@ -65,6 +65,21 @@ the validation gates. This changes neither deployment topology, API behavior,
 SQL schema, data-model relationships, nor the data dictionary; no ADR decision
 or acceptance status changes.
 
+## Local browser transport update (2026-12-09)
+
+For [issue #315](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/315),
+the default Compose website is available at `http://localhost:8090` and binds
+to loopback only. The frontend-to-API connection remains HTTPS, the backend
+still rejects non-HTTPS application requests, and session/antiforgery cookies
+remain Secure, HttpOnly, and SameSite=Strict. Browsers treat the `localhost`
+origin as a secure context; the local auth smoke script forwards Secure cookies
+explicitly because its HTTP client does not apply the browser's localhost
+exception. Frontend TLS remains configurable for Entra and interactive Swagger
+testing. The prior HTTPS acceptance text records the historical baseline.
+This changes no routes, API contracts, SQL schema, or stored data. The data
+model and dictionary remain unaffected because this is a transport-only change.
+No ADR status or acceptance claim is changed.
+
 ## Test cases
 
 [LocalAuthTests](../../backend.Tests/LocalAuthTests.cs) cover repeated

@@ -30,13 +30,14 @@ Set-Location frontend
 npm ci --no-audit
 $env:AUTH_MODE = 'Local'
 $env:BACKEND_URL = 'https://localhost:8080'
-$env:NODE_EXTRA_CA_CERTS = '<absolute path to trusted local CA certificate>'
-npm run dev -- --port 8090 --experimental-https
+$env:NODE_EXTRA_CA_CERTS = '<absolute path to local API certificate>'
+npm run dev -- --port 8090
 ```
 
-Open <https://localhost:8090>. The frontend forwards API calls to the specified
-backend at runtime. Use the same hostname for the page and its sign-in flow.
-Do not run bootstrap or seed against an existing initialized database.
+Open <http://localhost:8090>. The frontend forwards API calls to the specified
+HTTPS backend at runtime. Use `localhost` (not `127.0.0.1`) so the browser can
+send Secure session cookies on the loopback HTTP origin. Do not run bootstrap
+or seed against an existing initialized database.
 
 When changing dependencies, regenerate `package-lock.json` with the builder's
 npm version and verify with `npm ci` in a clean checkout. Older npm versions
@@ -58,7 +59,7 @@ This accepts the known risk; it does not fix the dependency. Upgrade to patched
 `7.1.2` and remove the exception when the configured feed makes it available.
 No other findings, package versions, or production-image scans are exempted.
 Scanner or vulnerability-database failures also fail the check.
-`npm run test:server` tests the HTTPS front door and legacy hosting compatibility;
+`npm run test:server` tests the HTTP/HTTPS front door and legacy hosting compatibility;
 the Next.js forwarding checks run under Vitest. The live Entra browser flow
 needs separate verification before cutover; see [SEC-02 (#131)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/131)
 and [ARC-05 (#206)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/206).
@@ -91,18 +92,28 @@ JSON responses from these types. For endpoints that do not yet declare a
 response schema, it uses explicit response models until the server contract
 includes them. Generation does not change cookie or CSRF handling.
 
-## Production HTTPS and cookie sessions
+## Frontend HTTPS and cookie sessions
 
-The standalone image runs `server.cjs`, which terminates TLS on port 8090 and
+The standalone image runs `server.cjs` as the public frontend listener and
 streams requests to the generated Next.js standalone server bound only to
-loopback. Set `TLS_CERT_FILE` and `TLS_KEY_FILE` to mounted PEM files readable by
-UID 65532, `BACKEND_URL=https://backend:8443`, and
+loopback. The local Compose stack serves the frontend over HTTP at
+`http://localhost:8090`; it continues to use HTTPS for frontend-to-API requests
+at `https://backend:8443`. Compose explicitly opts into HTTP for local use only.
+For Entra sign-in or Swagger UI, enable HTTPS on the frontend by setting
+`FRONTEND_TLS_CERT_FILE=/certs/localhost.pem` and
+`FRONTEND_TLS_KEY_FILE=/certs/localhost-key.pem` in `.env`, and set
+`PUBLIC_ORIGIN=https://localhost:8090`. The mounted PEM files must be readable by
+UID 65532. The frontend also uses
 `NODE_EXTRA_CA_CERTS=/certs/localhost.pem` to trust the backend and local frontend
 certificate. Certificate SANs must cover `localhost` and `backend` as appropriate.
-Compose publishes frontend port 8090 as `https://localhost:8090`.
+On Windows, run `.\scripts\Initialize-LocalHttps.ps1 -Trust` if the browser must
+trust the local frontend certificate.
+Outside the local Compose setup, configure TLS on the frontend listener.
+Production startup rejects plaintext unless the explicit local Compose override
+is set.
 Do not expose the internal Next.js port (3000).
-Compose can check readiness with `/nodejs/bin/node server.cjs --health-check`;
-this calls `https://localhost:8090/health/ready` with certificate verification.
+Compose checks readiness with `/nodejs/bin/node server.cjs --health-check` using
+the listener's configured scheme.
 
 Public `/config.json` returns exactly `{ "mode": "Local" }` or
 `{ "mode": "Entra" }`. Microsoft sign-in is a backend redirect; no MSAL,

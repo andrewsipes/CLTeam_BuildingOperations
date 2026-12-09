@@ -47,4 +47,4 @@ try {
         } finally { $store.Dispose() }
     }
 } finally { $publicCertificate.Dispose() }
-Write-Host "Local HTTPS certificate ready in $directory. Keep the private key local; never commit it."
+Write-Host "Local API HTTPS certificate ready in $directory. Keep the private key local; never commit it."

@@ -131,6 +131,19 @@ current access patterns or confirmed team familiarity.
 
 ## Hosting, operations, and consequences
 
+### Local browser transport update (2026-12-09)
+
+The default local Compose frontend now serves the browser over HTTP at
+`http://localhost:8090`, bound to loopback. Its API proxy continues to connect
+to the backend over HTTPS, and the backend still rejects non-HTTPS application
+requests. Secure session and antiforgery cookies remain unchanged. Entra
+sign-in and direct Swagger UI use the optional frontend HTTPS listener.
+This updates the local test entry point without changing the selected SQL
+engine, service boundaries, persistence, or production hosting. The ADR remains
+Proposed for review; this implementation update does not mark its decision
+accepted. The data model and dictionary are unaffected because the change
+contains no schema, persistence, or access-pattern changes.
+
 - [Base Compose](../../docker-compose.yaml) uses
   `mcr.microsoft.com/mssql/server:2022-latest`, mounts the `operations-sql`
   named volume at `/var/opt/mssql`, and publishes no SQL host port. Only the

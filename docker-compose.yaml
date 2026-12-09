@@ -8,9 +8,10 @@ services:
     environment:
       AUTH_MODE: ${AUTH_MODE:-Local}
       PORT: "8090"
+      ALLOW_INSECURE_HTTP: "true"
       BACKEND_URL: https://backend:8443
-      TLS_CERT_FILE: /certs/localhost.pem
-      TLS_KEY_FILE: /certs/localhost-key.pem
+      TLS_CERT_FILE: ${FRONTEND_TLS_CERT_FILE:-}
+      TLS_KEY_FILE: ${FRONTEND_TLS_KEY_FILE:-}
       NODE_EXTRA_CA_CERTS: /certs/localhost.pem
     volumes:
       - ./artifacts/https:/certs:ro
@@ -37,7 +38,7 @@ services:
       Auth__Mode: ${AUTH_MODE:-Local}
       Auth__IdleTimeoutMinutes: ${SESSION_IDLE_TIMEOUT_MINUTES:-30}
       Auth__MaximumLifetimeMinutes: ${SESSION_MAXIMUM_LIFETIME_MINUTES:-60}
-      Auth__PublicOrigin: ${PUBLIC_ORIGIN:-https://localhost:8090}
+      Auth__PublicOrigin: ${PUBLIC_ORIGIN:-http://localhost:8090}
       Auth__KeyPath: /keys
       ASPNETCORE_URLS: "http://+:8080;https://+:8443"
       Kestrel__Certificates__Default__Path: /certs/localhost.pem
