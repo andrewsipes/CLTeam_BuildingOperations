@@ -25,6 +25,11 @@
 - Before adopting an AI-suggested dependency, follow the
   [dependency-vetting checklist](docs/dependency-vetting.md) and record the
   exact-version evidence in the PR. A passing scan is not a license check.
+  For any new external dependency not already declared by the project or
+  provided by its existing framework/SDK, ask for explicit human approval
+  for the package, exact version, and purpose before adding, installing, or
+  using it. Link that approval in the PR description. Routine restores and
+  use of existing framework APIs do not require new approval.
 - From `frontend`, install with `npm ci`; validate changes with `npm run lint`,
   `npm run format:check`, `npm run typecheck`, `npm test`,
   `npm run test:server`, and `npm run build` as applicable. Use
