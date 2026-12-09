@@ -61,9 +61,12 @@ newer version's SQL volume.
 The [publishing workflow](../.github/workflows/publish-images.yml) uses
 `clteambuildgoperationscontainerregistry.azurecr.io/building-operations` as the
 image prefix. Preview uses the full commit SHA as the image tag. Both
-image builds are scanned before publishing. A green publishing run also
+image builds must pass the [image security gate](operations/security-scanning.md)
+before publishing. A green publishing run also
 verifies a fresh pull and smoke test and records both registry digests in
-the run summary. This workflow does not publish Release tags.
+the run summary. Release uses `vMAJOR.MINOR.PATCH`, builds the exact commit
+tagged on `main`, and requires CI and Release publishing approval. See the
+[delivery flow](architecture/image-delivery.md).
 
 For your local pulls, sign in to Azure with an account that has pull access,
 then run:
@@ -83,6 +86,15 @@ with the immutable subject reported by the Preview Azure Login step:
 Grant the identity `AcrPush` on the registry, not the subscription,
 and restrict `acr-preview` to the `preview` branch. No registry admin password
 or client secret is needed.
+
+For Release, use the separate `acr-release` environment and identity. Restrict
+the environment to `v*` tags and require a reviewer other than the initiator.
+Restrict creation and updates of those tags to trusted maintainers with a tag
+ruleset. Set the same three configuration variable names on `acr-release` using
+the Release identity, and configure registry-scoped `AcrPush` with the subject
+`repo:andrewsipes@81642431/CLTeam_BuildingOperations@1470383736:environment:acr-release`.
+Verify the setup on the next approved release tag after the workflow reaches
+`main`; do not move an existing release tag to trigger the workflow.
 
 See [Secrets and workload identity](operations/secrets-and-identity.md) for
 the repository's secret-handling rules and the Release approval boundary.

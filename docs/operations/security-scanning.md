@@ -1,0 +1,68 @@
+# Security scans and release exceptions
+
+This policy covers [OPS-C07 (#122)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/122)
+and [SEC-09 (#213)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/213).
+
+## What runs and where to find evidence
+
+- [PR CI](../../.github/workflows/ci.yml) scans locked npm dependencies
+  (including development dependencies) with Trivy and API dependencies
+  with NuGet audit. It also runs ESLint, .NET analyzers, and Trivy image
+  scans for the web and API images. Look in the frontend, API, and Compose
+  jobs for the results.
+- [Image publishing](../../.github/workflows/publish-images.yml) scans
+  both app images before uploading them to the publish job. The run's
+  `image-scans-<commit SHA>` artifact retains the vulnerability results for
+  both images, including suppressed vulnerabilities when present. It does
+  not include raw secret findings. A successful run records the verified
+  ACR digests in its summary. Link the run and record those digests as
+  evidence for the exact images tested.
+- Release publication applies that gate to the exact pair built from the
+  `main` tag and also requires the dependency scans and static checks in PR
+  CI to pass on that tagged commit. Retain the scan results and image digests
+  in the release record. Do not treat an earlier Preview scan as proof for a
+  new image build.
+
+## Triage and exceptions
+
+An unresolved High or Critical finding blocks release unless a documented,
+approved exception applies. The container gate includes unfixed findings;
+the absence of an upstream patch is not an exception. Scanner or database
+failures are failures, not clean results.
+
+1. Record the finding ID, severity, installed version, affected package and
+   scan target or image digest on the work item. Update the package or base
+   image, or remove the affected dependency, when feasible. Scan again.
+2. If no safe fix is available, record the impact, compensating controls,
+   owner, expiration, and remediation plan. Obtain explicit risk acceptance
+   from the repository owner before suppressing the finding. Do not add a
+   suppression based solely on a green build or an available workaround.
+3. Keep the suppression specific to the approved finding and target. The
+   native Trivy YAML files are separate for the [npm lockfile](../../.github/trivyignore-npm.yaml),
+   [frontend image](../../.github/trivyignore-frontend-image.yaml), and
+   [API image](../../.github/trivyignore-backend-image.yaml). Require a Trivy
+   `expired_at` date and include a reference to the approved exception in the
+   statement. Use Trivy's target/package selectors where applicable; if the
+   tool cannot scope the suppression as approved, leave the gate blocking.
+   For NuGet, use an advisory-specific suppression only with the same
+   documented approval; do not weaken audit severity or failure settings.
+4. Record the approval and expiry below, link the PR, and recheck the scope on
+   every release. Remove the suppression when the package is fixed, scope
+   changes, or the exception expires. Expired exceptions are not approvals.
+
+### Exception log
+
+No active exceptions at this baseline. Keep a row per approved exception:
+
+| Finding and affected target/version | Approval and rationale | Owner | Expires (UTC) | Remediation / status |
+| --- | --- | --- | --- | --- |
+
+## Run the image gate locally
+
+With Trivy 0.70.0 and both built or pulled images available locally, run from
+the repository root (PowerShell examples; replace the image names if needed):
+
+```powershell
+trivy image --scanners vuln,secret --pkg-types os,library --severity HIGH,CRITICAL --ignore-unfixed=false --exit-code 1 --show-suppressed --ignorefile .github/trivyignore-frontend-image.yaml building-operations-ci-frontend
+trivy image --scanners vuln,secret --pkg-types os,library --severity HIGH,CRITICAL --ignore-unfixed=false --exit-code 1 --show-suppressed --ignorefile .github/trivyignore-backend-image.yaml building-operations-ci-backend
+```
