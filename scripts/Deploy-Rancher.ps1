@@ -90,7 +90,7 @@ $resolved = & docker @composeArgs config --format json
 if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the Compose configuration for the readiness check.' }
 $frontend = ($resolved | ConvertFrom-Json).services.frontend.environment
 $scheme = if ($frontend.TLS_CERT_FILE) { 'https' } else { 'http' }
-$ready = Invoke-WebRequest "$scheme://localhost:8090/health/ready" -UseBasicParsing -TimeoutSec 10
+$ready = Invoke-WebRequest "${scheme}://localhost:8090/health/ready" -UseBasicParsing -TimeoutSec 10
 if ($ready.StatusCode -ne 200) { throw 'The website cannot reach the API/database.' }
 Write-Host "Ready: ${scheme}://localhost:8090"
 Write-Host 'Sign in with the bootstrapped account. Data is retained in the SQL named volume.'
