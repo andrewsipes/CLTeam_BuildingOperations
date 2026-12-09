@@ -261,6 +261,59 @@ test('manager configuration is read-only while administrator can manage catalogs
   expect(screen.queryByRole('form')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Disable water' })).not.toBeInTheDocument();
 });
+
+test.each([
+  {
+    path: '/settings/sla', otherPath: '/settings/catalog',
+    section: 'SLA policies (read only)', otherSection: 'Categories and utility types',
+    loading: 'Loading SLA policies...', otherLoading: 'Loading categories and utility types...',
+    retry: 'Retry SLA policies', empty: 'No SLA policies configured.',
+    otherData: [{ id: 'water', kind: 'UtilityType', name: 'water', enabled: true }],
+    otherText: 'UtilityType: water (Enabled)',
+  },
+  {
+    path: '/settings/catalog', otherPath: '/settings/sla',
+    section: 'Categories and utility types', otherSection: 'SLA policies (read only)',
+    loading: 'Loading categories and utility types...', otherLoading: 'Loading SLA policies...',
+    retry: 'Retry categories and utility types', empty: 'No categories or utility types configured.',
+    otherData: [{ priority: 'Normal', hours: 72, autoCloseHours: 72 }],
+    otherText: 'Normal: 72 hours; auto-close after 72 hours.',
+  },
+])('$section can retry independently without hiding the other Settings list', async ({
+  path, otherPath, section, otherSection, loading, otherLoading, retry, empty, otherData, otherText,
+}) => {
+  const first = Promise.withResolvers<never>();
+  const second = Promise.withResolvers<never[]>();
+  const other = Promise.withResolvers<typeof otherData>();
+  const load = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  const api = vi.fn((url: string) => url === path ? load() : other.promise);
+  workspace(<SettingsPage />, api, 'BuildingManager');
+
+  const list = within(screen.getByRole('region', { name: section }));
+  const sibling = within(screen.getByRole('region', { name: otherSection }));
+  expect(list.getByRole('status')).toHaveTextContent(loading);
+  expect(sibling.getByRole('status')).toHaveTextContent(otherLoading);
+  expect(list.queryByText(empty)).not.toBeInTheDocument();
+
+  other.resolve(otherData);
+  expect(await sibling.findByText(otherText)).toBeVisible();
+  first.reject(new Error('Settings request failed.'));
+  expect(await list.findByRole('alert')).toHaveTextContent('Settings request failed.');
+  expect(sibling.queryByRole('alert')).not.toBeInTheDocument();
+  expect(list.queryByText(empty)).not.toBeInTheDocument();
+
+  fireEvent.click(list.getByRole('button', { name: retry }));
+  expect(list.getByRole('status')).toHaveTextContent(loading);
+  expect(sibling.getByText(otherText)).toBeVisible();
+  second.resolve([]);
+
+  expect(await list.findByText(empty)).toBeVisible();
+  expect(list.queryByRole('alert')).not.toBeInTheDocument();
+  expect(sibling.getByText(otherText)).toBeVisible();
+  expect(api.mock.calls.filter(([url]) => url === path)).toHaveLength(2);
+  expect(api.mock.calls.filter(([url]) => url === otherPath)).toHaveLength(1);
+});
+
 test('resident directory renders without manager mutation forms', async () => {
   const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/map') ? { units: [], floors: [] }
     : { items: [{ id: 'person', displayName: 'Own person' }], total: 1 });

@@ -599,25 +599,43 @@ export function SettingsPage() {
   const { api, profile, revision, refresh } = useApplication();
   const admin = permits(profile, 'Administrator');
   const reader = readsBuilding(profile);
-  const policies = useLoad(() => reader ? read(api, '/settings/sla') : Promise.resolve([]), [api, reader, revision]);
-  const catalog = useLoad(() => reader ? read(api, '/settings/catalog') : Promise.resolve([]), [api, reader, revision]);
+  const [policyAttempt, setPolicyAttempt] = useState(0);
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
+  const policies = useLoad(() => reader ? read(api, '/settings/sla') : Promise.resolve([]), [api, reader, revision, policyAttempt]);
+  const catalog = useLoad(() => reader ? read(api, '/settings/catalog') : Promise.resolve([]), [api, reader, revision, catalogAttempt]);
   if (!reader) return <p>Administrator or building manager access is required.</p>;
   return <><h1>Service-level settings</h1><p>Elapsed-hour deadlines apply to new work. Changing a policy does not silently rewrite existing deadlines.</p>
-    <ErrorMessage error={policies.error || catalog.error} />
-    {!admin && <section className="card"><h2>SLA policies (read only)</h2>{policies.data?.map(s =>
-      <p key={s.priority}>{s.priority}: {s.hours} hours; auto-close after {s.autoCloseHours} hours.</p>)}</section>}
-    <div className="form-grid">{admin && policies.data?.map(s => <ActionForm key={s.priority}
-      title={`${s.priority} priority`} onSuccess={refresh} onSubmit={f => put(api, `/settings/sla/${s.priority}`, {
-        hours: number(f, 'hours'), autoCloseHours: number(f, 'auto'),
-      })}>
-      <Field label="Resolution deadline (hours)"><input name="hours" type="number" min="1" max="8760" required defaultValue={s.hours} /></Field>
-      <Field label="Auto-close after resolution (hours)"><input name="auto" type="number" min="1" max="8760" required defaultValue={s.autoCloseHours} /></Field>
-      <p>Repairs remain open for at least seven days after resolution so residents can reopen them, even if a shorter auto-close period is configured.</p>
-    </ActionForm>)}</div>
-    <section className="card"><h2>Categories and utility types</h2>{catalog.data?.map(c => <p key={c.id}>
-      {c.kind}: {c.name} ({c.enabled ? 'Enabled' : 'Disabled'})
-      {admin && <CatalogToggle entry={c} />}
-    </p>)}</section>
+    <section aria-labelledby="sla-policies-title">
+      <h2 id="sla-policies-title">{admin ? 'SLA policies' : 'SLA policies (read only)'}</h2>
+      {policies.loading && <p role="status">Loading SLA policies...</p>}
+      {!!policies.error && <>
+        <ErrorMessage error={policies.error} />
+        <button onClick={() => setPolicyAttempt(attempt => attempt + 1)}>Retry SLA policies</button>
+      </>}
+      {policies.data?.length === 0 && <p className="empty">No SLA policies configured.</p>}
+      {!!policies.data?.length && (admin ? <div className="form-grid">{policies.data.map(s => <ActionForm key={s.priority}
+        title={`${s.priority} priority`} onSuccess={refresh} onSubmit={f => put(api, `/settings/sla/${s.priority}`, {
+          hours: number(f, 'hours'), autoCloseHours: number(f, 'auto'),
+        })}>
+        <Field label="Resolution deadline (hours)"><input name="hours" type="number" min="1" max="8760" required defaultValue={s.hours} /></Field>
+        <Field label="Auto-close after resolution (hours)"><input name="auto" type="number" min="1" max="8760" required defaultValue={s.autoCloseHours} /></Field>
+        <p>Repairs remain open for at least seven days after resolution so residents can reopen them, even if a shorter auto-close period is configured.</p>
+      </ActionForm>)}</div> : <div className="card">{policies.data.map(s =>
+        <p key={s.priority}>{s.priority}: {s.hours} hours; auto-close after {s.autoCloseHours} hours.</p>)}</div>)}
+    </section>
+    <section className="card" aria-labelledby="settings-catalog-title">
+      <h2 id="settings-catalog-title">Categories and utility types</h2>
+      {catalog.loading && <p role="status">Loading categories and utility types...</p>}
+      {!!catalog.error && <>
+        <ErrorMessage error={catalog.error} />
+        <button onClick={() => setCatalogAttempt(attempt => attempt + 1)}>Retry categories and utility types</button>
+      </>}
+      {catalog.data?.length === 0 && <p className="empty">No categories or utility types configured.</p>}
+      {catalog.data?.map(c => <p key={c.id}>
+        {c.kind}: {c.name} ({c.enabled ? 'Enabled' : 'Disabled'})
+        {admin && <CatalogToggle entry={c} />}
+      </p>)}
+    </section>
     {admin && <ActionForm title="Add category or utility type" onSuccess={refresh} onSubmit={async f => {
       const kind = text(f, 'kind');
       if (kind !== 'Category' && kind !== 'UtilityType') throw new Error('Select a valid configuration type.');

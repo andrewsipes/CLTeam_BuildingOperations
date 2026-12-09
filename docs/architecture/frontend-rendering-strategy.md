@@ -50,7 +50,7 @@ or widget. A prerendered shell contains no account, session, or deployment data.
 | `/notifications` or `#notifications` | `/notifications` | Request-rendered shell with a client session check; CSR for the inbox, unread state, and mark-read actions. | Read through the session-scoped cache and refresh after mutations or manual refresh. Live updates are separate work. |
 | `#administration` | `/administration` | Protected server-rendered frame; CSR for directory search, account forms, and role grants. | Read current scoped data on demand and after changes. Never share administrative data in a frontend cache. |
 | `#audit` | `/audit` | Protected server-rendered frame; CSR for scoped filters and pagination. Downloads remain authorized API requests. | Query on filter, page, or building changes. Generate exports on request. |
-| `#settings` | `/settings` | Request-time SSR for SLA policies with a client edit form. | Read policies on entry and refresh after a saved change. Keep API authorization authoritative for both reads and writes. |
+| `#settings` | `/settings` | Request-rendered shell; the client loads SLA policies and the maintenance/utility catalog separately. | Each list shows loading, empty, error with resource-specific retry, or populated results. A save refreshes the workspace as before. The API still authorizes reads and writes. |
 
 ## Implementation and verification
 
