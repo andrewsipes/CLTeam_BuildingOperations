@@ -72,9 +72,15 @@ jobs:
 
   backend:
     name: API build, audit, and SQL integration tests
+    needs: migrations
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: Require migration validation success
+        env:
+          MIGRATIONS_RESULT: ${{ needs.migrations.result }}
+        run: test "$MIGRATIONS_RESULT" = success
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -99,6 +105,13 @@ jobs:
       - name: Run domain, authorization, workflow, and real-SQL tests
         shell: pwsh
         run: ./scripts/Test-Backend.ps1 -KeepResults
+      - name: Retain SQL test evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: sql-tests-${{ github.sha }}
+          path: artifacts/tests/*.trx
+          if-no-files-found: error
       - name: Verify Rancher-only local engine guard
         shell: pwsh
         run: ./scripts/Test-RancherGuard.ps1
@@ -122,6 +135,12 @@ jobs:
           password="Ci!$(openssl rand -hex 24)aZ9"
           echo "::add-mask::$password"
           echo "MSSQL_SA_PASSWORD=$password" >> "$GITHUB_ENV"
+          echo "DEMO_REFERENCE_DATE=$(date -u +%F)" >> "$GITHUB_ENV"
+          for name in MSSQL_APP_PASSWORD DEMO_PASSWORD; do
+            value="Ci!$(openssl rand -hex 24)aZ9"
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
       - name: Check Compose configuration
         run: docker compose config --quiet
       - name: Verify tagged Compose configuration
@@ -133,9 +152,9 @@ jobs:
             python3 -c '
           import json, os, sys
           services = json.load(sys.stdin)["services"]
-          for name in ("frontend", "backend"):
+          for name in ("frontend", "backend", "migrate"):
               service = services[name]
-              expected = "{}-{}:{}".format(os.environ["RELEASE_IMAGE_PREFIX"], name, os.environ["RELEASE_TAG"])
+              expected = "{}-{}:{}".format(os.environ["RELEASE_IMAGE_PREFIX"], "backend" if name == "migrate" else name, os.environ["RELEASE_TAG"])
               assert service["image"] == expected and "build" not in service, name
           '
       - name: Prepare temporary HTTPS certificate
@@ -148,6 +167,13 @@ jobs:
       - name: Build and start the Compose stack
         id: compose-up
         run: docker compose up --build --wait --wait-timeout 180
+      - name: Seed PX-08 data and replay both signature scenarios
+        shell: pwsh
+        run: |
+          docker compose run --rm --no-deps backend --seed --exit
+          if ($LASTEXITCODE -ne 0) { throw 'PX-08 seeding failed.' }
+          ./scripts/Test-SignatureScenarios.ps1 -BaseUrl https://localhost:8090 -CertificatePath artifacts/https/localhost.pem
+
       - name: Verify frontend runtime excludes npm tooling
         run: >-
           docker compose exec -T frontend /nodejs/bin/node -e
@@ -202,6 +228,48 @@ jobs:
       - name: Stop the Compose stack
         if: always()
         run: docker compose down
+
+  migrations:
+    name: Database migrations and reproducible seed
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve previous release schema
+        id: baseline
+        shell: pwsh
+        run: |
+          $tag = git tag --merged HEAD --sort=-version:refname --list 'v[0-9]*' |
+            Where-Object { (git rev-list -n 1 $_) -ne (git rev-parse HEAD) } | Select-Object -First 1
+          if (!$tag) { throw 'No previous release tag found; document an explicit upgrade baseline.' }
+          $migration = git ls-tree -r --name-only $tag -- backend/Migrations |
+            Where-Object { $_ -match '/\d{14}_[A-Za-z0-9]+\.cs$' } |
+            Sort-Object | Select-Object -Last 1
+          if (!$migration) { throw 'Previous release contains no migrations.' }
+          $baseline = [IO.Path]::GetFileNameWithoutExtension($migration)
+          "migration=$baseline" >> $env:GITHUB_OUTPUT
+          "Upgrade baseline: $tag / $baseline" >> $env:GITHUB_STEP_SUMMARY
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+      - name: Validate migration naming and append-only integrated history
+        shell: pwsh
+        env:
+          BASE_REF: ${{ github.base_ref && format('origin/{0}', github.base_ref) || steps.baseline.outputs.tag }}
+        run: |
+          ./scripts/Test-MigrationPolicy.Tests.ps1
+          ./scripts/Test-MigrationPolicy.ps1 -BaseRef $env:BASE_REF
+      - name: Verify clean install, upgrade, seed volumes and reproducibility on disposable SQL
+        shell: pwsh
+        run: ./scripts/Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~MigrationSeedTests' -MigrationBaseline '${{ steps.baseline.outputs.migration }}'
+      - name: Retain migration and seed evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: migration-seed-tests-${{ github.sha }}
+          path: artifacts/tests/*.trx
+          if-no-files-found: error
 
   secrets:
     name: Secret scan

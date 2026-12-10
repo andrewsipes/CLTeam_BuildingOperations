@@ -17,3 +17,16 @@ migrations and a seeded smoke test on disposable Compose SQL. It records the
 verified digests. This is publication and CI verification, not deployment
 to a hosted environment. See the [decision](../adr/008-acr-release-publishing.md),
 [runbook](../rancher-startup.md), and [scan policy](../operations/security-scanning.md).
+
+## DB-C04 update (2026-12-10)
+
+The same backend image also runs the one-shot `migrate` service. Successful
+migration/application-login provisioning gates API startup; only that initializer
+and SQL receive the SQL administrator credential. The API uses a mounted
+application secret and limited CRUD grants. Explicit seeding remains separate
+from schema upgrades. The published-pair smoke test now asserts PX-08 volumes
+and replays both signature scenarios through the HTTPS website proxy using real
+local sessions. Release images retain Development/Local only for isolated demo
+verification, not production authentication. See
+[ADR 009](../adr/009-controlled-database-initialization.md) (Proposed) and
+[migration/seed rules](migrations-and-seed.md).

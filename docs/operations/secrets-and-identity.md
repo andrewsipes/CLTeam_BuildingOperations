@@ -31,12 +31,18 @@ history. Do not paste the value into a PR, issue, or build log.
 
 | What | Where to keep it |
 | --- | --- |
-| Local SQL and local-admin passwords, local Entra client secret | Private, ignored `.env` in the developer's checkout. Commit only the names and placeholders in [the template](../../.env.example). |
+| Local SQL administrator, application, demo and local-admin passwords, local Entra client secret | Private, ignored `.env` in the developer's checkout, or an approved workstation secret store. Commit only names/placeholders in [the template](../../.env.example). |
 | GitHub Actions client, tenant, and subscription IDs for ACR | Configuration variables on the matching GitHub environment. These are identifiers, not credentials. |
 | Credentials explicitly required by a future CI job | GitHub Actions **environment secrets**, scoped to the job's environment. Do not put credentials in repository/environment variables or pass them as Docker build arguments. |
 | Hosted application secrets, if hosting is added | Azure Key Vault or the team's approved runtime secret store. Inject secrets at runtime, not into an image. |
 
 ## ACR publication
+
+DB-C04 mounts `MSSQL_APP_PASSWORD` and `DEMO_PASSWORD` as separate Compose
+secrets. The API does not receive `MSSQL_SA_PASSWORD`; only SQL and the one-shot
+initializer use it. Environment-backed Compose mounts do not encrypt the source
+`.env` file and are not a hosted secret store. See the
+[initialization/identity boundaries](../architecture/migrations-and-seed.md#application-identity-and-secrets).
 
 The [Preview publishing job](../../.github/workflows/publish-images.yml)
 requests a short-lived Azure token using GitHub OIDC. It uses

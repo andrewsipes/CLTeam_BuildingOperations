@@ -19,7 +19,7 @@ $root = Split-Path $PSScriptRoot -Parent
 $envFile = Join-Path $root '.env'
 if (-not (Test-Path -LiteralPath $envFile)) {
     Copy-Item -LiteralPath (Join-Path $root '.env.example') -Destination $envFile
-    throw "Created $envFile. Set the SQL and local administrator passwords (or configure Entra mode), then run this command again."
+    throw "Created $envFile. Set MSSQL_SA_PASSWORD and MSSQL_APP_PASSWORD; set DEMO_PASSWORD for -Seed, and configure local bootstrap or Entra as needed. Then run this command again."
 }
 & (Join-Path $PSScriptRoot 'Assert-RancherEngine.ps1')
 if (!(Test-Path (Join-Path $root 'artifacts\https\localhost.pem')) -or
@@ -84,9 +84,11 @@ if ($EnsureLocalAdmin) {
 }
 if ($Seed) {
     & docker @composeArgs run --rm --no-deps backend --seed --exit
-    if ($LASTEXITCODE -ne 0) { throw 'Synthetic seed failed. Seeding is permitted only with ASPNETCORE_ENVIRONMENT=Development.' }
+    if ($LASTEXITCODE -ne 0) { throw 'Synthetic seed failed. Seeding requires Development, AUTH_MODE=Local, and DEMO_PASSWORD with 12-128 characters.' }
 }
 $ready = Invoke-WebRequest 'https://localhost:8090/health/ready' -UseBasicParsing -TimeoutSec 10
 if ($ready.StatusCode -ne 200) { throw 'The website cannot reach the API/database.' }
 Write-Host 'Ready: https://localhost:8090'
-Write-Host 'Sign in with the bootstrapped account. Data is retained in the SQL named volume.'
+if ($Seed) { Write-Host 'Demo accounts: ana, mihai, ioana, radu; use your configured DEMO_PASSWORD.' }
+else { Write-Host 'Sign in with your configured account.' }
+Write-Host 'Data is retained in the SQL named volume.'

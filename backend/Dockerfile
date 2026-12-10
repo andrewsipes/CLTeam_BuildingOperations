@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.15-noble-chiseled-extra@sha256:34effe1dcde0312696c4d45bcb8782f8b3f8dbc7b05510e4c80b3d7ba23252b6 AS base
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-noble-chiseled-extra@sha256:ec3eec864c197dc642d95cb0c5439cf4c8b8b2d12a1de3d93438580f3dace63e AS base
 WORKDIR /app
 EXPOSE 8080
 
@@ -15,7 +15,7 @@ RUN apt-get update \
     && cat control/control >> rootfs/var/lib/dpkg/status \
     && cp control/md5sums "rootfs/var/lib/dpkg/info/libc6:$(dpkg --print-architecture).md5sums"
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0.404-resolute@sha256:2d64f50ba64d62b05c0154d81a219f18f0dc5e71cb6c852199d4022edf4daec9 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405-resolute@sha256:825d585ec4050d57b672947fb76ecd299c780d65142daada24b20b13cbadcca3 AS build
 WORKDIR /src
 COPY ["backend.csproj", "."]
 ARG NUGET_SOURCE=https://packagefeedproxy.microsoft.io/nuget/v3/index.json

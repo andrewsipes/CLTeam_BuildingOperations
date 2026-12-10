@@ -44,7 +44,11 @@ services:
       Kestrel__Certificates__Default__KeyPath: /certs/localhost-key.pem
       LocalAdmin__UserName: ${LOCAL_ADMIN_USERNAME:-admin}
       LocalAdmin__Password: ${LOCAL_ADMIN_PASSWORD:-}
-      ConnectionStrings__Operations: "Server=sql;Database=BuildingOperations;User Id=sa;Password=${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD};Encrypt=true;TrustServerCertificate=true"
+      ConnectionStrings__Operations: "Server=sql;Database=BuildingOperations;User Id=buildingops_app;Encrypt=true;TrustServerCertificate=true"
+      Database__ApplicationPasswordFile: /run/secrets/application_password
+      Demo__PasswordFile: /run/secrets/demo_password
+      Demo__ReferenceDate: ${DEMO_REFERENCE_DATE:-}
+      Demo__RandomSeed: ${DEMO_RANDOM_SEED:-42}
       Entra__TenantId: ${ENTRA_TENANT_ID:-}
       Entra__ClientId: ${ENTRA_WEB_CLIENT_ID:-}
       Entra__ClientSecret: ${ENTRA_WEB_CLIENT_SECRET:-}
@@ -52,10 +56,12 @@ services:
     volumes:
       - ./artifacts/https:/certs:ro
       - operations-keys:/keys
+    secrets:
+      - application_password
+      - demo_password
     depends_on:
-      sql:
-        condition: service_healthy
-    command: ["--migrate"]
+      migrate:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:8080:8443"
     healthcheck:
@@ -64,6 +70,25 @@ services:
       timeout: 5s
       retries: 12
     restart: unless-stopped
+
+  migrate:
+    build:
+      context: ./backend
+      args:
+        NUGET_SOURCE: ${NUGET_SOURCE:-https://packagefeedproxy.microsoft.io/nuget/v3/index.json}
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      Auth__Mode: Local
+      Jobs__Enabled: "false"
+      ConnectionStrings__Operations: "Server=sql;Database=BuildingOperations;User Id=sa;Password=${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD};Encrypt=true;TrustServerCertificate=true"
+      Database__ApplicationPasswordFile: /run/secrets/application_password
+    secrets:
+      - application_password
+    depends_on:
+      sql:
+        condition: service_healthy
+    command: ["--migrate", "--provision-app-login", "--exit"]
+    restart: "no"
 
   sql:
     image: mcr.microsoft.com/mssql/server:2022-latest
@@ -82,3 +107,9 @@ services:
 volumes:
   operations-sql:
   operations-keys:
+
+secrets:
+  application_password:
+    environment: MSSQL_APP_PASSWORD
+  demo_password:
+    environment: DEMO_PASSWORD

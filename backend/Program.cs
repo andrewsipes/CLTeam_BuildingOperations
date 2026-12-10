@@ -153,7 +153,7 @@ var bootstrap = args.Contains("--bootstrap");
 var ensureLocalAdmin = args.Contains("--ensure-local-admin");
 if (bootstrap && ensureLocalAdmin)
     throw new InvalidOperationException("Choose either --bootstrap or --ensure-local-admin, not both.");
-if (args.Contains("--migrate") || args.Contains("--seed") || bootstrap || ensureLocalAdmin ||
+if (args.Contains("--migrate") || args.Contains("--seed") || args.Contains("--provision-app-login") || bootstrap || ensureLocalAdmin ||
     args.Contains("--seed-role-tests") || args.Contains("--seed-dashboard-tests"))
 {
     try
@@ -161,6 +161,7 @@ if (args.Contains("--migrate") || args.Contains("--seed") || bootstrap || ensure
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
         if (args.Contains("--migrate")) await db.Database.MigrateAsync();
+        if (args.Contains("--provision-app-login")) await DatabaseInitialization.ProvisionApplicationAsync(app.Configuration);
         if (bootstrap) await SeedData.BootstrapAsync(db, app.Configuration);
         if (ensureLocalAdmin)
         {
@@ -171,8 +172,10 @@ if (args.Contains("--migrate") || args.Contains("--seed") || bootstrap || ensure
         }
         if (args.Contains("--seed"))
         {
-            if (!app.Environment.IsDevelopment()) throw new InvalidOperationException("Synthetic seeding requires Development.");
-            await SeedData.SeedAsync(db);
+            var created = await DemoSeedData.SeedAsync(db, app.Configuration, app.Environment,
+                app.Services.GetRequiredService<TimeProvider>());
+            app.Logger.LogInformation(created ? "Created the PX-08 synthetic demo fixtures." :
+                "PX-08 demo fixtures already exist; passwords and workflow progress were preserved.");
         }
         if (args.Contains("--seed-role-tests"))
         {
