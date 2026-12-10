@@ -17,6 +17,14 @@ docs. For routing changes, provide a reproducible local HTTPS and synthetic
 role smoke test, including direct allowed and denied visits, sign-in return,
 and any affected legacy bookmarks.
 
+## PR visual evidence
+
+Include screenshots of the working frontend in frontend module PRs. Use
+synthetic data and attach or link images reviewers can open from the PR
+description. For view-state changes, show the relevant states, such as
+loading, empty, error, and populated. If a change has no visible behavior,
+explain why screenshots do not apply.
+
 ## Architecture documentation
 
 Follow the root [Specs and architecture](../AGENTS.md#specs-and-architecture)

@@ -54,7 +54,7 @@ export function FloorMap({ map, inventory = false, embedded = false }: { map: Bu
         </g>)}
       </svg></div>;
     })}
-    {inventory && <div className="table-scroll"><table><thead><tr><th>Unit</th><th>Area</th><th>Type</th></tr></thead>
+    {inventory && map.units.length > 0 && <div className="table-scroll"><table><thead><tr><th>Unit</th><th>Area</th><th>Type</th></tr></thead>
       <tbody>{map.units.map(u => <tr key={u.id}><td>{u.number}</td><td>{u.area}</td><td>{u.isCommonSpace ? 'Shared space' : 'Residential'}</td></tr>)}</tbody></table></div>}
   </section>;
 }
@@ -64,8 +64,16 @@ function PropertyManagementPage() {
   const map = useMap();
   const manager = readsBuilding(profile, buildingId);
   const selected = buildings.find(b => b.id === buildingId);
-  return <><h1>Properties</h1>{selected && <p>{selected.name} · {selected.address}</p>}<ErrorMessage error={map.error} />
-    {map.data && <FloorMap map={map.data} inventory />}
+  return <><h1>Properties</h1>{selected && <p>{selected.name} · {selected.address}</p>}
+    <section aria-label="Property inventory">
+      {!buildingId && <p>Select a building to view its inventory.</p>}
+      {buildingId && map.loading && <p role="status">Loading property inventory...</p>}
+      {!!map.error && <>
+        <ErrorMessage error={map.error} />
+        <button onClick={refresh}>Retry property inventory</button>
+      </>}
+      {map.data && <FloorMap map={map.data} inventory />}
+    </section>
     {manager && <LeaseHistory />}
     <div className="form-grid">
       {permits(profile, 'Administrator') && <ActionForm title="Create building" onSuccess={refresh} onSubmit={f =>
