@@ -43,8 +43,8 @@ the API serves traffic. Runtime credentials cannot run DDL or edit migration
 history. App passwords need a separate private setting and explicit rotation;
 provisioning does not silently reset an existing login.
 
-Compose environment-backed secret mounts are a local/demo mechanism, not an
-encrypted production vault. Local self-signed SQL certificates still need the
+Compose environment-backed secret mounts are a local/demo mechanism, not a
+production vault. Local self-signed SQL certificates still need the
 existing trust exception. See the [runbook](../architecture/migrations-and-seed.md)
 for production boundaries and migration recovery review.
 
@@ -58,6 +58,22 @@ seed data as a rollback technique.
 
 Material: GitHub Copilot inspected target branches and board, authored fixtures,
 tests, startup integration and documentation, and executed local SQL/HTTPS
-validation. No new external dependency was added. Human review is pending;
+validation. An approved direct cryptography package pin is documented in
+[dependency vetting](../dependency-vetting.md); the DPAPI follow-up uses existing
+Windows/.NET APIs without another package. Human review is pending;
 this ADR remains Proposed. Current evidence and limitations are recorded in
-the runbook and local test artifacts, not represented as a passing remote run.
+the runbook and local test artifacts.
+
+## Follow-up: encrypted local source (2026-12-10)
+
+The engineer approved Windows CurrentUser DPAPI storage for the four local
+passwords. The launcher decrypts only within a bounded operation, restores
+the caller environment even after failure, and fails closed for an explicitly
+required or unreadable store. A verified import can remove plaintext password
+assignments from `.env` without changing retained SQL credentials. Store files
+are project-bound, outside Git, owner-ACL restricted, and never overwritten.
+This changes credential sourcing, not the schema, database identity grants,
+runtime secret mounts, hosting requirements, or Release approval rules.
+The [secret runbook](../operations/secrets-and-identity.md) covers setup and
+profile-loss/recovery limits. Native Windows regression tests gate backend CI;
+human acceptance of this ADR is still required.

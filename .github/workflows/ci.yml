@@ -1,6 +1,7 @@
 name: PR CI
 
 on:
+  workflow_dispatch:
   workflow_call:
   pull_request:
     branches: [preview, main]
@@ -13,6 +14,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  local-secrets:
+    name: Windows encrypted local credentials
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test Windows DPAPI and secret environment cleanup
+        shell: pwsh
+        run: ./scripts/Test-LocalSecrets.ps1
+
   frontend:
     name: Frontend build, test, and audit
     runs-on: ubuntu-latest
@@ -72,15 +85,16 @@ jobs:
 
   backend:
     name: API build, audit, and SQL integration tests
-    needs: migrations
+    needs: [migrations, local-secrets]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Require migration validation success
+      - name: Require migration and encrypted-credential validation success
         env:
           MIGRATIONS_RESULT: ${{ needs.migrations.result }}
-        run: test "$MIGRATIONS_RESULT" = success
+          LOCAL_SECRETS_RESULT: ${{ needs.local-secrets.result }}
+        run: test "$MIGRATIONS_RESULT" = success && test "$LOCAL_SECRETS_RESULT" = success
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

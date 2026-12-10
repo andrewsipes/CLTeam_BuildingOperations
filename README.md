@@ -70,6 +70,12 @@ requirements. See the requirements section for the remaining decisions.
 
 ### Start locally
 
+Windows users can keep database/demo passwords encrypted outside the checkout
+using the [DPAPI setup](docs/operations/secrets-and-identity.md#encrypted-windows-credentials).
+After initialization, `.\scripts\Deploy-Rancher.ps1 -RequireLocalSecrets -Seed`
+starts the stack with that protected source. Preserve existing passwords when
+importing a retained database; do not generate replacements.
+
 Before committing, follow the [secret handling guide](docs/operations/secrets-and-identity.md)
 to enable the repository's Gitleaks hook.
 

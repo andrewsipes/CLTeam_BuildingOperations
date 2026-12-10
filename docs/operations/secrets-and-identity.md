@@ -31,18 +31,99 @@ history. Do not paste the value into a PR, issue, or build log.
 
 | What | Where to keep it |
 | --- | --- |
-| Local SQL administrator, application, demo and local-admin passwords, local Entra client secret | Private, ignored `.env` in the developer's checkout, or an approved workstation secret store. Commit only names/placeholders in [the template](../../.env.example). |
+| Local SQL administrator, application, demo and local-admin passwords | Prefer the Windows CurrentUser DPAPI store below. An ignored `.env` remains a compatibility path, not encrypted storage. Commit only names/placeholders in [the template](../../.env.example). |
+| Local Entra client secret, if required | An approved workstation secret store or private, ignored `.env`. The four-password DPAPI helper does not manage Entra secrets. |
 | GitHub Actions client, tenant, and subscription IDs for ACR | Configuration variables on the matching GitHub environment. These are identifiers, not credentials. |
 | Credentials explicitly required by a future CI job | GitHub Actions **environment secrets**, scoped to the job's environment. Do not put credentials in repository/environment variables or pass them as Docker build arguments. |
 | Hosted application secrets, if hosting is added | Azure Key Vault or the team's approved runtime secret store. Inject secrets at runtime, not into an image. |
-
-## ACR publication
 
 DB-C04 mounts `MSSQL_APP_PASSWORD` and `DEMO_PASSWORD` as separate Compose
 secrets. The API does not receive `MSSQL_SA_PASSWORD`; only SQL and the one-shot
 initializer use it. Environment-backed Compose mounts do not encrypt the source
 `.env` file and are not a hosted secret store. See the
 [initialization/identity boundaries](../architecture/migrations-and-seed.md#application-identity-and-secrets).
+
+## Encrypted Windows credentials
+
+Use PowerShell 7.5+. [Initialize-LocalSecrets.ps1](../../scripts/Initialize-LocalSecrets.ps1)
+encrypts the four local passwords with Windows **CurrentUser DPAPI**, binds the
+payload to the Compose project name, and creates an owner-only file ACL. The
+default file is `%LOCALAPPDATA%\BuildingOperations\Secrets\<ProjectName>\credentials.dpapi.json`,
+outside the checkout. No external package, cloud subscription, or additional
+Windows service is required.
+
+Choose **one** initialization route:
+
+```powershell
+# Existing credentials: enter the exact retained passwords through hidden prompts.
+.\scripts\Initialize-LocalSecrets.ps1
+
+# Existing .env: preserve its passwords, verify encrypted round-trip, then clear
+# only MSSQL_SA_PASSWORD, MSSQL_APP_PASSWORD, DEMO_PASSWORD, LOCAL_ADMIN_PASSWORD.
+.\scripts\Initialize-LocalSecrets.ps1 -ImportDotEnv
+
+# Fresh, uninitialized database only: generate strong random credentials.
+.\scripts\Initialize-LocalSecrets.ps1 -Generate
+```
+
+Import uses Compose's parser; Docker CLI/Compose must be installed, but this
+operation does not start containers. Missing values fail without changing `.env`.
+Use `-ImportDotEnv -GenerateMissing` only when each missing credential belongs
+to an identity that has **not** been provisioned. Do not generate a replacement
+for a retained SQL volume, application login, administrator, or seeded account.
+Interactive initialization is useful when you want to choose a known demo-login
+password. Generated passwords are never printed.
+
+Then start and seed using the encrypted source:
+
+```powershell
+.\scripts\Deploy-Rancher.ps1 -RequireLocalSecrets -Seed
+```
+
+The launcher automatically uses an existing store for its project. Explicit
+`-SecretStorePath` also requires the specified file. Missing required stores,
+corrupt payloads, wrong-project payloads, or decryption errors stop startup;
+they never fall back to plaintext credentials. Without an existing store and
+without either requirement option, legacy private configuration still works.
+Pass the same `-ProjectName` to initialization and deployment for custom projects.
+
+Decryption happens only for the launcher operation. Child Compose processes
+inherit the passwords, and the previous process environment is restored on
+success or failure, including restoring **absent**, not just empty, variables.
+Compose still mounts the application/demo passwords at runtime; the API does not
+receive the SQL administrator password. Running `docker compose` directly, the
+Bash launcher, and separate scenario scripts do **not** automatically decrypt
+the Windows store. For authorized automated scenario replay, scope decryption:
+
+```powershell
+Import-Module .\scripts\LocalSecrets.psm1
+Invoke-WithLocalSecretStore -Path (Get-LocalSecretStorePath) `
+    -ProjectName clteam-building-operations -Required -Operation {
+    .\scripts\Test-SignatureScenarios.ps1 -BaseUrl https://localhost:8090 `
+        -CertificatePath artifacts\https\localhost.pem
+}
+```
+
+This protects secrets **at rest**, not against a compromised Windows account,
+an administrator inspecting running processes/containers, or command tracing.
+Do not print the decrypted dictionary, run configuration dumps, or enable
+PowerShell transcription/debug tracing around secret operations. Keep an
+approved recoverable copy of the exact passwords: do not assume the encrypted
+file can be transferred to another machine/account or recovered after loss of
+the Windows profile. Existing stores are never overwritten, and initialization
+does not rotate any database/account password. If import cleanup fails, the
+verified encrypted copy remains; resolve the reported file-write error and
+remove the original plaintext assignments securely. Never delete the SQL volume
+as a credential-recovery shortcut. Hosted deployments still need their own
+approved secret store or managed identity.
+
+Run `.\scripts\Test-LocalSecrets.ps1` for the real Windows DPAPI, ACL, import,
+tamper/project rejection, missing-value, and launcher environment-cleanup tests.
+The tests use disposable fixtures only, not the developer's `.env`, store, SQL
+volume, or running stack. The Windows CI job runs them too and gates the existing
+required backend check.
+
+## ACR publication
 
 The [Preview publishing job](../../.github/workflows/publish-images.yml)
 requests a short-lived Azure token using GitHub OIDC. It uses

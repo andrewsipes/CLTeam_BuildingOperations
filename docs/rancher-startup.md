@@ -1,12 +1,19 @@
 # Rancher Desktop startup scripts
 
-Use **PowerShell 7 on Windows** for the standard setup. Bash equivalents are
+Use **PowerShell 7.5+ on Windows** for the standard setup. Bash equivalents are
 available if you prefer them. Follow the [local setup](../README.md#start-locally),
 including the private `.env`, then run the commands from the repository root.
 Use Rancher Desktop with **dockerd (moby)**, not Docker Desktop. Both startup
 modes use the local HTTPS certificate described in the local setup.
 
 ## Choose a launcher
+
+For encrypted Windows password storage, initialize the
+[CurrentUser DPAPI store](operations/secrets-and-identity.md#encrypted-windows-credentials)
+once, preserving any existing database credentials, then use
+`.\scripts\Deploy-Rancher.ps1 -RequireLocalSecrets -Seed`. Existing stores are
+loaded automatically; `.env` remains for non-secret configuration. The Bash
+launcher does not decrypt Windows stores.
 
 The [PowerShell launcher](../scripts/Deploy-Rancher.ps1) and
 [Bash launcher](../scripts/deploy-rancher.sh) build the web and API images from

@@ -205,7 +205,8 @@ the required pipeline/release evidence and human review exist.
 ### Local verification (2026-12-10; not remote CI evidence)
 
 Branch `db-c04-migrations-seed` starts at the preview revision in the spec.
-All implementation is intentionally uncommitted and unpushed.
+At this original local-verification checkpoint the implementation was
+intentionally uncommitted and unpushed; see the later follow-up below.
 
 | Check | Observed result |
 |---|---|
@@ -217,6 +218,47 @@ All implementation is intentionally uncommitted and unpushed.
 | Migration policy | 10 conventionally named migrations plus the legacy attributed migration; all 9 policy regression cases passed |
 | Rancher engine guard | All 7 regression cases passed |
 | Configuration/scripts | YAML parsed with existing Prettier; PowerShell/Bash syntax and whitespace checks; LF checkout rule for the touched Bash startup script |
+
+### Committed branch and follow-up evidence (2026-12-10)
+
+After explicit authorization to commit, the implementation was committed as
+`230695f2c8311ede377caee87bc326d083a0f8e0` on
+`db-c04-migrations-seed-validation`, based on refreshed `origin/preview`
+`cd887156ce43a368d1c16259c8f7db398028b061`.
+The [hosted CI run](https://github.com/andrewsipes/CLTeam_BuildingOperations/actions/runs/48651254636)
+passed all five jobs: migrations/reproducible seed, frontend, Compose/signature
+scenarios/image scans, secrets, and backend/SQL tests. This is branch CI evidence,
+not proof that the change is merged or a Release tag was approved and delivered.
+The unrequested PR was closed; creating or reopening a PR now explicitly
+requires the engineer's permission in `AGENTS.md`.
+
+The approved credential-source follow-up adds
+[Windows DPAPI initialization/import](../../scripts/Initialize-LocalSecrets.ps1),
+[bounded decryption](../../scripts/LocalSecrets.psm1), and
+[native Windows regression tests](../../scripts/Test-LocalSecrets.ps1).
+See the [secret runbook](../operations/secrets-and-identity.md#encrypted-windows-credentials).
+It preserves legacy private configuration but offers `-RequireLocalSecrets`
+to require encrypted storage without fallback. No real workstation credentials
+or retained SQL databases were migrated automatically during implementation.
+The CI workflow also declares manual dispatch for branch-only validation;
+availability must be verified against GitHub's default-branch workflow
+registration. Do not create a PR or alter default branches to bypass a
+dispatch restriction.
+
+Local follow-up validation passed 14 native Windows DPAPI/import/launcher cases,
+including real encryption, owner-only ACLs, corruption/project rejection,
+preserved import values, missing-value refusal, and environment restoration on
+successful and failed startup. Compose import parsing is real; launcher success
+uses synthetic command/HTTP stubs to avoid modifying the existing stack.
+The seven existing engine-guard and nine migration-policy regressions also
+passed. This follow-up does not change backend binaries, the model, or seed data;
+the complete SQL/image evidence above remains scoped to the original commit.
+
+Core OPS-C05 does not impose hosted Azure application deployment. Existing
+local/tagged-image delivery remains the target; a hosted production vault or
+deployment must not be invented as an additional acceptance criterion.
+Protected Release publication and human ADR approval remain explicit review
+gates, not changes the agent may self-approve.
 
 Final ignored local TRX:
 `artifacts/tests/_68b3e35604e8_2026-12-10_21_09_40_net10.0.trx` (261 tests).
