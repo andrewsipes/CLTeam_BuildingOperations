@@ -240,10 +240,12 @@ See the [secret runbook](../operations/secrets-and-identity.md#encrypted-windows
 It preserves legacy private configuration but offers `-RequireLocalSecrets`
 to require encrypted storage without fallback. No real workstation credentials
 or retained SQL databases were migrated automatically during implementation.
-The CI workflow also declares manual dispatch for branch-only validation;
-availability must be verified against GitHub's default-branch workflow
-registration. Do not create a PR or alter default branches to bypass a
-dispatch restriction.
+The [branch-only follow-up run](https://github.com/andrewsipes/CLTeam_BuildingOperations/actions/runs/48654678870)
+was successfully invoked with `workflow_dispatch` against commit
+`15471035d6be2537b182e8f9fab434eef5c152d0`. All six jobs passed, including
+the new Windows encrypted-credentials job and the backend gate requiring it.
+No new/reopened PR, default-branch change, merge, or release tag was used to
+obtain this evidence.
 
 Local follow-up validation passed 14 native Windows DPAPI/import/launcher cases,
 including real encryption, owner-only ACLs, corruption/project rejection,
