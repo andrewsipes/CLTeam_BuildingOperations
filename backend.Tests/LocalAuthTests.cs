@@ -111,6 +111,32 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task CookieMutationsRejectUntrustedOriginsAndAllowConfiguredOrigins()
+    {
+        await BootstrapAsync();
+        using var client = Client();
+        await CsrfAsync(client);
+        client.DefaultRequestHeaders.Add("Origin", "https://localhost:8090");
+        using var login = await client.PostAsJsonAsync("/api/v1/auth/login", new { userName = "admin", password });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        await CsrfAsync(client);
+
+        client.DefaultRequestHeaders.Remove("Origin");
+        client.DefaultRequestHeaders.Add("Origin", "https://untrusted.example");
+        using var rejected = await client.PostAsync("/api/v1/auth/logout", null);
+        Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
+        var problem = await rejected.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("untrusted_origin", problem.GetProperty("title").GetString());
+        var correlationId = Assert.Single(rejected.Headers.GetValues("X-Correlation-ID"));
+        Assert.Equal(correlationId, problem.GetProperty("traceId").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/me")).StatusCode);
+
+        client.DefaultRequestHeaders.Remove("Origin");
+        client.DefaultRequestHeaders.Add("Origin", "https://localhost:8090");
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/v1/auth/logout", null)).StatusCode);
+    }
+
+    [Fact]
     public async Task FailureAfterLocalSignInCommitPreservesTheCommittedSessionAndAudit()
     {
         await BootstrapAsync();

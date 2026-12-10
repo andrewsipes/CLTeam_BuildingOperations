@@ -165,7 +165,9 @@ and a current lease; the role-test setup includes both.
 Local passwords are stored as salted, iterated password hashes in SQL. Sessions
 use HttpOnly, Secure, SameSite=Strict `__Host-` cookies; mutations also require the CSRF token from
 `GET /api/v1/auth/csrf` in the `X-CSRF-TOKEN` header. The website handles this
-automatically. Five incorrect passwords lock an account for five minutes.
+automatically. Unsafe requests with an `Origin` header must match the configured
+`Cors:Origins` allowlist; CORS preflights from other origins are not authorized.
+Five incorrect passwords lock an account for five minutes.
 Local mode is rejected in Production. Sessions expire after **30 minutes without
 an authenticated API request**, or **1 hour after sign-in**, whichever comes first.
 The website returns to sign-in at the server's deadline. API activity extends only

@@ -66,10 +66,10 @@ if (localAuthentication) LocalAuthentication.Configure(builder.Services);
 else MicrosoftAuthentication.Configure(builder.Services, builder.Configuration, builder.Environment);
 builder.Services.AddAuthorization(options => options.FallbackPolicy =
     new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+var corsOrigins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
 {
-    var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
-    if (origins.Length > 0) policy.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod();
+    if (corsOrigins.Length > 0) policy.WithOrigins(corsOrigins).AllowAnyHeader().AllowAnyMethod();
 }));
 builder.Services.AddRateLimiter(options =>
 {
@@ -119,6 +119,15 @@ app.UseCors();
 app.UseMiddleware<AuditFailureMiddleware>();
 app.UseAuthentication();
 app.UseRateLimiter();
+app.Use(async (context, next) =>
+{
+    var origin = context.Request.Headers.Origin;
+    if (!HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method) &&
+        !HttpMethods.IsOptions(context.Request.Method) && origin.Count > 0 &&
+        (origin.Count != 1 || !corsOrigins.Contains(origin.ToString(), StringComparer.OrdinalIgnoreCase)))
+        throw new DomainException(403, "untrusted_origin", "The request origin is not allowed.");
+    await next();
+});
 if (localAuthentication || !app.Environment.IsEnvironment("Testing"))
 {
     app.Use(async (context, next) =>

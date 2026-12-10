@@ -55,3 +55,12 @@ synthetic provider to check session creation and invalid-identity rejection.
 [PermissionTests](../../backend.Tests/PermissionTests.cs) cover scoped role
 operations and cross-building denial. Retest the real-tenant and deployed
 role flows separately; synthetic provider and cookie tests are not that evidence.
+
+## SEC-05 update (2026-12-09)
+
+The configured `Cors:Origins` list is the sole CORS allowlist. Unsafe requests
+that include an `Origin` header must provide exactly one configured origin or
+receive `403 untrusted_origin`; requests without an `Origin` continue through
+the antiforgery validation. Antiforgery and CORS preflight tests cover allowed
+and untrusted origins. Cookies retain their existing `SameSite=Strict` policy.
+This update changes neither the identity model nor persistence.

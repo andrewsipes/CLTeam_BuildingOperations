@@ -52,6 +52,31 @@ public sealed partial class ApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task CorsPreflightAllowsOnlyConfiguredOrigins()
+    {
+        using var client = factory.Client();
+
+        async Task<HttpResponseMessage> PreflightAsync(string origin)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Options, "/api/v1/auth/logout");
+            request.Headers.Add("Origin", origin);
+            request.Headers.Add("Access-Control-Request-Method", "POST");
+            request.Headers.Add("Access-Control-Request-Headers", "content-type,x-csrf-token");
+            return await client.SendAsync(request);
+        }
+
+        using var allowed = await PreflightAsync("https://localhost:8090");
+        Assert.Equal(HttpStatusCode.NoContent, allowed.StatusCode);
+        Assert.Equal("https://localhost:8090",
+            Assert.Single(allowed.Headers.GetValues("Access-Control-Allow-Origin")));
+        Assert.False(allowed.Headers.Contains("Access-Control-Allow-Credentials"));
+
+        using var denied = await PreflightAsync("https://untrusted.example");
+        Assert.False(denied.Headers.Contains("Access-Control-Allow-Origin"));
+        Assert.False(denied.Headers.Contains("Access-Control-Allow-Credentials"));
+    }
+
+    [Fact]
     public async Task UnprovisionedAndDisabledIdentitiesHaveNoApplicationAccess()
     {
         using var unprovisioned = factory.Client(Guid.NewGuid());
