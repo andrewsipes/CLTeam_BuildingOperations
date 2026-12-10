@@ -1,22 +1,21 @@
 # FE-C03 local routing smoke test
 
 Use the feature branch with Rancher Desktop in dockerd mode. Follow the
-[HTTPS and environment setup](../../README.md#start-locally) and use only
+[local environment setup](../../README.md#start-locally) and use only
 synthetic data. Use a distinct Compose project; it still binds ports 8090
 and 8080, so stop any conflicting stack without deleting volumes.
 
-From the worktree root in WSL or Linux, initialize HTTPS for this worktree,
-then start the source build:
+From the worktree root in WSL or Linux, generate the API's development
+certificate, then start the source build:
 
 ```bash
 pwsh -NoProfile -File scripts/Initialize-LocalHttps.ps1
 bash scripts/deploy-rancher.sh --project-name fe-c03-smoke --ensure-local-admin --seed
 ```
 
-The HTTPS pair in `artifacts/https` is untracked and does not carry over to
-new worktrees. If the Windows browser does not trust this certificate, open
-PowerShell in the same worktree and run `.\scripts\Initialize-LocalHttps.ps1 -Trust`.
-If Rancher still reports `/certs/localhost.pem` missing after initialization,
+The certificate pair in `artifacts/https` is untracked and does not carry over
+to new worktrees. The browser-facing site uses HTTP and does not require the
+certificate to be trusted by Windows. If Rancher reports `/certs/localhost.pem` missing after initialization,
 recreate only the `backend` and `frontend` services for the same Compose
 project:
 
@@ -38,7 +37,7 @@ RoleTests__Password="$role_password" docker compose --project-name fe-c03-smoke 
 unset role_password
 ```
 
-Open `https://localhost:8090`. Use separate browser sessions or sign out
+Open `http://localhost:8090`. Use separate browser sessions or sign out
 between accounts. Check both direct visits and sidebar navigation.
 
 | Account | Allowed example | Restricted example |
@@ -49,9 +48,9 @@ between accounts. Check both direct visits and sidebar navigation.
 | `testtechnician` | `/work-orders`: open an assigned repair and see permitted actions | `/billing`: show 403 without loading statements. |
 
 - Visit `/notifications` and a valid repair URL while signed out. Sign in
-  and verify the same destination returns. If Entra is configured, repeat
-  with a permitted tenant account; the synthetic provider test is not a
-  substitute for testing that tenant.
+  and verify the same destination returns. For Entra testing, enable optional
+  frontend HTTPS as described in the frontend guide; the synthetic provider
+  test is not a substitute for testing that tenant.
 - Change the selected building, open a linked screen and verify the
   selection carries over. Check that the unread notification badge remains
   visible, and that inbox actions and repair links still work.

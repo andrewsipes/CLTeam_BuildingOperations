@@ -131,6 +131,26 @@ current access patterns or confirmed team familiarity.
 
 ## Hosting, operations, and consequences
 
+**HTTP and TLS termination update (2026-12-10):** The local Compose API now
+listens on HTTP at `backend:8080`; its direct host binding is restricted to
+loopback. The frontend proxy uses `BACKEND_BASE_URL`, with Compose configured
+for the service address and host-run development defaulting to
+`http://localhost:8080`. The intended PaaS boundary terminates public TLS before
+traffic reaches the application containers. This records the requested
+transport arrangement; it does not select a PaaS provider or establish a
+production hosting decision. Secure cookies and antiforgery remain enabled.
+This changes no SQL engine, persistence, schema, or access pattern, so the data
+model and dictionary are unaffected. ADR status remains Proposed.
+
+### Local browser transport update (2026-12-09; superseded by the update above)
+
+At this revision, the default local Compose frontend served the browser over
+HTTP at `http://localhost:8090`, while the API proxy used HTTPS to the backend.
+The December 10 update above supersedes that backend transport. The local
+frontend HTTP entry point, Secure session and antiforgery cookies, and optional
+frontend HTTPS for Entra sign-in remain. This implementation update does not
+mark the ADR's decision accepted.
+
 - [Base Compose](../../docker-compose.yaml) uses
   `mcr.microsoft.com/mssql/server:2022-latest`, mounts the `operations-sql`
   named volume at `/var/opt/mssql`, and publishes no SQL host port. Only the
