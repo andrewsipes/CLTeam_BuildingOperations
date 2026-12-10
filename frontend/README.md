@@ -29,15 +29,15 @@ provisioned, stop the Compose frontend before running Next.js directly:
 Set-Location frontend
 npm ci --no-audit
 $env:AUTH_MODE = 'Local'
-$env:BACKEND_URL = 'https://localhost:8080'
-$env:NODE_EXTRA_CA_CERTS = '<absolute path to local API certificate>'
+$env:BACKEND_BASE_URL = 'http://localhost:8080'
 npm run dev -- --port 8090
 ```
 
 Open <http://localhost:8090>. The frontend forwards API calls to the specified
-HTTPS backend at runtime. Use `localhost` (not `127.0.0.1`) so the browser can
-send Secure session cookies on the loopback HTTP origin. Do not run bootstrap
-or seed against an existing initialized database.
+HTTP backend at runtime. `BACKEND_BASE_URL` defaults to
+`http://localhost:8080` when unset. Use `localhost` (not `127.0.0.1`) so the
+browser can send Secure session cookies on the loopback HTTP origin. Do not run
+bootstrap or seed against an existing initialized database.
 
 When changing dependencies, regenerate `package-lock.json` with the builder's
 npm version and verify with `npm ci` in a clean checkout. Older npm versions
@@ -97,20 +97,23 @@ includes them. Generation does not change cookie or CSRF handling.
 The standalone image runs `server.cjs` as the public frontend listener and
 streams requests to the generated Next.js standalone server bound only to
 loopback. The local Compose stack serves the frontend over HTTP at
-`http://localhost:8090`; it continues to use HTTPS for frontend-to-API requests
-at `https://backend:8443`. Compose explicitly opts into HTTP for local use only.
+`http://localhost:8090` and the API over HTTP on loopback at
+`http://localhost:8080`. The frontend container calls the backend service at
+`http://backend:8080`; host-run frontend development defaults to
+`http://localhost:8080`. Set `BACKEND_BASE_URL` to the reachable API origin in
+deployed environments. PaaS TLS termination protects the public connection;
+the application containers listen on HTTP behind that boundary.
 For Entra sign-in or Swagger UI, enable HTTPS on the frontend by setting
 `FRONTEND_TLS_CERT_FILE=/certs/localhost.pem` and
 `FRONTEND_TLS_KEY_FILE=/certs/localhost-key.pem` in `.env`, and set
 `PUBLIC_ORIGIN=https://localhost:8090`. The mounted PEM files must be readable by
-UID 65532. The frontend also uses
-`NODE_EXTRA_CA_CERTS=/certs/localhost.pem` to trust the backend and local frontend
-certificate. Certificate SANs must cover `localhost` and `backend` as appropriate.
-On Windows, run `.\scripts\Initialize-LocalHttps.ps1 -Trust` if the browser must
-trust the local frontend certificate.
-Outside the local Compose setup, configure TLS on the frontend listener.
-Production startup rejects plaintext unless the explicit local Compose override
-is set.
+UID 65532. The certificate is used by the optional local frontend HTTPS
+listener; it is not used for backend transport. On Windows, run
+`.\scripts\Initialize-LocalHttps.ps1 -Trust` if the browser must trust the
+local frontend certificate. A deployed frontend listener may use HTTP behind
+the PaaS TLS termination boundary; set `ALLOW_INSECURE_HTTP=true` only when
+that boundary is configured. The frontend still rejects plaintext by default
+in production.
 Do not expose the internal Next.js port (3000).
 Compose checks readiness with `/nodejs/bin/node server.cjs --health-check` using
 the listener's configured scheme.

@@ -392,14 +392,14 @@ Do not delete the `operations-sql` volume unless intentionally discarding the
 database. Public website configuration contains no passwords; local administrator
 and SQL passwords stay in ignored local/server configuration.
 
-The certificate setup creates a 180-day localhost development certificate in
-ignored `artifacts\https`. Keep its private key local. The frontend uses this
-certificate to verify its HTTPS connection to the API; ordinary browser testing
-uses HTTP and does not require adding the certificate to Windows trust.
+The optional certificate setup creates a 180-day localhost development
+certificate in ignored `artifacts\https`. Keep its private key local. It is
+used only when enabling HTTPS on the frontend for local Entra testing; ordinary
+HTTP testing does not need the certificate or Windows trust.
 
 Check `http://localhost:8090/health/ready` for end-to-end web/API/database
 connectivity. API routes start at `/api/v1` on that same browser origin.
-The API is also available at `https://localhost:8080` for direct API testing.
+The API is also available at `http://localhost:8080` for direct API testing.
 Both modes require the sign-in cookie; bearer tokens are not accepted.
 This also applies to `GET /openapi/v1.json`.
 The generated [OpenAPI v1 contract](docs/openapi/v1.json) is versioned with the
@@ -407,13 +407,13 @@ source and documents the cookie session shared by both sign-in modes.
 
 #### Interactive API documentation
 
-For interactive Swagger UI, enable HTTPS on the frontend as described in the
-[frontend guide](frontend/README.md#frontend-https-and-cookie-sessions), then
-sign in at **https://localhost:8090** and open **https://localhost:8080/swagger**
-in the same browser. Use `localhost` for both URLs so the browser sends the
-existing session cookie. On Windows, trust the local certificate with
-`.\scripts\Initialize-LocalHttps.ps1 -Trust` if the browser reports a certificate
-warning. Swagger UI and its
+For interactive Swagger UI with local authentication, sign in at
+**http://localhost:8090** and open **http://localhost:8080/swagger** in the same
+browser. Use `localhost` for both URLs so the browser sends the existing session
+cookie. Entra sign-in still requires frontend HTTPS as described in the
+[frontend guide](frontend/README.md#frontend-https-and-cookie-sessions). On
+Windows, trust the local certificate with `.\scripts\Initialize-LocalHttps.ps1 -Trust`
+if the browser reports a certificate warning. Swagger UI and its
 OpenAPI document both require that session; no separate sign-in is needed. For
 write requests, fetch a fresh token from `GET /api/v1/auth/csrf` after
 signing in and enter it under `Csrf` in **Authorize**. The browser sends the

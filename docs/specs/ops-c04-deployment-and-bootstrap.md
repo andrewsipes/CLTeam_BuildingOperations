@@ -60,7 +60,7 @@ either build image.
 The fixed package version is explicit: a missing version fails the build
 rather than silently falling back. Replace this temporary package overlay
 with refreshed upstream digests when those images contain the fixes. Existing
-Compose HTTPS/readiness/proxy checks and High/Critical image scans remain
+Compose HTTP/readiness/proxy checks and High/Critical image scans remain
 the validation gates. This changes neither deployment topology, API behavior,
 SQL schema, data-model relationships, nor the data dictionary; no ADR decision
 or acceptance status changes.
@@ -79,6 +79,25 @@ testing. The prior HTTPS acceptance text records the historical baseline.
 This changes no routes, API contracts, SQL schema, or stored data. The data
 model and dictionary remain unaffected because this is a transport-only change.
 No ADR status or acceptance claim is changed.
+
+## TLS offload and HTTP backend update (2026-12-10)
+
+This update supersedes the December 9 frontend-to-API HTTPS arrangement for
+issue #315. In local Compose, the API listens on HTTP at `backend:8080`, with
+`http://localhost:8080` available only through a loopback host binding. The
+Next.js proxy reads `BACKEND_BASE_URL`, defaulting to `http://localhost:8080`
+for host-run development; Compose sets it to `http://backend:8080`. PaaS
+deployments must configure the reachable backend origin and terminate public
+TLS at the platform edge. The backend no longer redirects or rejects HTTP
+based on the connection scheme. Secure, HttpOnly, SameSite cookies and
+antiforgery validation remain enabled.
+
+The public frontend listener also uses HTTP behind TLS offload. Production
+startup still requires the explicit `ALLOW_INSECURE_HTTP=true` setting when
+TLS is terminated upstream. No PaaS provider or deployment resource is selected
+by this update. It changes no routes, API payloads, database schema, persisted
+data, or data access patterns; the data model and dictionary remain accurate.
+The related hosting ADR remains Proposed.
 
 ## Test cases
 

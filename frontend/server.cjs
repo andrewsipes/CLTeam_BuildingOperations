@@ -23,7 +23,7 @@ function createServer({ root = '.', backend, config, tls, nextOrigin }) {
   const base = path.resolve(root);
   const target = new URL(backend);
   if (!['http:', 'https:'].includes(target.protocol) || target.pathname !== '/' || target.username || target.password)
-    throw new Error('BACKEND_URL must be an HTTP(S) origin without credentials or a path.');
+    throw new Error('BACKEND_BASE_URL must be an HTTP(S) origin without credentials or a path.');
   const transport = target.protocol === 'https:' ? https : http;
   const listener = tls ? https : http;
   return listener.createServer({ ...tls, requestTimeout: 120000, headersTimeout: 15000 }, async (request, response) => {
@@ -131,7 +131,7 @@ if (require.main === module) {
       env: { ...process.env, HOSTNAME: '127.0.0.1', PORT: String(nextPort) },
       stdio: 'inherit',
     });
-    const server = createServer({ backend: process.env.BACKEND_URL || 'https://backend:8443',
+    const server = createServer({ backend: process.env.BACKEND_BASE_URL || 'http://localhost:8080',
       nextOrigin: `http://127.0.0.1:${nextPort}`, tls });
     server.listen(port, '0.0.0.0', () =>
       console.log(`Building Operations ${tls ? 'HTTPS' : 'HTTP'} frontend listening on port ${port} (Next.js upstream 127.0.0.1:${nextPort} is internal)`));

@@ -20,7 +20,6 @@ if (!(Test-Path $certificatePath)) {
             [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
         $san = [System.Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder]::new()
         $san.AddDnsName('localhost')
-        $san.AddDnsName('backend')
         $san.AddIpAddress([System.Net.IPAddress]::Loopback)
         $san.AddIpAddress([System.Net.IPAddress]::IPv6Loopback)
         $request.CertificateExtensions.Add($san.Build())
@@ -47,4 +46,4 @@ try {
         } finally { $store.Dispose() }
     }
 } finally { $publicCertificate.Dispose() }
-Write-Host "Local API HTTPS certificate ready in $directory. Keep the private key local; never commit it."
+Write-Host "Local frontend HTTPS certificate ready in $directory. Keep the private key local; never commit it."

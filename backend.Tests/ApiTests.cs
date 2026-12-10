@@ -52,6 +52,16 @@ public sealed partial class ApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task HttpRequestsAreAcceptedBehindTlsOffload()
+    {
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        { BaseAddress = new Uri("http://localhost") });
+
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/live")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/buildings")).StatusCode);
+    }
+
+    [Fact]
     public async Task UnprovisionedAndDisabledIdentitiesHaveNoApplicationAccess()
     {
         using var unprovisioned = factory.Client(Guid.NewGuid());

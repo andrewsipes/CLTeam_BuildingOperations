@@ -101,7 +101,7 @@ test('the production front door streams Next routes and preserves its nonce poli
       cookie: request.headers.cookie, csrf: request.headers['x-csrf-token'] }));
   });
   const nextOrigin = await listen(next);
-  const server = createServer({ nextOrigin, backend: 'https://backend:8443' });
+  const server = createServer({ nextOrigin, backend: 'http://backend:8080' });
   const origin = await listen(server);
   t.after(async () => { await close(server); await close(next); });
   const result = await fetch(`${origin}/work-orders?page=2`, {

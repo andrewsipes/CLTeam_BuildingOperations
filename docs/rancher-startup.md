@@ -3,9 +3,9 @@
 Use **PowerShell 7 on Windows** for the standard setup. Bash equivalents are
 available if you prefer them. Follow the [local setup](../README.md#start-locally),
 including the private `.env`, then run the commands from the repository root.
-Use Rancher Desktop with **dockerd (moby)**, not Docker Desktop. The local API
-uses the generated development certificate. Ordinary browser testing uses HTTP
-and does not require trusting a website certificate.
+Use Rancher Desktop with **dockerd (moby)**, not Docker Desktop. The local
+frontend and API use HTTP. A generated development certificate is optional for
+frontend HTTPS during Entra sign-in; ordinary local testing does not require it.
 
 ## Choose a launcher
 
