@@ -15,8 +15,9 @@ export function UnitOptions({ includeShared = true }: { includeShared?: boolean 
   const map = useMap();
   if (map.error) return <option value="">Unit lookup failed. Refresh the page.</option>;
   if (map.loading) return <option value="">Loading units...</option>;
-  return <><option value="">Select a unit</option>{map.data?.units.filter(u => includeShared || !u.isCommonSpace)
-    .map(u => <option value={u.id} key={u.id}>{u.number}{u.isCommonSpace ? ' (shared)' : ''}</option>)}</>;
+  const units = map.data?.units.filter(u => includeShared || !u.isCommonSpace);
+  return <><option value="">{units?.length === 0 ? 'No units available' : 'Select a unit'}</option>
+    {units?.map(u => <option value={u.id} key={u.id}>{u.number}{u.isCommonSpace ? ' (shared)' : ''}</option>)}</>;
 }
 
 export function PropertiesPage() {
@@ -30,7 +31,7 @@ export function BuildingMapPage() {
   const map = useMap();
   return <><h1>Floor map</h1><ErrorMessage error={map.error} />
     {!buildingId && <p>Select a building to view its map.</p>}
-    {map.loading && <p role="status">Loading floor map...</p>}
+    {buildingId && map.loading && <p role="status">Loading floor map...</p>}
     {map.data && <FloorMap map={map.data} />}
   </>;
 }
@@ -226,11 +227,21 @@ export function ResidentsPage() {
   const leases = useLoad(() => buildingId && manager ? all(api, `/buildings/${buildingId}/leases`) : Promise.resolve([]),
     [api, buildingId, manager, revision]);
   const householdChoices = [...(households.data || []), ...(createdHousehold && !households.data?.some(h => h.id === createdHousehold.id) ? [createdHousehold] : [])];
+  const occupancyLeases = leases.data?.filter(l => !l.cancelled);
   const personOptions = <><option value="">Choose a person</option>{people.data?.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}</>;
   const householdOptions = <><option value="">Choose a household</option>{householdChoices.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</>;
   if (!buildingId || !(readsBuilding(profile, buildingId) || permits(profile, 'Resident', buildingId)))
     return <p>Select an authorized building to view resident records.</p>;
-  return <><h1>Residents & leases</h1><ErrorMessage error={people.error || residents.error || households.error || leases.error} />
+  return <><h1>Residents & leases</h1>
+    {manager && <>
+      {(people.loading || residents.loading || households.loading || leases.loading) &&
+        <p role="status">Loading choices for resident and lease forms...</p>}
+      <ErrorMessage error={people.error} />
+      <ErrorMessage error={residents.error} />
+      <ErrorMessage error={households.error} />
+      <ErrorMessage error={leases.error} />
+      {households.data && householdChoices.length === 0 && <p>No households available for lease forms.</p>}
+    </>}
     {readsBuilding(profile, buildingId) && <section className="card" aria-labelledby="existing-leases-title">
       <h2 id="existing-leases-title">Existing leases</h2>
       <p>View recorded leases with the residents linked to each household during the lease period. End dates are exclusive.</p>
@@ -333,8 +344,9 @@ export function ResidentsPage() {
       <ActionForm title="Record occupancy history" onSuccess={refresh} onSubmit={f => post(api, `/leases/${text(f, 'lease')}/occupancy`, {
         from: text(f, 'from'), until: optional(f, 'until'),
       })}>
-        <Field label="Lease"><select name="lease" required><option value="">Choose a lease</option>
-          {leases.data?.filter(l => !l.cancelled).map(l => <option key={l.id} value={l.id}>
+        <Field label="Lease"><select name="lease" required>
+          <option value="">{occupancyLeases?.length === 0 ? 'No leases available for occupancy' : 'Choose a lease'}</option>
+          {occupancyLeases?.map(l => <option key={l.id} value={l.id}>
             Unit {l.unitNumber} · {l.householdName} · {l.from} to {l.until}</option>)}</select></Field>
         <Field label="Occupied from"><input name="from" type="date" defaultValue={today()} required /></Field>
         <Field label="Occupied until (optional, exclusive)"><input name="until" type="date" /></Field>
@@ -352,7 +364,6 @@ function LeaseFields() {
 
 export function AnnouncementsPage() {
   const { api, buildingId, profile, revision, refresh } = useApplication();
-  const map = useMap();
   return <><h1>Announcements</h1>
     <Collection api={api} revision={revision} path={withBuilding('/announcements', buildingId)}>
       {a => <article className="card"><h2>{a.title}</h2><p className="preserve">{a.body}</p>
@@ -367,8 +378,7 @@ export function AnnouncementsPage() {
       })}>
       <Field label="Title"><input name="title" required maxLength={160} /></Field>
       <Field label="Message"><textarea name="body" required maxLength={4000} /></Field>
-      <Field label="Floor audience" errorKey="floorId"><select name="floor"><option value="">Entire building</option>
-        {map.data?.floors.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></Field>
+      <AnnouncementFloorField buildingId={buildingId} label="Floor audience" />
       <Field label="Role audience" errorKey="targetRole"><select name="role"><option value="">All roles</option>
         {['Resident', 'Technician', 'BuildingManager'].map(r => <option key={r}>{r}</option>)}</select></Field>
       <Field label="Publish at (your local time)" errorKey="publishAt"><input name="publish" type="datetime-local" required /></Field>
@@ -384,13 +394,12 @@ function announcementRole(form: FormData): Role | null {
 }
 
 function AnnouncementEditor({ announcement: a }: { announcement: Announcement }) {
-  const { api, refresh, revision } = useApplication();
-  const map = useLoad(() => read(api, `/buildings/${a.buildingId}/map`), [api, a.buildingId, revision]);
+  const { api, refresh } = useApplication();
   const localTime = (value: string) => {
     const instant = new Date(value);
     return new Date(instant.getTime() - instant.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   };
-  return <><ErrorMessage error={map.error} /><ActionForm title={`Edit announcement ${a.title}`} onSuccess={refresh} onSubmit={f =>
+  return <><ActionForm title={`Edit announcement ${a.title}`} onSuccess={refresh} onSubmit={f =>
     put(api, `/announcements/${a.id}`, {
       title: text(f, 'title'), body: text(f, 'body'), version: a.version,
       floorId: a.published ? a.floorId : optional(f, 'floor'), targetRole: a.published ? a.targetRole : announcementRole(f),
@@ -400,8 +409,7 @@ function AnnouncementEditor({ announcement: a }: { announcement: Announcement })
     <Field label="Updated announcement title"><input name="title" defaultValue={a.title} maxLength={160} required /></Field>
     <Field label="Updated announcement message"><textarea name="body" defaultValue={a.body} maxLength={4000} required /></Field>
     {!a.published && <>
-      <Field label="Updated floor audience" errorKey="floorId"><select name="floor" defaultValue={a.floorId || ''}><option value="">Entire building</option>
-        {map.data?.floors.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></Field>
+      <AnnouncementFloorField buildingId={a.buildingId} label="Updated floor audience" floorId={a.floorId ?? undefined} />
       <Field label="Updated role audience" errorKey="targetRole"><select name="role" defaultValue={a.targetRole || ''}><option value="">All roles</option>
         {['Resident', 'Technician', 'BuildingManager'].map(r => <option key={r}>{r}</option>)}</select></Field>
       <Field label="Updated publish time" errorKey="publishAt"><input name="publish" type="datetime-local" defaultValue={localTime(a.publishAt)} required /></Field>
@@ -412,6 +420,22 @@ function AnnouncementEditor({ announcement: a }: { announcement: Announcement })
     <VersionedRemoval api={api} path={`/announcements/${a.id}`} version={a.version} title={`Withdraw announcement ${a.title}`}
       explanation="The notice will disappear for its audience and will not be republished. Its history is retained."
       onSuccess={refresh} submit="Withdraw" />
+  </>;
+}
+
+function AnnouncementFloorField({ buildingId, label, floorId = '' }: { buildingId: string; label: string; floorId?: string }) {
+  const { api, revision } = useApplication();
+  const map = useLoad(() => read(api, `/buildings/${buildingId}/map`), [api, buildingId, revision]);
+  const floors = map.data?.floors;
+  return <>
+    <ErrorMessage error={map.error} />
+    {map.loading && <p role="status">Loading floors for the announcement audience...</p>}
+    {floors?.length === 0 && <p>No floors configured. This announcement can target the entire building.</p>}
+    <Field label={label} errorKey="floorId"><select name="floor" defaultValue={floorId}>
+      <option value="">Entire building</option>
+      {floorId && !floors?.some(floor => floor.id === floorId) && <option value={floorId}>Current floor</option>}
+      {floors?.map(floor => <option key={floor.id} value={floor.id}>{floor.name}</option>)}
+    </select></Field>
   </>;
 }
 
@@ -469,7 +493,10 @@ export function AdministrationPage() {
   }
   if (!permits(profile, 'Administrator')) return <p>Administrator access is required.</p>;
   return <><h1>People & access</h1><p>Use the user list to manage roles or enable and disable accounts.</p>
-    <ErrorMessage error={people.error || statusError} />
+    <ErrorMessage error={people.error} />
+    <ErrorMessage error={statusError} />
+    {people.loading && <p role="status">Loading people...</p>}
+    {people.data?.length === 0 && <p>No people available for account setup.</p>}
     {statusMessage && <p className="notice success" role="status">{statusMessage}</p>}
     <Collection api={api} revision={revision} path="/accounts" columns={['Person', 'Login', 'State', 'Actions']}>
       {a => {

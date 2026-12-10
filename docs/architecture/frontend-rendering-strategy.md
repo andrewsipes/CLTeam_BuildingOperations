@@ -54,6 +54,33 @@ or widget. A prerendered shell contains no account, session, or deployment data.
 
 ## Implementation and verification
 
+### FE-C04 existing view audit
+
+Baseline: `preview` at `cd88715`, plus the Properties and view-state
+follow-up. This checks data-backed views and independently loaded options,
+not new workflows, authorization rules, or persistence.
+
+| Existing view | State handling checked |
+|---|---|
+| Workspace startup, `/`, `/sign-in` | Configuration and session checks show connecting or an error. For a signed-in workspace, building loading, lookup failure with retry, and no assignments are distinct. Signed-out and denied routes are not empty results. |
+| `/dashboard` | Role summaries, queues, map widgets, and notifications distinguish loading and error from valid zero/empty data. No saved layout uses the default layout; a failed read does not overwrite that preference. Layout requests use the typed API. |
+| `/properties`, `/map` | Building selection is distinct from an empty inventory. Loading, error, and successful geometry use the existing scoped map request; an empty map shows floor/unit messages rather than an empty table. |
+| `/work-orders`, `/work-orders/[id]` | Paginated queue states and report choices are separate. A failed detail load offers retry; denied or missing repairs use their route states. A loaded repair describes empty history, comments, notes, and attachments. |
+| `/residents` | Collections cover people, residents, and leases. Unit and household choices distinguish pending or failed reads from a successful empty result; lease and occupancy histories start after unit selection. |
+| `/billing` | Lists use the shared collection states; utility choices and missing statement lines are explicit. Statement-detail retry does not resubmit payments. Preview and issuance keep their existing validation and pending/error feedback. |
+| `/announcements`, `/notifications` | Both lists use the shared collection states. Announcement floor options report loading, failure, and empty results. Inbox visual evidence captures all four states with synthetic data. |
+| `/administration`, `/audit`, `/settings` | Account, grant, and audit lists have distinct states; people and audit filter lookups distinguish empty choices from failure. Settings lists retain independent retry and existing admin/manager permissions. |
+
+Synthetic browser evidence: Properties inventory
+[loading](../images/fe-c04-properties-loading.png),
+[empty](../images/fe-c04-properties-empty.png),
+[error with retry](../images/fe-c04-properties-error.png), and
+[populated](../images/fe-c04-properties-populated.png); repair details with
+[empty history and attachments](../images/fe-c04-repair-empty-sections.png).
+The inbox evidence below covers the shared collection states. Repeat the
+relevant cases when touching an audited view. The frontend cache and API
+authorization rules are unchanged by this follow-up.
+
 See the [FE-C03 local routing checklist](../testing/frontend-routing-smoke.md)
 to verify direct access, role-aware navigation, sign-in, and error states.
 

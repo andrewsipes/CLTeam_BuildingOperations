@@ -98,6 +98,25 @@ function workspace(children: React.ReactNode, api: import('vitest').Mock, role: 
     fireEvent.submit(removal);
     await waitFor(() => expect(api).toHaveBeenCalledWith('/announcements/notice', 'DELETE', { version: 'notice-version' }));
   });
+  test('editing an unpublished announcement preserves its floor when the options lookup fails', async () => {
+    const notice = { id: 'notice', buildingId: 'building', floorId: 'floor', targetRole: null,
+      title: 'Water notice', body: 'Original', publishAt: '2026-12-01T10:00:00Z', expiresAt: '2099-12-01T10:00:00Z',
+      version: 'notice-version', published: false, expired: false };
+    const api = vi.fn(async (path: string) => {
+      if (path.endsWith('/map')) throw new ApiError(503, 'Floor options unavailable.');
+      return path.startsWith('/announcements?') ? { items: [notice], total: 1 } : {};
+    });
+    workspace(<AnnouncementsPage />, api, 'BuildingManager');
+    fireEvent.click(await screen.findByText('Edit or withdraw announcement'));
+    const form = await screen.findByRole('form', { name: 'Edit announcement Water notice' });
+    expect(await within(form).findByRole('alert')).toHaveTextContent('Floor options unavailable.');
+    expect(within(form).getByLabelText('Updated floor audience')).toHaveValue('floor');
+    fireEvent.submit(form);
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/announcements/notice', 'PUT', expect.objectContaining({
+      floorId: 'floor',
+    })));
+  });
+
   test('manager can save meter retirement without deleting readings', async () => {
     const meter = { id: 'meter', serialNumber: 'Meter A', utility: 'water', unitId: null, version: 'meter-version' };
     const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/map') ? { units: [], floors: [] }
