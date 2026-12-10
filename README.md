@@ -775,6 +775,14 @@ archives for the [API](backend/backend.csproj) and [test project](backend.Tests/
 | Test host and SDK | [Microsoft.AspNetCore.Mvc.Testing `10.0.12`](https://www.nuget.org/packages/Microsoft.AspNetCore.Mvc.Testing/10.0.12); [Microsoft.NET.Test.Sdk `17.12.0`](https://www.nuget.org/packages/Microsoft.NET.Test.Sdk/17.12.0) | MIT |
 | Test framework and runner | [xunit `2.9.3`](https://www.nuget.org/packages/xunit/2.9.3); [xunit.runner.visualstudio `3.0.0`](https://www.nuget.org/packages/xunit.runner.visualstudio/3.0.0) | Apache-2.0 |
 
+**Backend update (2026-12-10).** The API directly references
+[`Microsoft.Bcl.Cryptography@10.0.16`](https://www.nuget.org/packages/Microsoft.Bcl.Cryptography/10.0.16)
+to replace the vulnerable `10.0.2` version pulled in by IdentityModel
+([GHSA-jhxf-6qff-p2jg](https://github.com/advisories/GHSA-jhxf-6qff-p2jg)).
+The patched package is [MIT-licensed at its source revision](https://github.com/dotnet/dotnet/blob/70751fcf866e05a69b085a8d9e233b5da81aef80/src/runtime/LICENSE.TXT).
+The [backend Dockerfile](backend/Dockerfile) also pins the Microsoft ASP.NET
+Core/.NET `10.0.16` runtime image; the SDK and license terms are unchanged.
+
 **Transitive NuGet.** A fresh restore using the configured feed resolved 46
 transitive packages for the API and 77 for the test project. Across both
 graphs, 95 distinct package/version pairs were transitive in at least one
