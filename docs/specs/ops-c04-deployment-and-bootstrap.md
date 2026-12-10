@@ -65,6 +65,12 @@ the validation gates. This changes neither deployment topology, API behavior,
 SQL schema, data-model relationships, nor the data dictionary; no ADR decision
 or acceptance status changes.
 
+On 2026-12-10, the API [base image](../../backend/Dockerfile) moved to
+ASP.NET Core/.NET `10.0.16` on the same Ubuntu Noble chiseled-extra variant
+to address High runtime findings. The upstream image still contains
+`libc6=2.39-0ubuntu8.12`, so retain the existing `2.39-0ubuntu8.13` overlay.
+The SDK, frontend image, and release gates are unchanged.
+
 ## Test cases
 
 [LocalAuthTests](../../backend.Tests/LocalAuthTests.cs) cover repeated
