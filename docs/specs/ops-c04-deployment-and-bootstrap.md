@@ -98,6 +98,11 @@ TLS is terminated upstream. No PaaS provider or deployment resource is selected
 by this update. It changes no routes, API payloads, database schema, persisted
 data, or data access patterns; the data model and dictionary remain accurate.
 The related hosting ADR remains Proposed.
+On 2026-12-10, the API [base image](../../backend/Dockerfile) moved to
+ASP.NET Core/.NET `10.0.16` on the same Ubuntu Noble chiseled-extra variant
+to address High runtime findings. The upstream image still contains
+`libc6=2.39-0ubuntu8.12`, so retain the existing `2.39-0ubuntu8.13` overlay.
+The SDK, frontend image, and release gates are unchanged.
 
 ## Test cases
 
