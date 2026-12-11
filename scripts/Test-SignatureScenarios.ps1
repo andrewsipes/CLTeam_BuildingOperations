@@ -104,7 +104,7 @@ try {
     $photo = Join-Path $scratch 'synthetic-leak.png'
     $photoBytes = [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6vVkAAAAASUVORK5CYII=')
     [IO.File]::WriteAllBytes($photo, $photoBytes)
-    $attachment = Invoke-Api $ana POST "$path/attachments" -UploadFile $photo
+    $attachment = Invoke-Api $ana POST "$path/attachments" -UploadFile $photo -Expected @(201)
     $download = Join-Path $scratch 'downloaded-leak.png'
     $typeAndStatus = & $curl --silent --show-error --max-time 30 --cacert $certificate `
         --cookie $ana.Cookies --output $download --write-out '%{content_type}|%{http_code}' `
@@ -120,9 +120,9 @@ try {
     $work = Invoke-Api $mihai PUT "$path/assignment" @{ technicianId = $ioana.Id; version = $work.version }
     if ($work.status -ne 'Assigned') { throw 'Assignment did not advance the repair.' }
     $work = Invoke-Api $ioana POST "$path/transitions" @{ status = 'InProgress'; version = $work.version }
-    $null = Invoke-Api $ioana POST "$path/internal-notes" @{ text = 'Synthetic staff-only pipe inspection.' }
+    $null = Invoke-Api $ioana POST "$path/internal-notes" @{ text = 'Synthetic staff-only pipe inspection.' } -Expected @(201)
     $null = Invoke-Api $ana GET "$path/internal-notes" -Expected @(403)
-    $null = Invoke-Api $ioana POST "$path/comments" @{ text = 'Synthetic repair completed; please confirm.' }
+    $null = Invoke-Api $ioana POST "$path/comments" @{ text = 'Synthetic repair completed; please confirm.' } -Expected @(201)
     $work = Invoke-Api $ioana POST "$path/transitions" @{ status = 'Resolved'; version = $work.version }
     $work = Invoke-Api $ana POST "$path/transitions" @{ status = 'Closed'; version = $work.version }
     $detail = Invoke-Api $ana GET $path
@@ -149,15 +149,15 @@ try {
         if ([decimal]$sum -ne [decimal]$item.total) { throw 'Preview lines do not reconcile.' }
     }
     $request.expectedFingerprints = @($preview.fingerprint)
-    $run = Invoke-Api $mihai POST 'billing-runs' $request -Expected @(200, 201)
+    $run = Invoke-Api $mihai POST 'billing-runs' $request -Expected @(201)
     $retry = Invoke-Api $mihai POST 'billing-runs' $request
     if ($retry.id -ne $run.id -or !$retry.replayed) { throw 'Billing issue retry created a duplicate.' }
     $statements = Invoke-Api $ana GET "statements?buildingId=$building&pageSize=100"
     $statement = @($statements.items | Where-Object { $_.billingRunId -eq $run.id })
     if ($statement.Count -ne 1 -or $statement[0].unitId -ne $unit) { throw 'Ana must see only her Aurora 4B statement for the new run.' }
     $payment = @{ idempotencyKey = $statement[0].id; amount = $statement[0].total }
-    $null = Invoke-Api $ana POST "statements/$($statement[0].id)/simulated-payments" $payment -Expected @(200, 201)
-    $null = Invoke-Api $ana POST "statements/$($statement[0].id)/simulated-payments" $payment -Expected @(200, 201)
+    $null = Invoke-Api $ana POST "statements/$($statement[0].id)/simulated-payments" $payment -Expected @(201)
+    $null = Invoke-Api $ana POST "statements/$($statement[0].id)/simulated-payments" $payment
     $paid = Invoke-Api $ana GET "statements/$($statement[0].id)"
     if ([decimal]$paid.paid -ne [decimal]$statement[0].total) { throw 'Simulated payment retry was not idempotent.' }
     $notifications += @(
