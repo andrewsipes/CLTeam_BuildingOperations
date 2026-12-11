@@ -37,6 +37,18 @@ and [Compose override](../../docker-compose.release.yaml).
 
 ## Data changes
 
+### DB-C04 update (2026-12-10)
+
+Initialization now runs in a one-shot `migrate` service before the API, which
+uses a separate limited SQL login and mounted password. Explicit `-Seed`
+creates the full PX-08 fixture and four named role accounts, not the old
+six-unit/no-login dataset. No domain schema changes are introduced.
+See the [DB-C04 spec](db-c04-migrations-and-seed.md),
+[runbook](../architecture/migrations-and-seed.md), and
+[Proposed ADR 009](../adr/009-controlled-database-initialization.md).
+This local implementation does not replace the historical published-image
+evidence or complete OPS-C04's outstanding cache-service requirement.
+
 The launchers keep SQL in the persistent named volume. Bootstrap and seed
 are explicit options, not reset instructions. Apply the existing migrations
 under controlled startup and supply credentials through private configuration;
@@ -45,7 +57,7 @@ this spec changes neither the schema nor stored data.
 ## Runtime security maintenance (2026-12-09)
 
 For [OPS-C07 (#122)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/122),
-the API keeps ASP.NET Core `10.0.15` on Ubuntu Noble chiseled-extra, with a
+the API keeps ASP.NET Core `10.0.16` on Ubuntu Noble chiseled-extra, with a
 refreshed image digest. That digest still needs Ubuntu's fixed
 `libc6=2.39-0ubuntu8.13`. The frontend keeps the same Node.js 24 / Debian 13
 non-root distroless runtime and needs Debian's fixed

@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateNotNullOrEmpty()][string]$ImagePrefix,
-    [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$')][string]$Tag
+    [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$')][string]$Tag,
+    [switch]$LocalImages
 )
 
 $ErrorActionPreference = 'Stop'
@@ -15,7 +16,8 @@ $override = Join-Path $scratch 'compose.yaml'
 $envFile = Join-Path $scratch 'compose.env'
 $compose = @(
     'compose', '--project-directory', $root, '--project-name', $project, '--env-file', $envFile,
-    '-f', (Join-Path $root 'docker-compose.yaml'), '-f', (Join-Path $root 'docker-compose.release.yaml'), '-f', $override
+    '-f', (Join-Path $root 'docker-compose.yaml'), '-f', (Join-Path $root 'docker-compose.https.yaml'),
+    '-f', (Join-Path $root 'docker-compose.release.yaml'), '-f', $override
 )
 
 function Invoke-TestCompose([string]$Failure, [string[]]$Command) {
@@ -29,11 +31,15 @@ $environment = @{
     AUTH_MODE = 'Local'
     ASPNETCORE_ENVIRONMENT = 'Development'
     MSSQL_SA_PASSWORD = "Sql!$([Guid]::NewGuid().ToString('N'))aZ9"
+    MSSQL_APP_PASSWORD = "App!$([Guid]::NewGuid().ToString('N'))aZ9"
+    DEMO_PASSWORD = "Demo!$([Guid]::NewGuid().ToString('N'))aZ9"
+    DEMO_REFERENCE_DATE = [DateTime]::UtcNow.ToString('yyyy-MM-dd', [cultureinfo]::InvariantCulture)
+    DEMO_RANDOM_SEED = '42'
     LOCAL_ADMIN_USERNAME = 'admin'
     LOCAL_ADMIN_PASSWORD = "Admin!$([Guid]::NewGuid().ToString('N'))aZ9"
-    PUBLIC_ORIGIN = 'http://localhost:8090'
-    FRONTEND_TLS_CERT_FILE = ''
-    FRONTEND_TLS_KEY_FILE = ''
+    PUBLIC_ORIGIN = 'https://localhost:8090'
+    FRONTEND_TLS_CERT_FILE = '/certs/localhost.pem'
+    FRONTEND_TLS_KEY_FILE = '/certs/localhost-key.pem'
     ENTRA_WEB_CLIENT_ID = ''
     ENTRA_WEB_CLIENT_SECRET = ''
     BOOTSTRAP_ADMIN_OBJECT_ID = ''
@@ -72,9 +78,11 @@ services:
 
     Invoke-TestCompose 'Tagged Compose configuration is invalid' @('config', '--quiet')
     $started = $true
-    Invoke-TestCompose 'Could not pull the tagged app images' @('pull', 'frontend', 'backend')
+    if (!$LocalImages) {
+        Invoke-TestCompose 'Could not pull the tagged app images' @('pull', 'frontend', 'backend', 'migrate')
+    }
     Invoke-TestCompose 'SQL did not become healthy' @('up', '--no-build', '--wait', '--wait-timeout', '180', 'sql')
-    Invoke-TestCompose 'Database migration failed' @('run', '--rm', '--no-deps', 'backend', '--migrate', '--exit')
+    Invoke-TestCompose 'Database migration and application login provisioning failed' @('run', '--rm', '--no-deps', 'migrate')
     Invoke-TestCompose 'Published images did not become healthy' @('up', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '180')
     Invoke-TestCompose 'Local admin provisioning failed' @('run', '--rm', '--no-deps', 'backend', '--ensure-local-admin', '--exit')
     Invoke-TestCompose 'Synthetic seeding failed' @('run', '--rm', '--no-deps', 'backend', '--seed', '--exit')
@@ -82,16 +90,20 @@ services:
     $address = Invoke-TestCompose 'Cannot find the test website port' @('port', 'frontend', '8090')
     if ($address -notmatch '^127\.0\.0\.1:\d+$') { throw 'Expected a dynamically allocated loopback port.' }
     & $curl.Source --fail --silent --show-error --noproxy 127.0.0.1 --max-time 15 `
-        --output ([IO.Path]::Combine($scratch, 'ready.json')) "http://$address/health/ready"
-    if ($LASTEXITCODE -ne 0) { throw 'HTTP readiness through the website, API, and SQL failed.' }
+        --cacert (Join-Path $certs 'localhost.pem') `
+        --output ([IO.Path]::Combine($scratch, 'ready.json')) "https://$address/health/ready"
+    if ($LASTEXITCODE -ne 0) { throw 'HTTPS readiness through the website, API, and SQL failed.' }
 
-    $query = "SET NOCOUNT ON; IF NOT EXISTS (SELECT 1 FROM dbo.[__EFMigrationsHistory]) OR (SELECT COUNT(*) FROM dbo.[Buildings]) <> 2 OR (SELECT COUNT(*) FROM dbo.[Units]) <> 6 OR (SELECT COUNT(*) FROM dbo.[LocalCredentials]) <> 1 THROW 51000, 'Expected migrated schema, one local administrator, and the synthetic seed.', 1;"
+    $query = "SET NOCOUNT ON; IF NOT EXISTS (SELECT 1 FROM dbo.[__EFMigrationsHistory]) OR (SELECT COUNT(*) FROM dbo.[Buildings]) <> 2 OR (SELECT COUNT(*) FROM dbo.[Units]) <> 60 OR (SELECT COUNT(*) FROM dbo.[People]) < 100 OR (SELECT COUNT(*) FROM dbo.[LocalCredentials]) <> 5 OR (SELECT COUNT(*) FROM dbo.[Statements]) <> 720 OR (SELECT COUNT(*) FROM dbo.[WorkOrders]) <> 300 THROW 51000, 'Expected migrated schema, local administrator, and complete PX-08 seed.', 1;"
     Invoke-TestCompose 'Fresh database verification failed' @(
         'exec', '-T', 'sql', 'sh', '-c',
         'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -d BuildingOperations -b -Q "$1"',
         'sh', $query
     )
-    Write-Host "PASS: Pulled $ImagePrefix app images at $Tag; HTTP website readiness, migrations, local admin, and two seeded properties verified."
+    & (Join-Path $PSScriptRoot 'Test-SignatureScenarios.ps1') -BaseUrl "https://$address" -CertificatePath (Join-Path $certs 'localhost.pem')
+    & (Join-Path $PSScriptRoot 'Test-SignatureScenarios.ps1') -BaseUrl "https://$address" -CertificatePath (Join-Path $certs 'localhost.pem')
+    $source = if ($LocalImages) { 'Locally built' } else { 'Pulled' }
+    Write-Host "PASS: $source $ImagePrefix app images at $Tag; controlled migration, least-privilege API, PX-08 seed, and both signature scenarios verified."
 }
 finally {
     try {

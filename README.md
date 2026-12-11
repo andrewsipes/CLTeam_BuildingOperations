@@ -23,7 +23,7 @@ SQL schema, access patterns, and deliberate normalization exceptions (DB-C02).
 The [DB-C03 integrity evidence](docs/architecture/data-integrity.md) covers SQL
 constraints, lease concurrency, migration safety, and focused/full test commands.
 
-The local deployment has three containers:
+The local deployment has three long-running containers and a one-shot database initializer:
 
 ```text
 Browser: http://localhost:8090
@@ -50,10 +50,14 @@ the authorization and setup boundaries below still apply.
 | Administration and automation | Account/role administration, manager-scoped resident access invitations, configurable SLA hours/categories/utility types, lease-expiry reminders, overdue checks, and eligible repair auto-closure. |
 | Operations | SQL migrations and persistent storage, transactional updates, concurrency checks, bounded caching, health endpoints, structured logs, and correlation IDs. |
 
-**Available immediately in local mode:** the initial administrator can inspect
-the seeded properties and use administrator-authorized features. `-Seed` creates
-two buildings, each with three leased residential units and synthetic residents.
-It does not create technician, manager, or resident login accounts.
+**Available immediately in local mode:** `-Seed` creates Aurora Residence and
+Cedar Residence, 60 leased units, 123 synthetic people, 12 months of statements,
+14 monthly reading boundaries, and 300 repairs covering every state. The demo
+accounts are **ana** (Resident, Aurora 4B), **mihai** (Building Manager),
+**ioana** (Technician), and **radu** (Administrator). Supply `DEMO_PASSWORD`
+privately; there is no default password. See the
+[DB-C04 seed and migration runbook](docs/architecture/migrations-and-seed.md)
+for reproducibility, replay, upgrade, and review rules.
 
 **Role-based local testing:** the explicit `--seed-role-tests` command below
 creates four local role accounts and dedicated workflow fixtures. Additional
@@ -65,6 +69,12 @@ hardening, full browser/multi-role acceptance, and the original PDF's unverified
 requirements. See the requirements section for the remaining decisions.
 
 ### Start locally
+
+Windows users can keep database/demo passwords encrypted outside the checkout
+using the [DPAPI setup](docs/operations/secrets-and-identity.md#encrypted-windows-credentials).
+After initialization, `.\scripts\Deploy-Rancher.ps1 -RequireLocalSecrets -Seed`
+starts the stack with that protected source. Preserve existing passwords when
+importing a retained database; do not generate replacements.
 
 Before committing, follow the [secret handling guide](docs/operations/secrets-and-identity.md)
 to enable the repository's Gitleaks hook.
@@ -129,7 +139,8 @@ when the output identifies Rancher Desktop, for example
    Open `.env` in your editor. Keep it private and untracked.
 2. Leave `AUTH_MODE=Local` and `ASPNETCORE_ENVIRONMENT=Development`. Set
    `LOCAL_ADMIN_USERNAME=admin`, a `LOCAL_ADMIN_PASSWORD` of 12-128 characters,
-   and a separate strong `MSSQL_SA_PASSWORD`. No Entra registrations or identity
+   a separate strong `MSSQL_SA_PASSWORD`, `MSSQL_APP_PASSWORD` (16-128 characters),
+   and `DEMO_PASSWORD` (12-128 characters). No Entra registrations or identity
    IDs are needed for this mode.
 3. For the **first** deployment, run:
 
@@ -144,8 +155,9 @@ when the output identifies Rancher Desktop, for example
    worktree. They secure the frontend-to-API connection; ordinary browser
    testing uses HTTP and does not require trusting the certificate.
 
-   The script checks the selected engine is Rancher Desktop, builds all three
-   services, waits for SQL/API/website health, applies migrations, bootstraps
+   The script checks the selected engine is Rancher Desktop, builds the
+   services, waits for SQL, applies migrations with a one-shot initializer,
+   provisions the limited application login, waits for API/website health, bootstraps
    the administrator, and adds synthetic properties. It does not install a
    container runtime or switch your Docker context. Bootstrap is an explicit,
    one-time operation. It refuses to run when an
@@ -157,8 +169,8 @@ when the output identifies Rancher Desktop, for example
    residential units each. Inspect **Properties**, **Residents & leases**,
    **Maintenance**, **Billing**, and **Audit & export**.
 
-Bootstrap provisions the initial administrator only. Use the optional role-test
-setup below for separate local manager, resident, and technician sign-ins, or
+Bootstrap provisions the initial administrator only. `-Seed` supplies the named
+demo sign-ins; the optional role-test setup below supplies separate test accounts. Alternatively,
 configure Entra for real identities. A resident also needs household membership
 and a current lease; the role-test setup includes both.
 
@@ -743,7 +755,7 @@ this is not a released-image SBOM.
 
 | Main platform | Version or source | License or terms |
 |---|---|---|
-| .NET SDK and ASP.NET Core | SDK `10.0.404` and runtime `10.0.15`; MCR digests in the [backend Dockerfile](backend/Dockerfile) | Microsoft product; [.NET MIT terms and notices](https://github.com/dotnet/dotnet/blob/main/LICENSE.TXT). Base image components have their own terms. |
+| .NET SDK and ASP.NET Core | SDK `10.0.405` and runtime `10.0.16`; MCR digests in the [backend Dockerfile](backend/Dockerfile) | Microsoft product; [.NET MIT terms and notices](https://github.com/dotnet/dotnet/blob/main/LICENSE.TXT). Base image components have their own terms. |
 | Microsoft SQL Server | SQL Server 2022, `2022-latest` in [Compose](docker-compose.yaml); the registry returned `sha256:11927f5edc5122658e90b3a80ee36e8aef779310bf771415c1d89271859c73fd` on 2026-12-08 | [Microsoft SQL Server terms](https://www.microsoft.com/en-us/sql-server/sql-server-2022-pricing). Developer edition is for non-production use. The tag is mutable; record the digest and edition of the actual deployment separately. |
 | Microsoft Entra ID | Hosted identity service; no package version | Microsoft product under the applicable [Microsoft Product Terms](https://www.microsoft.com/licensing/terms/product/ForOnlineServices/all). |
 | Node.js and frontend images | Node.js [`24.22.3`](https://github.com/nodejs/node/blob/v24.22.3/LICENSE) build image and Node.js 24 on Debian 13 Distroless for runtime; both digests in the [frontend Dockerfile](frontend/Dockerfile) | Node.js: MIT plus bundled notices. [Distroless project: Apache-2.0](https://github.com/GoogleContainerTools/distroless/blob/main/LICENSE); the image is a collection of components with separate terms. |
@@ -771,7 +783,7 @@ archives for the [API](backend/backend.csproj) and [test project](backend.Tests/
 |---|---|---|
 | API and contract export | [Microsoft.AspNetCore.OpenApi](https://www.nuget.org/packages/Microsoft.AspNetCore.OpenApi/10.0.12), [Microsoft.AspNetCore.Authentication.OpenIdConnect](https://www.nuget.org/packages/Microsoft.AspNetCore.Authentication.OpenIdConnect/10.0.12), [Microsoft.Extensions.ApiDescription.Server](https://www.nuget.org/packages/Microsoft.Extensions.ApiDescription.Server/10.0.12): `10.0.12` each | MIT |
 | Persistence and health | [Microsoft.EntityFrameworkCore.SqlServer](https://www.nuget.org/packages/Microsoft.EntityFrameworkCore.SqlServer/10.0.12), [Microsoft.EntityFrameworkCore.Design](https://www.nuget.org/packages/Microsoft.EntityFrameworkCore.Design/10.0.12), [Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore](https://www.nuget.org/packages/Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore/10.0.12): `10.0.12` each | MIT |
-| API UI and cryptography | [Swashbuckle.AspNetCore.SwaggerUI `11.0.1`](https://www.nuget.org/packages/Swashbuckle.AspNetCore.SwaggerUI/11.0.1); [System.Security.Cryptography.Pkcs `10.0.13`](https://www.nuget.org/packages/System.Security.Cryptography.Pkcs/10.0.13) | MIT |
+| API UI and cryptography | [Swashbuckle.AspNetCore.SwaggerUI `11.0.1`](https://www.nuget.org/packages/Swashbuckle.AspNetCore.SwaggerUI/11.0.1); [System.Security.Cryptography.Pkcs `10.0.13`](https://www.nuget.org/packages/System.Security.Cryptography.Pkcs/10.0.13); [Microsoft.Bcl.Cryptography `10.0.16`](https://www.nuget.org/packages/Microsoft.Bcl.Cryptography/10.0.16) | MIT; [security pin vetting and approval](docs/dependency-vetting.md#db-c04-security-pin) |
 | Test host and SDK | [Microsoft.AspNetCore.Mvc.Testing `10.0.12`](https://www.nuget.org/packages/Microsoft.AspNetCore.Mvc.Testing/10.0.12); [Microsoft.NET.Test.Sdk `17.12.0`](https://www.nuget.org/packages/Microsoft.NET.Test.Sdk/17.12.0) | MIT |
 | Test framework and runner | [xunit `2.9.3`](https://www.nuget.org/packages/xunit/2.9.3); [xunit.runner.visualstudio `3.0.0`](https://www.nuget.org/packages/xunit.runner.visualstudio/3.0.0) | Apache-2.0 |
 

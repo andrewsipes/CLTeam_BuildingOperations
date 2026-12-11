@@ -42,7 +42,7 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 env_file="$root/.env"
 if [[ ! -f $env_file ]]; then
     cp -- "$root/.env.example" "$env_file"
-    fail "Created $env_file. Set the SQL and local administrator passwords (or configure Entra mode), then run this command again."
+    fail "Created $env_file. Set MSSQL_SA_PASSWORD and MSSQL_APP_PASSWORD; set DEMO_PASSWORD for --seed, and configure local bootstrap or Entra as needed. Then run this command again."
 fi
 
 command -v docker >/dev/null || fail 'Install/start Rancher Desktop with dockerd (moby) and its Docker CLI integration.'
@@ -120,7 +120,7 @@ if $ensure_local_admin; then
 fi
 if $seed; then
     "${compose[@]}" run --rm --no-deps backend --seed --exit ||
-        fail 'Synthetic seed failed. Seeding is permitted only with ASPNETCORE_ENVIRONMENT=Development.'
+        fail 'Synthetic seed failed. Seeding requires Development, AUTH_MODE=Local, and DEMO_PASSWORD with 12-128 characters.'
 fi
 frontend_scheme=$("${compose[@]}" exec -T frontend /nodejs/bin/node -p "process.env.TLS_CERT_FILE ? 'https' : 'http'") ||
     fail 'Could not determine the frontend listener scheme.'
@@ -131,4 +131,10 @@ if [[ $frontend_scheme == https ]]; then curl_args+=(--cacert "$cert_file"); fi
 status=$(curl "${curl_args[@]}" "$frontend_scheme://localhost:8090/health/ready") ||
     fail 'The website cannot reach the API/database.'
 [[ $status == 200 ]] || fail "The website cannot reach the API/database (HTTP $status)."
-printf '%s\n' "Ready: $frontend_scheme://localhost:8090" 'Sign in with the bootstrapped account. Data is retained in the SQL named volume.'
+printf '%s\n' 'Ready: https://localhost:8090'
+if $seed; then
+    printf '%s\n' 'Demo accounts: ana, mihai, ioana, radu; use your configured DEMO_PASSWORD.'
+else
+    printf '%s\n' 'Sign in with your configured account.'
+fi
+printf '%s\n' 'Data is retained in the SQL named volume.'
