@@ -49,6 +49,7 @@ public sealed class ResidentsController(OperationsDbContext db, Access access, C
     }
 
     [HttpPost]
+    [ProducesResponseType<MoveInResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> MoveIn(Guid buildingId, MoveInRequest request, CancellationToken ct)
     {
         await access.RequireManagerAsync(buildingId, ct);
@@ -75,11 +76,12 @@ public sealed class ResidentsController(OperationsDbContext db, Access access, C
         await changes.RecordAsync("resident.move_in_recorded", person.Id, buildingId, ct);
         await changes.SaveAsync(ct);
         await changes.CommitAsync(tx, ct);
-        return Created($"/api/v1/buildings/{buildingId}/residents", new { PersonId = person.Id, HouseholdId = household.Id, LeaseId = lease.Id });
+        return Created($"/api/v1/leases/{lease.Id}", new MoveInResponse(person.Id, household.Id, lease.Id));
     }
 
 }
 
+public sealed record MoveInResponse(Guid PersonId, Guid HouseholdId, Guid LeaseId);
 public sealed record MoveInRequest(Guid UnitId, [Required, StringLength(120)] string DisplayName,
     [Required, StringLength(120)] string HouseholdName, DateOnly From, DateOnly Until,
     [Range(typeof(decimal), "0", "100000000")] decimal MonthlyRent);

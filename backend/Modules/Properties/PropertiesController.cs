@@ -52,6 +52,7 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
     }
 
     [HttpPost("{id:guid}/floors")]
+    [ProducesResponseType<Floor>(StatusCodes.Status201Created)]
     public async Task<IActionResult> AddFloor(Guid id, FloorRequest request, CancellationToken ct)
     {
         await access.RequirePropertyEditorAsync(id, ct);
@@ -60,10 +61,11 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
         db.Floors.Add(floor);
         await changes.RecordAsync("floor.created", floor.Id, id, ct);
         await changes.SaveAsync(ct);
-        return Created($"/api/v1/buildings/{id}/map", floor);
+        return Created($"/api/v1/buildings/{id}/floors/{floor.Id}", floor);
     }
 
     [HttpPost("{id:guid}/units")]
+    [ProducesResponseType<Unit>(StatusCodes.Status201Created)]
     public async Task<IActionResult> AddUnit(Guid id, UnitRequest request, CancellationToken ct)
     {
         await access.RequirePropertyEditorAsync(id, ct);
@@ -84,7 +86,7 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
         db.Units.Add(unit);
         await changes.RecordAsync("unit.created", unit.Id, id, ct);
         await changes.SaveAsync(ct);
-        return Created($"/api/v1/buildings/{id}/map", unit);
+        return Created($"/api/v1/buildings/{id}/units/{unit.Id}", unit);
     }
 
     [HttpGet("{id:guid}/map")]

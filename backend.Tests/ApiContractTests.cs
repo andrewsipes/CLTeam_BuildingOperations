@@ -154,6 +154,7 @@ public sealed class ApiContractTests
         Assert.Equal("#/components/schemas/PageOfBuilding", (string?)list["responses"]!["200"]!["content"]!["application/json"]!["schema"]!["$ref"]);
         Assert.Equal("#/components/schemas/BuildingRequest", (string?)create["requestBody"]!["content"]!["application/json"]!["schema"]!["$ref"]);
         Assert.Equal("#/components/schemas/Building", (string?)create["responses"]!["201"]!["content"]!["application/json"]!["schema"]!["$ref"]);
+        Assert.Equal("uri-reference", (string?)create["responses"]!["201"]!["headers"]!["Location"]!["schema"]!["format"]);
         Assert.False(string.IsNullOrEmpty((string?)schemas["BuildingRequest"]!["examples"]![0]!["address"]));
         Assert.True(Guid.TryParse((string?)schemas["PageOfBuilding"]!["examples"]![0]!["items"]![0]!["id"], out _));
         Assert.True(Guid.TryParse((string?)schemas["Building"]!["examples"]![0]!["id"], out _));
@@ -171,6 +172,25 @@ public sealed class ApiContractTests
         Assert.Null(paths["/api/v1/auth/csrf"]!["get"]!["security"]);
         Assert.Null(paths["/api/v1/auth/microsoft"]!["get"]!["security"]);
         Assert.Null(paths["/health/live"]!["get"]!["security"]);
+    }
+
+    [Fact]
+    public async Task OpenApiDistinguishesCreationFromSuccessfulRetries()
+    {
+        using var factory = new ContractFactory();
+        using var client = Client(factory);
+        Authenticate(client);
+        var document = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"))!;
+        var paths = document["paths"]!;
+        var payment = paths["/api/v1/statements/{id}/simulated-payments"]!["post"]!["responses"]!;
+        Assert.Equal(true, (bool?)payment["201"]!["headers"]!["Location"]!["required"]);
+        Assert.Null(payment["200"]!["headers"]?["Location"]);
+        var reading = paths["/api/v1/meters/{id}/readings"]!["post"]!["responses"]!;
+        Assert.Equal("#/components/schemas/MeterReading", (string?)reading["201"]!["content"]!["application/json"]!["schema"]!["$ref"]);
+        Assert.Null(reading["200"]);
+        var logout = paths["/api/v1/auth/logout"]!["post"]!["responses"]!;
+        Assert.NotNull(logout["204"]);
+        Assert.Null(logout["204"]!["content"]);
     }
 
     [Fact]
