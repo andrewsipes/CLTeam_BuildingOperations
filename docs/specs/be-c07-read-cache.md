@@ -70,8 +70,9 @@ docker compose --project-name be-c07-smoke logs --no-log-prefix backend \
   | grep '"CacheOutcome"'
 ```
 
-Sign in at `https://localhost:8090`, then open `https://localhost:8080/swagger`
-in the same browser. Get a synthetic building ID from `GET /api/v1/buildings`.
+For local authentication, sign in at `http://localhost:8090`, then open
+`http://localhost:8080/swagger` in the same browser. Get a synthetic building
+ID from `GET /api/v1/buildings`.
 
 1. Request `GET /api/v1/buildings/{id}/map` twice within 30 seconds, without
    writing between reads. Expect `MapGeometry` `miss`, then `hit`. Add a

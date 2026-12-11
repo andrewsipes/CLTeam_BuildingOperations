@@ -143,7 +143,7 @@ test('repair submission preserves values, blocks duplicate writes, and focuses t
   fireEvent.change(screen.getByLabelText('What needs repair?'), { target: { value: 'The kitchen tap is leaking.' } });
   fireEvent.click(screen.getByRole('button', { name: 'Submit repair' }));
   await screen.findByText('Enter a repair title of 1–160 characters.');
-  expect(title).toHaveFocus();
+  await waitFor(() => expect(title).toHaveFocus());
   expect(api.mock.calls.filter(([, method]) => method === 'POST')).toHaveLength(0);
 
   fireEvent.change(title, { target: { value: 'Kitchen tap' } });

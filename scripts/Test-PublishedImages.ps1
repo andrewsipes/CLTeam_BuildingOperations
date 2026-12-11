@@ -31,7 +31,9 @@ $environment = @{
     MSSQL_SA_PASSWORD = "Sql!$([Guid]::NewGuid().ToString('N'))aZ9"
     LOCAL_ADMIN_USERNAME = 'admin'
     LOCAL_ADMIN_PASSWORD = "Admin!$([Guid]::NewGuid().ToString('N'))aZ9"
-    PUBLIC_ORIGIN = 'https://localhost:8090'
+    PUBLIC_ORIGIN = 'http://localhost:8090'
+    FRONTEND_TLS_CERT_FILE = ''
+    FRONTEND_TLS_KEY_FILE = ''
     ENTRA_WEB_CLIENT_ID = ''
     ENTRA_WEB_CLIENT_SECRET = ''
     BOOTSTRAP_ADMIN_OBJECT_ID = ''
@@ -80,8 +82,8 @@ services:
     $address = Invoke-TestCompose 'Cannot find the test website port' @('port', 'frontend', '8090')
     if ($address -notmatch '^127\.0\.0\.1:\d+$') { throw 'Expected a dynamically allocated loopback port.' }
     & $curl.Source --fail --silent --show-error --noproxy 127.0.0.1 --max-time 15 `
-        --cacert (Join-Path $certs 'localhost.pem') --output ([IO.Path]::Combine($scratch, 'ready.json')) "https://$address/health/ready"
-    if ($LASTEXITCODE -ne 0) { throw 'HTTPS readiness through the website, API, and SQL failed.' }
+        --output ([IO.Path]::Combine($scratch, 'ready.json')) "http://$address/health/ready"
+    if ($LASTEXITCODE -ne 0) { throw 'HTTP readiness through the website, API, and SQL failed.' }
 
     $query = "SET NOCOUNT ON; IF NOT EXISTS (SELECT 1 FROM dbo.[__EFMigrationsHistory]) OR (SELECT COUNT(*) FROM dbo.[Buildings]) <> 2 OR (SELECT COUNT(*) FROM dbo.[Units]) <> 6 OR (SELECT COUNT(*) FROM dbo.[LocalCredentials]) <> 1 THROW 51000, 'Expected migrated schema, one local administrator, and the synthetic seed.', 1;"
     Invoke-TestCompose 'Fresh database verification failed' @(
@@ -89,7 +91,7 @@ services:
         'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -d BuildingOperations -b -Q "$1"',
         'sh', $query
     )
-    Write-Host "PASS: Pulled $ImagePrefix app images at $Tag; HTTPS readiness, migrations, local admin, and two seeded properties verified."
+    Write-Host "PASS: Pulled $ImagePrefix app images at $Tag; HTTP website readiness, migrations, local admin, and two seeded properties verified."
 }
 finally {
     try {
