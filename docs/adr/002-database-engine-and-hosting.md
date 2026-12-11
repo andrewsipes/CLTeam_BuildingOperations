@@ -154,7 +154,10 @@ model and dictionary are unaffected. ADR status remains Proposed.
 [local Compose path](../specs/ops-c04-deployment-and-bootstrap.md#certificate-free-local-login-2026-12-11)
 no longer uses service TLS or certificates. Separate App Services can still
 communicate over public HTTPS by setting `BACKEND_BASE_URL`; each edge
-terminates TLS before the request reaches its container.
+terminates TLS before the request reaches its container. The backend
+processes only the original scheme from explicitly configured immediate
+proxy IPs. Validate this trust boundary in the actual deployment; do not
+assume a universal App Service proxy IP range.
 
 ### Local browser transport update (2026-12-09; superseded by the update above)
 

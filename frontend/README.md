@@ -109,15 +109,32 @@ Local Development uses a separate HttpOnly, SameSite=Strict CSRF cookie and
 still requires the CSRF token for writes. Deployed cookies retain their Secure
 policy; do not enable `Auth__AllowLocalHttp` there.
 
-For separate App Services set `BACKEND_BASE_URL` to the backend App Service's
-public `https://` origin. Each App Service terminates TLS before passing HTTP
-to its container; the backend must receive the original scheme from the
-trusted platform integration. Set `ALLOW_INSECURE_HTTP=true` on the frontend
-container only for local Compose or behind that trusted TLS boundary.
-Use deployed HTTPS to verify Entra sign-in; local Compose is not an Entra test.
+For separate App Services, enable **HTTPS Only** on both apps. The frontend
+uses `BACKEND_BASE_URL` for the backend App Service's public `https://`
+origin. Set `ALLOW_INSECURE_HTTP=true` on the frontend so it listens over
+HTTP behind the TLS-terminating edge.
+
+On the backend, set `Auth__PublicOrigin` to the frontend's public HTTPS
+origin and leave `Auth__AllowLocalHttp` unset. Set
+`Hosting__TrustedProxyAddresses__0` (and `__1`, etc.) to the actual immediate
+proxy peer IPs verified for that deployment, not the public app IPs or the
+frontend's outbound IPs. The proxy must overwrite the scheme header or append
+its authoritative value last. The API reads only the rightmost
+`X-Forwarded-Proto` value from those peers; it does not read the forwarded
+host or client address. Do not set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`,
+which would enable broader framework defaults.
+
+App Service has no universal proxy IP allowlist. In a staging slot, use
+restricted server diagnostics to observe `HttpContext.Connection.RemoteIpAddress`
+before forwarded headers run. Verify those addresses and the edge's header
+behavior independently before adding them to the list. An observed address is
+not proof of a stable range. If peers rotate without a documented trust
+boundary, use an ingress design that supplies one rather than automatically
+trusting observed peers. Local Compose needs no proxy list and does not
+verify Entra sign-in.
+
 Do not expose the internal Next.js port (3000).
-Compose checks readiness with `/nodejs/bin/node server.cjs --health-check` using
-the listener's configured scheme.
+Compose checks local HTTP readiness with `/nodejs/bin/node server.cjs --health-check`.
 
 Public `/config.json` returns exactly `{ "mode": "Local" }` or
 `{ "mode": "Entra" }`. Microsoft sign-in is a backend redirect; no MSAL,

@@ -124,8 +124,13 @@ local override.
 
 For separate App Services, configure `BACKEND_BASE_URL` as the backend
 service's public HTTPS origin. Each App Service terminates TLS before it
-reaches its container; hosted verification must validate the trusted edge
-scheme. No database or authorization contract changes.
+reaches its container. The API accepts only the immediate trusted peer's
+forwarded scheme, before authentication and antiforgery run. The peer
+allowlist is explicit and off by default; local Compose does not use it.
+See the [frontend hosting configuration](../../frontend/README.md#frontend-https-and-cookie-sessions)
+for the settings. Hosted verification must confirm the proxy peer, header
+behavior, Secure CSRF cookie, and a complete browser sign-in. No database or
+authorization contract changes.
 On 2026-12-10, the API [base image](../../backend/Dockerfile) moved to
 ASP.NET Core/.NET `10.0.16` on the same Ubuntu Noble chiseled-extra variant
 to address High runtime findings. The upstream image still contains
