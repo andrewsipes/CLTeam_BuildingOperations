@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Text.Json;
 using BuildingOperations.Shared;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -453,6 +455,46 @@ public sealed partial class ApiTests
             (await outsider.PutAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/floors/{factory.FloorId}", floor)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,
             (await outsider.PutAsJsonAsync($"/api/v1/buildings/{factory.OtherBuildingId}/units/{factory.UnitId}", layout)).StatusCode);
+    }
+
+    [Fact]
+    public async Task BuildingPoliciesUseStoredRolesAndRequireTheTargetBuilding()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var authorization = scope.ServiceProvider.GetRequiredService<IAuthorizationService>();
+        var target = new BuildingAccessResource(factory.BuildingId, default);
+        var other = new BuildingAccessResource(factory.OtherBuildingId, default);
+        var manager = new ClaimsPrincipal(new ClaimsIdentity([new Claim("oid", ApiFactory.ManagerOid.ToString())], "Test"));
+        var admin = new ClaimsPrincipal(new ClaimsIdentity([new Claim("oid", ApiFactory.AdminOid.ToString())], "Test"));
+        var resident = new ClaimsPrincipal(new ClaimsIdentity([
+            new Claim("oid", ApiFactory.ResidentOid.ToString()),
+            new Claim(ClaimTypes.Role, nameof(Role.Administrator))
+        ], "Test"));
+
+        Assert.True((await authorization.AuthorizeAsync(manager, target, BuildingPolicies.Manager)).Succeeded);
+        Assert.False((await authorization.AuthorizeAsync(manager, other, BuildingPolicies.Manager)).Succeeded);
+        Assert.False((await authorization.AuthorizeAsync(manager, other, BuildingPolicies.PropertyEditor)).Succeeded);
+        Assert.False((await authorization.AuthorizeAsync(manager, null, BuildingPolicies.Manager)).Succeeded);
+        Assert.False((await authorization.AuthorizeAsync(admin, target, BuildingPolicies.Manager)).Succeeded);
+        Assert.True((await authorization.AuthorizeAsync(admin, other, BuildingPolicies.PropertyEditor)).Succeeded);
+        Assert.False((await authorization.AuthorizeAsync(resident, target, BuildingPolicies.PropertyEditor)).Succeeded);
+    }
+
+    [Fact]
+    public async Task BuildingPoliciesDenyAnonymousAndDisabledAccounts()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var authorization = scope.ServiceProvider.GetRequiredService<IAuthorizationService>();
+        var target = new BuildingAccessResource(factory.BuildingId, default);
+        var claim = new Claim("oid", ApiFactory.ManagerOid.ToString());
+        var anonymous = new ClaimsPrincipal(new ClaimsIdentity([claim]));
+        Assert.False((await authorization.AuthorizeAsync(anonymous, target, BuildingPolicies.PropertyEditor)).Succeeded);
+
+        (await db.Accounts.SingleAsync(a => a.ObjectId == ApiFactory.ManagerOid)).Enabled = false;
+        await db.SaveChangesAsync();
+        var disabledManager = new ClaimsPrincipal(new ClaimsIdentity([claim], "Test"));
+        Assert.False((await authorization.AuthorizeAsync(disabledManager, target, BuildingPolicies.Manager)).Succeeded);
     }
 
     [Fact]

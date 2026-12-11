@@ -48,6 +48,8 @@ builder.Services.AddDbContext<OperationsDbContext>(options => options.UseSqlServ
     .ConfigureWarnings(warnings => warnings.Ignore(CoreEventId.SaveChangesFailed, CoreEventId.QueryIterationFailed)));
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<Access>();
+builder.Services.AddScoped<CurrentAccount>();
+builder.Services.AddScoped<IAuthorizationHandler, BuildingAccessHandler>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<ReadCache>();
@@ -64,8 +66,7 @@ if (builder.Configuration["Auth:KeyPath"] is { Length: > 0 } keyPath)
     builder.Services.AddDataProtection().SetApplicationName("BuildingOperations").PersistKeysToFileSystem(new DirectoryInfo(keyPath));
 if (localAuthentication) LocalAuthentication.Configure(builder.Services);
 else MicrosoftAuthentication.Configure(builder.Services, builder.Configuration, builder.Environment);
-builder.Services.AddAuthorization(options => options.FallbackPolicy =
-    new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+builder.Services.AddAuthorization(BuildingPolicies.Configure);
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
 {
     var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];

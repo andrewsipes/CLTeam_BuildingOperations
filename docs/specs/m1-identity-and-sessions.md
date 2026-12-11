@@ -39,6 +39,18 @@ management runs through `/accounts`, `/accounts/{id}/roles`, and
 `/accounts/{id}/status`; mutations enforce the applicable role, scope, and
 version. See [OpenAPI](../openapi/v1.json).
 
+**BE-C04 update (2026-12-09):** The ASP.NET Core fallback policy requires an
+authenticated user unless an endpoint deliberately permits anonymous access.
+[`Access`](../../backend/Shared/Access.cs) evaluates the named
+[building policies](../../backend/Shared/BuildingAuthorization.cs) against the
+building ID resolved by the API, not an asserted caller role. The handler reads
+SQL grants for an enabled account: `BuildingManager` requires a manager grant
+for that building; `PropertyEditor` also permits administrators. Row-level
+query filters for residents and technicians continue to enforce membership
+and assignment. The same access rules and HTTP error contracts apply in local
+cookie and Entra modes. This does not change identity/session configuration,
+the role model, or the database schema.
+
 ## Data changes
 
 Preview adds role and building scope records and a
@@ -53,5 +65,7 @@ idle/absolute expiration, disabled-account access, and scoped local invitations.
 [MicrosoftSignInTests](../../backend.Tests/MicrosoftSignInTests.cs) use a
 synthetic provider to check session creation and invalid-identity rejection.
 [PermissionTests](../../backend.Tests/PermissionTests.cs) cover scoped role
-operations and cross-building denial. Retest the real-tenant and deployed
-role flows separately; synthetic provider and cookie tests are not that evidence.
+operations, the named building policies, and cross-building denial.
+The unfiltered [backend CI job](../../.github/workflows/ci.yml) runs these
+tests against disposable SQL Server. Retest the real-tenant and deployed role
+flows separately; synthetic provider and cookie tests are not that evidence.
