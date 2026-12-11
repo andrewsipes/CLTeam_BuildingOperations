@@ -33,7 +33,7 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
         db.Announcements.Add(announcement);
         await changes.RecordAsync("announcement.created", announcement.Id, request.BuildingId, ct);
         await changes.SaveAsync(ct);
-        return Created($"/api/v1/announcements?buildingId={request.BuildingId}", announcement);
+        return Created($"/api/v1/announcements/{announcement.Id}", announcement);
     }
 
     [HttpGet("announcements")]

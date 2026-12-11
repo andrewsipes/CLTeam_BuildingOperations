@@ -38,9 +38,6 @@ type UndocumentedReads = { [P in keyof UndocumentedPages]: Model.Page<Undocument
 
 type UndocumentedPostResults = {
   '/billing-runs/preview': Model.Preview[];
-  '/buildings/{buildingId}/residents': { personId: string; householdId: string; leaseId: string };
-  '/households': Model.Household;
-  '/people': Model.Person;
 };
 
 type Operations = {

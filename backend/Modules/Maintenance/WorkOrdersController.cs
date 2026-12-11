@@ -20,8 +20,9 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
         query = sort switch
         {
             "newest" => query.OrderByDescending(w => w.CreatedAt).ThenBy(w => w.Id),
+            "oldest" => query.OrderBy(w => w.CreatedAt).ThenBy(w => w.Id),
             "due" => query.OrderBy(w => w.DueAt).ThenBy(w => w.Id),
-            _ => throw new DomainException(400, "invalid_sort", "sort must be newest or due.")
+            _ => throw new DomainException(400, "invalid_sort", "sort must be newest, oldest, or due.")
         };
         return Ok(await query.PageAsync(page, pageSize, ct));
     }
@@ -59,6 +60,7 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
     }
 
     [HttpPost]
+    [ProducesResponseType<WorkOrder>(StatusCodes.Status201Created)]
     [AuditOperation("work_order.created", nameof(WorkOrder))]
     public async Task<IActionResult> Create(CreateWorkOrder request, CancellationToken ct)
     {
@@ -212,6 +214,7 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
 
     [HttpPost("{id:guid}/comments")]
     [AuditOperation("work_order.commented", nameof(WorkOrder))]
+    [ProducesResponseType<TextCreatedResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Comment(Guid id, TextRequest request, CancellationToken ct)
     {
         var work = await VisibleAsync(id, ct);
@@ -222,7 +225,8 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
         db.Comments.Add(comment);
         await changes.RecordAsync("work_order.commented", id, work.BuildingId, ct);
         await changes.SaveAsync(ct);
-        return Ok(new { comment.Id, comment.Text, comment.At });
+        return Created($"/api/v1/work-orders/{id}/comments/{comment.Id}",
+            new TextCreatedResponse(comment.Id, comment.Text, comment.At));
     }
 
     [HttpGet("{id:guid}/internal-notes")]
@@ -241,6 +245,7 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
 
     [HttpPost("{id:guid}/internal-notes")]
     [AuditOperation("work_order.internal_note_added", nameof(WorkOrder))]
+    [ProducesResponseType<TextCreatedResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> AddNote(Guid id, TextRequest request, CancellationToken ct)
     {
         var work = await VisibleAsync(id, ct);
@@ -249,11 +254,13 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
         db.Notes.Add(note);
         await changes.RecordAsync("work_order.internal_note_added", id, work.BuildingId, ct);
         await changes.SaveAsync(ct);
-        return Ok(new { note.Id, note.Text, note.At });
+        return Created($"/api/v1/work-orders/{id}/internal-notes/{note.Id}",
+            new TextCreatedResponse(note.Id, note.Text, note.At));
     }
 
     [HttpPost("{id:guid}/attachments"), RequestSizeLimit(2_200_000)]
     [AuditOperation("work_order.attachment_added", nameof(WorkOrder))]
+    [ProducesResponseType<AttachmentCreatedResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Upload(Guid id, IFormFile file, CancellationToken ct)
     {
         var work = await VisibleAsync(id, ct);
@@ -278,7 +285,8 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
         db.Attachments.Add(attachment);
         await changes.RecordAsync("work_order.attachment_added", attachment.Id, work.BuildingId, ct);
         await changes.SaveAsync(ct);
-        return Ok(new { attachment.Id, attachment.ContentType });
+        return Created($"/api/v1/work-orders/{id}/attachments/{attachment.Id}",
+            new AttachmentCreatedResponse(attachment.Id, attachment.ContentType));
     }
 
     [HttpGet("{id:guid}/attachments/{attachmentId:guid}")]
@@ -300,4 +308,6 @@ public sealed record CreateWorkOrder(Guid UnitId, [Required, StringLength(160)] 
 public sealed record TransitionRequest(WorkStatus Status, [Required, MinLength(8), MaxLength(8)] byte[] Version);
 public sealed record AssignmentRequest(Guid TechnicianId, [Required, MinLength(8), MaxLength(8)] byte[] Version);
 public sealed record PriorityRequest(Priority Priority, [Required, MinLength(8), MaxLength(8)] byte[] Version);
+public sealed record TextCreatedResponse(Guid Id, string Text, DateTimeOffset At);
+public sealed record AttachmentCreatedResponse(Guid Id, string ContentType);
 public sealed record TextRequest([Required, StringLength(4000)] string Text);

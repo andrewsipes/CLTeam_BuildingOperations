@@ -9,6 +9,7 @@ namespace BuildingOperations.Modules.Billing;
 public sealed class BillingController(OperationsDbContext db, Access access, Changes changes, TimeProvider time) : ControllerBase
 {
     [HttpPost("meters")]
+    [ProducesResponseType<Meter>(StatusCodes.Status201Created)]
     public async Task<IActionResult> AddMeter(MeterRequest request, CancellationToken ct)
     {
         await access.RequireManagerAsync(request.BuildingId, ct);
@@ -20,7 +21,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         db.Meters.Add(meter);
         await changes.RecordAsync("meter.created", meter.Id, request.BuildingId, ct);
         await changes.SaveAsync(ct);
-        return Created($"/api/v1/meters?buildingId={request.BuildingId}", meter);
+        return Created($"/api/v1/meters/{meter.Id}", meter);
     }
 
     [HttpGet("meters")]
@@ -76,7 +77,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
 
     [HttpPost("meters/{id:guid}/readings")]
     [AuditOperation("meter.reading_recorded", nameof(Meter))]
-    [ProducesResponseType<MeterReading>(StatusCodes.Status200OK)]
+    [ProducesResponseType<MeterReading>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Read(Guid id, ReadingRequest request, CancellationToken ct)
     {
         var meter = await db.Meters.FindAsync([id], ct) ?? throw DomainException.NotFound();
@@ -104,7 +105,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
             "meter.reading_recorded", reading.Id, ct, actor.Id);
         await changes.SaveAsync(ct);
         await changes.CommitAsync(tx, ct);
-        return Ok(reading);
+        return Created($"/api/v1/meters/{id}/readings/{reading.Id}", reading);
     }
 
     [HttpGet("meters/{id:guid}/readings")]
@@ -151,7 +152,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         await changes.RecordAsync("meter.reading_corrected", correction.Id, meter.BuildingId, ct);
         await changes.SaveAsync(ct);
         await changes.CommitAsync(tx, ct);
-        return Created($"/api/v1/readings/{id}/corrections", correction);
+        return Created($"/api/v1/readings/{id}/corrections/{correction.Id}", correction);
     }
 
     [HttpGet("readings/{id:guid}/corrections")]
@@ -177,6 +178,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         });
 
     [HttpPost("tariffs")]
+    [ProducesResponseType<Tariff>(StatusCodes.Status201Created)]
     public async Task<IActionResult> AddTariff(TariffRequest request, CancellationToken ct)
     {
         await access.RequireManagerAsync(request.BuildingId, ct);
@@ -190,7 +192,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         await changes.RecordAsync("tariff.created", tariff.Id, tariff.BuildingId, ct);
         await changes.SaveAsync(ct);
         await changes.CommitAsync(tx, ct);
-        return Ok(tariff);
+        return Created($"/api/v1/tariffs/{tariff.Id}", tariff);
     }
 
     [HttpGet("tariffs")]
@@ -222,6 +224,8 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
 
     [HttpPost("billing-runs")]
     [AuditOperation("billing_run.issued", nameof(BillingRun))]
+    [ProducesResponseType<BillingIssueResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<BillingIssueResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Issue(BillingRequest request, CancellationToken ct)
     {
         await access.RequireManagerAsync(request.BuildingId, ct);
@@ -233,7 +237,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         {
             if (existing.SharedCost != request.SharedCost || existing.Allocation != request.Allocation || existing.DueDate != request.DueDate)
                 throw DomainException.Conflict("billing_retry_mismatch", "The period was already issued with different inputs.");
-            return Ok(new { existing.Id, Replayed = true });
+            return Ok(new BillingIssueResponse(existing.Id, Replayed: true));
         }
         if (await db.BillingRuns.AnyAsync(r => r.BuildingId == request.BuildingId && r.From < request.Until && r.Until > request.From, ct))
             throw DomainException.Conflict("billing_overlap", "The billing period overlaps an issued period.");
@@ -269,7 +273,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         await changes.RecordAsync("billing_run.issued", run.Id, run.BuildingId, ct);
         await changes.SaveAsync(ct);
         await changes.CommitAsync(tx, ct);
-        return Created($"/api/v1/statements?buildingId={run.BuildingId}", new { run.Id, Replayed = false });
+        return Created($"/api/v1/billing-runs/{run.Id}", new BillingIssueResponse(run.Id, Replayed: false));
     }
 
     [HttpGet("statements")]
@@ -295,6 +299,8 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
 
     [HttpPost("statements/{id:guid}/simulated-payments")]
     [AuditOperation("payment.simulated", nameof(Statement))]
+    [ProducesResponseType<SimulatedPaymentResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<SimulatedPaymentResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Pay(Guid id, PaymentRequest request, CancellationToken ct)
     {
         var statement = await (await access.StatementsAsync(ct)).SingleOrDefaultAsync(s => s.Id == id, ct)
@@ -316,7 +322,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         {
             if (existing.Amount != request.Amount || existing.StatementId != id)
                 throw DomainException.Conflict("payment_retry_mismatch", "The idempotency key belongs to a different payment.");
-            return Ok(new { existing.Id, Replayed = true, Simulated = true });
+            return Ok(new SimulatedPaymentResponse(existing.Id, Replayed: true, Simulated: true));
         }
         var paid = await db.Payments.Where(p => p.StatementId == id).SumAsync(p => (decimal?)p.Amount, ct) ?? 0m;
         if (paid + request.Amount > statement.Total)
@@ -328,7 +334,8 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         changes.Notify($"payment:{payment.Id}", "payment.recorded", id, actor.Id);
         await changes.SaveAsync(ct);
         await changes.CommitAsync(tx, ct);
-        return Ok(new { payment.Id, Replayed = false, Simulated = true });
+        return Created($"/api/v1/statements/{id}/simulated-payments/{payment.Id}",
+            new SimulatedPaymentResponse(payment.Id, Replayed: false, Simulated: true));
     }
 
     private Task<int> LockBuildingAsync(Guid id, CancellationToken ct) => db.Database.ExecuteSqlInterpolatedAsync(
@@ -421,6 +428,8 @@ public sealed record ReadingView
 }
 public sealed record TariffRequest(Guid BuildingId, [Required, StringLength(30)] string Utility, DateOnly EffectiveFrom,
     [Range(typeof(decimal), "0", "1000000")] decimal Rate);
+public sealed record BillingIssueResponse(Guid Id, bool Replayed);
+public sealed record SimulatedPaymentResponse(Guid Id, bool Replayed, bool Simulated);
 public sealed record BillingRequest(Guid BuildingId, DateOnly From, DateOnly Until,
     [Range(typeof(decimal), "0", "100000000")] decimal SharedCost, AllocationMethod Allocation, DateOnly DueDate,
     IReadOnlyList<string>? ExpectedFingerprints = null);

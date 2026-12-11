@@ -24,6 +24,7 @@ public sealed class IdentityController(OperationsDbContext db, Access access, Ch
     }
 
     [HttpPost("people")]
+    [ProducesResponseType<PersonCreatedResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> CreatePerson(PersonRequest request, CancellationToken ct)
     {
         await access.RequireAdminAsync(ct);
@@ -31,7 +32,7 @@ public sealed class IdentityController(OperationsDbContext db, Access access, Ch
         db.People.Add(person);
         await changes.RecordAsync("person.created", person.Id, null, ct);
         await changes.SaveAsync(ct);
-        return Created($"/api/v1/people/{person.Id}", new { person.Id, person.DisplayName });
+        return Created($"/api/v1/people/{person.Id}", new PersonCreatedResponse(person.Id, person.DisplayName));
     }
 
     [HttpGet("people")]
@@ -43,6 +44,7 @@ public sealed class IdentityController(OperationsDbContext db, Access access, Ch
     }
 
     [HttpPost("accounts")]
+    [ProducesResponseType<AccountCreatedResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateAccount(AccountRequest request, CancellationToken ct)
     {
         await access.RequireAdminAsync(ct);
@@ -53,7 +55,7 @@ public sealed class IdentityController(OperationsDbContext db, Access access, Ch
         db.Accounts.Add(account);
         await changes.RecordAsync("account.created", account.Id, null, ct);
         await changes.SaveAsync(ct);
-        return Created($"/api/v1/accounts/{account.Id}", new { account.Id, account.PersonId });
+        return Created($"/api/v1/accounts/{account.Id}", new AccountCreatedResponse(account.Id, account.PersonId));
     }
 
     [HttpGet("buildings/{buildingId:guid}/technicians")]
@@ -120,6 +122,8 @@ public sealed class IdentityController(OperationsDbContext db, Access access, Ch
     }
 
     [HttpPost("buildings/{buildingId:guid}/resident-invitations")]
+    [ProducesResponseType<ResidentInvitationResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ResidentInvitationResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> InviteResident(Guid buildingId, AccountRequest request, CancellationToken ct)
     {
         await access.RequireManagerAsync(buildingId, ct);
@@ -136,7 +140,9 @@ public sealed class IdentityController(OperationsDbContext db, Access access, Ch
             account = new UserAccount { PersonId = request.PersonId, ObjectId = request.ObjectId };
             db.Accounts.Add(account);
         }
-        if (!await db.Roles.AnyAsync(r => r.UserAccountId == account.Id && r.Role == Role.Resident && r.BuildingId == buildingId, ct))
+        var newGrant = !await db.Roles.AnyAsync(r => r.UserAccountId == account.Id &&
+            r.Role == Role.Resident && r.BuildingId == buildingId, ct);
+        if (newGrant)
         {
             var assignment = new RoleAssignment { UserAccountId = account.Id, Role = Role.Resident, BuildingId = buildingId };
             db.Roles.Add(assignment);
@@ -144,11 +150,14 @@ public sealed class IdentityController(OperationsDbContext db, Access access, Ch
         }
         await changes.RecordAsync("resident.invited", account.Id, buildingId, ct);
         await changes.SaveAsync(ct);
-        return Ok(new { account.Id, Role = Role.Resident, BuildingId = buildingId, EmailSent = false });
+        var response = new ResidentInvitationResponse(account.Id, Role.Resident, buildingId, EmailSent: false);
+        return newGrant ? Created($"/api/v1/buildings/{buildingId}/resident-invitations/{account.Id}", response)
+            : Ok(response);
     }
 
     [HttpPost("accounts/{id:guid}/roles")]
     [AuditOperation("role.granted", nameof(UserAccount))]
+    [ProducesResponseType<RoleGrantedResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Grant(Guid id, RoleRequest request, CancellationToken ct)
     {
         await access.RequireAdminAsync(ct);
@@ -157,7 +166,8 @@ public sealed class IdentityController(OperationsDbContext db, Access access, Ch
         db.Roles.Add(assignment);
         await changes.RecordAsync("role.granted", assignment.Id, request.BuildingId, ct);
         await changes.SaveAsync(ct);
-        return Ok(new { assignment.Id, assignment.Role, assignment.BuildingId });
+        return Created($"/api/v1/accounts/{id}/roles/{assignment.Id}",
+            new RoleGrantedResponse(assignment.Id, assignment.Role, assignment.BuildingId));
     }
 
     [HttpPut("accounts/{id:guid}/roles/{roleId:guid}")]
@@ -205,6 +215,10 @@ public sealed class IdentityController(OperationsDbContext db, Access access, Ch
     }
 }
 
+public sealed record PersonCreatedResponse(Guid Id, string DisplayName);
+public sealed record AccountCreatedResponse(Guid Id, Guid PersonId);
+public sealed record ResidentInvitationResponse(Guid Id, Role Role, Guid BuildingId, bool EmailSent);
+public sealed record RoleGrantedResponse(Guid Id, Role Role, Guid? BuildingId);
 public sealed record PersonRequest([Required, StringLength(120, MinimumLength = 1)] string DisplayName);
 public sealed record AccountRequest(Guid ObjectId, Guid PersonId);
 public sealed record AccountStatusRequest([Required] bool? Enabled,

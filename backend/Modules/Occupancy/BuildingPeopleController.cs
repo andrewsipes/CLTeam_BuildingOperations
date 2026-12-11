@@ -21,6 +21,7 @@ public sealed class BuildingPeopleController(OperationsDbContext db, Access acce
     }
 
     [HttpPost]
+    [ProducesResponseType<PersonCreatedResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Create(Guid buildingId, PersonRequest request, CancellationToken ct)
     {
         await access.RequireManagerAsync(buildingId, ct);
@@ -29,7 +30,8 @@ public sealed class BuildingPeopleController(OperationsDbContext db, Access acce
         db.People.Add(person);
         await changes.RecordAsync("person.created", person.Id, buildingId, ct);
         await changes.SaveAsync(ct);
-        return Created($"/api/v1/buildings/{buildingId}/people", new { person.Id, person.DisplayName });
+        return Created($"/api/v1/buildings/{buildingId}/people/{person.Id}",
+            new PersonCreatedResponse(person.Id, person.DisplayName));
     }
 
     [HttpPut("{id:guid}")]
