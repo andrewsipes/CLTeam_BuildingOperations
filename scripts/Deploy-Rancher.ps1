@@ -1,3 +1,4 @@
+#requires -Version 7.5
 [CmdletBinding()]
 param(
     [switch]$Bootstrap,
@@ -6,7 +7,9 @@ param(
     [ValidatePattern('^[a-z0-9][a-z0-9_-]*$')]
     [string]$ProjectName = 'clteam-building-operations',
     [switch]$OfflineFrontend,
-    [switch]$PublishedImages
+    [switch]$PublishedImages,
+    [switch]$RequireLocalSecrets,
+    [string]$SecretStorePath
 )
 $ErrorActionPreference = 'Stop'
 if ($Bootstrap -and $EnsureLocalAdmin) {
@@ -16,10 +19,14 @@ if ($OfflineFrontend -and $PublishedImages) {
     throw '-OfflineFrontend builds from source and cannot be combined with -PublishedImages.'
 }
 $root = Split-Path $PSScriptRoot -Parent
+Import-Module (Join-Path $PSScriptRoot 'LocalSecrets.psm1') -Force
+$requireSecrets = $RequireLocalSecrets -or ![string]::IsNullOrWhiteSpace($SecretStorePath)
+if (!$SecretStorePath -and $IsWindows) { $SecretStorePath = Get-LocalSecretStorePath -ProjectName $ProjectName }
+Invoke-WithLocalSecretStore -Path $SecretStorePath -ProjectName $ProjectName -Required:$requireSecrets -Operation {
 $envFile = Join-Path $root '.env'
 if (-not (Test-Path -LiteralPath $envFile)) {
     Copy-Item -LiteralPath (Join-Path $root '.env.example') -Destination $envFile
-    throw "Created $envFile. Set the SQL and local administrator passwords (or configure Entra mode), then run this command again."
+    throw "Created $envFile. Configure non-secret settings and run scripts\Initialize-LocalSecrets.ps1 for encrypted Windows credentials, or supply passwords using your approved secret source. Then run this command again."
 }
 & (Join-Path $PSScriptRoot 'Assert-RancherEngine.ps1')
 if (!(Test-Path (Join-Path $root 'artifacts\https\localhost.pem')) -or
@@ -45,7 +52,7 @@ if ($Bootstrap) {
     if ($backendEnvironment.Auth__Mode -eq 'Local') {
         $password = [string]$backendEnvironment.LocalAdmin__Password
         if ($password.Length -lt 12 -or $password.Length -gt 128) {
-            throw 'Bootstrap requires LOCAL_ADMIN_PASSWORD with 12-128 characters in .env.'
+            throw 'Bootstrap requires LOCAL_ADMIN_PASSWORD with 12-128 characters from the encrypted store or approved private configuration.'
         }
     } else {
         $objectId = [string]$backendEnvironment.Bootstrap__AdminObjectId
@@ -84,7 +91,7 @@ if ($EnsureLocalAdmin) {
 }
 if ($Seed) {
     & docker @composeArgs run --rm --no-deps backend --seed --exit
-    if ($LASTEXITCODE -ne 0) { throw 'Synthetic seed failed. Seeding is permitted only with ASPNETCORE_ENVIRONMENT=Development.' }
+    if ($LASTEXITCODE -ne 0) { throw 'Synthetic seed failed. Seeding requires Development, AUTH_MODE=Local, and DEMO_PASSWORD with 12-128 characters.' }
 }
 $resolved = & docker @composeArgs config --format json
 if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the Compose configuration for the readiness check.' }
@@ -94,3 +101,4 @@ $ready = Invoke-WebRequest "${scheme}://localhost:8090/health/ready" -UseBasicPa
 if ($ready.StatusCode -ne 200) { throw 'The website cannot reach the API/database.' }
 Write-Host "Ready: ${scheme}://localhost:8090"
 Write-Host 'Sign in with the bootstrapped account. Data is retained in the SQL named volume.'
+}

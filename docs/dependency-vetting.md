@@ -64,6 +64,31 @@ This example verifies one exact dependency version. It does not establish
 that vetting occurred before #291 merged. The README records the broader
 ARC-10 inventory and checks that remain open.
 
+## DB-C04 security pin
+
+On 2026-12-10, the engineer explicitly approved adding
+`Microsoft.Bcl.Cryptography` **10.0.16** as a direct runtime dependency in this
+local engineering session, before the manifest change. It was already transitive
+through the authentication/SQL dependency graph at vulnerable version 10.0.2.
+This pin removes the ordinary restore/audit failure without disabling auditing.
+
+The exact package was downloaded for metadata inspection through the configured
+`packagefeedproxy.microsoft.io` NuGet feed, not installed or executed before
+approval. Its published nuspec identifies version 10.0.16, MIT, and upstream
+commit `70751fcf866e05a69b085a8d9e233b5da81aef80` in `dotnet/dotnet`.
+The [license at that exact commit](https://github.com/dotnet/dotnet/blob/70751fcf866e05a69b085a8d9e233b5da81aef80/LICENSE.TXT)
+was verified; retain its copyright/license notice when redistributing covered
+material. Microsoft's [current security advisory](https://github.com/advisories/GHSA-jhxf-6qff-p2jg)
+names 10.0.16 as patched and documents the active security release.
+The [exact package page](https://www.nuget.org/packages/Microsoft.Bcl.Cryptography/10.0.16)
+and artifact agree on identity and version.
+
+The existing runtime image is also patched to 10.0.16 and the SDK to 10.0.405,
+using verified MCR digests: the standalone package pin alone does not patch the
+deployed runtime. Normal audited build, SQL regression, and image smoke evidence
+is recorded in the [DB-C04 runbook](architecture/migrations-and-seed.md).
+This approval is for these exact changes, not future dependency additions.
+
 ## Team decision: Next.js transitive data
 
 On 2026-12-08, the team accepted retaining these exact data packages

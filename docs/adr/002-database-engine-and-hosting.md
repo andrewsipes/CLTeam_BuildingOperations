@@ -26,6 +26,14 @@ cost of a distributed, partitioned financial system.
 
 ## Decision
 
+**DB-C04 update (2026-12-10):** initialization and runtime credentials are now
+separate. The Compose `migrate` service applies EF migrations and provisions a
+limited SQL login before API startup; the API no longer runs migrations as `sa`.
+This supersedes historical startup/credential descriptions below, not the
+engine, model, or hosting decision. See
+[Proposed ADR 009](009-controlled-database-initialization.md) and the
+[migration/seed runbook](../architecture/migrations-and-seed.md).
+
 Retain **Microsoft SQL Server 2022 with Entity Framework Core**, hosted as the
 **`sql` Linux container in Docker Compose on Rancher Desktop's dockerd (moby)
 engine** for local development and demonstrations. Tests use an isolated SQL

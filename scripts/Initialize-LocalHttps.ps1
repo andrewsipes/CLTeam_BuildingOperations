@@ -20,6 +20,7 @@ if (!(Test-Path $certificatePath)) {
             [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
         $san = [System.Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder]::new()
         $san.AddDnsName('localhost')
+        $san.AddDnsName('backend')
         $san.AddIpAddress([System.Net.IPAddress]::Loopback)
         $san.AddIpAddress([System.Net.IPAddress]::IPv6Loopback)
         $request.CertificateExtensions.Add($san.Build())

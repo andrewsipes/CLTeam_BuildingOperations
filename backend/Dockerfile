@@ -15,7 +15,7 @@ RUN apt-get update \
     && cat control/control >> rootfs/var/lib/dpkg/status \
     && cp control/md5sums "rootfs/var/lib/dpkg/info/libc6:$(dpkg --print-architecture).md5sums"
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0.404-resolute@sha256:2d64f50ba64d62b05c0154d81a219f18f0dc5e71cb6c852199d4022edf4daec9 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405-resolute@sha256:825d585ec4050d57b672947fb76ecd299c780d65142daada24b20b13cbadcca3 AS build
 WORKDIR /src
 COPY ["backend.csproj", "."]
 ARG NUGET_SOURCE=https://packagefeedproxy.microsoft.io/nuget/v3/index.json

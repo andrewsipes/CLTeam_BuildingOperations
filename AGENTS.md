@@ -43,8 +43,10 @@
   ordinary changes, create a local, requirement-based topic branch from the
   refreshed `origin/preview` and verify the new worktree starts at that commit.
   Do not disturb a dirty or conflicted checkout.
-- Push the topic branch and open a PR into `preview`; do not push directly to
-  `preview` or `main` or use a shared feature branch as the integration target.
+- Create or reopen a pull request only with the user's explicit permission.
+  Requests to implement, remediate, commit, create a branch, or push a branch
+  do not authorize a PR. If a PR is authorized, target `preview`; do not push
+  directly to `preview` or `main` or use a shared feature branch as the integration target.
   Promote `preview` to `main` through a release PR. For a hotfix, branch from
   refreshed `origin/main`, open a PR into `main`, then merge `main` back into
   `preview` through a PR.
@@ -91,6 +93,8 @@
 
 ## Pull requests
 
+- Before creating or reopening a PR, confirm that the user explicitly authorized
+  that action. Do not infer permission from a request to commit or fix issues.
 - Use the [Appendix D contributor templates](docs/templates/README.md) for
   feature PRs, weekly release PRs, ADRs, and feature specs. Assign directly
   relevant tasks to the contributing engineer and record this change's

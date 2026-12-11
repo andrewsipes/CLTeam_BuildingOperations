@@ -1,6 +1,6 @@
 # Rancher Desktop startup scripts
 
-Use **PowerShell 7 on Windows** for the standard setup. Bash equivalents are
+Use **PowerShell 7.5+ on Windows** for the standard setup. Bash equivalents are
 available if you prefer them. Follow the [local setup](../README.md#start-locally),
 including the private `.env`, then run the commands from the repository root.
 Use Rancher Desktop with **dockerd (moby)**, not Docker Desktop. The local
@@ -8,6 +8,13 @@ frontend and API use HTTP. A generated development certificate is optional for
 frontend HTTPS during Entra sign-in; ordinary local testing does not require it.
 
 ## Choose a launcher
+
+For encrypted Windows password storage, initialize the
+[CurrentUser DPAPI store](operations/secrets-and-identity.md#encrypted-windows-credentials)
+once, preserving any existing database credentials, then use
+`.\scripts\Deploy-Rancher.ps1 -RequireLocalSecrets -Seed`. Existing stores are
+loaded automatically; `.env` remains for non-secret configuration. The Bash
+launcher does not decrypt Windows stores.
 
 The [PowerShell launcher](../scripts/Deploy-Rancher.ps1) and
 [Bash launcher](../scripts/deploy-rancher.sh) build the web and API images from
@@ -29,8 +36,10 @@ if you request admin provisioning.
   uses the configured local credentials when creating the first administrator;
   it does not change an enabled local admin's credentials or lockout. It fails
   if an administrator already exists but none is an enabled local account.
-- Append `-Seed` or `--seed` to add synthetic data in `Development`. Seeding
-  is repeatable and does not create login accounts.
+- Append `-Seed` or `--seed` for the full PX-08 dataset in `Development`/`Local`.
+  Set `MSSQL_APP_PASSWORD` and `DEMO_PASSWORD` privately; seeding creates the
+  Ana/Mihai/Ioana/Radu demo logins and preserves existing passwords/progress.
+  See the [migration/seed runbook](architecture/migrations-and-seed.md).
 - Use the same `-ProjectName` or `--project-name` each time if you override
   `clteam-building-operations`. A custom project name does not change the
   default ports (web 8090, API 8080). Keep the existing SQL volume and its
@@ -39,6 +48,9 @@ if you request admin provisioning.
 Plain `docker compose up --build` applies migrations but does not initialize an
 administrator or seed data. Prefer a launcher for initialization: a standalone
 `docker compose run --no-deps` command needs that project's SQL service running.
+The one-shot `migrate` service must succeed before the API starts; the API
+uses a separate limited SQL login, not `sa`. Do not run `backend --migrate`
+with that limited runtime identity.
 
 ## Run a published version
 
