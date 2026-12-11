@@ -105,6 +105,7 @@ export function useTechnicianModules(enabled: boolean) {
     <Widget title="Assigned work by floor">
       <ErrorMessage error={map.error} />
       {map.loading && <p role="status">Loading floor map...</p>}
+      {map.data && work.loading && <p role="status">Loading assignments for the floor map...</p>}
       {map.data && work.data && <FloorMap embedded map={{ ...map.data, occupiedUnitIds: null,
         openWorkOrderUnitIds: pending.map(w => w.unitId) }} />}
       <p className="muted">Orange highlights your open assignments, regardless of queue filters. Read-only; no occupancy data shown.</p>

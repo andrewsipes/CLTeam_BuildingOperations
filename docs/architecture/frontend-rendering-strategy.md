@@ -71,6 +71,12 @@ not new workflows, authorization rules, or persistence.
 | `/announcements`, `/notifications` | Both lists use the shared collection states. Announcement floor options report loading, failure, and empty results. Inbox visual evidence captures all four states with synthetic data. |
 | `/administration`, `/audit`, `/settings` | Account, grant, and audit lists have distinct states; people and audit filter lookups distinguish empty choices from failure. Settings lists retain independent retry and existing admin/manager permissions. |
 
+Follow-up on `preview` at `bf98184`: the standalone floor map retries failed
+reads through workspace refresh. The technician's assigned-work map reports
+pending assignments even after geometry has loaded. Person and resident form
+choices display an empty option only after their respective reads succeed
+with no results. These changes do not alter the API, cache, or role checks.
+
 Synthetic browser evidence: Properties inventory
 [loading](../images/fe-c04-properties-loading.png),
 [empty](../images/fe-c04-properties-empty.png),
