@@ -5,7 +5,7 @@ import { ApiError } from './api';
 import { BillingPage, StatementView } from './billing';
 import { availableTransitions, MaintenancePage, WorkOrderPage } from './maintenance';
 import { AdministrationPage, AnnouncementsPage, BuildingMapPage, PropertiesPage, ResidentsPage, SettingsPage } from './pages';
-import { Profile, Role, WorkOrder, WorkStatus } from './types';
+import { BuildingMap, Profile, Role, WorkOrder, WorkStatus } from './types';
 
 const profile = (role: Role): Profile => ({
   id: role, personId: 'person', roles: [{ id: 'grant', role, buildingId: role === 'Administrator' ? null : 'building' }],
@@ -98,6 +98,25 @@ function workspace(children: React.ReactNode, api: import('vitest').Mock, role: 
     fireEvent.submit(removal);
     await waitFor(() => expect(api).toHaveBeenCalledWith('/announcements/notice', 'DELETE', { version: 'notice-version' }));
   });
+  test('editing an unpublished announcement preserves its floor when the options lookup fails', async () => {
+    const notice = { id: 'notice', buildingId: 'building', floorId: 'floor', targetRole: null,
+      title: 'Water notice', body: 'Original', publishAt: '2026-12-01T10:00:00Z', expiresAt: '2099-12-01T10:00:00Z',
+      version: 'notice-version', published: false, expired: false };
+    const api = vi.fn(async (path: string) => {
+      if (path.endsWith('/map')) throw new ApiError(503, 'Floor options unavailable.');
+      return path.startsWith('/announcements?') ? { items: [notice], total: 1 } : {};
+    });
+    workspace(<AnnouncementsPage />, api, 'BuildingManager');
+    fireEvent.click(await screen.findByText('Edit or withdraw announcement'));
+    const form = await screen.findByRole('form', { name: 'Edit announcement Water notice' });
+    expect(await within(form).findByRole('alert')).toHaveTextContent('Floor options unavailable.');
+    expect(within(form).getByLabelText('Updated floor audience')).toHaveValue('floor');
+    fireEvent.submit(form);
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/announcements/notice', 'PUT', expect.objectContaining({
+      floorId: 'floor',
+    })));
+  });
+
   test('manager can save meter retirement without deleting readings', async () => {
     const meter = { id: 'meter', serialNumber: 'Meter A', utility: 'water', unitId: null, version: 'meter-version' };
     const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/map') ? { units: [], floors: [] }
@@ -149,6 +168,47 @@ test('resident property component is blocked without fetching the management dat
   expect(screen.getByRole('alert')).toHaveTextContent('does not have access to property management');
   expect(api).not.toHaveBeenCalled();
 });
+
+test('Properties announces inventory loading before rendering the scoped floor map and table', async () => {
+  const pending = Promise.withResolvers<BuildingMap>();
+  workspace(<PropertiesPage />, vi.fn().mockReturnValue(pending.promise), 'BuildingManager');
+
+  const inventory = within(screen.getByRole('region', { name: 'Property inventory' }));
+  expect(inventory.getByRole('status')).toHaveTextContent('Loading property inventory...');
+  expect(inventory.queryByRole('table')).not.toBeInTheDocument();
+  expect(inventory.queryByText('No floors configured.')).not.toBeInTheDocument();
+
+  pending.resolve({
+    floors: [{ id: 'floor', name: 'First floor', number: 1, version: 'v1' }],
+    units: [{ id: 'unit', buildingId: 'building', floorId: 'floor', number: '101', area: 70,
+      x: 0, y: 0, width: 90, height: 90, isCommonSpace: false, version: 'v1' }],
+    occupiedUnitIds: [], openWorkOrderUnitIds: [],
+  });
+  expect(await inventory.findByRole('img', { name: 'First floor unit layout' })).toBeVisible();
+  expect(inventory.getByRole('cell', { name: '101' })).toBeVisible();
+  expect(inventory.queryByRole('status')).not.toBeInTheDocument();
+});
+
+test('Properties distinguishes an inventory error from an empty result after retry', async () => {
+  const retry = Promise.withResolvers<BuildingMap>();
+  const api = vi.fn<() => Promise<BuildingMap>>()
+    .mockRejectedValue(new ApiError(503, 'Inventory unavailable.', 'fixture-ref'));
+  workspace(<PropertiesPage />, api, 'BuildingManager');
+
+  const inventory = within(screen.getByRole('region', { name: 'Property inventory' }));
+  expect(await inventory.findByRole('alert')).toHaveTextContent('Inventory unavailable.');
+  expect(inventory.queryByText('No floors configured.')).not.toBeInTheDocument();
+
+  api.mockReturnValue(retry.promise);
+  fireEvent.click(inventory.getByRole('button', { name: 'Retry property inventory' }));
+  expect(inventory.getByRole('status')).toHaveTextContent('Loading property inventory...');
+  retry.resolve({ floors: [], units: [], occupiedUnitIds: [], openWorkOrderUnitIds: [] });
+
+  expect(await inventory.findByText('No floors configured.')).toBeVisible();
+  expect(inventory.queryByRole('alert')).not.toBeInTheDocument();
+  expect(inventory.queryByRole('table')).not.toBeInTheDocument();
+});
+
 test('resident floor map is read-only and excludes the property inventory and lease controls', async () => {
   const api = vi.fn().mockResolvedValue({
     floors: [{ id: 'floor', number: 1, name: 'First floor' }],

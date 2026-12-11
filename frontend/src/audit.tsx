@@ -72,6 +72,8 @@ function AuditViewer({ initialBuildingId, admin }: { initialBuildingId: string; 
   return <><h1>Audit & export</h1>
     <p>Filter audit records below. Dates include the whole selected day in UTC. Filters and search combine; results and totals are calculated by the server.</p>
     {choices.loading && <p role="status">Loading filter options...</p>}
+    {choices.data && !entityOptions.length && !actionOptions.length && !actorOptions.length &&
+      <p>No filter choices available in this scope. You can still enter custom values.</p>}
     {choices.error && <p>Filter options could not be loaded. Custom values are still available; use Refresh audit records to retry.</p>}
     <ErrorMessage error={choices.error} />
     {admin && <Field label="Audit building"><select value={buildingId} onChange={event => {

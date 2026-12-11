@@ -1,0 +1,233 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using BuildingOperations.Shared;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+using Xunit;
+
+namespace BuildingOperations.Tests;
+
+public sealed class MigrationSeedTests : IAsyncLifetime
+{
+    private OperationsDbContext db = null!;
+    private readonly string password = $"Demo!{Guid.NewGuid():N}";
+    private static readonly IHostEnvironment Development = Host.CreateApplicationBuilder(
+        new HostApplicationBuilderSettings { EnvironmentName = "Development" }).Environment;
+
+    public Task InitializeAsync()
+    {
+        var connection = new SqlConnectionStringBuilder(Environment.GetEnvironmentVariable("TEST_SQL_CONNECTION")
+            ?? throw new InvalidOperationException("TEST_SQL_CONNECTION is required."))
+        { InitialCatalog = $"BuildingOpsMigrationTest_{Guid.NewGuid():N}" };
+        db = new OperationsDbContext(new DbContextOptionsBuilder<OperationsDbContext>()
+            .UseSqlServer(connection.ConnectionString).Options);
+        return Task.CompletedTask;
+    }
+
+    public async Task DisposeAsync()
+    {
+        if (!db.Database.GetDbConnection().Database.StartsWith("BuildingOpsMigrationTest_", StringComparison.Ordinal))
+            throw new InvalidOperationException("Refusing to delete a non-test database.");
+        await db.Database.EnsureDeletedAsync();
+        await db.DisposeAsync();
+    }
+
+    private IConfiguration Config(string date = "2026-12-10", string seed = "42") =>
+        new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Auth:Mode"] = "Local", ["Demo:Password"] = password,
+            ["Demo:ReferenceDate"] = date, ["Demo:RandomSeed"] = seed
+        }).Build();
+
+    [Fact]
+    public async Task EmptyDatabaseMigratesAndSeedMeetsPx08WithoutResettingDemoProgress()
+    {
+        await db.Database.MigrateAsync();
+        Assert.False(db.Database.HasPendingModelChanges());
+        Assert.Empty(await db.Database.GetPendingMigrationsAsync());
+        Assert.Empty(await db.Buildings.ToListAsync());
+        Assert.True(await DemoSeedData.SeedAsync(db, Config(), Development, TimeProvider.System));
+        Assert.Equal(2, await db.Buildings.CountAsync());
+        Assert.Equal(60, await db.Units.CountAsync());
+        Assert.True(await db.People.CountAsync() >= 100);
+        Assert.Equal(300, await db.WorkOrders.CountAsync());
+        Assert.Equal(Enum.GetValues<WorkStatus>().Order(), (await db.WorkOrders.Select(w => w.Status).Distinct().ToListAsync()).Order());
+        Assert.Equal(720, await db.Statements.CountAsync());
+        Assert.Equal(24, await db.BillingRuns.CountAsync());
+        Assert.Equal(840, await db.Readings.CountAsync());
+        var readings = await db.Readings.OrderBy(r => r.Date).ToListAsync();
+        foreach (var meter in readings.GroupBy(r => r.MeterId))
+        {
+            Assert.Equal(Enumerable.Range(0, 14).Select(i => new DateOnly(2025, 11, 1).AddMonths(i)),
+                meter.Select(r => r.Date));
+            Assert.All(meter.Zip(meter.Skip(1)), pair => Assert.True(pair.Second.Value > pair.First.Value));
+        }
+        Assert.All(await db.Statements.GroupBy(s => s.UnitId).Select(g => g.Count()).ToListAsync(), n => Assert.Equal(12, n));
+        var unit = await db.Units.SingleAsync(u => u.Id == DemoSeedData.ApartmentId);
+        Assert.Equal("4B", unit.Number);
+        Assert.Equal(4, (await db.Floors.SingleAsync(f => f.Id == unit.FloorId)).Number);
+        Assert.Equal("Aurora Residence", (await db.Buildings.SingleAsync(b => b.Id == unit.BuildingId)).Name);
+        var runDates = await db.BillingRuns.Where(r => r.BuildingId == unit.BuildingId).OrderBy(r => r.From)
+            .Select(r => r.From).ToListAsync();
+        Assert.Equal(Enumerable.Range(0, 12).Select(i => new DateOnly(2025, 11, 1).AddMonths(i)), runDates);
+        Assert.False(await db.BillingRuns.AnyAsync(r => r.From == new DateOnly(2026, 11, 1)));
+        var mismatched = await (from s in db.Statements
+                                where s.Total != db.StatementLines.Where(l => l.StatementId == s.Id).Sum(l => l.Amount)
+                                select s.Id).CountAsync();
+        Assert.Equal(0, mismatched);
+        foreach (var role in Enum.GetValues<Role>())
+        {
+            var accountId = DemoSeedData.AccountId(role);
+            var credential = await db.LocalCredentials.SingleAsync(c => c.UserAccountId == accountId);
+            Assert.Equal(DemoSeedData.UserName(role), credential.UserName);
+            Assert.NotEqual(PasswordVerificationResult.Failed,
+                new PasswordHasher<LocalCredential>().VerifyHashedPassword(credential, credential.PasswordHash, password));
+            Assert.True(await db.Roles.AnyAsync(r => r.UserAccountId == accountId && r.Role == role));
+        }
+        var leak = await db.WorkOrders.SingleAsync(w => w.Id == DemoSeedData.Id(5000));
+        leak.Status = WorkStatus.Triaged;
+        await db.SaveChangesAsync();
+        var hash = (await db.LocalCredentials.FirstAsync()).PasswordHash;
+        Assert.False(await DemoSeedData.SeedAsync(db, Config(), Development, TimeProvider.System));
+        Assert.Equal(WorkStatus.Triaged, (await db.WorkOrders.SingleAsync(w => w.Id == leak.Id)).Status);
+        Assert.Equal(hash, (await db.LocalCredentials.FirstAsync()).PasswordHash);
+        Assert.Equal(300, await db.WorkOrders.CountAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DemoSeedData.SeedAsync(db, Config(seed: "43"), Development, TimeProvider.System));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DemoSeedData.SeedAsync(db, Config("2027-01-01"), Development, TimeProvider.System));
+    }
+
+    [Fact]
+    public async Task SeedIsReproducibleAcrossFreshDatabasesAndRejectsUnsafeModes()
+    {
+        await db.Database.MigrateAsync();
+        var production = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = "Production" }).Environment;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DemoSeedData.SeedAsync(db, Config(), production, TimeProvider.System));
+        Assert.Empty(await db.Buildings.ToListAsync());
+        await DemoSeedData.SeedAsync(db, Config(), Development, TimeProvider.System);
+        var fingerprint = await FingerprintAsync(db);
+        var connection = new SqlConnectionStringBuilder(db.Database.GetConnectionString()!)
+        { InitialCatalog = $"BuildingOpsMigrationTest_{Guid.NewGuid():N}" };
+        await using var other = new OperationsDbContext(new DbContextOptionsBuilder<OperationsDbContext>()
+            .UseSqlServer(connection.ConnectionString).Options);
+        try
+        {
+            await other.Database.MigrateAsync();
+            await DemoSeedData.SeedAsync(other, Config(), Development, TimeProvider.System);
+            Assert.Equal(fingerprint, await FingerprintAsync(other));
+        }
+        finally { await other.Database.EnsureDeletedAsync(); }
+    }
+
+    private static async Task<string> FingerprintAsync(OperationsDbContext context)
+    {
+        var data = new
+        {
+            Units = await context.Units.OrderBy(u => u.Id).Select(u => new { u.Id, u.Area, u.Number }).ToListAsync(),
+            People = await context.People.OrderBy(p => p.Id).Select(p => new { p.Id, p.DisplayName }).ToListAsync(),
+            Readings = await context.Readings.OrderBy(r => r.Id).Select(r => new { r.Id, r.Date, r.Value }).ToListAsync(),
+            Statements = await context.Statements.OrderBy(s => s.Id).Select(s => new { s.Id, s.UnitId, s.Total }).ToListAsync(),
+            Work = await context.WorkOrders.OrderBy(w => w.Id).Select(w => new { w.Id, w.Status, w.CreatedAt, w.UnitId }).ToListAsync()
+        };
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(data))));
+    }
+
+    [Fact]
+    public async Task ProvisionedApplicationCanUseDataButCannotChangeSchemaOrImmutableHistory()
+    {
+        await db.Database.MigrateAsync();
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:Operations"] = db.Database.GetConnectionString(),
+            ["Database:ApplicationPassword"] = password
+        }).Build();
+        await DatabaseInitialization.ProvisionApplicationAsync(config);
+        await DatabaseInitialization.ProvisionApplicationAsync(config);
+        var connection = new SqlConnectionStringBuilder(db.Database.GetConnectionString()!)
+        { UserID = "buildingops_app", Password = password };
+        await using var application = new OperationsDbContext(new DbContextOptionsBuilder<OperationsDbContext>()
+            .UseSqlServer(connection.ConnectionString).Options);
+        var building = new Building { Name = "Application permission check", Address = "Synthetic" };
+        application.Buildings.Add(building);
+        await application.SaveChangesAsync();
+        Assert.Equal(building.Id, (await application.Buildings.SingleAsync()).Id);
+        await Assert.ThrowsAsync<SqlException>(() => application.Database.ExecuteSqlRawAsync(
+            "CREATE TABLE [dbo].[UnauthorizedSchemaChange] ([Id] int NOT NULL)"));
+        await Assert.ThrowsAsync<SqlException>(() => application.Database.ExecuteSqlRawAsync(
+            "ALTER TABLE [dbo].[Buildings] ADD [UnauthorizedColumn] int NULL"));
+        await Assert.ThrowsAsync<SqlException>(() => application.Database.ExecuteSqlRawAsync(
+            "DELETE FROM [dbo].[__EFMigrationsHistory] WHERE 1 = 0"));
+        var audit = new AuditEntry { Action = "demo.permission_checked", ResourceId = building.Id,
+            At = DateTimeOffset.UtcNow, CorrelationId = "permission-test" };
+        application.Audit.Add(audit);
+        await application.SaveChangesAsync();
+        await Assert.ThrowsAsync<SqlException>(() => application.Database.ExecuteSqlInterpolatedAsync(
+            $"DELETE FROM [Audit] WHERE [Id] = {audit.Id}"));
+    }
+
+    [Fact]
+    public async Task PreviousReleaseSchemaUpgradesWithoutLosingExistingDataOrInsertingDemoData()
+    {
+        // v0.1.0; CI resolves this from the previous release tag instead of assuming a fixed baseline.
+        var baseline = Environment.GetEnvironmentVariable("MIGRATION_BASELINE") ?? "20261202233726_MeterRetirement";
+        Assert.Contains(baseline, db.Database.GetMigrations());
+        await db.GetService<IMigrator>().MigrateAsync(baseline);
+        var id = Guid.NewGuid();
+        var floorId = Guid.NewGuid();
+        var unitId = Guid.NewGuid();
+        var householdId = Guid.NewGuid();
+        var leaseId = Guid.NewGuid();
+        var runId = Guid.NewGuid();
+        var statementId = Guid.NewGuid();
+        var lineId = Guid.NewGuid();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO [Buildings] ([Id], [Name], [Address])
+                VALUES ({id}, N'Upgrade sentinel', N'Synthetic retained address');
+            INSERT INTO [Floors] ([Id], [BuildingId], [Number], [Name])
+                VALUES ({floorId}, {id}, 4, N'Retained floor');
+            INSERT INTO [Units] ([Id], [BuildingId], [FloorId], [Number], [Area], [X], [Y], [Width], [Height], [IsCommonSpace])
+                VALUES ({unitId}, {id}, {floorId}, N'4B', 60, 0, 0, 5, 10, 0);
+            INSERT INTO [Households] ([Id], [Name]) VALUES ({householdId}, N'Retained household');
+            INSERT INTO [Leases] ([Id], [UnitId], [HouseholdId], [From], [Until], [MonthlyRent], [Cancelled])
+                VALUES ({leaseId}, {unitId}, {householdId}, '2026-01-01', '2027-01-01', 1234.56, 0);
+            INSERT INTO [BillingRuns] ([Id], [BuildingId], [From], [Until], [SharedCost], [Allocation], [IssuedAt], [DueDate])
+                VALUES ({runId}, {id}, '2026-01-01', '2026-02-01', 0, 0, '2026-02-01T00:00:00+00:00', '2026-02-15');
+            INSERT INTO [Statements] ([Id], [BillingRunId], [UnitId], [HouseholdId], [Total], [Overdue])
+                VALUES ({statementId}, {runId}, {unitId}, {householdId}, 1234.56, 0);
+            INSERT INTO [StatementLines] ([Id], [StatementId], [Description], [Amount])
+                VALUES ({lineId}, {statementId}, N'Retained rent', 1234.56);
+            """);
+        await db.Database.MigrateAsync();
+        Assert.Empty(await db.Database.GetPendingMigrationsAsync());
+        var sentinel = await db.Buildings.SingleAsync();
+        Assert.Equal(id, sentinel.Id);
+        Assert.Equal("Upgrade sentinel", sentinel.Name);
+        Assert.Equal("Synthetic retained address", sentinel.Address);
+        Assert.Equal(floorId, (await db.Units.SingleAsync()).FloorId);
+        var lease = await db.Leases.SingleAsync();
+        Assert.Equal(leaseId, lease.Id);
+        Assert.Equal(unitId, lease.UnitId);
+        Assert.Equal(householdId, lease.HouseholdId);
+        Assert.Equal(1234.56m, lease.MonthlyRent);
+        var statement = await db.Statements.SingleAsync();
+        Assert.Equal(statementId, statement.Id);
+        Assert.Equal(runId, statement.BillingRunId);
+        Assert.Equal(unitId, statement.UnitId);
+        Assert.Equal(householdId, statement.HouseholdId);
+        Assert.Equal(1234.56m, statement.Total);
+        var line = await db.StatementLines.SingleAsync();
+        Assert.Equal(lineId, line.Id);
+        Assert.Equal(statementId, line.StatementId);
+        Assert.Equal("Retained rent", line.Description);
+        Assert.Equal(statement.Total, line.Amount);
+        Assert.Single(await db.BillingRuns.ToListAsync());
+        Assert.Single(await db.Households.ToListAsync());
+        Assert.Empty(await db.LocalCredentials.ToListAsync());
+        Assert.False(await db.Buildings.AnyAsync(b => b.Id == DemoSeedData.AuroraId));
+    }
+}

@@ -5,3 +5,6 @@ services:
   backend:
     build: !reset null
     image: "${RELEASE_IMAGE_PREFIX:?Set RELEASE_IMAGE_PREFIX}-backend:${RELEASE_TAG:?Set RELEASE_TAG}"
+  migrate:
+    build: !reset null
+    image: "${RELEASE_IMAGE_PREFIX:?Set RELEASE_IMAGE_PREFIX}-backend:${RELEASE_TAG:?Set RELEASE_TAG}"

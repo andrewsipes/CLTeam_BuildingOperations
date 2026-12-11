@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createServer, environmentConfig } = require('./server.cjs');
@@ -100,7 +101,7 @@ test('the production front door streams Next routes and preserves its nonce poli
       cookie: request.headers.cookie, csrf: request.headers['x-csrf-token'] }));
   });
   const nextOrigin = await listen(next);
-  const server = createServer({ nextOrigin, backend: 'https://backend:8443' });
+  const server = createServer({ nextOrigin, backend: 'http://backend:8080' });
   const origin = await listen(server);
   t.after(async () => { await close(server); await close(next); });
   const result = await fetch(`${origin}/work-orders?page=2`, {
@@ -112,4 +113,14 @@ test('the production front door streams Next routes and preserves its nonce poli
   assert.deepEqual(await result.json(), { url: '/work-orders?page=2',
     host: new URL(origin).host, forwardedHost: new URL(origin).host, protocol: 'http',
     cookie: 'synthetic=session', csrf: 'csrf' });
+});
+test('the production listener rejects plaintext without the local Compose override', () => {
+  const result = spawnSync(process.execPath, ['server.cjs'], {
+    cwd: __dirname,
+    env: { ...process.env, NODE_ENV: 'production', TLS_CERT_FILE: '', TLS_KEY_FILE: '', ALLOW_INSECURE_HTTP: '' },
+    encoding: 'utf8',
+    timeout: 5000,
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Plain HTTP is allowed only for the local Compose environment/);
 });

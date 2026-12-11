@@ -79,6 +79,31 @@ test('returns an already signed-in user from sign-in to the workspace', async ()
   await waitFor(() => expect(navigate).toHaveBeenCalledWith('/'));
   expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
 });
+test('workspace keeps a pending building lookup distinct from failure and a confirmed empty list', async () => {
+  const pending = Promise.withResolvers<Response>();
+  const loadBuildings = vi.fn().mockReturnValueOnce(pending.promise)
+    .mockImplementation(async () => Response.json({ items: [], total: 0, pageSize: 100 }));
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url.endsWith('/me')) return Response.json({ id: 'resident', personId: 'person', roles: [] });
+    if (url.includes('/buildings?')) return loadBuildings();
+    if (url.endsWith('/notifications/unread-count')) return Response.json({ count: 0 });
+    return Response.json({ items: [], total: 0, pageSize: 25 });
+  });
+  initialize.mockResolvedValue({ signedIn: true, name: 'Resident', signIn: vi.fn(), signOut: vi.fn() });
+  render(await renderNotifications());
+
+  await screen.findByRole('link', { name: 'Notifications' });
+  expect(screen.getByText('Loading your workspace...')).toBeVisible();
+  expect(screen.queryByRole('option', { name: 'No buildings assigned' })).not.toBeInTheDocument();
+  pending.resolve(Response.json({ title: 'Buildings unavailable.' }, { status: 503 }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Buildings unavailable.');
+  expect(screen.queryByRole('option', { name: 'No buildings assigned' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry loading buildings' }));
+  expect(await screen.findByRole('option', { name: 'No buildings assigned' })).toBeVisible();
+  expect(await screen.findByRole('heading', { name: 'Notifications' })).toBeVisible();
+});
+
 test('reports unread notification count failures', async () => {
   fetchMock.mockImplementation(async (url: string) => {
     if (url.endsWith('/config.json')) return Response.json({});

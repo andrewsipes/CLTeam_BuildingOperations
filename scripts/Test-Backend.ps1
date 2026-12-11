@@ -1,4 +1,4 @@
-param([switch]$KeepResults, [string]$Filter)
+param([switch]$KeepResults, [string]$Filter, [string]$MigrationBaseline)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -7,7 +7,7 @@ $suffix = [Guid]::NewGuid().ToString('N').Substring(0, 12)
 $network = "buildingops-test-$suffix"
 $sql = "buildingops-sql-$suffix"
 $password = "Test!$([Guid]::NewGuid().ToString('N'))aZ9"
-$sdk = 'mcr.microsoft.com/dotnet/sdk:10.0'
+$sdk = 'mcr.microsoft.com/dotnet/sdk:10.0.405-resolute@sha256:825d585ec4050d57b672947fb76ecd299c780d65142daada24b20b13cbadcca3'
 $sqlImage = 'mcr.microsoft.com/mssql/server:2022-latest'
 
 try {
@@ -31,7 +31,11 @@ try {
         '--mount', "type=bind,source=$root,target=/src",
         '--mount', 'type=volume,source=clteam-nuget-build,target=/root/.nuget/packages',
         '--workdir', '/src', '--env', "TEST_SQL_CONNECTION=$connection",
-        '--env', 'DOTNET_CLI_TELEMETRY_OPTOUT=1', $sdk,
+        '--env', 'DOTNET_CLI_TELEMETRY_OPTOUT=1'
+    )
+    if ($MigrationBaseline) { $arguments += @('--env', "MIGRATION_BASELINE=$MigrationBaseline") }
+    $arguments += @(
+        $sdk,
         'dotnet', 'test', 'backend.Tests/backend.Tests.csproj', '--configuration', 'Release',
         '-p:RunAnalyzersDuringBuild=true', '--logger', 'console;verbosity=normal'
     )

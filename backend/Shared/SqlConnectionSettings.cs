@@ -10,7 +10,14 @@ internal static class SqlConnectionSettings
         if (string.IsNullOrWhiteSpace(connectionString))
             throw new InvalidOperationException("ConnectionStrings:Operations is required.");
         if (!configuration.GetValue<bool>("Database:UseAzureSqlManagedIdentity"))
-            return connectionString;
+        {
+            if (configuration["Database:ApplicationPasswordFile"] is not { Length: > 0 })
+                return connectionString;
+            var application = new SqlConnectionStringBuilder(connectionString);
+            if (application.UserID != "buildingops_app") return connectionString;
+            application.Password = DatabaseInitialization.ReadSecret(configuration, "Database:ApplicationPassword");
+            return application.ConnectionString;
+        }
 
         SqlConnectionStringBuilder settings;
         try

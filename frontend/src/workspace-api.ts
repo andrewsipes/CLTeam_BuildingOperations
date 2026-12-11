@@ -118,7 +118,8 @@ export function post<P extends Route<keyof Posts>>(api: Model.Api, path: P,
   return body.length ? api(path, 'POST', body[0]) : api(path, 'POST');
 }
 
-export function put<P extends PutPath>(api: Model.Api, path: P, body: Puts[Key<NoInfer<P>, keyof Puts>]) {
+export function put<P extends PutPath>(api: Model.Api, path: P, body: Puts[Key<NoInfer<P>, keyof Puts>]):
+  Promise<Result<Key<P, keyof Puts>, 'put', Record<never, never>>> {
   return api(path, 'PUT', body);
 }
 

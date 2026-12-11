@@ -48,6 +48,8 @@ builder.Services.AddDbContext<OperationsDbContext>(options => options.UseSqlServ
     .ConfigureWarnings(warnings => warnings.Ignore(CoreEventId.SaveChangesFailed, CoreEventId.QueryIterationFailed)));
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<Access>();
+builder.Services.AddScoped<CurrentAccount>();
+builder.Services.AddScoped<IAuthorizationHandler, BuildingAccessHandler>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<ReadCache>();
@@ -64,8 +66,7 @@ if (builder.Configuration["Auth:KeyPath"] is { Length: > 0 } keyPath)
     builder.Services.AddDataProtection().SetApplicationName("BuildingOperations").PersistKeysToFileSystem(new DirectoryInfo(keyPath));
 if (localAuthentication) LocalAuthentication.Configure(builder.Services);
 else MicrosoftAuthentication.Configure(builder.Services, builder.Configuration, builder.Environment);
-builder.Services.AddAuthorization(options => options.FallbackPolicy =
-    new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+builder.Services.AddAuthorization(BuildingPolicies.Configure);
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
 {
     var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
@@ -97,23 +98,12 @@ app.Use(async (context, next) =>
     });
     using var scope = app.Logger.BeginScope(new Dictionary<string, object>
     { ["CorrelationId"] = context.TraceIdentifier });
-    if (!context.Request.IsHttps && !context.Request.Path.StartsWithSegments("/health"))
-    {
-        context.Response.StatusCode = 400;
-        await context.Response.WriteAsJsonAsync(new { title = "HTTPS is required." });
-        return;
-    }
     await next();
     app.Logger.LogInformation("HTTP {Method} completed {StatusCode} ({CorrelationId})",
         context.Request.Method, context.Response.StatusCode, context.TraceIdentifier);
 });
 app.UseExceptionHandler();
 app.UseStatusCodePages();
-if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))
-{
-    app.UseHsts();
-    app.UseHttpsRedirection();
-}
 app.UseRouting();
 app.UseCors();
 app.UseMiddleware<AuditFailureMiddleware>();
@@ -153,7 +143,7 @@ var bootstrap = args.Contains("--bootstrap");
 var ensureLocalAdmin = args.Contains("--ensure-local-admin");
 if (bootstrap && ensureLocalAdmin)
     throw new InvalidOperationException("Choose either --bootstrap or --ensure-local-admin, not both.");
-if (args.Contains("--migrate") || args.Contains("--seed") || bootstrap || ensureLocalAdmin ||
+if (args.Contains("--migrate") || args.Contains("--seed") || args.Contains("--provision-app-login") || bootstrap || ensureLocalAdmin ||
     args.Contains("--seed-role-tests") || args.Contains("--seed-dashboard-tests"))
 {
     try
@@ -161,6 +151,7 @@ if (args.Contains("--migrate") || args.Contains("--seed") || bootstrap || ensure
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
         if (args.Contains("--migrate")) await db.Database.MigrateAsync();
+        if (args.Contains("--provision-app-login")) await DatabaseInitialization.ProvisionApplicationAsync(app.Configuration);
         if (bootstrap) await SeedData.BootstrapAsync(db, app.Configuration);
         if (ensureLocalAdmin)
         {
@@ -171,8 +162,10 @@ if (args.Contains("--migrate") || args.Contains("--seed") || bootstrap || ensure
         }
         if (args.Contains("--seed"))
         {
-            if (!app.Environment.IsDevelopment()) throw new InvalidOperationException("Synthetic seeding requires Development.");
-            await SeedData.SeedAsync(db);
+            var created = await DemoSeedData.SeedAsync(db, app.Configuration, app.Environment,
+                app.Services.GetRequiredService<TimeProvider>());
+            app.Logger.LogInformation(created ? "Created the PX-08 synthetic demo fixtures." :
+                "PX-08 demo fixtures already exist; passwords and workflow progress were preserved.");
         }
         if (args.Contains("--seed-role-tests"))
         {

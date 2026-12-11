@@ -164,8 +164,9 @@ function Workspace({ auth, onSignedOut, workspacePath, workOrderId, initialBuild
     </aside>
     <div className="workspace-content"><header className="topbar">
       <label>Building<select value={buildingId} onChange={event => setSelection({ buildings: buildings.data, id: event.target.value })} aria-label="Selected building">
-        {profile.data && permits(profile.data, 'Administrator') && <option value="">All buildings</option>}
-        {!buildings.data?.length && <option value="">No buildings assigned</option>}
+        {!buildings.data && <option value="" disabled>{buildings.loading ? 'Loading buildings...' : 'Buildings unavailable'}</option>}
+        {buildings.data && (profile.data && permits(profile.data, 'Administrator') ? <option value="">All buildings</option> :
+          buildings.data.length === 0 && <option value="" disabled>No buildings assigned</option>)}
         {buildings.data?.map(b => <option value={b.id} key={b.id}>{b.name}</option>)}
       </select></label>
       <div><span>{auth.name}</span><button onClick={() => auth.signOut().then(onSignedOut).catch(setError)}>Sign out</button></div>
@@ -173,7 +174,9 @@ function Workspace({ auth, onSignedOut, workspacePath, workOrderId, initialBuild
       {profileDenied ? <RouteStatus status={403} /> : <ErrorMessage error={error || profile.error || buildings.error || notificationCount.error} />}
       {!!profile.error && !profileDenied && <p>Your identity may not have an enabled application account. An administrator must provision it and assign roles.
         <button onClick={refresh}>Retry</button></p>}
-      {(profile.loading || buildings.loading) && !profile.data && <p role="status">Loading your workspace...</p>}
+      {!!buildings.error && !profile.error && <button onClick={refresh}>Retry loading buildings</button>}
+      {((profile.loading && !profile.data) || (buildings.loading && !buildings.data)) &&
+        <p role="status">Loading your workspace...</p>}
       {profile.data && buildings.data && <Application.Provider value={{
         api, profile: profile.data, buildings: buildings.data, buildingId, revision, unreadCount, refresh, download: saveFile,
       }}>{!isWorkspaceScreen(page) ? <RouteStatus status={404} /> : allowed ?
