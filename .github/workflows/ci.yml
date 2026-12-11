@@ -136,6 +136,7 @@ jobs:
     timeout-minutes: 20
     env:
       COMPOSE_PROJECT_NAME: building-operations-ci
+      COMPOSE_FILE: docker-compose.yaml:docker-compose.https.yaml
       NUGET_SOURCE: 'https://packagefeedproxy.microsoft.io/nuget/v3/index.json'
       ASPNETCORE_ENVIRONMENT: Development
       AUTH_MODE: Local

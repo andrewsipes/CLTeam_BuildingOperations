@@ -16,7 +16,8 @@ $override = Join-Path $scratch 'compose.yaml'
 $envFile = Join-Path $scratch 'compose.env'
 $compose = @(
     'compose', '--project-directory', $root, '--project-name', $project, '--env-file', $envFile,
-    '-f', (Join-Path $root 'docker-compose.yaml'), '-f', (Join-Path $root 'docker-compose.release.yaml'), '-f', $override
+    '-f', (Join-Path $root 'docker-compose.yaml'), '-f', (Join-Path $root 'docker-compose.https.yaml'),
+    '-f', (Join-Path $root 'docker-compose.release.yaml'), '-f', $override
 )
 
 function Invoke-TestCompose([string]$Failure, [string[]]$Command) {

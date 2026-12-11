@@ -37,6 +37,10 @@ PR CI and the published-image harness explicitly configure frontend HTTPS and
 generate a disposable certificate before startup. Compose supplies the configured
 frontend certificate as an additional Node CA so its readiness check validates
 the local certificate; external probes use the same certificate with `--cacert`.
+Both runners use `docker-compose.https.yaml` to preserve HTTPS on the frontend-to-API
+hop, including the certificate's `backend` DNS name. This keeps secure anti-forgery
+cookie generation on HTTPS without trusting arbitrary forwarded headers or
+relaxing cookie policy. The API's unauthenticated health probe remains HTTP.
 The optional local HTTP mode remains unchanged when no TLS files are configured.
 Windows credential tests cover readiness in both modes and environment cleanup.
 No scan thresholds, exceptions, database schema, or API contracts change.
