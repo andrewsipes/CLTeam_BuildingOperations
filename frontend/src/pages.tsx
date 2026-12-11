@@ -1,5 +1,5 @@
 import { post, put, read, remove, withBuilding, type PeriodUpdatePath } from './workspace-api';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useOptimistic, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { all, permits, readsBuilding, useApplication } from './context';
 import { workOrdersHref } from './work-order-navigation';
@@ -410,33 +410,49 @@ function AnnouncementEditor({ announcement: a }: { announcement: Announcement })
 export function NotificationsPage() {
   const { api, buildingId, revision, unreadCount, refresh } = useApplication();
   const [error, setError] = useState<unknown>();
-  const [updating, setUpdating] = useState(false);
-  async function setRead(id: string, read: boolean) {
-    setUpdating(true); setError(undefined);
-    try { await post(api, `/notifications/${encodeURIComponent(id)}/${read ? 'read' : 'unread'}`); refresh(); }
-    catch (reason) { setError(reason); }
-    finally { setUpdating(false); }
+  const [updating, startUpdate] = useTransition();
+  const writeInFlight = useRef(false);
+  type ReadChange = { id: string; read: boolean };
+  const [pendingRead, showPendingRead] = useOptimistic<ReadChange | null, ReadChange>(null, (_, change) => change);
+
+  function updateRead(change?: ReadChange) {
+    if (writeInFlight.current || updating) return;
+    writeInFlight.current = true;
+    setError(undefined);
+    startUpdate(async () => {
+      try {
+        if (change) {
+          showPendingRead(change);
+          await post(api, `/notifications/${encodeURIComponent(change.id)}/${change.read ? 'read' : 'unread'}`);
+        } else {
+          await post(api, '/notifications/read-all');
+        }
+        refresh();
+      } catch (reason) {
+        setError(reason);
+      } finally {
+        writeInFlight.current = false;
+      }
+    });
   }
-  async function markAllRead() {
-    setUpdating(true); setError(undefined);
-    try { await post(api, '/notifications/read-all'); refresh(); }
-    catch (reason) { setError(reason); }
-    finally { setUpdating(false); }
-  }
-  return <><h1>Notifications</h1><button onClick={refresh}>Refresh inbox</button>
-    <button disabled={updating || unreadCount === 0} onClick={markAllRead}>Mark all as read</button>
+  return <><h1>Notifications</h1><button disabled={updating} onClick={refresh}>Refresh inbox</button>
+    <button disabled={updating || unreadCount === 0} onClick={() => updateRead()}>Mark all as read</button>
+    {updating && <p role="status">Saving notification changes...</p>}
     <ErrorMessage error={error} />
     <Collection api={api} revision={revision} path="/notifications">
-      {n => <article className={`card ${n.read ? '' : 'unread'}`}><h2>{n.kind.replaceAll('.', ' ')}</h2><p>{date(n.at)}</p>
-        {n.kind.startsWith('work_order.') && <Link href={workOrdersHref(buildingId, n.resourceId)}>Open repair</Link>}
-        {n.kind.startsWith('statement.') && <Link href={workspaceUrl('/billing', buildingId)}>View statements</Link>}
-        {n.kind === 'lease.expiring' && <Link href={workspaceUrl('/residents', buildingId)}>View leases</Link>}
-        {n.kind === 'announcement.published' && <Link href={workspaceUrl('/announcements', buildingId)}>View announcement</Link>}
-        {n.kind === 'meter.reading_recorded' && <Link href={workspaceUrl('/billing', buildingId)}>Review meter readings</Link>}
-        <p><small>Record: {n.resourceId}</small></p>
-        <button disabled={updating} onClick={() => setRead(n.id, !n.read)}>
-          Mark as {n.read ? 'unread' : 'read'}
-        </button></article>}
+      {n => {
+        const read = pendingRead?.id === n.id ? pendingRead.read : n.read;
+        return <article className={`card ${read ? '' : 'unread'}`}><h2>{n.kind.replaceAll('.', ' ')}</h2><p>{date(n.at)}</p>
+          {n.kind.startsWith('work_order.') && <Link href={workOrdersHref(buildingId, n.resourceId)}>Open repair</Link>}
+          {n.kind.startsWith('statement.') && <Link href={workspaceUrl('/billing', buildingId)}>View statements</Link>}
+          {n.kind === 'lease.expiring' && <Link href={workspaceUrl('/residents', buildingId)}>View leases</Link>}
+          {n.kind === 'announcement.published' && <Link href={workspaceUrl('/announcements', buildingId)}>View announcement</Link>}
+          {n.kind === 'meter.reading_recorded' && <Link href={workspaceUrl('/billing', buildingId)}>Review meter readings</Link>}
+          <p><small>Record: {n.resourceId}</small></p>
+          <button disabled={updating} onClick={() => updateRead({ id: n.id, read: !read })}>
+            Mark as {read ? 'unread' : 'read'}
+          </button></article>;
+      }}
     </Collection></>;
 }
 

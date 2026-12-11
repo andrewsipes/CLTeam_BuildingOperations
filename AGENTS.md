@@ -48,16 +48,15 @@
   Promote `preview` to `main` through a release PR. For a hotfix, branch from
   refreshed `origin/main`, open a PR into `main`, then merge `main` back into
   `preview` through a PR.
-- Before implementing or reviewing any change, refresh and inspect both
+- Before planning, implementing, or reviewing any change, refresh and inspect both
   `origin/preview` and `origin/main` for the affected workflow. Also check the
   [project backlog](https://github.com/users/andrewsipes/projects/5/views/1)
-  for relevant work items and their acceptance criteria, regardless of status,
-  and overlapping open and merged PRs. Inspect the existing code, contracts,
-  and regression tests, not just the PR titles.
+  for relevant work items and their acceptance criteria, including Todo, In
+  progress, Done, and closed items, and check overlapping open and merged PRs.
+  Inspect the existing code, contracts, and regression tests, not just PR titles.
   If you cannot access the board, say so and ask for the relevant issues.
 - Record both checked revisions, what will be reused or extended, and what
-  behavior and tests must be preserved. Flag unresolved overlap or requirement
-  conflicts and agree on scope before proceeding. If either branch moves
+  behavior and tests must be preserved. If either branch moves
   before review is requested, recheck the affected areas. Comparing `main`
   does not require merging it into the topic branch.
 
@@ -68,10 +67,20 @@
   docs in `docs/architecture/`. A work item's status or a spec's age does not
   make it irrelevant. Read later updates before relying on a pinned historical
   baseline.
-- Preserve the applicable behavior, contracts, and tests. If the change
-  intentionally alters them, agree on scope first and update the spec,
-  affected contracts, and regression tests in the same PR. Add a dated or
-  revision-pinned update rather than rewriting historical evidence.
+- Apply all relevant acceptance criteria to new and changed work, even when
+  the original work item is Done or closed. Preserve applicable behavior,
+  contracts, and regression tests; status alone neither waives a requirement
+  nor adds unrelated backlog work to the change. For superseded or not-planned
+  items, verify the closure reason and any replacement before applying the
+  old criteria.
+- If a change overlaps active work, depends on an unresolved item, conflicts
+  with an applicable requirement, or needs a deferral, identify the affected
+  criteria and agree on scope with the maintainer before proceeding. Record
+  the decision in the PR and update affected specs, contracts, and tests in
+  the same PR when behavior changes. Add a dated or revision-pinned note
+  rather than rewriting historical evidence. For example, a new dashboard
+  widget must meet FE-C04's applicable view-state criteria even after FE-C04
+  is Done; that does not require finishing an unrelated dashboard Todo.
 - Assess architecture impact on every PR. Changes to service boundaries,
   persistence, authentication, caching, messaging, or deployment architecture
   must add or update the relevant ADR and architecture docs in the same PR.

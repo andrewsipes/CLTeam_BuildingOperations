@@ -17,6 +17,23 @@ docs. For routing changes, provide a reproducible local HTTPS and synthetic
 role smoke test, including direct allowed and denied visits, sign-in return,
 and any affected legacy bookmarks.
 
+## PR visual evidence
+
+Include screenshots of the working frontend in frontend module PRs. Use
+synthetic data and attach or link images reviewers can open from the PR
+description. For view-state changes, show the relevant states, such as
+loading, empty, error, and populated. If a change has no visible behavior,
+explain why screenshots do not apply.
+
+## Data-backed views
+
+Apply the root [requirement and architecture rules](../AGENTS.md#specs-and-architecture).
+For FE-C04 (#90), use the typed API client and workspace cache where applicable,
+and verify loading, empty, error, and populated states for each independently
+loaded dataset. Keep scope selection, access denial, and not-found distinct
+from empty results. Keep credentials and tokens out of browser storage
+(ARC-05); follow the shared form patterns for FE-C05 (#91) where applicable.
+
 ## Architecture documentation
 
 Follow the root [Specs and architecture](../AGENTS.md#specs-and-architecture)

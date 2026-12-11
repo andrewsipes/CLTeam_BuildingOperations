@@ -315,6 +315,44 @@ test.each(['sign out', 'expire'])('reuses notifications on route return but clea
   expect(list).toHaveBeenCalledTimes(3);
 });
 
+test('notification read updates before confirmation and rolls back on failure, then retries', async () => {
+  const pending = Promise.withResolvers<Response>();
+  const save = vi.fn().mockReturnValueOnce(pending.promise).mockImplementation(async () => {
+    read = true;
+    return new Response(null, { status: 204 });
+  });
+  let read = false;
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url.endsWith('/me')) return Response.json({ id: 'resident', personId: 'person', roles: [] });
+    if (url.endsWith('/auth/csrf')) return Response.json({ token: 'test-csrf' });
+    if (url.endsWith('/notifications/unread-count')) return Response.json({ count: read ? 0 : 1 });
+    if (url.endsWith('/notifications/notice/read')) return save();
+    const items = url.includes('/notifications?') ?
+      [{ id: 'notice', kind: 'statement.issued', resourceId: 'statement', at: '2026-12-01T10:00:00Z', read }] : [];
+    return Response.json({ items, total: items.length, pageSize: 25 });
+  });
+  initialize.mockResolvedValue({ signedIn: true, name: 'Resident', signIn: vi.fn(), signOut: vi.fn() });
+  render(<WorkspaceLayout>{await renderNotifications()}</WorkspaceLayout>);
+
+  await screen.findByRole('link', { name: 'Notifications, 1 unread' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Mark as read' }));
+  const optimisticButton = await screen.findByRole('button', { name: 'Mark as unread' });
+  expect(optimisticButton).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Mark all as read' })).toBeDisabled();
+  expect(screen.getByRole('link', { name: 'Notifications, 1 unread' })).toBeVisible();
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+  pending.resolve(Response.json({ title: 'Notification could not be updated.' }, { status: 503 }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Notification could not be updated.');
+  const restored = await screen.findByRole('button', { name: 'Mark as read' });
+  expect(restored).toBeEnabled();
+  fireEvent.click(restored);
+  expect(await screen.findByRole('link', { name: 'Notifications' })).toBeVisible();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Mark as unread' })).toBeEnabled());
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
 test('marks notifications read or unread and clears all unread notifications', async () => {
   const notifications = [
     { id: 'notice-1', kind: 'statement.issued', resourceId: 'statement-1', read: true, at: '2026-12-01T11:00:00Z' },

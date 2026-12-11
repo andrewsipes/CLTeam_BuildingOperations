@@ -54,6 +54,30 @@ or widget. A prerendered shell contains no account, session, or deployment data.
 
 ## Implementation and verification
 
+### FE-C06: Optimistic interactions
+
+[FE-C06 (#92)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/92)
+applies to single-notification read/unread and public repair comments. Show
+the updated inbox row or pending comment immediately, prevent duplicate
+submits while saving, and restore the last confirmed state with a visible
+error on failure. Keep the comment draft so it can be corrected; if the
+network outcome is uncertain, refresh the repair before resubmitting to
+avoid duplicates. On success, revalidate from the API. The unread badge
+remains server-confirmed so a row update does not guess the account-wide
+count across pages.
+
+The [maintenance](../specs/m4-maintenance-lifecycle.md) and
+[notifications](../specs/m6-announcements-and-notifications.md) API contracts
+and data model stay unchanged. Pending changes are temporary React state,
+not shared cache entries. Keep mark-all-read, private staff notes, repair
+lifecycle changes, and financial actions (including billing issuance and
+payments) server-confirmed.
+
+Test each interaction with a delayed response: check the pending UI before
+the request settles, then verify rollback, error visibility, and a successful
+retry. Check that comment input is retained on failure and that duplicate
+writes are blocked.
+
 See the [FE-C03 local routing checklist](../testing/frontend-routing-smoke.md)
 to verify direct access, role-aware navigation, sign-in, and error states.
 
