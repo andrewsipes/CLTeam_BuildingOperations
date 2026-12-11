@@ -98,23 +98,12 @@ app.Use(async (context, next) =>
     });
     using var scope = app.Logger.BeginScope(new Dictionary<string, object>
     { ["CorrelationId"] = context.TraceIdentifier });
-    if (!context.Request.IsHttps && !context.Request.Path.StartsWithSegments("/health"))
-    {
-        context.Response.StatusCode = 400;
-        await context.Response.WriteAsJsonAsync(new { title = "HTTPS is required." });
-        return;
-    }
     await next();
     app.Logger.LogInformation("HTTP {Method} completed {StatusCode} ({CorrelationId})",
         context.Request.Method, context.Response.StatusCode, context.TraceIdentifier);
 });
 app.UseExceptionHandler();
 app.UseStatusCodePages();
-if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))
-{
-    app.UseHsts();
-    app.UseHttpsRedirection();
-}
 app.UseRouting();
 app.UseCors();
 app.UseMiddleware<AuditFailureMiddleware>();

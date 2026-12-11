@@ -23,7 +23,7 @@ function createServer({ root = '.', backend, config, tls, nextOrigin }) {
   const base = path.resolve(root);
   const target = new URL(backend);
   if (!['http:', 'https:'].includes(target.protocol) || target.pathname !== '/' || target.username || target.password)
-    throw new Error('BACKEND_URL must be an HTTP(S) origin without credentials or a path.');
+    throw new Error('BACKEND_BASE_URL must be an HTTP(S) origin without credentials or a path.');
   const transport = target.protocol === 'https:' ? https : http;
   const listener = tls ? https : http;
   return listener.createServer({ ...tls, requestTimeout: 120000, headersTimeout: 15000 }, async (request, response) => {
@@ -109,29 +109,34 @@ function createServer({ root = '.', backend, config, tls, nextOrigin }) {
 }
 if (require.main === module) {
   const port = Number(process.env.PORT || 8090);
+  const certificatePath = process.env.TLS_CERT_FILE;
+  const keyPath = process.env.TLS_KEY_FILE;
+  if (Boolean(certificatePath) !== Boolean(keyPath))
+    throw new Error('TLS_CERT_FILE and TLS_KEY_FILE must both be configured to enable frontend HTTPS.');
+  const tls = certificatePath ? {
+    cert: readFileSync(certificatePath), key: readFileSync(keyPath), minVersion: 'TLSv1.2',
+  } : undefined;
+  if (!tls && process.env.NODE_ENV === 'production' && process.env.ALLOW_INSECURE_HTTP !== 'true')
+    throw new Error('Plain HTTP is allowed only for the local Compose environment.');
   if (process.argv.includes('--health-check')) {
-    fetch(`https://localhost:${port}/health/ready`, { signal: AbortSignal.timeout(4000) })
+    const protocol = tls ? 'https' : 'http';
+    fetch(`${protocol}://localhost:${port}/health/ready`, { signal: AbortSignal.timeout(4000) })
       .then(result => { process.exitCode = result.ok ? 0 : 1; })
       .catch(() => { process.exitCode = 1; });
   } else {
-    if (!process.env.TLS_CERT_FILE || !process.env.TLS_KEY_FILE)
-      throw new Error('TLS_CERT_FILE and TLS_KEY_FILE are required. Run scripts\\Initialize-LocalHttps.ps1 for local HTTPS.');
     environmentConfig(process.env);
-    const tls = {
-      cert: readFileSync(process.env.TLS_CERT_FILE), key: readFileSync(process.env.TLS_KEY_FILE), minVersion: 'TLSv1.2',
-    };
     const { spawn } = require('node:child_process');
     const nextPort = Number(process.env.NEXT_INTERNAL_PORT || 3000);
     const next = spawn(process.execPath, [path.join(__dirname, 'server.js')], {
       env: { ...process.env, HOSTNAME: '127.0.0.1', PORT: String(nextPort) },
       stdio: 'inherit',
     });
-    const server = createServer({ backend: process.env.BACKEND_URL || 'https://backend:8443',
+    const server = createServer({ backend: process.env.BACKEND_BASE_URL || 'http://localhost:8080',
       nextOrigin: `http://127.0.0.1:${nextPort}`, tls });
     server.listen(port, '0.0.0.0', () =>
-      console.log(`Building Operations HTTPS frontend listening on port ${port} (Next.js upstream 127.0.0.1:${nextPort} is internal)`));
+      console.log(`Building Operations ${tls ? 'HTTPS' : 'HTTP'} frontend listening on port ${port} (Next.js upstream 127.0.0.1:${nextPort} is internal)`));
     const stop = () => { next.kill('SIGTERM'); server.close(() => process.exit(0)); };
-    server.on('error', error => { console.error('HTTPS host failed:', error.message); next.kill('SIGTERM'); process.exitCode = 1; });
+    server.on('error', error => { console.error('Frontend host failed:', error.message); next.kill('SIGTERM'); process.exitCode = 1; });
     next.on('error', error => { console.error('Next.js failed to start:', error.message); server.close(() => process.exit(1)); });
     next.on('exit', code => server.close(() => process.exit(code ?? 1)));
     process.on('SIGTERM', stop); process.on('SIGINT', stop);
