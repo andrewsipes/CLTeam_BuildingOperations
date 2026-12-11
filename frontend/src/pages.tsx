@@ -27,11 +27,12 @@ export function PropertiesPage() {
 }
 
 export function BuildingMapPage() {
-  const { buildingId } = useApplication();
+  const { buildingId, refresh } = useApplication();
   const map = useMap();
   return <><h1>Floor map</h1><ErrorMessage error={map.error} />
     {!buildingId && <p>Select a building to view its map.</p>}
     {buildingId && map.loading && <p role="status">Loading floor map...</p>}
+    {!!map.error && <button onClick={refresh}>Retry loading floor map</button>}
     {map.data && <FloorMap map={map.data} />}
   </>;
 }
@@ -228,7 +229,10 @@ export function ResidentsPage() {
     [api, buildingId, manager, revision]);
   const householdChoices = [...(households.data || []), ...(createdHousehold && !households.data?.some(h => h.id === createdHousehold.id) ? [createdHousehold] : [])];
   const occupancyLeases = leases.data?.filter(l => !l.cancelled);
-  const personOptions = <><option value="">Choose a person</option>{people.data?.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}</>;
+  const personOptions = <><option value="">{people.data?.length === 0 ? 'No people available' : 'Choose a person'}</option>
+    {people.data?.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}</>;
+  const residentOptions = <><option value="">{residents.data?.length === 0 ? 'No residents available' : 'Choose a resident'}</option>
+    {residents.data?.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}</>;
   const householdOptions = <><option value="">Choose a household</option>{householdChoices.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</>;
   if (!buildingId || !(readsBuilding(profile, buildingId) || permits(profile, 'Resident', buildingId)))
     return <p>Select an authorized building to view resident records.</p>;
@@ -272,7 +276,7 @@ export function ResidentsPage() {
         })}>
         <p>Development only. Creates a new resident account for this building; no email is sent. Existing accounts must use their current login.</p>
         <Field label="Resident for local login" errorKey="personId"><select name="person" required defaultValue={created?.personId || ''}>
-          <option value="">Choose a resident</option>{residents.data?.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}</select></Field>
+          {residentOptions}</select></Field>
         <LocalLoginFields />
       </ActionForm>}
       <details><summary>Invite resident access (advanced Microsoft sign-in setup)</summary>
@@ -280,7 +284,7 @@ export function ResidentsPage() {
         post(api, `/buildings/${buildingId}/resident-invitations`, { personId: text(f, 'person'), objectId: text(f, 'object') })}>
         <p>Provision Resident access for an existing resident of this building. No email is sent. The resident signs in with their Entra account.</p>
         <Field label="Resident to invite" errorKey="personId"><select name="person" required defaultValue={created?.personId || ''}>
-          <option value="">Choose a resident</option>{residents.data?.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}</select></Field>
+          {residentOptions}</select></Field>
         <Field label="Resident Entra object ID" errorKey="objectId"><input name="object" required /></Field>
       </ActionForm></details>
       <ActionForm title="Update resident name" onSuccess={refresh} onSubmit={f =>

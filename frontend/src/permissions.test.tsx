@@ -222,6 +222,50 @@ test('resident floor map is read-only and excludes the property inventory and le
   expect(screen.queryByRole('form')).not.toBeInTheDocument();
   expect(screen.queryByLabelText('View leases for unit')).not.toBeInTheDocument();
 });
+
+test('the standalone floor map retries a failed scoped read without leaving the view', async () => {
+  const retry = Promise.withResolvers<BuildingMap>();
+  const api = vi.fn()
+    .mockRejectedValueOnce(new ApiError(503, 'Floor map unavailable.'))
+    .mockReturnValue(retry.promise);
+  workspace(<BuildingMapPage />, api, 'Resident');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Floor map unavailable.');
+  expect(screen.queryByText('No floors configured.')).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Retry loading floor map' }));
+  expect(screen.getByRole('status')).toHaveTextContent('Loading floor map...');
+  expect(api.mock.calls).toEqual([['/buildings/building/map'], ['/buildings/building/map']]);
+  retry.resolve({ floors: [], units: [], occupiedUnitIds: null, openWorkOrderUnitIds: [] });
+  expect(await screen.findByText('No floors configured.')).toBeVisible();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+test('resident forms distinguish a completed empty lookup from a pending one', async () => {
+  const people = Promise.withResolvers<{ items: []; total: 0 }>();
+  const residents = Promise.withResolvers<{ items: []; total: 0 }>();
+  const api = vi.fn().mockImplementation(async (path: string) => {
+    if (path === '/buildings/building/people?page=1&pageSize=100') return people.promise;
+    if (path === '/buildings/building/residents?page=1&pageSize=100') return residents.promise;
+    if (path === '/buildings/building/map') return { floors: [], units: [], occupiedUnitIds: [], openWorkOrderUnitIds: [] };
+    return { items: [], total: 0 };
+  });
+  workspace(<ResidentsPage />, api, 'BuildingManager', { localAccountsEnabled: true });
+
+  const person = within(screen.getByLabelText('Person to update'));
+  const localResident = within(screen.getByLabelText('Resident for local login'));
+  expect(person.getByRole('option', { name: 'Choose a person' })).toBeVisible();
+  expect(localResident.getByRole('option', { name: 'Choose a resident' })).toBeVisible();
+
+  residents.resolve({ items: [], total: 0 });
+  expect(await localResident.findByRole('option', { name: 'No residents available' })).toBeVisible();
+  expect(person.queryByRole('option', { name: 'No people available' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText('Invite resident access (advanced Microsoft sign-in setup)'));
+  expect(within(screen.getByLabelText('Resident to invite')).getByRole('option', { name: 'No residents available' })).toBeVisible();
+
+  people.resolve({ items: [], total: 0 });
+  expect(await person.findByRole('option', { name: 'No people available' })).toBeVisible();
+});
+
 test('work-order actions distinguish triage, assigned execution, hold, and resident confirmation', () => {
   expect(availableTransitions({ ...work, status: 'Assigned' }, true, false, false)).toEqual(['Cancelled']);
   expect(availableTransitions({ ...work, status: 'InProgress' }, true, false, false)).toEqual([]);
