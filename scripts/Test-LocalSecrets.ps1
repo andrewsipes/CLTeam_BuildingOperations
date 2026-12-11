@@ -117,11 +117,12 @@ try {
     foreach ($file in @('Deploy-Rancher.ps1', 'LocalSecrets.psm1')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination (Join-Path $fixtureScripts $file)
     }
+    [IO.File]::WriteAllText($envFile, 'AUTH_MODE=Local')
     [IO.File]::WriteAllText((Join-Path $fixtureScripts 'Assert-RancherEngine.ps1'), "throw 'Synthetic engine preflight failure.'")
     $message = ''
     try { & (Join-Path $fixtureScripts 'Deploy-Rancher.ps1') -ProjectName $project -SecretStorePath $path }
     catch { $message = $_.Exception.Message }
-    Assert-True ($message -ceq 'Synthetic engine preflight failure.') 'The real launcher did not reach its guarded deployment inside the protected environment.'
+    Assert-True ($message -ceq 'Synthetic engine preflight failure.') "The real launcher did not reach its guarded deployment inside the protected environment: $message"
     foreach ($name in $names) {
         Assert-True ([Environment]::GetEnvironmentVariable($name, 'Process') -ceq 'previous-process-value') 'The real launcher leaked credentials after a preflight failure.'
     }
@@ -138,15 +139,28 @@ try {
         }
         $calls.Add(($args -join ' '))
         $global:LASTEXITCODE = 0
+        if (($args -join ' ') -match 'config --format json$') {
+            @{ services = @{ frontend = @{ environment = @{ TLS_CERT_FILE = $fixtureTlsCertificate } } } } |
+                ConvertTo-Json -Depth 5 -Compress
+        }
     }
-    function Invoke-WebRequest { @{ StatusCode = 200 } }
-    & (Join-Path $fixtureScripts 'Deploy-Rancher.ps1') -ProjectName $project -SecretStorePath $path -Seed
-    Assert-True ($calls.Count -eq 3) 'Expected Compose configuration validation, startup, and explicit seed.'
-    Assert-True ($calls[2] -match '--seed --exit') 'The encrypted-source startup lost the requested seed operation.'
-    foreach ($name in $names) {
-        Assert-True ([Environment]::GetEnvironmentVariable($name, 'Process') -ceq 'previous-process-value') 'The real launcher leaked credentials after successful startup.'
+    function Invoke-WebRequest {
+        param([uri]$Uri, [switch]$UseBasicParsing, [int]$TimeoutSec)
+        Assert-True ($Uri.AbsoluteUri -ceq "${fixtureScheme}://localhost:8090/health/ready") "The launcher used the wrong frontend readiness scheme: $Uri (expected $fixtureScheme)."
+        @{ StatusCode = 200 }
     }
-    $passed++
+    foreach ($fixtureScheme in @('http', 'https')) {
+        $fixtureTlsCertificate = if ($fixtureScheme -eq 'https') { '/certs/localhost.pem' } else { '' }
+        $calls.Clear()
+        & (Join-Path $fixtureScripts 'Deploy-Rancher.ps1') -ProjectName $project -SecretStorePath $path -Seed
+        Assert-True ($calls.Count -eq 4) 'Expected Compose validation, startup, explicit seed, and resolved readiness configuration.'
+        Assert-True ($calls[2] -match '--seed --exit') 'The encrypted-source startup lost the requested seed operation.'
+        Assert-True ($calls[3] -match 'config --format json$') 'The launcher did not resolve frontend TLS configuration.'
+        foreach ($name in $names) {
+            Assert-True ([Environment]::GetEnvironmentVariable($name, 'Process') -ceq 'previous-process-value') 'The real launcher leaked credentials after successful startup.'
+        }
+        $passed++
+    }
     Write-Host "PASS: $passed Windows DPAPI/import/launcher cases. Only disposable fixture credentials were used."
 }
 finally {

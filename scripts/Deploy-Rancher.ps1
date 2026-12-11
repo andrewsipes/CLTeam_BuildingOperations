@@ -101,3 +101,4 @@ $ready = Invoke-WebRequest "${scheme}://localhost:8090/health/ready" -UseBasicPa
 if ($ready.StatusCode -ne 200) { throw 'The website cannot reach the API/database.' }
 Write-Host "Ready: ${scheme}://localhost:8090"
 Write-Host 'Sign in with the bootstrapped account. Data is retained in the SQL named volume.'
+}
