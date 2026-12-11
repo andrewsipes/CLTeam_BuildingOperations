@@ -36,7 +36,9 @@ $environment = @{
     DEMO_RANDOM_SEED = '42'
     LOCAL_ADMIN_USERNAME = 'admin'
     LOCAL_ADMIN_PASSWORD = "Admin!$([Guid]::NewGuid().ToString('N'))aZ9"
-    PUBLIC_ORIGIN = 'https://localhost:8090'
+    PUBLIC_ORIGIN = 'http://localhost:8090'
+    FRONTEND_TLS_CERT_FILE = ''
+    FRONTEND_TLS_KEY_FILE = ''
     ENTRA_WEB_CLIENT_ID = ''
     ENTRA_WEB_CLIENT_SECRET = ''
     BOOTSTRAP_ADMIN_OBJECT_ID = ''
@@ -87,8 +89,8 @@ services:
     $address = Invoke-TestCompose 'Cannot find the test website port' @('port', 'frontend', '8090')
     if ($address -notmatch '^127\.0\.0\.1:\d+$') { throw 'Expected a dynamically allocated loopback port.' }
     & $curl.Source --fail --silent --show-error --noproxy 127.0.0.1 --max-time 15 `
-        --cacert (Join-Path $certs 'localhost.pem') --output ([IO.Path]::Combine($scratch, 'ready.json')) "https://$address/health/ready"
-    if ($LASTEXITCODE -ne 0) { throw 'HTTPS readiness through the website, API, and SQL failed.' }
+        --output ([IO.Path]::Combine($scratch, 'ready.json')) "http://$address/health/ready"
+    if ($LASTEXITCODE -ne 0) { throw 'HTTP readiness through the website, API, and SQL failed.' }
 
     $query = "SET NOCOUNT ON; IF NOT EXISTS (SELECT 1 FROM dbo.[__EFMigrationsHistory]) OR (SELECT COUNT(*) FROM dbo.[Buildings]) <> 2 OR (SELECT COUNT(*) FROM dbo.[Units]) <> 60 OR (SELECT COUNT(*) FROM dbo.[People]) < 100 OR (SELECT COUNT(*) FROM dbo.[LocalCredentials]) <> 5 OR (SELECT COUNT(*) FROM dbo.[Statements]) <> 720 OR (SELECT COUNT(*) FROM dbo.[WorkOrders]) <> 300 THROW 51000, 'Expected migrated schema, local administrator, and complete PX-08 seed.', 1;"
     Invoke-TestCompose 'Fresh database verification failed' @(

@@ -19,6 +19,32 @@ function workspace(children: React.ReactNode, api: Mock, role: Role, id = 'resid
     buildingId: 'building', revision: 0, unreadCount: 0, refresh, download: vi.fn(),
   }}>{children}</Application.Provider>);
 }
+test('repair details distinguish loading and API failure from missing history and attachments after retry', async () => {
+  const pending = Promise.withResolvers<never>();
+  const details = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue({
+    workOrder: work, history: [], comments: [], attachments: [],
+  });
+  const api = vi.fn(async (path: string) => path === '/work-orders/repair' ? details() : { units: [], floors: [] });
+  function Repair() {
+    const [revision, setRevision] = React.useState(0);
+    return <Application.Provider value={{
+      api, profile: { id: 'resident', personId: 'person', roles: [{ id: 'grant', role: 'Resident', buildingId: 'building' }] },
+      buildings: [], buildingId: 'building', revision, unreadCount: 0, refresh: () => setRevision(n => n + 1), download: vi.fn(),
+    }}><WorkOrderPage id="repair" /></Application.Provider>;
+  }
+  render(<Repair />);
+  expect(screen.getByRole('status')).toHaveTextContent('Loading repair...');
+  expect(screen.queryByText('No attachments yet.')).not.toBeInTheDocument();
+  pending.reject(new ApiError(503, 'Repair unavailable.'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Repair unavailable.');
+  expect(screen.queryByText('No attachments yet.')).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Retry loading repair' }));
+  expect(await screen.findByRole('heading', { name: work.title })).toBeVisible();
+  expect(screen.getByText('No attachments yet.')).toBeVisible();
+  expect(screen.getByText('No status history recorded.')).toBeVisible();
+});
+
 test('a resident can close their resolved repair but never fetches staff notes', async () => {
   const api = vi.fn().mockImplementation(async (path: string) => path === '/work-orders/repair'
     ? { workOrder: work, history: [{ status: 'Resolved', at: work.dueAt }], comments: [], attachments: [],
@@ -117,7 +143,7 @@ test('repair submission preserves values, blocks duplicate writes, and focuses t
   fireEvent.change(screen.getByLabelText('What needs repair?'), { target: { value: 'The kitchen tap is leaking.' } });
   fireEvent.click(screen.getByRole('button', { name: 'Submit repair' }));
   await screen.findByText('Enter a repair title of 1–160 characters.');
-  expect(title).toHaveFocus();
+  await waitFor(() => expect(title).toHaveFocus());
   expect(api.mock.calls.filter(([, method]) => method === 'POST')).toHaveLength(0);
 
   fireEvent.change(title, { target: { value: 'Kitchen tap' } });

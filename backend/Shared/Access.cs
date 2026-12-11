@@ -1,24 +1,15 @@
-using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 
 namespace BuildingOperations.Shared;
 
-public sealed class Access(OperationsDbContext db, IHttpContextAccessor http, TimeProvider time)
+public sealed class Access(OperationsDbContext db, IHttpContextAccessor http, TimeProvider time,
+    CurrentAccount accounts, IAuthorizationService authorization)
 {
-    private UserAccount? account;
     public DateOnly Today => DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
 
-    public async Task<UserAccount> AccountAsync(CancellationToken ct)
-    {
-        if (account is not null) return account;
-        var principal = http.HttpContext?.User;
-        var local = principal?.Identity?.AuthenticationType == LocalAuthentication.Scheme;
-        if (!Guid.TryParse(principal?.FindFirstValue(local ? ClaimTypes.NameIdentifier : "oid"), out var oid))
-            throw DomainException.Forbidden();
-        account = await db.Accounts.SingleOrDefaultAsync(x => (local ? x.Id == oid : x.ObjectId == oid) && x.Enabled, ct)
-            ?? throw DomainException.Forbidden();
-        return account;
-    }
+    public async Task<UserAccount> AccountAsync(CancellationToken ct) =>
+        await accounts.FindAsync(http.HttpContext?.User, ct) ?? throw DomainException.Forbidden();
 
     public async Task<bool> IsAdminAsync(CancellationToken ct)
     {
@@ -31,15 +22,18 @@ public sealed class Access(OperationsDbContext db, IHttpContextAccessor http, Ti
         if (!await IsAdminAsync(ct)) throw DomainException.Forbidden();
     }
 
-    public async Task<bool> IsManagerAsync(Guid buildingId, CancellationToken ct)
+    private async Task<bool> AuthorizeBuildingAsync(string policy, Guid buildingId, CancellationToken ct)
     {
-        var user = await AccountAsync(ct);
-        return await db.Roles.AnyAsync(x => x.UserAccountId == user.Id &&
-            x.BuildingId == buildingId && x.Role == Role.BuildingManager, ct);
+        var principal = http.HttpContext?.User;
+        if (principal is null || await accounts.FindAsync(principal, ct) is null) throw DomainException.Forbidden();
+        return (await authorization.AuthorizeAsync(principal, new BuildingAccessResource(buildingId, ct), policy)).Succeeded;
     }
 
-    public async Task<bool> IsPropertyEditorAsync(Guid buildingId, CancellationToken ct)
-        => await IsAdminAsync(ct) || await IsManagerAsync(buildingId, ct);
+    public Task<bool> IsManagerAsync(Guid buildingId, CancellationToken ct) =>
+        AuthorizeBuildingAsync(BuildingPolicies.Manager, buildingId, ct);
+
+    public Task<bool> IsPropertyEditorAsync(Guid buildingId, CancellationToken ct) =>
+        AuthorizeBuildingAsync(BuildingPolicies.PropertyEditor, buildingId, ct);
 
     public async Task RequirePropertyEditorAsync(Guid buildingId, CancellationToken ct)
     {

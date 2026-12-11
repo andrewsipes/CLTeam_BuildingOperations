@@ -26,8 +26,8 @@ constraints, lease concurrency, migration safety, and focused/full test commands
 The local deployment has three long-running containers and a one-shot database initializer:
 
 ```text
-Browser: https://localhost:8090
-    -> HTTPS Next.js web app + same-origin API proxy
+Browser: http://localhost:8090
+    -> HTTP Next.js web app + same-origin API proxy (loopback only)
     -> HTTPS ASP.NET Core API
     -> SQL Server (persistent named volume, no published database port)
 ```
@@ -85,7 +85,7 @@ Prerequisites: a checkout containing this implementation,
 **Rancher Desktop** with the **dockerd (moby)** container engine, and available
 loopback ports **8090** (website) and **8080** (API). Run the commands below from
 the repository root. Do not use Docker Desktop for this project.
-Open the website at **https://localhost:8090**. Next.js also logs port 3000
+Open the website at **http://localhost:8090**. Next.js also logs port 3000
 inside the frontend container; that listener is not published to the host.
 Normal container builds do not need a local Node.js or .NET SDK installation;
 the build containers provide both. Builds need access to the configured package
@@ -145,15 +145,15 @@ when the output identifies Rancher Desktop, for example
 3. For the **first** deployment, run:
 
    ```powershell
-   .\scripts\Initialize-LocalHttps.ps1 -Trust
+   .\scripts\Initialize-LocalHttps.ps1
    .\scripts\Deploy-Rancher.ps1 -Bootstrap -Seed
    ```
 
    For the Bash launcher in WSL, first run
    `pwsh -NoProfile -File scripts/Initialize-LocalHttps.ps1` from the worktree
-   root. The HTTPS files are untracked, so repeat this in each new worktree.
-   To trust the generated certificate for a Windows browser, run the
-   PowerShell initializer with `-Trust` from that same worktree on Windows.
+   root. The API certificate files are untracked, so repeat this in each new
+   worktree. They secure the frontend-to-API connection; ordinary browser
+   testing uses HTTP and does not require trusting the certificate.
 
    The script checks the selected engine is Rancher Desktop, builds the
    services, waits for SQL, applies migrations with a one-shot initializer,
@@ -164,9 +164,9 @@ when the output identifies Rancher Desktop, for example
    administrator already exists. There are no default passwords, fake production
    tokens, or header-based production authentication shortcuts.
 
-4. Open **`https://localhost:8090`** and sign in as **admin** with the password
-   you configured. The full seed also supplies the four named demo accounts,
-   60 leased units, historical billing, readings, and repairs. Inspect **Properties**, **Residents & leases**,
+4. Open **`http://localhost:8090`** and sign in as **admin** with the password
+   you configured. The synthetic seed contains two buildings with three leased
+   residential units each. Inspect **Properties**, **Residents & leases**,
    **Maintenance**, **Billing**, and **Audit & export**.
 
 Bootstrap provisions the initial administrator only. `-Seed` supplies the named
@@ -177,7 +177,9 @@ and a current lease; the role-test setup includes both.
 Local passwords are stored as salted, iterated password hashes in SQL. Sessions
 use HttpOnly, Secure, SameSite=Strict `__Host-` cookies; mutations also require the CSRF token from
 `GET /api/v1/auth/csrf` in the `X-CSRF-TOKEN` header. The website handles this
-automatically. Five incorrect passwords lock an account for five minutes.
+automatically. Use `localhost` for the HTTP website so the browser honors the
+Secure loopback cookies; do not substitute `127.0.0.1`. Five incorrect passwords
+lock an account for five minutes.
 Local mode is rejected in Production. Sessions expire after **30 minutes without
 an authenticated API request**, or **1 hour after sign-in**, whichever comes first.
 The website returns to sign-in at the server's deadline. API activity extends only
@@ -196,7 +198,7 @@ the password inside an initialized database.
 #### Optional local role-test accounts
 
 After deploying the current images, run this explicit setup from the repository
-root. It requires both Development and Local authentication. Enter the test
+root. It requires both Development and local authentication. Enter the test
 password at the prompt; it is passed only to the setup container and stored as a
 salted hash, not written to source or `.env`.
 
@@ -402,14 +404,14 @@ Do not delete the `operations-sql` volume unless intentionally discarding the
 database. Public website configuration contains no passwords; local administrator
 and SQL passwords stay in ignored local/server configuration.
 
-The certificate setup creates a 180-day localhost development certificate in
-ignored `artifacts\https`; `-Trust` trusts only this certificate for the current
-Windows user. Keep its private key local. Website-to-API TLS verifies this
-certificate too; certificate-validation bypasses are not used.
+The optional certificate setup creates a 180-day localhost development
+certificate in ignored `artifacts\https`. Keep its private key local. It is
+used only when enabling HTTPS on the frontend for local Entra testing; ordinary
+HTTP testing does not need the certificate or Windows trust.
 
-Check `https://localhost:8090/health/ready` for end-to-end web/API/database
-connectivity. API routes start at `/api/v1` on that same origin.
-The API is also available at `https://localhost:8080` for direct API testing.
+Check `http://localhost:8090/health/ready` for end-to-end web/API/database
+connectivity. API routes start at `/api/v1` on that same browser origin.
+The API is also available at `http://localhost:8080` for direct API testing.
 Both modes require the sign-in cookie; bearer tokens are not accepted.
 This also applies to `GET /openapi/v1.json`.
 The generated [OpenAPI v1 contract](docs/openapi/v1.json) is versioned with the
@@ -417,10 +419,13 @@ source and documents the cookie session shared by both sign-in modes.
 
 #### Interactive API documentation
 
-With the local Compose app running in `Development`,
-sign in at **https://localhost:8090**, then open
-**https://localhost:8080/swagger** in the same browser. Use `localhost` for both
-URLs so the browser sends the existing session cookie. Swagger UI and its
+For interactive Swagger UI with local authentication, sign in at
+**http://localhost:8090** and open **http://localhost:8080/swagger** in the same
+browser. Use `localhost` for both URLs so the browser sends the existing session
+cookie. Entra sign-in still requires frontend HTTPS as described in the
+[frontend guide](frontend/README.md#frontend-https-and-cookie-sessions). On
+Windows, trust the local certificate with `.\scripts\Initialize-LocalHttps.ps1 -Trust`
+if the browser reports a certificate warning. Swagger UI and its
 OpenAPI document both require that session; no separate sign-in is needed. For
 write requests, fetch a fresh token from `GET /api/v1/auth/csrf` after
 signing in and enter it under `Csrf` in **Authorize**. The browser sends the
@@ -446,15 +451,15 @@ JSON in the same change; the backend tests check it against the current generato
 #### Verify a deployment
 
 ```powershell
-Invoke-WebRequest https://localhost:8090/health/ready
+Invoke-WebRequest http://localhost:8090/health/ready
 .\scripts\Test-LocalApplication.ps1
 ```
 
 The health endpoint must return HTTP 200. In local mode, the second command
-prompts for the administrator credentials and checks actual sign-in, protected
-property/map/dashboard reads, OpenAPI, CSRF enforcement, and logout. Then open
-**https://localhost:8090** in a browser to exercise the screens. The HTTPS check
-does not replace browser acceptance testing.
+prompts for the administrator credentials and checks sign-in over HTTP on
+loopback, protected property/map/dashboard reads, OpenAPI, CSRF enforcement, and
+logout. Then open **http://localhost:8090** in a browser to exercise the screens.
+This check does not replace browser acceptance testing.
 
 #### Common startup issues
 
@@ -478,6 +483,13 @@ For Entra instead, set `AUTH_MODE=Entra` and configure these settings:
 | `ENTRA_WEB_CLIENT_SECRET` | Web application's secret; server configuration only |
 | `PUBLIC_ORIGIN` | Public HTTPS origin, locally `https://localhost:8090` |
 | `BOOTSTRAP_ADMIN_OBJECT_ID` | Initial administrator user's Object ID |
+
+Entra sign-in requires HTTPS in the browser. For local Entra testing, set
+`FRONTEND_TLS_CERT_FILE=/certs/localhost.pem` and
+`FRONTEND_TLS_KEY_FILE=/certs/localhost-key.pem` in `.env`, then trust the local
+certificate with `.\scripts\Initialize-LocalHttps.ps1 -Trust`. The default
+Local authentication mode uses HTTP and does not require the TLS variables or
+Windows certificate trust.
 
 Configure a **Web**, not SPA, redirect URI:
 **`https://localhost:8090/api/v1/auth/microsoft/callback`** (substitute the actual
@@ -973,8 +985,11 @@ sent, and real-tenant Microsoft sign-in still requires external configuration.
 | Internal plaintext authentication request | Rejected with HTTP 400; internal health checks remain available |
 | Real-tenant Microsoft sign-in | Not run: a confidential Web registration and server-side client secret are not configured; offline protocol tests do not replace this acceptance |
 
-Use **https://localhost:8090** for the deployed app. The former HTTP endpoint is
-no longer the application entry point.
+That 2026-12-01 verification used the then-current HTTPS website configuration.
+Since 2026-12-09, the standard local browser entry point is
+**http://localhost:8090**; HTTPS remains available when explicitly configured
+for Entra sign-in or Swagger UI. This does not alter the backend's HTTPS
+listener or secure session-cookie attributes.
 
 ### Earlier role-matrix validation (2026-12-01)
 

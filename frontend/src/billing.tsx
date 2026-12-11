@@ -40,9 +40,16 @@ export function BillingPage() {
   const resident = !!buildingId && permits(profile, 'Resident', buildingId);
   const catalog = useLoad(() => manager ? read(api, '/settings/catalog') : Promise.resolve([]), [api, manager, revision]);
   const utilities = catalog.data?.filter(c => c.kind === 'UtilityType' && c.enabled);
-  const label = (id: string) => map.data?.units.find(u => u.id === id)?.number || 'Unit name unavailable';
+  const label = (id: string) => map.data?.units.find(u => u.id === id)?.number ||
+    (buildingId && map.loading ? 'Loading unit name...' : 'Unit name unavailable');
   return <><h1>Billing & utilities</h1><p>All charges and balances are calculated by the backend. Payments here are simulations, not bank transactions.</p>
-    <ErrorMessage error={map.error || catalog.error} /><Collection api={api} revision={revision} path={withBuilding('/statements', buildingId)}
+    <ErrorMessage error={map.error} />
+    {manager && <>
+      <ErrorMessage error={catalog.error} />
+      {catalog.loading && <p role="status">Loading utility types...</p>}
+      {utilities?.length === 0 && <p>No enabled utility types configured.</p>}
+    </>}
+    <Collection api={api} revision={revision} path={withBuilding('/statements', buildingId)}
       columns={['Unit', 'Statement total', 'Status', 'Details']}>
       {s => <><td>{label(s.unitId)}</td><td>{amount(s.total)}</td><td>{s.overdue ? 'Overdue' : 'Issued'}</td>
         <td><button onClick={() => setStatementId(s.id)}>View statement</button></td></>}
@@ -151,11 +158,15 @@ export function StatementView({ id }: { id: string }) {
   const detail = useLoad(() => read(api, `/statements/${id}`), [api, id, revision]);
   const attempt = useRef<{ amount: string; key: string } | undefined>(undefined);
   const [paid, setPaid] = useState(false);
-  if (!detail.data) return <section className="card"><h2>Statement</h2><ErrorMessage error={detail.error} />{detail.loading && <p role="status">Loading statement...</p>}</section>;
+  if (!detail.data) return <section className="card"><h2>Statement</h2><ErrorMessage error={detail.error} />
+    {detail.loading && <p role="status">Loading statement...</p>}
+    {!!detail.error && <button onClick={refresh}>Retry loading statement</button>}
+  </section>;
   const { statement, lines, paid: totalPaid } = detail.data;
   const balance = Number((statement.total - totalPaid).toFixed(2));
   return <section className="card"><h2>Statement details</h2>
-    <ul>{lines.map((l, index) => <li key={index}>{l.description}: {amount(l.amount)}</li>)}</ul>
+    {lines.length === 0 ? <p>No charges on this statement.</p> :
+      <ul>{lines.map((l, index) => <li key={index}>{l.description}: {amount(l.amount)}</li>)}</ul>}
     <dl><dt>Total</dt><dd>{amount(statement.total)}</dd><dt>Recorded payments</dt><dd>{amount(totalPaid)}</dd><dt>Outstanding</dt><dd>{amount(balance)}</dd></dl>
     {balance > 0 && (permits(profile, 'BuildingManager', buildingId) || permits(profile, 'Resident', buildingId)) &&
       <ActionForm title="Record simulated payment" submit="Simulate payment" onSubmit={async f => {

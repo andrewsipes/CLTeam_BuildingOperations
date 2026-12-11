@@ -41,7 +41,7 @@ or widget. A prerendered shell contains no account, session, or deployment data.
 | `/` | `/` | Request-time redirect to sign-in or dashboard once the server can determine the session. | Check the session per request; never cache the redirect across users. Preserve legacy hash links during routing work; only the browser can read the fragment. |
 | `/sign-in` | `/sign-in` | Currently request-rendered for the CSP nonce. Prerender the public introduction and form shell only once the CSP can remain strict without a per-response nonce. A client component checks session state and submits or redirects. | Fetch deployment configuration and session state at runtime with `no-store`. A future shared shell must contain no user or deployment data. |
 | `#dashboard` | `/dashboard` | Personalized SSR for role- and building-scoped counts and summaries. Client controls change the selected building and refresh. | Read authorized data per request with `no-store`; refresh after scope changes and relevant mutations. SSR puts the user's overview in the first response. |
-| `#properties` | `/properties` | Render the page shell on the server; render the floor map and its equivalent list in an interactive client component. | Fetch authorized geometry, occupancy, and work-order indicators after building or floor changes. Refresh on relevant mutations and manual refresh; show loading, empty, and error states. The interactive map and list share the same scoped data. |
+| `#properties` | `/properties` | Request-rendered shell; the client shows the floor map and inventory table from the same scoped response. | Select a building to load its inventory. Show loading, empty, error with retry, or populated results. Retry uses the existing workspace refresh so inventory and its dependent controls reload together. |
 | `/work-orders` or `#work-orders` | `/work-orders` | Request-rendered shell with a client session check; CSR for the filters, pagination, list results, and repair form. | Read current results on filter, page, or building changes and refresh after mutations. Interactive filters don't need to rerender the whole page. |
 | `/work-orders/[id]` or `#work-orders/[id]` | `/work-orders/[id]` | Request-time shell and client session check today; authenticated detail SSR is future work. Client controls handle transitions, notes, uploads, and downloads. | Read by ID in the active workspace scope and refresh after edits. The API authorizes details and staff notes separately. |
 | `#residents` | `/residents` | Protected server-rendered frame with client lists, filters, and forms for residency and leases. | No shared cache; refetch on scope, page, and mutation changes because occupancy affects other workflows. |
@@ -54,6 +54,33 @@ or widget. A prerendered shell contains no account, session, or deployment data.
 
 ## Implementation and verification
 
+### FE-C04 existing view audit
+
+Baseline: `preview` at `cd88715`, plus the Properties and view-state
+follow-up. This checks data-backed views and independently loaded options,
+not new workflows, authorization rules, or persistence.
+
+| Existing view | State handling checked |
+|---|---|
+| Workspace startup, `/`, `/sign-in` | Configuration and session checks show connecting or an error. For a signed-in workspace, building loading, lookup failure with retry, and no assignments are distinct. Signed-out and denied routes are not empty results. |
+| `/dashboard` | Role summaries, queues, map widgets, and notifications distinguish loading and error from valid zero/empty data. No saved layout uses the default layout; a failed read does not overwrite that preference. Layout requests use the typed API. |
+| `/properties`, `/map` | Building selection is distinct from an empty inventory. Loading, error, and successful geometry use the existing scoped map request; an empty map shows floor/unit messages rather than an empty table. |
+| `/work-orders`, `/work-orders/[id]` | Paginated queue states and report choices are separate. A failed detail load offers retry; denied or missing repairs use their route states. A loaded repair describes empty history, comments, notes, and attachments. |
+| `/residents` | Collections cover people, residents, and leases. Unit and household choices distinguish pending or failed reads from a successful empty result; lease and occupancy histories start after unit selection. |
+| `/billing` | Lists use the shared collection states; utility choices and missing statement lines are explicit. Statement-detail retry does not resubmit payments. Preview and issuance keep their existing validation and pending/error feedback. |
+| `/announcements`, `/notifications` | Both lists use the shared collection states. Announcement floor options report loading, failure, and empty results. Inbox visual evidence captures all four states with synthetic data. |
+| `/administration`, `/audit`, `/settings` | Account, grant, and audit lists have distinct states; people and audit filter lookups distinguish empty choices from failure. Settings lists retain independent retry and existing admin/manager permissions. |
+
+Synthetic browser evidence: Properties inventory
+[loading](../images/fe-c04-properties-loading.png),
+[empty](../images/fe-c04-properties-empty.png),
+[error with retry](../images/fe-c04-properties-error.png), and
+[populated](../images/fe-c04-properties-populated.png); repair details with
+[empty history and attachments](../images/fe-c04-repair-empty-sections.png).
+The inbox evidence below covers the shared collection states. Repeat the
+relevant cases when touching an audited view. The frontend cache and API
+authorization rules are unchanged by this follow-up.
+
 See the [FE-C03 local routing checklist](../testing/frontend-routing-smoke.md)
 to verify direct access, role-aware navigation, sign-in, and error states.
 
@@ -64,6 +91,15 @@ to verify direct access, role-aware navigation, sign-in, and error states.
   Protected SSR is still future work; it must validate the cookie per request
   and keep personalized responses out of shared caches. Neither a server shell
   nor hiding a client control replaces backend authorization.
+- Local Compose serves the browser-facing frontend at HTTP on loopback and the
+  API over HTTP on its private Compose network, with an HTTP loopback host port
+  for direct development calls. The same-origin proxy reads
+  `BACKEND_BASE_URL`; Compose points it to `http://backend:8080`, while
+  host-run development defaults to `http://localhost:8080`. PaaS deployments
+  terminate public TLS at the platform edge and configure the backend origin
+  explicitly. Secure cookies and antiforgery remain enabled, and developers
+  must use `localhost` for the browser origin. Optional frontend TLS supports
+  local Entra callbacks. This changes transport, not rendering or data access.
 - Start with ordinary SSR for the dashboard. Streaming SSR is not a baseline
   requirement for every route. Measure it for independent dashboard widgets
   under [FE-A01 (#160)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/160);

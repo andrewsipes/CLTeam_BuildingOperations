@@ -59,7 +59,7 @@ cert_file="$root/artifacts/https/localhost.pem"
 key_file="$root/artifacts/https/localhost-key.pem"
 if [[ ! -f $cert_file || ! -r $cert_file || ! -s $cert_file ||
       ! -f $key_file || ! -r $key_file || ! -s $key_file ]]; then
-    fail "Local HTTPS requires a readable certificate and key in $root/artifacts/https. From that worktree root, run: pwsh -NoProfile -File scripts/Initialize-LocalHttps.ps1"
+    fail "The API service requires a readable certificate and key in $root/artifacts/https. From that worktree root, run: pwsh -NoProfile -File scripts/Initialize-LocalHttps.ps1"
 fi
 
 compose=(docker compose --project-directory "$root" --env-file "$env_file" --project-name "$project_name")
@@ -122,9 +122,14 @@ if $seed; then
     "${compose[@]}" run --rm --no-deps backend --seed --exit ||
         fail 'Synthetic seed failed. Seeding requires Development, AUTH_MODE=Local, and DEMO_PASSWORD with 12-128 characters.'
 fi
-status=$(curl --silent --show-error --max-time 10 --cacert "$cert_file" \
-    --output /dev/null --write-out '%{http_code}' \
-    'https://localhost:8090/health/ready') || fail 'The website cannot reach the API/database.'
+frontend_scheme=$("${compose[@]}" exec -T frontend /nodejs/bin/node -p "process.env.TLS_CERT_FILE ? 'https' : 'http'") ||
+    fail 'Could not determine the frontend listener scheme.'
+[[ $frontend_scheme == http || $frontend_scheme == https ]] ||
+    fail "Unexpected frontend listener scheme: $frontend_scheme"
+curl_args=(--silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}')
+if [[ $frontend_scheme == https ]]; then curl_args+=(--cacert "$cert_file"); fi
+status=$(curl "${curl_args[@]}" "$frontend_scheme://localhost:8090/health/ready") ||
+    fail 'The website cannot reach the API/database.'
 [[ $status == 200 ]] || fail "The website cannot reach the API/database (HTTP $status)."
 printf '%s\n' 'Ready: https://localhost:8090'
 if $seed; then

@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { useApplication } from './context';
 import { ErrorMessage, useLoad } from './ui';
+import { put, read } from './workspace-api';
 
 type Width = 'small' | 'medium' | 'full';
 type Height = 'auto' | 'short' | 'tall';
 type Layout = { order: string[]; sizes: Record<string, { width: Width; height: Height }>; hidden?: string[] };
-type Preference = { layout: Layout; version: string | null };
 type Module = { id: string; content: React.ReactElement; fullWidth: boolean };
 
 function modulesFrom(children: React.ReactNode): Module[] {
@@ -43,15 +43,15 @@ function readLayout(value: unknown): Layout {
 }
 
 export function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const { api, profile } = useApplication();
+  const { api, profile, refresh } = useApplication();
   const key = `clteam.dashboard-layout.v2.${profile.id}`;
   const [reload, setReload] = useState(0);
   const saved = useLoad(async () => {
-    const preference = await api<Preference>('/me/dashboard-layout');
+    const preference = await read(api, '/me/dashboard-layout');
     return { ...preference, layout: readLayout(preference.layout) };
   }, [api, profile.id, reload]);
   const [edited, setEdited] = useState<Layout>();
-  const [persisted, setPersisted] = useState<Preference>();
+  const [persisted, setPersisted] = useState<{ version: string | null }>();
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -74,7 +74,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
     setSaveFailed(false);
     setMessage('Saving layout...');
     try {
-      const result = await api<Preference>('/me/dashboard-layout', 'PUT', {
+      const result = await put(api, '/me/dashboard-layout', {
         layout: { ...next, hidden: next.hidden || [] }, version: (persisted || saved.data)?.version ?? null,
       });
       setPersisted(result);
@@ -107,6 +107,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
     {saveFailed && <button disabled={unavailable} onClick={() => save(layout, 'Layout changes saved.')}>Retry saving layout</button>}
     {(!!saved.error || !!error) && <button disabled={busy} onClick={() => {
       setEdited(undefined); setPersisted(undefined); setError(undefined); setSaveFailed(false); setMessage('');
+      refresh();
       setReload(value => value + 1);
     }}>Reload saved layout</button>}
     {editing && <>

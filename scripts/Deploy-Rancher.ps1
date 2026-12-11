@@ -31,7 +31,7 @@ if (-not (Test-Path -LiteralPath $envFile)) {
 & (Join-Path $PSScriptRoot 'Assert-RancherEngine.ps1')
 if (!(Test-Path (Join-Path $root 'artifacts\https\localhost.pem')) -or
     !(Test-Path (Join-Path $root 'artifacts\https\localhost-key.pem'))) {
-    throw 'Prepare local HTTPS first: .\scripts\Initialize-LocalHttps.ps1 -Trust'
+    throw 'Prepare the API service certificate first: .\scripts\Initialize-LocalHttps.ps1'
 }
 $composeArgs = @('compose', '--project-directory', $root, '--env-file', $envFile, '--project-name', $ProjectName)
 if ($PublishedImages) {
@@ -93,10 +93,11 @@ if ($Seed) {
     & docker @composeArgs run --rm --no-deps backend --seed --exit
     if ($LASTEXITCODE -ne 0) { throw 'Synthetic seed failed. Seeding requires Development, AUTH_MODE=Local, and DEMO_PASSWORD with 12-128 characters.' }
 }
-$ready = Invoke-WebRequest 'https://localhost:8090/health/ready' -UseBasicParsing -TimeoutSec 10
+$resolved = & docker @composeArgs config --format json
+if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the Compose configuration for the readiness check.' }
+$frontend = ($resolved | ConvertFrom-Json).services.frontend.environment
+$scheme = if ($frontend.TLS_CERT_FILE) { 'https' } else { 'http' }
+$ready = Invoke-WebRequest "${scheme}://localhost:8090/health/ready" -UseBasicParsing -TimeoutSec 10
 if ($ready.StatusCode -ne 200) { throw 'The website cannot reach the API/database.' }
-Write-Host 'Ready: https://localhost:8090'
-if ($Seed) { Write-Host 'Demo accounts: ana, mihai, ioana, radu; use your configured DEMO_PASSWORD.' }
-else { Write-Host 'Sign in with your configured account.' }
-Write-Host 'Data is retained in the SQL named volume.'
-}
+Write-Host "Ready: ${scheme}://localhost:8090"
+Write-Host 'Sign in with the bootstrapped account. Data is retained in the SQL named volume.'
