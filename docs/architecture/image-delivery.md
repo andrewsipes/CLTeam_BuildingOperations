@@ -30,3 +30,13 @@ local sessions. Release images retain Development/Local only for isolated demo
 verification, not production authentication. See
 [ADR 009](../adr/009-controlled-database-initialization.md) (Proposed) and
 [migration/seed rules](migrations-and-seed.md).
+
+## Verification integration fix (2026-12-11)
+
+PR CI and the published-image harness explicitly configure frontend HTTPS and
+generate a disposable certificate before startup. Compose supplies the configured
+frontend certificate as an additional Node CA so its readiness check validates
+the local certificate; external probes use the same certificate with `--cacert`.
+The optional local HTTP mode remains unchanged when no TLS files are configured.
+Windows credential tests cover readiness in both modes and environment cleanup.
+No scan thresholds, exceptions, database schema, or API contracts change.
