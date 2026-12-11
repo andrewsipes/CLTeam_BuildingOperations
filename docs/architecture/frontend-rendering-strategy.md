@@ -97,9 +97,11 @@ to verify direct access, role-aware navigation, sign-in, and error states.
   `BACKEND_BASE_URL`; Compose points it to `http://backend:8080`, while
   host-run development defaults to `http://localhost:8080`. PaaS deployments
   terminate public TLS at the platform edge and configure the backend origin
-  explicitly. Secure cookies and antiforgery remain enabled, and developers
-  must use `localhost` for the browser origin. Optional frontend TLS supports
-  local Entra callbacks. This changes transport, not rendering or data access.
+  explicitly to the backend App Service's HTTPS origin. Local browsers must
+  use `localhost`; the Secure session cookie and antiforgery validation remain.
+  Only opted-in Local Development uses a separate CSRF cookie on HTTP.
+  Verify Entra callbacks at a deployed HTTPS origin. This changes transport,
+  not rendering or data access.
 - Start with ordinary SSR for the dashboard. Streaming SSR is not a baseline
   requirement for every route. Measure it for independent dashboard widgets
   under [FE-A01 (#160)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/160);

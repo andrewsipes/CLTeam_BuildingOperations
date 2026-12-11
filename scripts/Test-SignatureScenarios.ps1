@@ -2,19 +2,19 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][uri]$BaseUrl,
-    [Parameter(Mandatory)][string]$CertificatePath,
     [string]$ReferenceDate = $env:DEMO_REFERENCE_DATE
 )
 $ErrorActionPreference = 'Stop'
-if ($BaseUrl.Scheme -ne 'https') { throw 'Signature scenarios require HTTPS.' }
+if ($BaseUrl.Scheme -ne 'http' -or $BaseUrl.Host -ne 'localhost') {
+    throw 'Run signature scenarios against a disposable HTTP stack on localhost.'
+}
 if ([string]::IsNullOrWhiteSpace($env:DEMO_PASSWORD)) { throw 'Supply DEMO_PASSWORD from private configuration.' }
 $curl = (Get-Command curl -CommandType Application -TotalCount 1).Source
 $scratch = [IO.Directory]::CreateTempSubdirectory('buildingops-signature-').FullName
-$certificate = (Resolve-Path -LiteralPath $CertificatePath).Path
 $origin = $BaseUrl.GetLeftPart([UriPartial]::Authority)
 
 function Invoke-Api($Session, [string]$Method, [string]$Path, $Body = $null, [int[]]$Expected = @(200), [string]$UploadFile) {
-    $arguments = @('--silent', '--show-error', '--max-time', '30', '--cacert', $certificate,
+    $arguments = @('--silent', '--show-error', '--max-time', '30', '--noproxy', 'localhost',
         '--cookie', $Session.Cookies, '--cookie-jar', $Session.Cookies,
         '--request', $Method, '--header', "Origin: $origin",
         '--write-out', "`n%{http_code}", "$origin/api/v1/$Path")
@@ -106,12 +106,12 @@ try {
     [IO.File]::WriteAllBytes($photo, $photoBytes)
     $attachment = Invoke-Api $ana POST "$path/attachments" -UploadFile $photo
     $download = Join-Path $scratch 'downloaded-leak.png'
-    $typeAndStatus = & $curl --silent --show-error --max-time 30 --cacert $certificate `
+    $typeAndStatus = & $curl --silent --show-error --max-time 30 --noproxy localhost `
         --cookie $ana.Cookies --output $download --write-out '%{content_type}|%{http_code}' `
         "$origin/api/v1/$path/attachments/$($attachment.id)"
     if ($LASTEXITCODE -ne 0 -or $typeAndStatus -ne 'image/png|200' -or
         [Convert]::ToBase64String([IO.File]::ReadAllBytes($download)) -ne [Convert]::ToBase64String($photoBytes)) {
-        throw 'The leak photo did not round-trip unchanged through the authorized HTTPS endpoint.'
+        throw 'The leak photo did not round-trip unchanged through the authorized endpoint.'
     }
     $map = Invoke-Api $ana GET "buildings/$building/map"
     if ($unit -notin $map.openWorkOrderUnitIds) { throw 'The active leak apartment has no map marker.' }

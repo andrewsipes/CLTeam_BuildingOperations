@@ -105,8 +105,7 @@ Automated HTTP end-to-end replay through the HTTPS website/API proxy uses
 separate real cookie sessions and CSRF tokens, not test-auth headers:
 
 ```powershell
-.\scripts\Test-SignatureScenarios.ps1 -BaseUrl https://localhost:8090 `
-    -CertificatePath artifacts\https\localhost.pem
+.\scripts\Test-SignatureScenarios.ps1 -BaseUrl http://localhost:8090
 ```
 
 Supply `DEMO_PASSWORD` through the process environment. Set `DEMO_REFERENCE_DATE`
@@ -183,7 +182,7 @@ On **every PR to preview or main**, the existing workflow runs the named
    the job. The existing required backend check explicitly gates on its success,
    including a failed dependency rather than silently skipping the gate.
 
-The Compose CI job also runs both HTTPS signature scenarios. On tagged Release
+The Compose CI job also runs both signature scenarios over local HTTP. On tagged Release
 publication the reused CI workflow runs, and the actual pulled image pair is
 migrated, seeded, and replayed by the existing controlled delivery smoke step.
 

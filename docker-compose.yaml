@@ -10,11 +10,6 @@ services:
       PORT: "8090"
       ALLOW_INSECURE_HTTP: "true"
       BACKEND_BASE_URL: http://backend:8080
-      TLS_CERT_FILE: ${FRONTEND_TLS_CERT_FILE:-}
-      TLS_KEY_FILE: ${FRONTEND_TLS_KEY_FILE:-}
-      NODE_EXTRA_CA_CERTS: ${FRONTEND_TLS_CERT_FILE:-}
-    volumes:
-      - ./artifacts/https:/certs:ro
     ports:
       - "127.0.0.1:8090:8090"
     depends_on:
@@ -36,6 +31,7 @@ services:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
       Logging__LogLevel__BuildingOperations.Shared.ReadCache: ${READ_CACHE_LOG_LEVEL:-Information}
       Auth__Mode: ${AUTH_MODE:-Local}
+      Auth__AllowLocalHttp: ${ALLOW_LOCAL_HTTP_AUTH:-true}
       Auth__IdleTimeoutMinutes: ${SESSION_IDLE_TIMEOUT_MINUTES:-30}
       Auth__MaximumLifetimeMinutes: ${SESSION_MAXIMUM_LIFETIME_MINUTES:-60}
       Auth__PublicOrigin: ${PUBLIC_ORIGIN:-http://localhost:8090}

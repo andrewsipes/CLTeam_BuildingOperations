@@ -5,19 +5,18 @@ param(
     [pscredential]$Credential
 )
 $ErrorActionPreference = 'Stop'
-if (-not $BaseUrl.IsLoopback -or $BaseUrl.Scheme -notin @('http', 'https')) {
-    throw 'This local-password check requires an HTTP(S) loopback address.'
+if ($BaseUrl.Host -ne 'localhost' -or $BaseUrl.Scheme -ne 'http') {
+    throw 'This local-password check requires an HTTP localhost address.'
 }
 if (-not $Credential) {
     $Credential = Get-Credential -UserName 'admin' -Message 'Local Building Operations administrator'
 }
-$session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+# PowerShell's cookie store does not apply the browser's Secure-cookie localhost exception.
 $manualCookies = @{}
-$manualCookieMode = $BaseUrl.Scheme -eq 'http'
 function Request([string]$Path, [string]$Method = 'GET', $Body = $null, [hashtable]$Headers = @{}, [int]$Expected = 200) {
     $requestHeaders = @{}
     foreach ($name in $Headers.Keys) { $requestHeaders[$name] = $Headers[$name] }
-    if ($manualCookieMode -and $manualCookies.Count -gt 0) {
+    if ($manualCookies.Count -gt 0) {
         $requestHeaders.Cookie = ($manualCookies.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join '; '
     }
     $options = @{
@@ -27,7 +26,6 @@ function Request([string]$Path, [string]$Method = 'GET', $Body = $null, [hashtab
         SkipHttpErrorCheck = $true
         TimeoutSec = 20
     }
-    if (-not $manualCookieMode) { $options.WebSession = $session }
     if ($null -ne $Body) {
         $options.Body = $Body | ConvertTo-Json -Depth 8 -Compress
         $options.ContentType = 'application/json'
@@ -36,16 +34,14 @@ function Request([string]$Path, [string]$Method = 'GET', $Body = $null, [hashtab
     if ([int]$response.StatusCode -ne $Expected) {
         throw "$Method $Path returned $($response.StatusCode), expected $Expected. Check the API logs."
     }
-    if ($manualCookieMode) {
-        foreach ($setCookie in @($response.Headers['Set-Cookie'])) {
-            $pair = ($setCookie -split ';', 2)[0]
-            $separator = $pair.IndexOf('=')
-            if ($separator -lt 1) { continue }
-            $name = $pair.Substring(0, $separator)
-            $value = $pair.Substring($separator + 1)
-            if ($setCookie -match '(?i)(?:^|;)\s*Max-Age=0(?:;|$)') { $manualCookies.Remove($name) }
-            else { $manualCookies[$name] = $value }
-        }
+    foreach ($setCookie in @($response.Headers['Set-Cookie'])) {
+        $pair = ($setCookie -split ';', 2)[0]
+        $separator = $pair.IndexOf('=')
+        if ($separator -lt 1) { continue }
+        $name = $pair.Substring(0, $separator)
+        $value = $pair.Substring($separator + 1)
+        if ($setCookie -match '(?i)(?:^|;)\s*Max-Age=0(?:;|$)') { $manualCookies.Remove($name) }
+        else { $manualCookies[$name] = $value }
     }
     return $response
 }
@@ -70,10 +66,6 @@ if (!$sessionSetCookie -or $sessionSetCookie -notmatch '(?i)(?:^|;)\s*HttpOnly(?
 }
 if (($login.Headers['Set-Cookie'] -join ';') -notmatch '(?i)samesite=strict') { throw 'SameSite=Strict was not set.' }
 $sessionCookie = $manualCookies['__Host-buildingops.session']
-if (-not $manualCookieMode) {
-    $cookie = $session.Cookies.GetCookies($BaseUrl) | Where-Object Name -eq '__Host-buildingops.session' | Select-Object -First 1
-    $sessionCookie = $cookie.Value
-}
 if (-not $sessionCookie) { throw 'The authenticated session cookie was not set.' }
 $deadline = [DateTimeOffset]::MinValue
 if (![DateTimeOffset]::TryParse(($login.Headers['X-Session-Expires-At'] | Select-Object -First 1), [ref]$deadline)) {

@@ -13,7 +13,7 @@ test run, a release certification, or proof of spec-first authorship.
 | 5 | [M6: Announcements and notifications](m6-announcements-and-notifications.md), [M7: Audit and reporting](m7-audit-and-reporting.md) | #153, #278, #280 |
 | 6 | [OPS-C04: Deployment and bootstrap](ops-c04-deployment-and-bootstrap.md) | #153, [#264](https://github.com/andrewsipes/CLTeam_BuildingOperations/pull/264), #278, [#283](https://github.com/andrewsipes/CLTeam_BuildingOperations/pull/283) |
 | 7 | [OPS-C05: Release publishing](ops-c05-release-publishing.md) | Builds on the Preview path in #294 and #300; Release runtime evidence pending |
-| 8 | [DB-C04: Migrations and reproducible seed](db-c04-migrations-and-seed.md) | Local initialization, PX-08 fixtures, migration/upgrade tests and HTTPS signature replay; remote evidence pending |
+| 8 | [DB-C04: Migrations and reproducible seed](db-c04-migrations-and-seed.md) | Local initialization, PX-08 fixtures, migration/upgrade tests and localhost signature replay; remote evidence pending |
 
 The [FE-C01 spec](fe-c01-frontend-foundation.md) already covers the frontend
 foundation. Its documented plan preceded the integration PR, not the earlier

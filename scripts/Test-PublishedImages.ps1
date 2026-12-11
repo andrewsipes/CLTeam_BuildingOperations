@@ -16,7 +16,7 @@ $override = Join-Path $scratch 'compose.yaml'
 $envFile = Join-Path $scratch 'compose.env'
 $compose = @(
     'compose', '--project-directory', $root, '--project-name', $project, '--env-file', $envFile,
-    '-f', (Join-Path $root 'docker-compose.yaml'), '-f', (Join-Path $root 'docker-compose.https.yaml'),
+    '-f', (Join-Path $root 'docker-compose.yaml'),
     '-f', (Join-Path $root 'docker-compose.release.yaml'), '-f', $override
 )
 
@@ -37,9 +37,8 @@ $environment = @{
     DEMO_RANDOM_SEED = '42'
     LOCAL_ADMIN_USERNAME = 'admin'
     LOCAL_ADMIN_PASSWORD = "Admin!$([Guid]::NewGuid().ToString('N'))aZ9"
-    PUBLIC_ORIGIN = 'https://localhost:8090'
-    FRONTEND_TLS_CERT_FILE = '/certs/localhost.pem'
-    FRONTEND_TLS_KEY_FILE = '/certs/localhost-key.pem'
+    PUBLIC_ORIGIN = 'http://localhost:8090'
+    ALLOW_LOCAL_HTTP_AUTH = 'true'
     ENTRA_WEB_CLIENT_ID = ''
     ENTRA_WEB_CLIENT_SECRET = ''
     BOOTSTRAP_ADMIN_OBJECT_ID = ''
@@ -52,27 +51,13 @@ try {
         [Environment]::SetEnvironmentVariable($name, $environment[$name])
     }
     New-Item -ItemType File -Path $envFile | Out-Null
-    $certs = Join-Path $scratch 'certs'
-    & (Join-Path $PSScriptRoot 'Initialize-LocalHttps.ps1') -OutputDirectory $certs
-
-    $mount = ConvertTo-Json -InputObject $certs -Compress
     @"
 services:
   frontend:
-    volumes:
-      - type: bind
-        source: $mount
-        target: /certs
-        read_only: true
     ports: !override
       - "127.0.0.1::8090"
   backend:
     command: []
-    volumes:
-      - type: bind
-        source: $mount
-        target: /certs
-        read_only: true
     ports: !reset []
 "@ | Set-Content -LiteralPath $override
 
@@ -88,11 +73,11 @@ services:
     Invoke-TestCompose 'Synthetic seeding failed' @('run', '--rm', '--no-deps', 'backend', '--seed', '--exit')
 
     $address = Invoke-TestCompose 'Cannot find the test website port' @('port', 'frontend', '8090')
-    if ($address -notmatch '^127\.0\.0\.1:\d+$') { throw 'Expected a dynamically allocated loopback port.' }
-    & $curl.Source --fail --silent --show-error --noproxy 127.0.0.1 --max-time 15 `
-        --cacert (Join-Path $certs 'localhost.pem') `
-        --output ([IO.Path]::Combine($scratch, 'ready.json')) "https://$address/health/ready"
-    if ($LASTEXITCODE -ne 0) { throw 'HTTPS readiness through the website, API, and SQL failed.' }
+    if ($address -notmatch '^127\.0\.0\.1:(\d+)$') { throw 'Expected a dynamically allocated loopback port.' }
+    $baseUrl = "http://localhost:$($Matches[1])"
+    & $curl.Source --fail --silent --show-error --noproxy localhost --max-time 15 `
+        --output ([IO.Path]::Combine($scratch, 'ready.json')) "$baseUrl/health/ready"
+    if ($LASTEXITCODE -ne 0) { throw 'HTTP readiness through the website, API, and SQL failed.' }
 
     $query = "SET NOCOUNT ON; IF NOT EXISTS (SELECT 1 FROM dbo.[__EFMigrationsHistory]) OR (SELECT COUNT(*) FROM dbo.[Buildings]) <> 2 OR (SELECT COUNT(*) FROM dbo.[Units]) <> 60 OR (SELECT COUNT(*) FROM dbo.[People]) < 100 OR (SELECT COUNT(*) FROM dbo.[LocalCredentials]) <> 5 OR (SELECT COUNT(*) FROM dbo.[Statements]) <> 720 OR (SELECT COUNT(*) FROM dbo.[WorkOrders]) <> 300 THROW 51000, 'Expected migrated schema, local administrator, and complete PX-08 seed.', 1;"
     Invoke-TestCompose 'Fresh database verification failed' @(
@@ -100,8 +85,8 @@ services:
         'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -d BuildingOperations -b -Q "$1"',
         'sh', $query
     )
-    & (Join-Path $PSScriptRoot 'Test-SignatureScenarios.ps1') -BaseUrl "https://$address" -CertificatePath (Join-Path $certs 'localhost.pem')
-    & (Join-Path $PSScriptRoot 'Test-SignatureScenarios.ps1') -BaseUrl "https://$address" -CertificatePath (Join-Path $certs 'localhost.pem')
+    & (Join-Path $PSScriptRoot 'Test-SignatureScenarios.ps1') -BaseUrl $baseUrl
+    & (Join-Path $PSScriptRoot 'Test-SignatureScenarios.ps1') -BaseUrl $baseUrl
     $source = if ($LocalImages) { 'Locally built' } else { 'Pulled' }
     Write-Host "PASS: $source $ImagePrefix app images at $Tag; controlled migration, least-privilege API, PX-08 seed, and both signature scenarios verified."
 }
