@@ -61,6 +61,33 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task LoopbackHttpIssuesLocalCsrfCookieWithoutWeakeningSessionCookie()
+    {
+        await BootstrapAsync();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        await using var development = new LocalFactory(db.Database.GetConnectionString()!, password, localHttp: true);
+        using var client = development.CreateClient(new WebApplicationFactoryClientOptions
+        { BaseAddress = new Uri("http://localhost:8090") });
+        var credentials = new { userName = "admin", password };
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/v1/auth/login", credentials)).StatusCode);
+        var csrf = await client.GetAsync("/api/v1/auth/csrf");
+        Assert.Equal(HttpStatusCode.OK, csrf.StatusCode);
+        var cookie = Assert.Single(csrf.Headers.GetValues("Set-Cookie"));
+        Assert.StartsWith("buildingops.local.csrf=", cookie, StringComparison.Ordinal);
+        Assert.Contains("httponly", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("samesite=strict", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("; secure", cookie, StringComparison.OrdinalIgnoreCase);
+        var body = await csrf.Content.ReadFromJsonAsync<JsonElement>();
+        client.DefaultRequestHeaders.Add(SessionAuthentication.CsrfHeader, body.GetProperty("token").GetString());
+        var login = await client.PostAsJsonAsync("/api/v1/auth/login", credentials);
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        var session = Assert.Single(login.Headers.GetValues("Set-Cookie"));
+        Assert.StartsWith(SessionAuthentication.CookieName + "=", session, StringComparison.Ordinal);
+        Assert.Contains("; secure", session, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task LocalAdminRequiresPasswordAndCsrfAndCanLogOut()
     {
         await BootstrapAsync();
@@ -448,20 +475,26 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
         Assert.Single(await db.Roles.Where(r => r.Role == Role.Administrator).ToListAsync());
     }
 
-    private sealed class LocalFactory(string connection, string password) : WebApplicationFactory<Program>
+    private sealed class LocalFactory(string connection, string password, bool localHttp = false) : WebApplicationFactory<Program>
     {
         public TestClock Clock { get; } = new();
         public Exception? LastFailure { get; private set; }
         protected override IHost CreateHost(IHostBuilder builder)
         {
             builder.ConfigureHostConfiguration(config => config.AddInMemoryCollection(
-                new Dictionary<string, string?> { ["Auth:Mode"] = "Local" }));
+                new Dictionary<string, string?>
+                {
+                    ["Auth:Mode"] = "Local",
+                    ["Auth:AllowLocalHttp"] = localHttp.ToString(),
+                    ["Auth:PublicOrigin"] = localHttp ? "http://localhost:8090" : null,
+                    [HostDefaults.EnvironmentKey] = localHttp ? Environments.Development : "Testing",
+                }));
             return base.CreateHost(builder);
         }
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
-            builder.UseEnvironment("Testing");
+            builder.UseEnvironment(localHttp ? Environments.Development : "Testing");
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Auth:Mode"] = "Local",

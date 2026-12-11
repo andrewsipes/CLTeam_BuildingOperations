@@ -61,7 +61,12 @@ builder.Services.AddHostedService<OperationsWorker>();
 builder.Services.AddHealthChecks().AddDbContextCheck<OperationsDbContext>("sql");
 
 var localAuthentication = LocalAuthentication.Enabled(builder.Configuration, builder.Environment);
-SessionAuthentication.Configure(builder.Services, SessionPolicy.Read(builder.Configuration));
+var localHttp = builder.Configuration.GetValue<bool>("Auth:AllowLocalHttp");
+if (localHttp && (!localAuthentication || !builder.Environment.IsDevelopment() ||
+    !Uri.TryCreate(builder.Configuration["Auth:PublicOrigin"], UriKind.Absolute, out var localOrigin) ||
+    localOrigin.Scheme != Uri.UriSchemeHttp || localOrigin.Host != "localhost"))
+    throw new InvalidOperationException("Auth:AllowLocalHttp requires Development, Local authentication, and an HTTP localhost public origin.");
+SessionAuthentication.Configure(builder.Services, SessionPolicy.Read(builder.Configuration), localHttp);
 if (builder.Configuration["Auth:KeyPath"] is { Length: > 0 } keyPath)
     builder.Services.AddDataProtection().SetApplicationName("BuildingOperations").PersistKeysToFileSystem(new DirectoryInfo(keyPath));
 if (localAuthentication) LocalAuthentication.Configure(builder.Services);

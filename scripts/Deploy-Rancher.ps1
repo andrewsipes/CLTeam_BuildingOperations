@@ -29,10 +29,6 @@ if (-not (Test-Path -LiteralPath $envFile)) {
     throw "Created $envFile. Configure non-secret settings and run scripts\Initialize-LocalSecrets.ps1 for encrypted Windows credentials, or supply passwords using your approved secret source. Then run this command again."
 }
 & (Join-Path $PSScriptRoot 'Assert-RancherEngine.ps1')
-if (!(Test-Path (Join-Path $root 'artifacts\https\localhost.pem')) -or
-    !(Test-Path (Join-Path $root 'artifacts\https\localhost-key.pem'))) {
-    throw 'Prepare the API service certificate first: .\scripts\Initialize-LocalHttps.ps1'
-}
 $composeArgs = @('compose', '--project-directory', $root, '--env-file', $envFile, '--project-name', $ProjectName)
 if ($PublishedImages) {
     $composeArgs += @('-f', (Join-Path $root 'docker-compose.yaml'), '-f', (Join-Path $root 'docker-compose.release.yaml'))
@@ -93,12 +89,8 @@ if ($Seed) {
     & docker @composeArgs run --rm --no-deps backend --seed --exit
     if ($LASTEXITCODE -ne 0) { throw 'Synthetic seed failed. Seeding requires Development, AUTH_MODE=Local, and DEMO_PASSWORD with 12-128 characters.' }
 }
-$resolved = & docker @composeArgs config --format json
-if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the Compose configuration for the readiness check.' }
-$frontend = ($resolved | ConvertFrom-Json).services.frontend.environment
-$scheme = if ($frontend.TLS_CERT_FILE) { 'https' } else { 'http' }
-$ready = Invoke-WebRequest "${scheme}://localhost:8090/health/ready" -UseBasicParsing -TimeoutSec 10
+$ready = Invoke-WebRequest 'http://localhost:8090/health/ready' -UseBasicParsing -TimeoutSec 10
 if ($ready.StatusCode -ne 200) { throw 'The website cannot reach the API/database.' }
-Write-Host "Ready: ${scheme}://localhost:8090"
+Write-Host 'Ready: http://localhost:8090'
 Write-Host 'Sign in with the bootstrapped account. Data is retained in the SQL named volume.'
 }

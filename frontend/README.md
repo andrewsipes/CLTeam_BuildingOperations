@@ -103,17 +103,18 @@ loopback. The local Compose stack serves the frontend over HTTP at
 `http://localhost:8080`. Set `BACKEND_BASE_URL` to the reachable API origin in
 deployed environments. PaaS TLS termination protects the public connection;
 the application containers listen on HTTP behind that boundary.
-For Entra sign-in or Swagger UI, enable HTTPS on the frontend by setting
-`FRONTEND_TLS_CERT_FILE=/certs/localhost.pem` and
-`FRONTEND_TLS_KEY_FILE=/certs/localhost-key.pem` in `.env`, and set
-`PUBLIC_ORIGIN=https://localhost:8090`. The mounted PEM files must be readable by
-UID 65532. The certificate is used by the optional local frontend HTTPS
-listener; it is not used for backend transport. On Windows, run
-`.\scripts\Initialize-LocalHttps.ps1 -Trust` if the browser must trust the
-local frontend certificate. A deployed frontend listener may use HTTP behind
-the PaaS TLS termination boundary; set `ALLOW_INSECURE_HTTP=true` only when
-that boundary is configured. The frontend still rejects plaintext by default
-in production.
+Local Compose runs Local authentication without certificate setup. Use
+`localhost` for the browser so it accepts the Secure session cookie on loopback.
+Local Development uses a separate HttpOnly, SameSite=Strict CSRF cookie and
+still requires the CSRF token for writes. Deployed cookies retain their Secure
+policy; do not enable `Auth__AllowLocalHttp` there.
+
+For separate App Services set `BACKEND_BASE_URL` to the backend App Service's
+public `https://` origin. Each App Service terminates TLS before passing HTTP
+to its container; the backend must receive the original scheme from the
+trusted platform integration. Set `ALLOW_INSECURE_HTTP=true` on the frontend
+container only for local Compose or behind that trusted TLS boundary.
+Use deployed HTTPS to verify Entra sign-in; local Compose is not an Entra test.
 Do not expose the internal Next.js port (3000).
 Compose checks readiness with `/nodejs/bin/node server.cjs --health-check` using
 the listener's configured scheme.

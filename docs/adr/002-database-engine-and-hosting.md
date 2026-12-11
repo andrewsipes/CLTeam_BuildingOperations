@@ -150,14 +150,19 @@ production hosting decision. Secure cookies and antiforgery remain enabled.
 This changes no SQL engine, persistence, schema, or access pattern, so the data
 model and dictionary are unaffected. ADR status remains Proposed.
 
+**Local login follow-up (2026-12-11):** The
+[local Compose path](../specs/ops-c04-deployment-and-bootstrap.md#certificate-free-local-login-2026-12-11)
+no longer uses service TLS or certificates. Separate App Services can still
+communicate over public HTTPS by setting `BACKEND_BASE_URL`; each edge
+terminates TLS before the request reaches its container.
+
 ### Local browser transport update (2026-12-09; superseded by the update above)
 
 At this revision, the default local Compose frontend served the browser over
 HTTP at `http://localhost:8090`, while the API proxy used HTTPS to the backend.
 The December 10 update above supersedes that backend transport. The local
-frontend HTTP entry point, Secure session and antiforgery cookies, and optional
-frontend HTTPS for Entra sign-in remain. This implementation update does not
-mark the ADR's decision accepted.
+frontend HTTP entry point remains; use the December 11 update for the current
+local cookie and TLS setup. This does not mark the ADR's decision accepted.
 
 - [Base Compose](../../docker-compose.yaml) uses
   `mcr.microsoft.com/mssql/server:2022-latest`, mounts the `operations-sql`

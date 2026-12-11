@@ -110,6 +110,22 @@ TLS is terminated upstream. No PaaS provider or deployment resource is selected
 by this update. It changes no routes, API payloads, database schema, persisted
 data, or data access patterns; the data model and dictionary remain accurate.
 The related hosting ADR remains Proposed.
+
+## Certificate-free local login (2026-12-11)
+
+This supersedes the local TLS setup for [#315](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/315).
+Use HTTP both from the browser to the loopback frontend and from the frontend
+to `http://backend:8080`. Both launchers, PR CI and the tagged-image smoke use
+this path. Controller requests still require a matching CSRF cookie and token.
+Only opt-in Development with Local auth and an HTTP `localhost` public origin
+uses the local HttpOnly, SameSite=Strict CSRF cookie without Secure. The
+`__Host-` Secure session cookie is unchanged. Deployment does not enable this
+local override.
+
+For separate App Services, configure `BACKEND_BASE_URL` as the backend
+service's public HTTPS origin. Each App Service terminates TLS before it
+reaches its container; hosted verification must validate the trusted edge
+scheme. No database or authorization contract changes.
 On 2026-12-10, the API [base image](../../backend/Dockerfile) moved to
 ASP.NET Core/.NET `10.0.16` on the same Ubuntu Noble chiseled-extra variant
 to address High runtime findings. The upstream image still contains

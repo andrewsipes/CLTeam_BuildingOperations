@@ -145,15 +145,11 @@ when the output identifies Rancher Desktop, for example
 3. For the **first** deployment, run:
 
    ```powershell
-   .\scripts\Initialize-LocalHttps.ps1
    .\scripts\Deploy-Rancher.ps1 -Bootstrap -Seed
    ```
 
-   For the Bash launcher in WSL, first run
-   `pwsh -NoProfile -File scripts/Initialize-LocalHttps.ps1` from the worktree
-   root. The API certificate files are untracked, so repeat this in each new
-   worktree. They secure the frontend-to-API connection; ordinary browser
-   testing uses HTTP and does not require trusting the certificate.
+   The Bash launcher in WSL also uses HTTP for both local hops; neither
+   launcher needs a development certificate.
 
    The script checks the selected engine is Rancher Desktop, builds the
    services, waits for SQL, applies migrations with a one-shot initializer,
@@ -404,11 +400,6 @@ Do not delete the `operations-sql` volume unless intentionally discarding the
 database. Public website configuration contains no passwords; local administrator
 and SQL passwords stay in ignored local/server configuration.
 
-The optional certificate setup creates a 180-day localhost development
-certificate in ignored `artifacts\https`. Keep its private key local. It is
-used only when enabling HTTPS on the frontend for local Entra testing; ordinary
-HTTP testing does not need the certificate or Windows trust.
-
 Check `http://localhost:8090/health/ready` for end-to-end web/API/database
 connectivity. API routes start at `/api/v1` on that same browser origin.
 The API is also available at `http://localhost:8080` for direct API testing.
@@ -422,10 +413,8 @@ source and documents the cookie session shared by both sign-in modes.
 For interactive Swagger UI with local authentication, sign in at
 **http://localhost:8090** and open **http://localhost:8080/swagger** in the same
 browser. Use `localhost` for both URLs so the browser sends the existing session
-cookie. Entra sign-in still requires frontend HTTPS as described in the
-[frontend guide](frontend/README.md#frontend-https-and-cookie-sessions). On
-Windows, trust the local certificate with `.\scripts\Initialize-LocalHttps.ps1 -Trust`
-if the browser reports a certificate warning. Swagger UI and its
+cookie. Entra sign-in is verified on deployed HTTPS as described in the
+[frontend guide](frontend/README.md#frontend-https-and-cookie-sessions). Swagger UI and its
 OpenAPI document both require that session; no separate sign-in is needed. For
 write requests, fetch a fresh token from `GET /api/v1/auth/csrf` after
 signing in and enter it under `Csrf` in **Authorize**. The browser sends the
@@ -481,19 +470,16 @@ For Entra instead, set `AUTH_MODE=Entra` and configure these settings:
 | `ENTRA_TENANT_ID` | Directory (tenant) ID |
 | `ENTRA_WEB_CLIENT_ID` | Confidential Web application's client ID |
 | `ENTRA_WEB_CLIENT_SECRET` | Web application's secret; server configuration only |
-| `PUBLIC_ORIGIN` | Public HTTPS origin, locally `https://localhost:8090` |
+| `PUBLIC_ORIGIN` | Deployed frontend's public HTTPS origin |
 | `BOOTSTRAP_ADMIN_OBJECT_ID` | Initial administrator user's Object ID |
 
-Entra sign-in requires HTTPS in the browser. For local Entra testing, set
-`FRONTEND_TLS_CERT_FILE=/certs/localhost.pem` and
-`FRONTEND_TLS_KEY_FILE=/certs/localhost-key.pem` in `.env`, then trust the local
-certificate with `.\scripts\Initialize-LocalHttps.ps1 -Trust`. The default
-Local authentication mode uses HTTP and does not require the TLS variables or
-Windows certificate trust.
+Entra sign-in requires HTTPS in the browser and is not part of local HTTP
+Compose testing. In deployed environments, omit `Auth__AllowLocalHttp` and set
+the frontend's `BACKEND_BASE_URL` to the backend HTTPS origin.
 
 Configure a **Web**, not SPA, redirect URI:
-**`https://localhost:8090/api/v1/auth/microsoft/callback`** (substitute the actual
-public origin when hosted elsewhere). The backend handles authorization-code
+**`https://<frontend-host>/api/v1/auth/microsoft/callback`** using the deployed
+frontend hostname. The backend handles authorization-code
 flow with PKCE and validates the identity server-side, including signature,
 issuer, tenant, audience, expiry and user object ID. Only `openid profile` is
 requested; tokens are not saved to the authentication ticket or browser storage.
@@ -986,10 +972,8 @@ sent, and real-tenant Microsoft sign-in still requires external configuration.
 | Real-tenant Microsoft sign-in | Not run: a confidential Web registration and server-side client secret are not configured; offline protocol tests do not replace this acceptance |
 
 That 2026-12-01 verification used the then-current HTTPS website configuration.
-Since 2026-12-09, the standard local browser entry point is
-**http://localhost:8090**; HTTPS remains available when explicitly configured
-for Entra sign-in or Swagger UI. This does not alter the backend's HTTPS
-listener or secure session-cookie attributes.
+Current Rancher verification uses **http://localhost:8090** on both local
+hops without certificate setup. Secure session-cookie attributes are unchanged.
 
 ### Earlier role-matrix validation (2026-12-01)
 

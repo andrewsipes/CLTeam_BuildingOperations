@@ -33,14 +33,10 @@ verification, not production authentication. See
 
 ## Verification integration fix (2026-12-11)
 
-PR CI and the published-image harness explicitly configure frontend HTTPS and
-generate a disposable certificate before startup. Compose supplies the configured
-frontend certificate as an additional Node CA so its readiness check validates
-the local certificate; external probes use the same certificate with `--cacert`.
-Both runners use `docker-compose.https.yaml` to preserve HTTPS on the frontend-to-API
-hop, including the certificate's `backend` DNS name. This keeps secure anti-forgery
-cookie generation on HTTPS without trusting arbitrary forwarded headers or
-relaxing cookie policy. The API's unauthenticated health probe remains HTTP.
-The optional local HTTP mode remains unchanged when no TLS files are configured.
-Windows credential tests cover readiness in both modes and environment cleanup.
-No scan thresholds, exceptions, database schema, or API contracts change.
+The original PR CI and published-image checks used disposable certificates
+on both hops. That configuration was superseded by the
+[certificate-free Compose update](../specs/ops-c04-deployment-and-bootstrap.md#certificate-free-local-login-2026-12-11).
+PR CI and tagged-image verification now exercise HTTP loopback authentication
+and both signature scenarios without a certificate. That smoke does not
+validate the separate hosted TLS boundaries. Scan thresholds, exceptions,
+database schema, and API contracts are unchanged.
