@@ -76,6 +76,11 @@ reads through workspace refresh. The technician's assigned-work map reports
 pending assignments even after geometry has loaded. Person and resident form
 choices display an empty option only after their respective reads succeed
 with no results. These changes do not alter the API, cache, or role checks.
+Playwright evidence with synthetic data:
+[empty resident choices](../images/fe-c04-residents-empty-choices.png),
+[pending technician assignments](../images/fe-c04-technician-map-pending.png),
+and [floor map failure](../images/fe-c04-floor-map-retry.png) followed by
+[successful retry](../images/fe-c04-floor-map-recovered.png).
 
 Synthetic browser evidence: Properties inventory
 [loading](../images/fe-c04-properties-loading.png),
