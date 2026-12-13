@@ -179,8 +179,8 @@ public sealed partial class ApiTests
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
         var migrator = db.GetService<IMigrator>();
         var migrations = db.Database.GetMigrations().ToArray();
-        var latest = migrations[^1];
-        await migrator.MigrateAsync(migrations[^2]);
+        var latest = Assert.Single(migrations, m => m.EndsWith("_IntegrityConstraints", StringComparison.Ordinal));
+        await migrator.MigrateAsync(migrations[Array.IndexOf(migrations, latest) - 1]);
         if (invalidExistingRow)
         {
             await db.Database.ExecuteSqlInterpolatedAsync(

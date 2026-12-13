@@ -60,7 +60,7 @@ API regression tests; it is no longer the operator-facing `--seed` command.
 
 | Fixture | Initial seeded content |
 |---|---|
-| Buildings and layout | Aurora Residence and Cedar Residence; six floors and 30 residential units per building |
+| Buildings and layout | Aurora Residence and Cedar Residence, each with contact/status; six original floors plus basement/roof levels, 30 non-common units and four common areas per building; all four UnitType values and room counts |
 | Occupancy | 60 households, 120 resident people plus three staff people; one lease and occupancy per unit |
 | Signature apartment | Aurora Residence, floor 4, apartment 4B; Ana belongs to its household |
 | Utilities | 60 water meters, increasing readings at 14 monthly boundaries, one effective water tariff per building |
@@ -79,6 +79,16 @@ Existing local credentials and lockout state are never reset by repeat seeding.
 The audit marker records seed version, random seed, and reference date. A repeat
 is a no-op; an explicitly different reference date or random seed fails. Reserved
 building/identity collisions fail instead of adopting or overwriting them.
+**M2-01 (2026-12-13):** expanded fixture version 2 totals 60 non-common units
+plus eight common areas (Stairwell, Basement, Elevator and Roof per building).
+The final three non-common units in each building exercise Commercial, Storage
+and Parking; the remaining 54 are Apartments. All original non-common IDs,
+leases, readings, charges and Aurora 4B are retained for scenario replay.
+The older small integration-test fixture also includes contact/status/type/rooms.
+An existing version-1 demo marker now fails with a fresh-disposable-database
+instruction; seeding never overwrites existing progress or upgrades a fixture
+in place. Schema upgrades are independent and preserve existing inventory, with
+unknown new unit fields null and building status `Not recorded`.
 Other existing buildings are allowed, so global row counts can exceed the
 minimums. No reset/delete command is supplied; use a separately named disposable
 database/Compose project for a fresh replay, never delete an existing volume.

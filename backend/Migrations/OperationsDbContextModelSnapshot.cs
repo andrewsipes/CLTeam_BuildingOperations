@@ -238,10 +238,20 @@ namespace backend.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("nvarchar(300)");
 
+                    b.Property<string>("Contact")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(120)
                         .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
 
                     b.Property<byte[]>("Version")
                         .IsConcurrencyToken()
@@ -251,7 +261,10 @@ namespace backend.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Buildings");
+                    b.ToTable("Buildings", t =>
+                        {
+                            t.HasCheckConstraint("CK_Building_Status", "LEN(LTRIM(RTRIM([Status]))) > 0");
+                        });
                 });
 
             modelBuilder.Entity("BuildingOperations.Shared.ConfigurationEntry", b =>
@@ -1148,6 +1161,12 @@ namespace backend.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)");
 
+                    b.Property<int?>("Rooms")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("Type")
+                        .HasColumnType("int");
+
                     b.Property<byte[]>("Version")
                         .IsConcurrencyToken()
                         .IsRequired()
@@ -1176,6 +1195,10 @@ namespace backend.Migrations
                     b.ToTable("Units", t =>
                         {
                             t.HasCheckConstraint("CK_Unit_Area", "[Area] > 0 AND [Width] > 0 AND [Height] > 0");
+
+                            t.HasCheckConstraint("CK_Unit_Rooms", "[Rooms] IS NULL OR [Rooms] BETWEEN 0 AND 1000");
+
+                            t.HasCheckConstraint("CK_Unit_Type", "[Type] IS NULL OR [Type] BETWEEN 0 AND 3");
                         });
                 });
 

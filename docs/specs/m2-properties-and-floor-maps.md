@@ -55,3 +55,69 @@ assigned-technician visibility. [LifecycleTests](../../backend.Tests/LifecycleTe
 cover referenced deletes and stale versions; [ApiTests](../../backend.Tests/ApiTests.cs)
 cover map cache invalidation. Still needed: real-browser keyboard and
 accessible-name checks for each unit and end-to-end unit-detail/map behavior.
+
+## M2-01 inventory extension (2026-12-13)
+
+Requirement: [M2-01 (#16)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/16).
+Implementation starts from preview `e5327bb930099c1c58d08156a8bd7b46b83968ac`;
+main was checked at `aab77de6d2835ee912275f60838b47f1be38e484`.
+This extension supersedes the earlier M2-01 field coverage and no-schema-change
+statement, not the separate M2-02 through M2-09 acceptance boundaries.
+
+| Inventory | Persisted fields and management |
+|---|---|
+| Building | Name, address, contact (200 characters), descriptive status (40 characters); administrator creates/deletes unused buildings; administrator or scoped manager edits. |
+| Floor | Existing `Number` is level (including negative basement levels); `Name` is label. Scoped create/edit/delete retain unique building/level and referenced-record guards. |
+| Unit | Number, type (Apartment, Commercial, Storage, Parking), positive area in square metres, room count (integer 0-1000), floor, and existing layout geometry. The staff inventory displays these attributes and forms edit them. |
+| Common area | Existing `Unit.IsCommonSpace` representation, editable label/area/floor/geometry; stairwell, basement, elevator, roof and arbitrary similar labels. Type and rooms are null, not apartment defaults. No additional common-area table or relationship. |
+
+Building status has no prescribed enum in M2-01 or the reviewed M2 tasks.
+It is descriptive text, not an access switch and not M2-02's derived unit
+occupancy/repair state. Common areas remain available for repairs and excluded
+from billing. Ownership, lease, meter, repair or statement history blocks
+switching between unit and common-area classification.
+
+### Compatibility and persistence
+
+The generated `PropertyInventory` migration adds four columns and three SQL
+CHECKs. It preserves existing inventory and relationships: building contact
+backfills to empty, status to `Not recorded`, unit type/rooms to null.
+Unknown historical attributes are not fabricated. Older create requests may
+omit the additions (building: empty contact/`Not recorded`; non-common unit:
+Apartment/0); older updates preserve existing new attributes. New UI forms
+require explicit contact/status and non-common unit type/room count. A common-area
+write clears inapplicable type/rooms. Null type/rooms on legacy inventory display
+as `Not recorded`; zero rooms remains a valid recorded value.
+
+Request validation rejects invalid enum names, out-of-range/fractional room
+counts, whitespace-only supplied status, excessive text and invalid geometry.
+Existing backend authorization, composite building/floor keys, pagination,
+audit redaction and post-commit map-cache invalidation remain authoritative.
+Building contact/status are redacted in audit snapshots; unit type/rooms are
+safe structured fields. OpenAPI and generated client types include the additions.
+No new service, frontend rendering boundary, dependency or deployment target.
+See [Proposed ADR 002](../adr/002-database-engine-and-hosting.md),
+[data model](../architecture/data-model.md), and
+[dictionary](../architecture/data-dictionary.md).
+
+### Synthetic seed and validation
+
+Demo seed version 2 retains stable IDs, Aurora 4B, 60 leased units, financial
+history and signature scenarios. Each building has contact/status, all four
+unit types and room counts, six existing levels plus basement/roof levels, and
+four common areas: Stairwell, Basement, Elevator, Roof. There are 68 inventory
+rows: 60 non-common units and eight common areas. Repeat seeding is a no-op;
+older version-1 fixtures are explicitly refused rather than rewritten. Use
+a fresh, separately named disposable database for this expanded fixture.
+The small isolated API-test seed also records the new attributes.
+
+[PropertyManagementTests](../../backend.Tests/PropertyManagementTests.cs)
+cover field round trips, every type, zero rooms, common-area CRUD, cross-building
+rejection, authorization, validation, compatibility, ownership conversion guards,
+audit redaction and map refresh. [MigrationSeedTests](../../backend.Tests/MigrationSeedTests.cs)
+cover retained-data upgrade, current fixture reproducibility/idempotence and
+old-fixture refusal. [Frontend cases](../../frontend/src/properties.test.tsx)
+cover display, form payloads, common-area fields and denied roles.
+The [validation checklist](../testing/m2-01-property-inventory.md) gives exact
+commands and manual cases. Local results are evidence for this worktree only;
+they do not imply a commit, PR, Preview merge or deployment.

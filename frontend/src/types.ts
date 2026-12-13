@@ -4,11 +4,13 @@ export interface Entity { id: string; version: string }
 export interface Page<T> { items: T[]; total: number; page: number; pageSize: number }
 export interface RoleGrant { id: string; role: Role; buildingId: string | null; version?: string }
 export interface Profile { id: string; personId: string; roles: RoleGrant[]; localAccountsEnabled?: boolean }
-export interface Building extends Entity { name: string; address: string }
+export interface Building extends Entity { name: string; address: string; contact?: string; status?: string }
+export type UnitType = 'Apartment' | 'Commercial' | 'Storage' | 'Parking';
 export interface Floor extends Entity { number: number; name: string }
 export interface Unit extends Entity {
   buildingId: string; floorId: string; number: string; area: number;
   x: number; y: number; width: number; height: number; isCommonSpace: boolean;
+  type?: UnitType | null; rooms?: number | null;
 }
 export interface BuildingMap {
   floors: Floor[]; units: Unit[]; occupiedUnitIds: string[] | null; openWorkOrderUnitIds: string[];
