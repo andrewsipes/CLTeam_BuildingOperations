@@ -242,7 +242,7 @@ The isolated browser signed out and its temporary profile was removed.
 
 ![Deployed audit dropdowns with combined filters and structured changes](evidence/m7-03-audit-dropdowns.png)
 
-Validate at <https://localhost:8090/audit> using the existing account.
+For current Rancher builds, validate at <http://localhost:8090/audit>.
 The dropdown implementation remains uncommitted. No push, PR update,
 issue update or remote deployment was performed.
 

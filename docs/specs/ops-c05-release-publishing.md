@@ -22,7 +22,7 @@ application or change how the team creates release records (#123).
   registry-scoped Azure federation. Never reuse Preview federation or add a
   client secret.
 - Push the matching pair under the version tag, pull it from ACR, apply
-  migrations to disposable SQL before app startup, and verify HTTPS, admin
+  migrations to disposable SQL before app startup, and verify localhost HTTP, admin
   provisioning, and synthetic seed. Retain vulnerability reports and record
   the verified registry digests.
 
@@ -31,7 +31,7 @@ application or change how the team creates release records (#123).
 **DB-C04 update (2026-12-10):** the same tagged backend image now supplies a
 one-shot migration/application-login provisioning service. The runtime API uses
 a limited login and mounted secret. The disposable published-image smoke test
-asserts the full PX-08 dataset and replays both signature scenarios over HTTPS
+asserts the full PX-08 dataset and replays both signature scenarios over loopback HTTP
 with real local accounts. Demo verification uses Development/Local even for
 Release-built images; production local authentication is not enabled. See the
 [DB-C04 spec](db-c04-migrations-and-seed.md). Local built-image evidence does not

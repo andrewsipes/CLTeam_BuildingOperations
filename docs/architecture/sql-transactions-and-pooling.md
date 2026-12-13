@@ -120,8 +120,8 @@ or success-audit writes, and retries successfully after removing the fault.
 Existing tests cover overlapping leases, billing retries, and worker rollback.
 
 For a manual happy-path check, follow the [Rancher startup guide](../rancher-startup.md)
-and use a distinct synthetic Compose project with the local HTTPS fixtures.
-At `https://localhost:8090`, report a repair as the synthetic resident, then
+and use a distinct synthetic Compose project with Local authentication.
+At `http://localhost:8090`, report a repair as the synthetic resident, then
 sign in as a manager for that building and triage it. Confirm the new status
 and history in the repair detail and the matching successful transition in
 Audit. Do not install the test trigger in a running development database;

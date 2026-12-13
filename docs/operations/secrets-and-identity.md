@@ -99,8 +99,7 @@ the Windows store. For authorized automated scenario replay, scope decryption:
 Import-Module .\scripts\LocalSecrets.psm1
 Invoke-WithLocalSecretStore -Path (Get-LocalSecretStorePath) `
     -ProjectName clteam-building-operations -Required -Operation {
-    .\scripts\Test-SignatureScenarios.ps1 -BaseUrl https://localhost:8090 `
-        -CertificatePath artifacts\https\localhost.pem
+    .\scripts\Test-SignatureScenarios.ps1 -BaseUrl http://localhost:8090
 }
 ```
 

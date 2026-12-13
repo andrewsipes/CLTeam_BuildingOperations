@@ -19,7 +19,8 @@ Checked `origin/preview` at `cd887156ce43a368d1c16259c8f7db398028b061`
 and `origin/main` at `aab77de6d2835ee912275f60838b47f1be38e484`.
 The project board was read with the authorized owner account: DB-C01-C03 are
 Done; DB-C04, DB-C09 and PX-08 are Todo; OPS-C04-C05 are In progress.
-Open PR #316 concerns local HTTP testing; this change preserves HTTPS instead.
+See the [local transport follow-up](ops-c04-deployment-and-bootstrap.md#certificate-free-local-login-2026-12-11)
+for how the disposable verification stack authenticates without certificates.
 
 Reuse SQL Server/EF migrations (DB-C01), the existing M1-M7 model (DB-C02),
 DB-C03's composite FKs/checks and lease unit-lock protocol, M4/M5 endpoints,
@@ -42,7 +43,7 @@ unchanged. No frontend or endpoint contracts change.
 - Given source or matching tagged Release images, when one-command startup is
   requested with seed, then a controlled migration finishes before the limited
   API principal starts and the demo can replay both scenarios.
-- Given the HTTPS disposable stack, when the end-to-end runner uses the four
+- Given the disposable localhost stack, when the end-to-end runner uses the four
   real local accounts, then repair/photo/map/notification and billing/payment
   workflows pass, including safe repeated execution.
 
@@ -77,7 +78,7 @@ upgrade retention of linked lease/financial data without demo insertion,
 per-meter monthly reading continuity, per-unit statement coverage, required
 volumes/fixtures, repeat preservation, determinism, unsafe-mode denial and application SQL permissions. Existing
 integrity/lease tests retain representative concurrency proof.
-`Test-SignatureScenarios.ps1` exercises real HTTPS cookie sessions through the
+`Test-SignatureScenarios.ps1` exercises real cookie sessions through the
 website proxy; it is HTTP end-to-end, not browser automation.
 `Test-PublishedImages.ps1` runs it on the delivery image pair. Existing CI audit,
 image-scan and frontend gates are retained.

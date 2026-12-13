@@ -114,13 +114,13 @@ test('the production front door streams Next routes and preserves its nonce poli
     host: new URL(origin).host, forwardedHost: new URL(origin).host, protocol: 'http',
     cookie: 'synthetic=session', csrf: 'csrf' });
 });
-test('the production listener rejects plaintext without the local Compose override', () => {
+test('the production listener rejects plaintext without explicit opt-in', () => {
   const result = spawnSync(process.execPath, ['server.cjs'], {
     cwd: __dirname,
-    env: { ...process.env, NODE_ENV: 'production', TLS_CERT_FILE: '', TLS_KEY_FILE: '', ALLOW_INSECURE_HTTP: '' },
+    env: { ...process.env, NODE_ENV: 'production', ALLOW_INSECURE_HTTP: '' },
     encoding: 'utf8',
     timeout: 5000,
   });
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /Plain HTTP is allowed only for the local Compose environment/);
+  assert.match(result.stderr, /Plain HTTP requires explicit configuration/);
 });
