@@ -145,10 +145,10 @@ public sealed partial class ApiTests
             (await client.PostAsJsonAsync("/api/v1/settings/catalog", new { kind = "Category", name = "plumbing" })).StatusCode);
         Assert.Equal(staff ? HttpStatusCode.OK : role == Role.Resident ? HttpStatusCode.Forbidden : HttpStatusCode.NotFound,
             (await client.GetAsync($"/api/v1/work-orders/{factory.WorkOrderId}/internal-notes")).StatusCode);
-        Assert.Equal(role == Role.BuildingManager ? HttpStatusCode.OK :
+        Assert.Equal(role == Role.BuildingManager ? HttpStatusCode.Created :
             role == Role.Technician ? HttpStatusCode.NotFound : HttpStatusCode.Forbidden,
             (await client.PostAsJsonAsync($"/api/v1/work-orders/{factory.WorkOrderId}/internal-notes", new { text = "Synthetic note" })).StatusCode);
-        Assert.Equal(role is Role.Resident or Role.BuildingManager ? HttpStatusCode.OK :
+        Assert.Equal(role is Role.Resident or Role.BuildingManager ? HttpStatusCode.Created :
             role == Role.Technician ? HttpStatusCode.NotFound : HttpStatusCode.Forbidden,
             (await client.PostAsJsonAsync($"/api/v1/work-orders/{factory.WorkOrderId}/comments", new { text = "Synthetic comment" })).StatusCode);
     }
@@ -287,7 +287,7 @@ public sealed partial class ApiTests
         var meters = await resident.GetFromJsonAsync<JsonElement>($"/api/v1/meters?buildingId={factory.BuildingId}");
         Assert.Equal(own.Id, Assert.Single(meters.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
         var reading = new { date = DateOnly.FromDateTime(DateTime.UtcNow), value = 12m };
-        Assert.Equal(HttpStatusCode.OK, (await resident.PostAsJsonAsync($"/api/v1/meters/{own.Id}/readings", reading)).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await resident.PostAsJsonAsync($"/api/v1/meters/{own.Id}/readings", reading)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await resident.GetAsync($"/api/v1/meters/{own.Id}/readings")).StatusCode);
         foreach (var denied in new[] { admin, technician })
             Assert.Equal(HttpStatusCode.Forbidden, (await denied.PostAsJsonAsync($"/api/v1/meters/{own.Id}/readings", reading)).StatusCode);
@@ -347,8 +347,10 @@ public sealed partial class ApiTests
         var household = await householdResponse.Content.ReadFromJsonAsync<JsonElement>();
         var householdId = household.GetProperty("id").GetGuid();
         var member = new { personId, from = DateOnly.FromDateTime(DateTime.UtcNow) };
-        Assert.Equal(HttpStatusCode.OK, (await manager.PostAsJsonAsync($"/api/v1/households/{householdId}/members", member)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await manager.PostAsJsonAsync($"/api/v1/units/{factory.UnitId}/owners", member)).StatusCode);
+        using var membership = await manager.PostAsJsonAsync($"/api/v1/households/{householdId}/members", member);
+        await ReadCreatedAsync(membership, $"/api/v1/households/{householdId}/members");
+        using var ownership = await manager.PostAsJsonAsync($"/api/v1/units/{factory.UnitId}/owners", member);
+        await ReadCreatedAsync(ownership, $"/api/v1/units/{factory.UnitId}/owners");
         Assert.Equal(HttpStatusCode.Forbidden, (await outsider.PostAsJsonAsync($"/api/v1/households/{householdId}/members", member)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsJsonAsync($"/api/v1/households/{householdId}/members", member)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await outsider.PutAsJsonAsync(
@@ -388,7 +390,7 @@ public sealed partial class ApiTests
             new { amount = 1m, idempotencyKey = Guid.NewGuid() })).StatusCode);
         db.Roles.Add(new RoleAssignment { UserAccountId = adminId, Role = Role.BuildingManager, BuildingId = factory.BuildingId });
         await db.SaveChangesAsync();
-        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync($"/api/v1/statements/{statementId}/simulated-payments",
+        Assert.Equal(HttpStatusCode.Created, (await admin.PostAsJsonAsync($"/api/v1/statements/{statementId}/simulated-payments",
             new { amount = 1m, idempotencyKey = Guid.NewGuid() })).StatusCode);
     }
 
@@ -514,9 +516,11 @@ public sealed partial class ApiTests
         var personId = resident.GetProperty("personId").GetGuid();
         var objectId = Guid.NewGuid();
         var invite = new { personId, objectId };
-        var response = await manager.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/resident-invitations", invite);
-        response.EnsureSuccessStatusCode();
-        Assert.False((await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("emailSent").GetBoolean());
+        var invitationPath = $"/api/v1/buildings/{factory.BuildingId}/resident-invitations";
+        using var response = await manager.PostAsJsonAsync(invitationPath, invite);
+        var invitation = await ReadCreatedAsync(response, invitationPath);
+        var accountId = invitation.GetProperty("id").GetGuid();
+        Assert.False(invitation.GetProperty("emailSent").GetBoolean());
         using var invited = factory.Client(objectId);
         var me = await invited.GetFromJsonAsync<JsonElement>("/api/v1/me");
         var role = Assert.Single(me.GetProperty("roles").EnumerateArray());
@@ -524,7 +528,10 @@ public sealed partial class ApiTests
         Assert.Equal(factory.BuildingId, role.GetProperty("buildingId").GetGuid());
         Assert.Equal(HttpStatusCode.Forbidden, (await invited.GetAsync("/api/v1/accounts")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await invited.GetAsync($"/api/v1/buildings/{factory.OtherBuildingId}/map")).StatusCode);
-        (await manager.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/resident-invitations", invite)).EnsureSuccessStatusCode();
+        using var replayed = await manager.PostAsJsonAsync(invitationPath, invite);
+        Assert.Equal(HttpStatusCode.OK, replayed.StatusCode);
+        Assert.Null(replayed.Headers.Location);
+        Assert.Equal(accountId, (await replayed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
         Assert.Equal(HttpStatusCode.Conflict,
             (await manager.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/resident-invitations",
                 new { personId, objectId = Guid.NewGuid() })).StatusCode);

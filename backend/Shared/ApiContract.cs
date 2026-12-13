@@ -58,6 +58,17 @@ internal static class ApiContract
             }
             else if (needsCsrf)
                 operation.Security = [Requirement(context.Document, Csrf)];
+            if (operation.Responses?.TryGetValue("201", out var response) == true &&
+                response is OpenApiResponse created)
+            {
+                created.Headers ??= new Dictionary<string, IOpenApiHeader>();
+                created.Headers["Location"] = new OpenApiHeader
+                {
+                    Required = true,
+                    Description = "URI reference identifying the resource created by the request.",
+                    Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "uri-reference" }
+                };
+            }
             return Task.CompletedTask;
         });
 
@@ -92,7 +103,8 @@ internal static class ApiContract
                     ? Example(building)
                     : Example(new Page<Building>([building], 1, 25, 1))];
             }
-            if ((type == typeof(Building) || type == typeof(Notification)) && schema.Properties is { } properties)
+            if ((type == typeof(Building) || type == typeof(Household) || type == typeof(Notification)) &&
+                schema.Properties is { } properties)
                 schema.Required = properties.Keys.ToHashSet();
             return Task.CompletedTask;
         });
