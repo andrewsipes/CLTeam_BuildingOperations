@@ -42,3 +42,34 @@ and fail the request; do not claim that a durable record exists.
 
 See [the pre-implementation specification](../specs/m7-01-audit-records.md)
 for acceptance and regression requirements.
+
+## Hybrid extension proposed, 2026-12-13
+
+The engineer requested SQL triggers alongside application capture and selected
+complementary records rather than fallback-only suppression. Extend the decision
+above with AFTER triggers on the eleven BE-C09-related tables listed in the
+updated specification. Both layers append to Audit in the domain transaction;
+`database.*` actions and `ChangesJson.source=DatabaseTrigger` distinguish row
+evidence from unchanged semantic business events. Keep application hooks for
+sign-ins, rejection, rollback, response failures and scheduled-job outcomes.
+
+Use connection-scoped SESSION_CONTEXT for a single unambiguous pending event's
+actor/correlation, and clear it before returning the connection even on failure
+or cancellation. Unknown external context stays Unknown and receives a
+statement-local generated correlation. This metadata is attribution supplied
+by the database writer, not a new authorization or anti-spoofing boundary.
+Triggers derive visibility from persisted resource ancestry; a cross-building
+move produces an administrator-only record.
+
+Consequences: additional transactional inserts, storage and trigger maintenance;
+one business operation may have several distinct row-change records. No flag
+suppresses trigger evidence. Explicit frozen allowlists/redaction protect payloads.
+A capture failure rejects the associated domain write. A rolled-back or rejected
+external SQL write cannot retain a success record; capturing arbitrary failed SQL
+attempts would require separate server-level auditing. Audit itself, credentials,
+sessions, attachments, outbox and notifications are not trigger-captured.
+
+The schema retains the existing tables/columns and polymorphic soft references.
+EF SQL OUTPUT is disabled on newly triggered tables; other immutable-table
+settings remain. This extension does not accept this Proposed ADR, change viewer
+authorization, deploy migrations, or certify parent billing acceptance.

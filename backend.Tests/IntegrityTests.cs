@@ -180,14 +180,15 @@ public sealed partial class ApiTests
         var migrator = db.GetService<IMigrator>();
         var migrations = db.Database.GetMigrations().ToArray();
         var latest = migrations[^1];
-        await migrator.MigrateAsync(migrations[^2]);
+        var integrity = migrations.Single(m => m.EndsWith("_IntegrityConstraints", StringComparison.Ordinal));
+        await migrator.MigrateAsync(migrations.TakeWhile(m => m != integrity).Last());
         if (invalidExistingRow)
         {
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"UPDATE WorkOrders SET BuildingId = {factory.OtherBuildingId} WHERE Id = {factory.WorkOrderId}");
-            var failure = await Assert.ThrowsAsync<SqlException>(() => migrator.MigrateAsync(latest));
+            var failure = await Assert.ThrowsAsync<SqlException>(() => migrator.MigrateAsync(integrity));
             Assert.Equal(547, failure.Number);
-            Assert.DoesNotContain(latest, await db.Database.GetAppliedMigrationsAsync());
+            Assert.DoesNotContain(integrity, await db.Database.GetAppliedMigrationsAsync());
             Assert.Equal(0, await db.Database.SqlQuery<int>($"""
                 SELECT COUNT(*) AS [Value] FROM sys.objects
                 WHERE name IN ('AK_Units_Id_BuildingId', 'CK_WorkOrder_Enums', 'CK_Sla_Priority',

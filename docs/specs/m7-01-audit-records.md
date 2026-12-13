@@ -71,3 +71,48 @@ existing concurrency enforcement may still write a `Modified` row with equal
 values. If a request fails after a known commit, retain both its committed success
 record and a correlated failure with `committed: true`; do not misrepresent
 response failure as rollback.
+
+## Hybrid capture extension, 2026-12-13 (BE-C09)
+
+The engineer selected complementary database-change and application-event records.
+This intentionally extends the original application-only capture boundary; it is
+not fallback suppression. Existing business actions, authentication failures and
+job outcomes remain application-owned.
+
+Add SQL Server AFTER INSERT/UPDATE/DELETE triggers on Roles, Leases, WorkOrders,
+History, Readings, ReadingCorrections, BillingRuns, Statements, StatementLines,
+Payments and Announcements. Capture one row per affected entity, including
+multi-row statements and writes outside EF. Retain all immutable-history
+triggers; rejected writes and rolled-back transactions must not leave successful
+database-change records. This is not SQL Server Audit or capture of failed
+external SQL attempts.
+
+Use the existing Audit store, `database.<EntityType>.inserted|updated|deleted`
+actions and a `DatabaseTrigger` source in ChangesJson. Before/after snapshots use
+explicit scalar allowlists and redacted text, never credentials, session IDs,
+payment idempotency keys, binary contents or unrestricted personal text.
+Database snapshots retain persisted enum ordinals; application snapshots retain
+their established enum names. These are distinct evidence layers, not two
+instances of the same business action.
+
+On each EF save, propagate a single unambiguous pending success event's actor
+and correlation through the connection's `BuildingOperations.AuditContext`
+SESSION_CONTEXT key. Clear it on success, failure and cancellation before the
+connection is released, including caller-owned open connections. No suppression
+flag is allowed. Without unambiguous metadata, record Unknown/null attribution
+and generate a `sql:` correlation per triggering statement; never invent an
+authenticated actor or claim cross-statement correlation. Explicit external
+SQL metadata can correlate a maintenance operation but is caller-supplied, not
+proof of authenticated end-user identity. Invalid metadata must reject the write.
+
+Derive building scope from persisted rows and ancestor relationships. Changes
+crossing building scopes are administrator-only. Unscoped records remain global;
+request metadata must not grant building visibility.
+
+No new endpoint, response field, filter parameter or frontend redesign is needed.
+Existing extensible action labels and structured changes render both layers.
+Regression evidence must cover correlated application/database records through
+the scoped audit read contract, every covered table, direct SQL multi-row
+changes, zero-row statements, rollback, redaction, invalid metadata, connection
+context cleanup and migration upgrade/downgrade. Existing application regression
+assertions continue to check business events separately from database events.
