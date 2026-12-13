@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using BuildingOperations.Modules.Identity;
 using BuildingOperations.Modules.Properties;
 using Microsoft.AspNetCore.Authorization;
@@ -14,7 +15,10 @@ internal static class ApiContract
 {
     private const string Cookie = "Session";
     private const string Csrf = "Csrf";
-    private static readonly JsonSerializerOptions ExampleJson = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions ExampleJson = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
 
     public static void Configure(OpenApiOptions options)
     {
@@ -90,7 +94,7 @@ internal static class ApiContract
             }
             else if (type == typeof(BuildingRequest))
                 schema.Examples = [Example(new BuildingRequest("Example Apartments", "100 Sample Street",
-                    "Office - office@example.invalid", "Active"))];
+                    "Office - office@example.invalid", BuildingStatus.Active))];
             else if (type == typeof(Building) || type == typeof(Page<Building>))
             {
                 var building = new Building
@@ -99,7 +103,7 @@ internal static class ApiContract
                     Name = "Example Apartments",
                     Address = "100 Sample Street",
                     Contact = "Office - office@example.invalid",
-                    Status = "Active",
+                    Status = BuildingStatus.Active,
                     Version = [0, 0, 0, 0, 0, 0, 0, 1]
                 };
                 schema.Examples = [type == typeof(Building)

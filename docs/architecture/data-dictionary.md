@@ -158,11 +158,16 @@ never authorize access to underlying data.
 | `Name` | `nvarchar(120)` | No | Display label. |
 | `Address` | `nvarchar(300)` | No | Whole display address; no structured postcode/street columns. |
 | `Contact` | `nvarchar(200)` | No | Management contact text; legacy backfill empty means not recorded. UI requires a contact; API permits empty for compatibility. Redacted in audit snapshots. |
-| `Status` | `nvarchar(40)` | No | Descriptive building status, not a closed enum or a unit occupancy/repair state. Legacy backfill/application default `Not recorded`. Redacted in audit snapshots. |
+| `Status` | `nvarchar(40)` | No | `BuildingStatus` enum converted to exact Active/Inactive strings, not unit occupancy/repair state. New-row application/SQL default Active. Redacted in audit snapshots. |
 
-No secondary indexes or unique-name constraint. `CK_Building_Status` requires
-`LEN(LTRIM(RTRIM(Status))) > 0`; API additionally rejects supplied whitespace-only
-status and trims text. An omitted API update preserves contact/status.
+No secondary indexes or unique-name constraint. `CK_Building_Status` uses binary
+comparison and exact byte lengths to permit only Active/Inactive, including for
+direct SQL writes. API enum validation rejects unknown statuses; an omitted API
+update preserves contact/status. The additive `BuildingStatusOptions` migration
+requires explicit classification of unrecognized historical values, including
+the earlier `Not recorded` backfill, rather than inventing their business state.
+Only the reserved Cedar fixture with a matching v2 seed marker is changed from
+its original synthetic value to Inactive.
 
 ### Floors (Floor)
 

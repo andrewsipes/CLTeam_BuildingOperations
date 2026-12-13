@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { all, permits, readsBuilding, useApplication } from './context';
 import { workOrdersHref } from './work-order-navigation';
 import { workspaceUrl } from './workspace-navigation';
-import { Account, Announcement, BuildingMap, CatalogEntry, Household, Lease, Person, Role, RoleGrant, Unit } from './types';
+import { Account, Announcement, BuildingMap, BuildingStatus, CatalogEntry, Household, Lease, Person, Role, RoleGrant, Unit } from './types';
 import { ActionForm, amount, Collection, date, ErrorMessage, Field, number, optional, text, today, useLoad, VersionedRemoval } from './ui';
 
 export function useMap() {
@@ -87,7 +87,7 @@ function PropertyManagementPage() {
     <div className="form-grid">
       {permits(profile, 'Administrator') && <ActionForm title="Create building" onSuccess={refresh} onSubmit={f =>
         post(api, '/buildings', { name: text(f, 'name'), address: text(f, 'address'),
-          contact: text(f, 'contact'), status: text(f, 'status') })}>
+          ...buildingAttributes(f) })}>
         <Field label="Building name"><input name="name" required maxLength={120} /></Field>
         <Field label="Address"><input name="address" required maxLength={300} /></Field>
         <BuildingAttributes />
@@ -98,7 +98,7 @@ function PropertyManagementPage() {
       {manager && buildingId && <>
         <ActionForm key={`edit-${buildingId}`} title="Edit building" onSuccess={refresh} onSubmit={f =>
           put(api, `/buildings/${buildingId}`, { name: text(f, 'name'), address: text(f, 'address'),
-            contact: text(f, 'contact'), status: text(f, 'status') })}>
+            ...buildingAttributes(f) })}>
           <Field label="Name"><input name="name" defaultValue={selected?.name} required maxLength={120} /></Field>
           <Field label="Address"><input name="address" defaultValue={selected?.address} required maxLength={300} /></Field>
           <BuildingAttributes contact={selected?.contact} status={selected?.status} />
@@ -127,11 +127,20 @@ function PropertyManagementPage() {
     </div></>;
 }
 
-function BuildingAttributes({ contact = '', status = 'Active' }: { contact?: string; status?: string }) {
+const buildingStatuses = ['Active', 'Inactive'] as const;
+function buildingAttributes(form: FormData) {
+  const status = buildingStatuses.find(value => value === text(form, 'status'));
+  if (!status) throw new Error('Select Active or Inactive.');
+  return { contact: text(form, 'contact'), status };
+}
+
+function BuildingAttributes({ contact = '', status = 'Active' }: { contact?: string; status?: BuildingStatus }) {
   return <>
     <Field label="Contact"><input name="contact" defaultValue={contact} required maxLength={200} /></Field>
-    <Field label="Status"><input name="status" defaultValue={status} required maxLength={40} /></Field>
-    <p>Building status is descriptive; it does not set a unit&apos;s occupancy or repair state.</p>
+    <Field label="Status"><select name="status" defaultValue={status} required>
+      {buildingStatuses.map(value => <option key={value}>{value}</option>)}
+    </select></Field>
+    <p>Building status does not set a unit&apos;s occupancy or repair state.</p>
   </>;
 }
 

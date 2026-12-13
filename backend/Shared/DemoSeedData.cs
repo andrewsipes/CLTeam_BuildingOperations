@@ -90,7 +90,7 @@ public static class DemoSeedData
                 Name = buildingIndex == 0 ? "Aurora Residence" : "Cedar Residence",
                 Address = $"{buildingIndex + 1} Synthetic Demo Lane",
                 Contact = $"Synthetic management office - office{buildingIndex + 1}@example.invalid",
-                Status = buildingIndex == 0 ? "Active" : "Under refurbishment" });
+                Status = buildingIndex == 0 ? BuildingStatus.Active : BuildingStatus.Inactive });
             db.Tariffs.Add(new Tariff { Id = NextId(), BuildingId = buildingId,
                 Utility = "water", EffectiveFrom = month.AddMonths(-14), Rate = 2 });
             for (var floor = 1; floor <= 6; floor++)

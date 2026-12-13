@@ -26,7 +26,7 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
         var building = new Building
         {
             Name = request.Name.Trim(), Address = request.Address.Trim(),
-            Contact = request.Contact?.Trim() ?? "", Status = request.Status?.Trim() ?? "Not recorded"
+            Contact = request.Contact?.Trim() ?? "", Status = request.Status ?? BuildingStatus.Active
         };
         db.Buildings.Add(building);
         await changes.RecordAsync("building.created", building.Id, building.Id, ct);
@@ -53,7 +53,7 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
         building.Name = request.Name.Trim();
         building.Address = request.Address.Trim();
         if (request.Contact is not null) building.Contact = request.Contact.Trim();
-        if (request.Status is not null) building.Status = request.Status.Trim();
+        if (request.Status is { } status) building.Status = status;
         await changes.RecordAsync("building.updated", id, id, ct);
         await changes.SaveAsync(ct);
         return Ok(building);
@@ -238,14 +238,7 @@ public sealed record PropertyMap(IReadOnlyList<Floor> Floors, IReadOnlyList<Unit
     IReadOnlyList<Guid>? OccupiedUnitIds, IReadOnlyList<Guid> OpenWorkOrderUnitIds);
 public sealed record BuildingRequest([Required, StringLength(120, MinimumLength = 1)] string Name,
     [Required, StringLength(300, MinimumLength = 1)] string Address,
-    [StringLength(200)] string? Contact = null, [StringLength(40)] string? Status = null) : IValidatableObject
-{
-    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
-    {
-        if (Status is not null && string.IsNullOrWhiteSpace(Status))
-            yield return new ValidationResult("Enter a building status.", [nameof(Status)]);
-    }
-}
+    [StringLength(200)] string? Contact = null, [EnumDataType(typeof(BuildingStatus))] BuildingStatus? Status = null);
 public sealed record FloorRequest(int Number, [Required, StringLength(100)] string Name);
 public sealed record UnitRequest(Guid FloorId, [Required, StringLength(30)] string Number,
     [Range(typeof(decimal), "0.0001", "1000000")] decimal Area,

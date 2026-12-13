@@ -6234,8 +6234,7 @@
             "type": "string"
           },
           "status": {
-            "maxLength": 40,
-            "type": "string"
+            "$ref": "#/components/schemas/BuildingStatus"
           },
           "id": {
             "type": "string",
@@ -6275,9 +6274,13 @@
             ]
           },
           "status": {
-            "type": [
-              "null",
-              "string"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BuildingStatus"
+              }
             ]
           }
         }
@@ -6324,6 +6327,13 @@
             "format": "int32"
           }
         }
+      },
+      "BuildingStatus": {
+        "enum": [
+          "Active",
+          "Inactive"
+        ],
+        "type": "string"
       },
       "CatalogRequest": {
         "required": [

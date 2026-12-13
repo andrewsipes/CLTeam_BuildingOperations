@@ -4092,7 +4092,7 @@ export interface components {
             name: string;
             address: string;
             contact: string;
-            status: string;
+            status: components["schemas"]["BuildingStatus"];
             /** Format: uuid */
             id: string;
             /** Format: byte */
@@ -4110,7 +4110,7 @@ export interface components {
             name: string;
             address: string;
             contact?: null | string;
-            status?: null | string;
+            status?: null | components["schemas"]["BuildingStatus"];
         };
         BuildingSnapshot: {
             /** Format: uuid */
@@ -4123,6 +4123,8 @@ export interface components {
             /** Format: int32 */
             openWorkOrders: number | string;
         };
+        /** @enum {string} */
+        BuildingStatus: "Active" | "Inactive";
         CatalogRequest: {
             kind: components["schemas"]["ConfigurationKind"];
             name: string;

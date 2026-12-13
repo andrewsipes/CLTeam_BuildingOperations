@@ -11,22 +11,24 @@ namespace BuildingOperations.Tests;
 
 public sealed partial class ApiTests
 {
-    [Fact]
-    public async Task PropertyInventoryPersistsBuildingDetailsAndKeepsDescriptiveStatusSeparate()
+    [Theory]
+    [InlineData("Active")]
+    [InlineData("Inactive")]
+    public async Task PropertyInventoryPersistsBuildingDetailsAndKeepsBuildingStatusSeparate(string status)
     {
         using var admin = factory.Client(ApiFactory.AdminOid);
         using var manager = factory.Client(ApiFactory.ManagerOid);
         var created = await LifecycleBody(await admin.PostAsJsonAsync("/api/v1/buildings", new
         {
             name = " Synthetic property ", address = " 1 Example Lane ",
-            contact = " Synthetic office - office@example.invalid ", status = " Under refurbishment "
+            contact = " Synthetic office - office@example.invalid ", status
         }));
         var id = created.GetProperty("id").GetGuid();
         var saved = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/buildings/{id}");
         Assert.Equal("Synthetic property", saved.GetProperty("name").GetString());
         Assert.Equal("1 Example Lane", saved.GetProperty("address").GetString());
         Assert.Equal("Synthetic office - office@example.invalid", saved.GetProperty("contact").GetString());
-        Assert.Equal("Under refurbishment", saved.GetProperty("status").GetString());
+        Assert.Equal(status, saved.GetProperty("status").GetString());
         var path = $"/api/v1/buildings/{factory.BuildingId}";
         var mapBefore = await manager.GetFromJsonAsync<JsonElement>(path + "/map");
         (await manager.PutAsJsonAsync(path, new
@@ -141,6 +143,32 @@ public sealed partial class ApiTests
             Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/v1/buildings", body)).StatusCode);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("Under refurbishment")]
+    [InlineData("Normal")]
+    [InlineData("Occupied")]
+    [InlineData("99")]
+    public async Task PropertyInventoryRejectsUnsupportedBuildingStatusOnCreateAndUpdate(string status)
+    {
+        using var admin = factory.Client(ApiFactory.AdminOid);
+        var path = $"/api/v1/buildings/{factory.BuildingId}";
+        var before = await admin.GetFromJsonAsync<JsonElement>(path);
+        foreach (var method in new[] { HttpMethod.Post, HttpMethod.Put })
+        {
+            using var request = new HttpRequestMessage(method, method == HttpMethod.Post ? "/api/v1/buildings" : path)
+            {
+                Content = JsonContent.Create(new { name = "Invalid", address = "Synthetic", contact = "Office", status })
+            };
+            var response = await admin.SendAsync(request);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(response.Headers.GetValues("X-Correlation-ID").Single(), problem.GetProperty("traceId").GetString());
+        }
+        var after = await admin.GetFromJsonAsync<JsonElement>(path);
+        Assert.Equal(before.GetProperty("status").GetString(), after.GetProperty("status").GetString());
+    }
+
     [Fact]
     public async Task PropertyInventoryMetadataWritesRetainRoleAndBuildingBoundaries()
     {
@@ -198,6 +226,9 @@ public sealed partial class ApiTests
             $"UPDATE Units SET Rooms = -1 WHERE Id = {factory.UnitId}"));
         await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync(
             $"UPDATE Buildings SET Status = N' ' WHERE Id = {factory.BuildingId}"));
+        foreach (var status in new[] { "Under refurbishment", "active", "Active ", "Active  ", "Inactive " })
+            await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE Buildings SET Status = {status} WHERE Id = {factory.BuildingId}"));
     }
 
     private static object PropertyUnit(Guid floorId, string number, string? type, int? rooms, bool common = false) =>

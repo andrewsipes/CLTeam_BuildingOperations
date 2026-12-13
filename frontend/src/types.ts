@@ -4,7 +4,8 @@ export interface Entity { id: string; version: string }
 export interface Page<T> { items: T[]; total: number; page: number; pageSize: number }
 export interface RoleGrant { id: string; role: Role; buildingId: string | null; version?: string }
 export interface Profile { id: string; personId: string; roles: RoleGrant[]; localAccountsEnabled?: boolean }
-export interface Building extends Entity { name: string; address: string; contact?: string; status?: string }
+export type BuildingStatus = 'Active' | 'Inactive';
+export interface Building extends Entity { name: string; address: string; contact?: string; status?: BuildingStatus }
 export type UnitType = 'Apartment' | 'Commercial' | 'Storage' | 'Parking';
 export interface Floor extends Entity { number: number; name: string }
 export interface Unit extends Entity {

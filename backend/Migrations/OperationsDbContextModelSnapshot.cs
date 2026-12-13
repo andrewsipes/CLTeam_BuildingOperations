@@ -250,8 +250,10 @@ namespace backend.Migrations
 
                     b.Property<string>("Status")
                         .IsRequired()
+                        .ValueGeneratedOnAdd()
                         .HasMaxLength(40)
-                        .HasColumnType("nvarchar(40)");
+                        .HasColumnType("nvarchar(40)")
+                        .HasDefaultValue("Active");
 
                     b.Property<byte[]>("Version")
                         .IsConcurrencyToken()
@@ -263,7 +265,7 @@ namespace backend.Migrations
 
                     b.ToTable("Buildings", t =>
                         {
-                            t.HasCheckConstraint("CK_Building_Status", "LEN(LTRIM(RTRIM([Status]))) > 0");
+                            t.HasCheckConstraint("CK_Building_Status", "([Status] COLLATE Latin1_General_100_BIN2 = N'Active' AND DATALENGTH([Status]) = 12) OR ([Status] COLLATE Latin1_General_100_BIN2 = N'Inactive' AND DATALENGTH([Status]) = 16)");
                         });
                 });
 

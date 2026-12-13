@@ -78,6 +78,33 @@ unit types, zero-room values and common-area metadata. No passwords were
 included in source or evidence. This local deployment does not claim that the
 feature has been integrated into `preview` or `main`.
 
+### Building-status correction verified 2026-12-13
+
+The engineer clarified that building status has exactly two choices: Active
+and Inactive. The initial free-text implementation above is superseded.
+
+| Check | Result |
+|---|---|
+| `.\scripts\Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~PropertyInventory\|FullyQualifiedName~MigrationSeedTests\|FullyQualifiedName~ApiContract'` | PASS, 45 targeted SQL-backed tests, including both choices, rejected states, direct-SQL constraints, old-client preservation and retained-data upgrades |
+| `npm test`, `npm run test:server` on pinned Node 24 | PASS, 160/160 and 5/5 |
+| `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm run build`, `npm run api:check` | PASS; OpenAPI and client regenerated |
+| `.\scripts\Test-MigrationPolicy.ps1 -BaseRef origin/preview` | PASS, 12 migrations; integrated history unchanged |
+| Local `status-dropdown` backend/frontend images and readiness | PASS at `http://localhost:8090`; all services healthy |
+| Real Edge on the updated local deployment | PASS, create/edit controls contain exactly Active and Inactive; save each state and fully reload; original Active state restored |
+
+The local upgrade applied `20261213200857_BuildingStatusOptions` without
+wiping or reseeding. A checksum-verified COPY_ONLY backup was retained first.
+Pre/post-migration row counts and checksums matched for units, statements,
+statement lines, repairs and credentials, plus unchanged building metadata.
+All four existing logins/roles still passed. Aurora is Active and Cedar is
+Inactive. Screenshots are local at
+`artifacts\m2-01-browser\m2-status-active.png` and
+`artifacts\m2-01-browser\m2-status-inactive.png`. Reviewable synthetic-data
+screenshots are also included for [Active](evidence/m2-01/building-status-active.png)
+and [Inactive](evidence/m2-01/building-status-inactive.png). Native dropdown
+keyboard arrow selection was verified in Edge before PR preparation.
+These corrections are locally verified, not a Preview/Main integration claim.
+
 ## Manual acceptance cases
 
 Seed a fresh authorized disposable stack using the existing
@@ -86,16 +113,16 @@ demo password. Do not put credentials in screenshots or evidence.
 
 | Case | Action | Expected result |
 |---|---|---|
-| Building create/edit | As Radu, create a synthetic building with name/address/contact/status. As Mihai, edit a managed demo building's contact/status, then reload. | All four fields persist and display. A manager cannot create a building; changing status does not rewrite unit occupancy/repair state. |
+| Building create/edit | As Radu, open Create building; confirm Status is a dropdown containing exactly Active and Inactive. Create an Inactive synthetic building. As Mihai, edit a managed building, switch status to Active, then reload and reopen its edit form. | Only the two approved choices are offered. The saved choice remains selected after reload. A manager cannot create a building; status does not rewrite unit occupancy/repair state. |
 | Floor level/label | Add level -2 labelled `Lower basement`; change its label and level; reload. | Level/label persist. Duplicate levels within one building are rejected. An empty unused floor can be deleted. |
 | Four unit types | On a managed floor, add Apartment (3 rooms), Commercial (2), Storage (0), Parking (0), with distinct labels and positive m² areas. | Correct type, room count, area and floor display after reload. Zero displays as zero, not missing. |
 | Unit editing | Edit a new unit's number/type/rooms/area and move it to another floor of the same building. | Updated inventory and map display the saved values. A floor from another building is rejected by the API. |
 | Common areas | Enable Shared space and add Stairwell, Basement, Elevator, Roof and `Laundry room`; edit a label/area/floor. | Type/room controls are hidden; API stores null for both. Labels and other fields persist. Common areas remain valid repair locations. |
-| Validation | Try blank supplied status, contact over 200 characters, type outside the four options, negative/fractional/over-1000 rooms, or non-positive area. | UI constraints and/or HTTP 400 validation reject the input; no invalid row is saved. |
+| Validation | Submit blank or `Under refurbishment` building status through POST and PUT; also try contact over 200 characters, type outside the four options, negative/fractional/over-1000 rooms, or non-positive area. | HTTP 400 validation rejects unsupported states; the UI has no free-text status control. No invalid row is saved. Direct SQL also rejects unknown/case/padding variants. |
 | History protection | Try converting a referenced seeded unit into a common area, or deleting a referenced unit/nonempty floor. Delete only a newly created unused unit. | Referenced changes return conflict; unused delete succeeds. Existing history is not removed. |
 | Authorization | Sign in as Ana or Ioana and visit property management directly; test a scoped manager against another building through the API. | No property mutation access or data leakage. Allowed repair/map functionality remains separate. |
-| Seed contents | As staff, inspect both buildings, basement/roof levels and unit inventory. | Two contacts/statuses, 54 apartments plus two each of Commercial/Storage/Parking, eight common areas, 60 non-common room counts, Aurora 4B unchanged; billing fixtures remain 720 statements. |
-| Seed repeat/upgrade | Rerun identical seed after changing a demo repair. Separately test an old version-1 fixture and the previous-schema upgrade test. | Current seed is a no-op and retains changes/passwords. Old fixture is explicitly refused. Schema migration preserves retained rows and marks unknown metadata instead of guessing. |
+| Seed contents | As staff, inspect both buildings, basement/roof levels and unit inventory. | Aurora Active and Cedar Inactive, two contacts, 54 apartments plus two each of Commercial/Storage/Parking, eight common areas, 60 non-common room counts, Aurora 4B unchanged; billing fixtures remain 720 statements. |
+| Seed repeat/upgrade | Rerun identical seed after changing a demo repair. Separately test an old version-1 fixture, original v2 fixture and previous-schema upgrade. | Repeat seed preserves changes/passwords. Version 1 is refused. Original v2 Cedar is migrated only with its matching marker. Unknown business statuses stop for explicit classification; retained rows/history are preserved. |
 
 The migration adds four columns without dropping business data. A downgrade
 drops those columns and their recorded metadata; it is not a data-recovery plan.

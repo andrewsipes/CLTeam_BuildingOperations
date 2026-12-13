@@ -87,8 +87,22 @@ leases, readings, charges and Aurora 4B are retained for scenario replay.
 The older small integration-test fixture also includes contact/status/type/rooms.
 An existing version-1 demo marker now fails with a fresh-disposable-database
 instruction; seeding never overwrites existing progress or upgrades a fixture
-in place. Schema upgrades are independent and preserve existing inventory, with
-unknown new unit fields null and building status `Not recorded`.
+in place. Schema upgrades preserve inventory and unknown new unit fields as null.
+Following the engineer's building-status clarification, new demo data records
+Aurora as Active and Cedar as Inactive.
+
+`BuildingStatusOptions` is an additive upgrade after `PropertyInventory`.
+It preserves the existing column and changes only the original Cedar
+`Under refurbishment` fixture value when its reserved ID/name and v2 audit
+marker match. It does not rerun seeding or reset credentials, billing or repairs.
+Any other value outside exact Active/Inactive (including the earlier
+`Not recorded` backfill) stops migration with a classification error.
+Before retrying, an authorized administrator must classify each affected
+building explicitly using its exact ID and an approved business state; do not
+bulk-default unknown buildings to Active. The migration then enforces the closed
+domain and an Active SQL default for new rows. Omitted API updates retain status.
+Downgrading restores the prior nonblank check/default but cannot recover an
+earlier descriptive status that was explicitly classified.
 Other existing buildings are allowed, so global row counts can exceed the
 minimums. No reset/delete command is supplied; use a separately named disposable
 database/Compose project for a fresh replay, never delete an existing volume.

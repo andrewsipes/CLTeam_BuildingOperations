@@ -7,6 +7,7 @@ public enum WorkStatus { Submitted, Triaged, Assigned, InProgress, Resolved, Clo
 public enum Priority { Low, Normal, High, Urgent }
 public enum AllocationMethod { Equal, FloorArea }
 public enum UnitType { Apartment, Commercial, Storage, Parking }
+public enum BuildingStatus { Active, Inactive }
 
 public abstract class Entity
 {
@@ -59,7 +60,7 @@ public sealed class Building : Entity
     [MaxLength(120)] public string Name { get; set; } = "";
     [MaxLength(300)] public string Address { get; set; } = "";
     [MaxLength(200)] public string Contact { get; set; } = "";
-    [MaxLength(40)] public string Status { get; set; } = "Not recorded";
+    public BuildingStatus Status { get; set; } = BuildingStatus.Active;
 }
 public sealed class Floor : Entity
 {

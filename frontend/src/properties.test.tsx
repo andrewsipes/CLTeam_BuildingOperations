@@ -2,7 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Application } from './context';
 import { PropertiesPage } from './pages';
-import type { BuildingMap, Role } from './types';
+import type { BuildingMap, BuildingStatus, Role } from './types';
 import type { Mock } from 'vitest';
 
 const map: BuildingMap = {
@@ -17,11 +17,11 @@ const map: BuildingMap = {
   occupiedUnitIds: [], openWorkOrderUnitIds: [],
 };
 
-function workspace(api: Mock, role: Role = 'BuildingManager') {
+function workspace(api: Mock, role: Role = 'BuildingManager', status: BuildingStatus = 'Active') {
   return render(<Application.Provider value={{
     api, profile: { id: 'staff', personId: 'person', roles: [{ id: 'grant', role, buildingId: role === 'Administrator' ? null : 'building' }] },
     buildings: [{ id: 'building', name: 'Synthetic building', address: 'Example Lane',
-      contact: 'Office - office@example.invalid', status: 'Active', version: 'building-version' }],
+      contact: 'Office - office@example.invalid', status, version: 'building-version' }],
     buildingId: 'building', revision: 0, unreadCount: 0, refresh: vi.fn(), download: vi.fn(),
   }}><PropertiesPage /></Application.Provider>);
 }
@@ -30,7 +30,7 @@ test('property inventory displays building metadata, unit type, zero rooms, floo
   workspace(vi.fn().mockResolvedValue(map));
   const inventory = await screen.findByRole('table');
   expect(screen.getByText('Office - office@example.invalid')).toBeVisible();
-  expect(screen.getByText('Active')).toBeVisible();
+  expect(screen.getByText('Building status').nextElementSibling).toHaveTextContent('Active');
   expect(within(inventory).getByRole('columnheader', { name: 'Area (m²)' })).toBeVisible();
   const storage = within(inventory).getByRole('row', { name: /S1/ });
   expect(storage).toHaveTextContent('Storage');
@@ -41,24 +41,31 @@ test('property inventory displays building metadata, unit type, zero rooms, floo
   expect(common).toHaveTextContent('Not applicable');
 });
 
-test('building create and edit forms submit contact and descriptive status', async () => {
+test.each(['Active', 'Inactive'] as const)('building forms offer only Active and Inactive and load saved %s status', async status => {
   const api = vi.fn().mockResolvedValue(map);
-  workspace(api, 'Administrator');
+  workspace(api, 'Administrator', status);
   const create = within(screen.getByRole('form', { name: 'Create building' }));
   fireEvent.change(create.getByLabelText('Building name'), { target: { value: 'New building' } });
   fireEvent.change(create.getByLabelText('Address'), { target: { value: 'New Lane' } });
   fireEvent.change(create.getByLabelText('Contact'), { target: { value: 'Synthetic reception' } });
-  fireEvent.change(create.getByLabelText('Status'), { target: { value: 'Under refurbishment' } });
+  const createStatus = create.getByRole('combobox', { name: 'Status' });
+  expect(within(createStatus).getAllByRole('option').map(option => option.textContent)).toEqual(['Active', 'Inactive']);
+  expect(createStatus).toHaveValue('Active');
+  fireEvent.change(createStatus, { target: { value: 'Inactive' } });
   fireEvent.submit(screen.getByRole('form', { name: 'Create building' }));
   await waitFor(() => expect(api).toHaveBeenCalledWith('/buildings', 'POST', {
-    name: 'New building', address: 'New Lane', contact: 'Synthetic reception', status: 'Under refurbishment',
+    name: 'New building', address: 'New Lane', contact: 'Synthetic reception', status: 'Inactive',
   }));
   const edit = screen.getByRole('form', { name: 'Edit building' });
   expect(within(edit).getByLabelText('Contact')).toHaveValue('Office - office@example.invalid');
-  fireEvent.change(within(edit).getByLabelText('Status'), { target: { value: 'Inactive' } });
+  const editStatus = within(edit).getByRole('combobox', { name: 'Status' });
+  expect(within(editStatus).getAllByRole('option').map(option => option.textContent)).toEqual(['Active', 'Inactive']);
+  expect(editStatus).toHaveValue(status);
+  const updatedStatus = status === 'Active' ? 'Inactive' : 'Active';
+  fireEvent.change(editStatus, { target: { value: updatedStatus } });
   fireEvent.submit(edit);
   await waitFor(() => expect(api).toHaveBeenCalledWith('/buildings/building', 'PUT', {
-    name: 'Synthetic building', address: 'Example Lane', contact: 'Office - office@example.invalid', status: 'Inactive',
+    name: 'Synthetic building', address: 'Example Lane', contact: 'Office - office@example.invalid', status: updatedStatus,
   }));
 });
 

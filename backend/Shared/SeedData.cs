@@ -79,7 +79,7 @@ public static class SeedData
                 var building = new Building
                 {
                     Name = $"Example Building {b}", Address = $"{b} Example Lane",
-                    Contact = $"Building {b} office - office{b}@example.invalid", Status = "Active"
+                    Contact = $"Building {b} office - office{b}@example.invalid", Status = BuildingStatus.Active
                 };
                 var floor = new Floor { BuildingId = building.Id, Number = 1, Name = "First floor" };
                 db.Buildings.Add(building);

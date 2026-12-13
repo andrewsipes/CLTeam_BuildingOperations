@@ -27,13 +27,17 @@ cost of a distributed, partitioned financial system.
 ## Decision
 
 **M2-01 extension (2026-12-13):** retain the same SQL store and property
-aggregate. Add bounded building contact/descriptive-status strings and nullable
+aggregate. Add bounded building contact/status strings and nullable
 unit type/room-count columns with SQL domain checks. Common areas remain Units
 with `IsCommonSpace`, not a second store/table. Null unit attributes preserve
 unknown legacy history; the new UI requires explicit values for individually
 managed units, including commercial, storage and parking. Building status does
-not copy the derived occupancy/repair state. The migration is additive and
-backfills unknown building metadata without synthesizing historical unit data.
+not copy the derived occupancy/repair state. Following the engineer's same-day
+clarification, use a `BuildingStatus` enum stored as Active/Inactive strings,
+a two-choice dropdown and matching API/SQL validation. A subsequent migration
+preserves the original migration and requires explicit classification of unknown
+legacy statuses; only the positively identified v2 synthetic fixture is updated.
+No historical unit data is synthesized.
 See the [M2 spec](../specs/m2-properties-and-floor-maps.md) and updated
 [model/dictionary](../architecture/data-model.md). No hosting, service or
 authorization boundary changes. This ADR remains **Proposed**.
