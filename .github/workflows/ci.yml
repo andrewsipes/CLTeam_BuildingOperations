@@ -40,11 +40,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24.22.3'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - name: Test API convention and compatibility checks
+        working-directory: ${{ github.workspace }}
+        run: node --test scripts/api-conventions.test.mjs
+      - name: Check API conventions against the target revision
+        working-directory: ${{ github.workspace }}
+        env:
+          API_BASE_REVISION: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: node scripts/check-api-conventions.mjs --base "$API_BASE_REVISION" --report artifacts/api-conventions.md
+      - name: Retain API conventions and legacy-gap report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: api-conventions-${{ github.sha }}
+          path: artifacts/api-conventions.md
+          if-no-files-found: error
       - name: Install locked dependencies
         # `npm ci` is recommended for pipelines/CI - explaination is here: https://docs.npmjs.com/cli/v10/commands/npm-ci?v=true
         run: npm ci --no-audit

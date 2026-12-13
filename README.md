@@ -524,6 +524,11 @@ outside the image. Compose uses SA and a trusted self-signed SQL certificate
 
 ### API conventions (BE-C02)
 
+The [canonical API conventions](docs/architecture/api-conventions.md) cover
+ARC-08's complete topic set, including unsupported HTTP header behavior and
+date/money formats. Keep that reference, OpenAPI, client types, and focused
+tests synchronized for API-affecting changes; see its automated check/report commands.
+
 All paths above are relative to `/api/v1`. Use plural resource collections
 and nest resources when the parent determines their scope. Use `GET` to read,
 `POST` to create or execute a command, `PUT` to update a named resource, and
