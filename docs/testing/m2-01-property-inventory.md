@@ -128,3 +128,26 @@ The migration adds four columns without dropping business data. A downgrade
 drops those columns and their recorded metadata; it is not a data-recovery plan.
 M2-02 derived states and M2-03 through M2-09 map/detail/accessibility features
 are separate tasks, not acceptance claims for M2-01.
+
+## CI migration regression (2026-12-13)
+
+The initial status-correction PR run passed 294 of 295 backend tests. Its
+audit-history migration test rolled back to the schema preceding
+`StructuredAuditRecords`, then incorrectly applied every later migration.
+Recreating the inventory columns also recreated the intentionally unclassified
+legacy building status, so `BuildingStatusOptions` correctly refused that
+unclassified upgrade.
+
+The audit regression now migrates to the exact `StructuredAuditRecords`
+boundary and asserts that it is the last applied migration before checking
+the retained legacy audit fields. Production migrations, status constraints
+and data are unchanged. `MigrationSeedTests` continues to verify the complete
+upgrade path, explicit status classification, retained business history and
+seed-marker safeguards.
+
+Verification against separately named disposable SQL databases:
+
+- The original focused audit test reproduced the same SQL classification
+  exception before the fix.
+- `.\scripts\Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~AuditMigrationPreservesLegacyRecordsWithoutInventingHistoricalFields|FullyQualifiedName~MigrationSeedTests'`
+  passed all 8 tests after the fix.
