@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { compatibilityErrors, documentationNeedsUpdate, inspectContract } from './check-api-conventions.mjs';
+import { compatibilityErrors, documentationNeedsUpdate, inspectContract, matchesReviewedTransition } from './check-api-conventions.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const script = join(root, 'scripts', 'check-api-conventions.mjs');
@@ -53,6 +54,23 @@ test('unchanged contracts, descriptive changes, and additive optional fields rem
   after.components.schemas.Building.properties.optional = { type: 'boolean' };
   after.components.schemas.BuildingRequest.properties.optional = { type: 'boolean' };
   assert.deepEqual(inspectContract(after, before).errors, []);
+});
+
+test('a reviewed transition matches only the pinned base, exact contract and exact diagnostics', () => {
+  const current = document();
+  const baseline = 'a'.repeat(40);
+  const diagnostics = ['changed success status', 'changed enum'];
+  const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  const review = {
+    baseline,
+    contractSha256: hash(current),
+    diagnosticsSha256: hash([...diagnostics].sort()),
+  };
+  assert.equal(matchesReviewedTransition(review, baseline, current, diagnostics), true);
+  assert.equal(matchesReviewedTransition(review, 'b'.repeat(40), current, diagnostics), false);
+  assert.equal(matchesReviewedTransition(review, baseline, current, [...diagnostics, 'changed security']), false);
+  current.components.schemas.BuildingRequest.properties.note = { type: 'string' };
+  assert.equal(matchesReviewedTransition(review, baseline, current, diagnostics), false);
 });
 
 for (const [name, change, expected] of [
