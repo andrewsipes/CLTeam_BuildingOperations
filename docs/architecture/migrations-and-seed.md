@@ -125,27 +125,28 @@ completed month `[M-1, M)` is deliberately unissued.
 5. Ana sees her 4B statement and can submit a simulated payment. Reusing the
    issuance inputs or the payment key does not duplicate financial records.
 
-Automated HTTP end-to-end replay through the HTTPS website/API proxy uses
-separate real cookie sessions and CSRF tokens, not test-auth headers:
+The FE-C11 Playwright suite drives both scenarios through the local website
+and its API proxy. It uses separate browser contexts and real cookie sessions,
+not test-auth headers. Install locked frontend dependencies and Chromium first
+(`npm ci` and `npm exec -- playwright install chromium` from `frontend`):
 
 ```powershell
 .\scripts\Test-SignatureScenarios.ps1 -BaseUrl http://localhost:8090
 ```
 
-Supply `DEMO_PASSWORD` through the process environment. Set `DEMO_REFERENCE_DATE`
-or pass `-ReferenceDate` to match a fixed-date seed. This runner creates a new
-repair and issues/pays the reserved month; it is **not read-only**. Run only on an
-authorized disposable demo stack. It does not drive a browser or establish all
-UI accessibility or browser-interaction acceptance criteria. It does verify photo
-upload/download byte integrity, the active apartment map marker, personal
+Supply `DEMO_PASSWORD` and the matching `DEMO_REFERENCE_DATE` through the process
+environment. Run only on a freshly seeded disposable demo stack: the suite
+creates a repair and issues/pays the reserved month. It verifies role/name
+semantics and keyboard submission, not full WCAG or screen-reader conformance.
+It verifies photo upload/download byte integrity, the active apartment map marker, personal
 notification scoping, and normal background delivery of repair/billing/payment
 notifications, with a bounded 90-second wait rather than bypassing the worker.
 
 The [published-image smoke harness](../../scripts/Test-PublishedImages.ps1)
-allocates its own database, certificates and dynamic port, runs both scenarios,
-repeats them against the same database, and removes only its disposable project.
-The payment key is the statement ID, so a second invocation can confirm the
-same payment rather than attempting an overpayment. `-LocalImages` tests an already-built
+allocates its own database and dynamic loopback port, runs both scenarios,
+and removes only its disposable project. The suite replays the exact
+issuance and payment requests before checking that the outcomes and balance
+are unchanged. `-LocalImages` tests an already-built
 matching image pair without a registry pull. Default mode still requires a pull.
 
 ## Migration naming and review

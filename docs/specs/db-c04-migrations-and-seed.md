@@ -78,10 +78,12 @@ upgrade retention of linked lease/financial data without demo insertion,
 per-meter monthly reading continuity, per-unit statement coverage, required
 volumes/fixtures, repeat preservation, determinism, unsafe-mode denial and application SQL permissions. Existing
 integrity/lease tests retain representative concurrency proof.
-`Test-SignatureScenarios.ps1` exercises real cookie sessions through the
-website proxy; it is HTTP end-to-end, not browser automation.
-`Test-PublishedImages.ps1` runs it on the delivery image pair. Existing CI audit,
-image-scan and frontend gates are retained.
+`Test-SignatureScenarios.ps1` invokes the FE-C11 Playwright suite, which
+exercises real cookie sessions through the website proxy.
+`Test-PublishedImages.ps1` runs the same suite on the delivery image pair.
+The billing workflow replays the exact issuance and payment inputs and
+checks idempotency within the browser run. Existing CI audit, image-scan
+and frontend gates are retained.
 The approved cryptography/runtime patch restores normal audited builds rather
 than weakening a gate; its exact-version vetting is recorded in
 [dependency vetting](../dependency-vetting.md#db-c04-security-pin).

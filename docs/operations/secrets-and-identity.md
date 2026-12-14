@@ -93,7 +93,9 @@ success or failure, including restoring **absent**, not just empty, variables.
 Compose still mounts the application/demo passwords at runtime; the API does not
 receive the SQL administrator password. Running `docker compose` directly, the
 Bash launcher, and separate scenario scripts do **not** automatically decrypt
-the Windows store. For authorized automated scenario replay, scope decryption:
+the Windows store. For the browser scenarios on an authorized,
+freshly seeded disposable project, scope decryption and use that project's
+seed reference date and loopback origin:
 
 ```powershell
 Import-Module .\scripts\LocalSecrets.psm1

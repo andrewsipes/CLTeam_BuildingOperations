@@ -794,6 +794,12 @@ configuration uses the [MIT license at the exact upstream tag](https://github.co
 | Lint and format | [`eslint@9.39.5`](https://www.npmjs.com/package/eslint/v/9.39.5); [`eslint-config-next@16.4.6`](https://www.npmjs.com/package/eslint-config-next/v/16.4.6); [`prettier@3.10.1`](https://www.npmjs.com/package/prettier/v/3.10.1) | MIT |
 | Tests | [`vitest@4.1.12`](https://www.npmjs.com/package/vitest/v/4.1.12); [`jsdom@27.4.0`](https://www.npmjs.com/package/jsdom/v/27.4.0); [`@testing-library/dom@10.4.2`](https://www.npmjs.com/package/@testing-library/dom/v/10.4.2); [`@testing-library/jest-dom@6.9.1`](https://www.npmjs.com/package/@testing-library/jest-dom/v/6.9.1); [`@testing-library/react@16.3.3`](https://www.npmjs.com/package/@testing-library/react/v/16.3.3) | MIT |
 
+**FE-C11 test-tool update (2026-12-14).** The development and CI suite uses
+[`@playwright/test@1.65.2`](https://www.npmjs.com/package/@playwright/test/v/1.65.2),
+with `playwright` and `playwright-core` at `1.65.2`, under the
+[Apache-2.0 license](https://github.com/microsoft/playwright/blob/v1.65.2/LICENSE).
+The browser and test tooling are not shipped in the runtime image.
+
 **Backend.** Verified the exact installed package metadata in the NuGet
 archives for the [API](backend/backend.csproj) and [test project](backend.Tests/backend.Tests.csproj).
 

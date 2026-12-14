@@ -86,7 +86,6 @@ services:
         'sh', $query
     )
     & (Join-Path $PSScriptRoot 'Test-SignatureScenarios.ps1') -BaseUrl $baseUrl
-    & (Join-Path $PSScriptRoot 'Test-SignatureScenarios.ps1') -BaseUrl $baseUrl -Replay
     $source = if ($LocalImages) { 'Locally built' } else { 'Pulled' }
     Write-Host "PASS: $source $ImagePrefix app images at $Tag; controlled migration, least-privilege API, PX-08 seed, and both signature scenarios verified."
 }

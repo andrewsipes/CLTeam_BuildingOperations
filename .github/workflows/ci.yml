@@ -191,12 +191,30 @@ jobs:
       - name: Build and start the Compose stack
         id: compose-up
         run: docker compose up --build --wait --wait-timeout 180
-      - name: Seed PX-08 data and replay both signature scenarios
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.3'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install Playwright and Chromium
+        working-directory: frontend
+        env:
+          NPM_CONFIG_REGISTRY: 'https://packagefeedproxy.microsoft.io/npm/'
+        run: npm ci --no-audit && npm exec -- playwright install --with-deps chromium
+      - name: Seed PX-08 data and run both browser signature scenarios
+        id: signature-scenarios
         shell: pwsh
         run: |
           docker compose run --rm --no-deps backend --seed --exit
           if ($LASTEXITCODE -ne 0) { throw 'PX-08 seeding failed.' }
           ./scripts/Test-SignatureScenarios.ps1 -BaseUrl http://localhost:8090
+      - name: Retain browser evidence
+        if: ${{ !cancelled() && steps.signature-scenarios.outcome != 'skipped' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: signature-scenarios-${{ github.sha }}
+          path: artifacts/playwright/**/*.png
+          if-no-files-found: ignore
 
       - name: Verify frontend runtime excludes npm tooling
         run: >-
