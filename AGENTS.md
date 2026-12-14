@@ -64,6 +64,25 @@
 
 ## Specs and architecture
 
+- For **every repository change**, assess impact on the
+  [API conventions](docs/architecture/api-conventions.md) (ARC-08), even when
+  the change originates in the frontend or shared code. If routes, verbs,
+  parameters, pagination/filter/sort behavior, response schemas/statuses,
+  errors, headers, retry/concurrency behavior, or date/money formats change,
+  update affected conventions, specs, OpenAPI metadata/snapshot, generated
+  client types, and focused tests **in the same change**. Preserve existing
+  behavior unless a contract change was explicitly agreed. Do not claim ETag
+  or idempotency-header support from JSON version/retry fields.
+- Run `node --test scripts/api-conventions.test.mjs` and
+  `node scripts/check-api-conventions.mjs --base origin/preview --report artifacts/api-conventions.md`
+  for API-contract/checker changes, using the refreshed actual target branch
+  (Main for hotfixes). Review the generated report and existing SQL-backed
+  regression tests. Never silence compatibility failures by resetting the
+  baseline or presenting existing metadata gaps as complete. For API-relevant
+  PRs record results and changed evidence in the architecture-impact section;
+  if unaffected, explain why. Unrelated changes do not require no-op edits to
+  the conventions or these instructions.
+
 - Before implementing or reviewing any change, identify and read the applicable
   [feature specs](docs/specs/README.md), ADRs in `docs/adr/`, and architecture
   docs in `docs/architecture/`. A work item's status or a spec's age does not

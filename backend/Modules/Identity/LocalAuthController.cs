@@ -81,6 +81,7 @@ public sealed class LocalAuthController(OperationsDbContext db, IConfiguration c
     }
 
     [HttpPost("logout")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Logout(CancellationToken ct)
     {
         Response.Headers.CacheControl = "no-store";

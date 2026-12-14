@@ -12,6 +12,7 @@ public sealed class LocalAccountsController(OperationsDbContext db, Access acces
     IPasswordHasher<LocalCredential>? hasher = null) : ControllerBase
 {
     [HttpPost("accounts/local")]
+    [ProducesResponseType<LocalAccountCreatedResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Create(LocalAccountRequest request, CancellationToken ct)
     {
         await access.RequireAdminAsync(ct);
@@ -21,6 +22,7 @@ public sealed class LocalAccountsController(OperationsDbContext db, Access acces
     }
 
     [HttpPost("buildings/{buildingId:guid}/resident-invitations/local")]
+    [ProducesResponseType<LocalAccountCreatedResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Invite(Guid buildingId, LocalAccountRequest request, CancellationToken ct)
     {
         await access.RequireManagerAsync(buildingId, ct);
@@ -62,10 +64,14 @@ public sealed class LocalAccountsController(OperationsDbContext db, Access acces
         await changes.RecordAsync("account.local_provisioned", account.Id, residentBuilding, ct);
         await changes.SaveAsync(ct);
         await changes.CommitAsync(tx, ct);
-        return Created($"/api/v1/accounts/{account.Id}", new { account.Id, UserName = userName, EmailSent = false });
+        var location = residentBuilding is { } buildingId
+            ? $"/api/v1/buildings/{buildingId}/resident-invitations/{account.Id}"
+            : $"/api/v1/accounts/{account.Id}/local";
+        return Created(location, new LocalAccountCreatedResponse(account.Id, userName, EmailSent: false));
     }
 }
 
+public sealed record LocalAccountCreatedResponse(Guid Id, string UserName, bool EmailSent);
 public sealed record LocalAccountRequest(Guid PersonId,
     [Required, StringLength(64, MinimumLength = 1), RegularExpression(@"[a-zA-Z0-9._-]+")] string UserName,
     [Required, StringLength(128, MinimumLength = 8)] string Password);

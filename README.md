@@ -145,15 +145,11 @@ when the output identifies Rancher Desktop, for example
 3. For the **first** deployment, run:
 
    ```powershell
-   .\scripts\Initialize-LocalHttps.ps1
    .\scripts\Deploy-Rancher.ps1 -Bootstrap -Seed
    ```
 
-   For the Bash launcher in WSL, first run
-   `pwsh -NoProfile -File scripts/Initialize-LocalHttps.ps1` from the worktree
-   root. The API certificate files are untracked, so repeat this in each new
-   worktree. They secure the frontend-to-API connection; ordinary browser
-   testing uses HTTP and does not require trusting the certificate.
+   The Bash launcher in WSL also uses HTTP for both local hops; neither
+   launcher needs a development certificate.
 
    The script checks the selected engine is Rancher Desktop, builds the
    services, waits for SQL, applies migrations with a one-shot initializer,
@@ -404,11 +400,6 @@ Do not delete the `operations-sql` volume unless intentionally discarding the
 database. Public website configuration contains no passwords; local administrator
 and SQL passwords stay in ignored local/server configuration.
 
-The optional certificate setup creates a 180-day localhost development
-certificate in ignored `artifacts\https`. Keep its private key local. It is
-used only when enabling HTTPS on the frontend for local Entra testing; ordinary
-HTTP testing does not need the certificate or Windows trust.
-
 Check `http://localhost:8090/health/ready` for end-to-end web/API/database
 connectivity. API routes start at `/api/v1` on that same browser origin.
 The API is also available at `http://localhost:8080` for direct API testing.
@@ -422,10 +413,8 @@ source and documents the cookie session shared by both sign-in modes.
 For interactive Swagger UI with local authentication, sign in at
 **http://localhost:8090** and open **http://localhost:8080/swagger** in the same
 browser. Use `localhost` for both URLs so the browser sends the existing session
-cookie. Entra sign-in still requires frontend HTTPS as described in the
-[frontend guide](frontend/README.md#frontend-https-and-cookie-sessions). On
-Windows, trust the local certificate with `.\scripts\Initialize-LocalHttps.ps1 -Trust`
-if the browser reports a certificate warning. Swagger UI and its
+cookie. Entra sign-in is verified on deployed HTTPS as described in the
+[frontend guide](frontend/README.md#frontend-https-and-cookie-sessions). Swagger UI and its
 OpenAPI document both require that session; no separate sign-in is needed. For
 write requests, fetch a fresh token from `GET /api/v1/auth/csrf` after
 signing in and enter it under `Csrf` in **Authorize**. The browser sends the
@@ -481,19 +470,16 @@ For Entra instead, set `AUTH_MODE=Entra` and configure these settings:
 | `ENTRA_TENANT_ID` | Directory (tenant) ID |
 | `ENTRA_WEB_CLIENT_ID` | Confidential Web application's client ID |
 | `ENTRA_WEB_CLIENT_SECRET` | Web application's secret; server configuration only |
-| `PUBLIC_ORIGIN` | Public HTTPS origin, locally `https://localhost:8090` |
+| `PUBLIC_ORIGIN` | Deployed frontend's public HTTPS origin |
 | `BOOTSTRAP_ADMIN_OBJECT_ID` | Initial administrator user's Object ID |
 
-Entra sign-in requires HTTPS in the browser. For local Entra testing, set
-`FRONTEND_TLS_CERT_FILE=/certs/localhost.pem` and
-`FRONTEND_TLS_KEY_FILE=/certs/localhost-key.pem` in `.env`, then trust the local
-certificate with `.\scripts\Initialize-LocalHttps.ps1 -Trust`. The default
-Local authentication mode uses HTTP and does not require the TLS variables or
-Windows certificate trust.
+Entra sign-in requires HTTPS in the browser and is not part of local HTTP
+Compose testing. In deployed environments, omit `Auth__AllowLocalHttp` and set
+the frontend's `BACKEND_BASE_URL` to the backend HTTPS origin.
 
 Configure a **Web**, not SPA, redirect URI:
-**`https://localhost:8090/api/v1/auth/microsoft/callback`** (substitute the actual
-public origin when hosted elsewhere). The backend handles authorization-code
+**`https://<frontend-host>/api/v1/auth/microsoft/callback`** using the deployed
+frontend hostname. The backend handles authorization-code
 flow with PKCE and validates the identity server-side, including signature,
 issuer, tenant, audience, expiry and user object ID. Only `openid profile` is
 requested; tokens are not saved to the authentication ticket or browser storage.
@@ -536,11 +522,43 @@ outside the image. Compose uses SA and a trusted self-signed SQL certificate
 | Reporting | `/dashboard`; `/dashboard/resident` and `/dashboard/manager` (required `buildingId`); `/dashboard/administrator` (optional `buildingId`); `/audit`; `/buildings/{id}/work-orders.csv` |
 | Settings | `/settings/sla`, `/settings/sla/{priority}`, `/settings/catalog`, `/settings/catalog/{id}`; enabled maintenance categories at `/maintenance-categories` |
 
-All paths above are relative to `/api/v1`. Consult OpenAPI for HTTP verbs and
-request schemas. Lists use `page` (default 1) and `pageSize` (default 25, maximum
-100). Work orders support `buildingId`, `status`, `search`, and `sort=newest|due`;
-properties support `search`. Unsupported sort values and invalid pagination
-return ProblemDetails.
+### API conventions (BE-C02)
+
+The [canonical API conventions](docs/architecture/api-conventions.md) cover
+ARC-08's complete topic set, including unsupported HTTP header behavior and
+date/money formats. Keep that reference, OpenAPI, client types, and focused
+tests synchronized for API-affecting changes; see its automated check/report commands.
+
+All paths above are relative to `/api/v1`. Use plural resource collections
+and nest resources when the parent determines their scope. Use `GET` to read,
+`POST` to create or execute a command, `PUT` to update a named resource, and
+`DELETE` to remove it. See [OpenAPI](docs/openapi/v1.json) for each operation.
+
+- A first-time create returns `201 Created`, the existing JSON result, and a
+  `Location` identifying the **new resource**, not its collection. A move-in
+  identifies the resulting lease; billing issuance identifies the billing run.
+  `Location` is not a new read grant: follow it with `GET` only when OpenAPI
+  exposes that method. Otherwise use the documented detail or collection read.
+- Successful billing, simulated payment, and Entra resident-invitation replays
+  return `200 OK`, without `Location`. A billing preview also returns `200`
+  and does not persist a run. Updates with a result return `200`; operations
+  with no response body, such as marking a notification read, return `204`.
+- Paginated lists use one-based `page` (default 1) and `pageSize` (default 25,
+  maximum 100). Responses include `items`, `pageNumber`, `pageSize`, and the
+  filtered `total`. Apply authorization and filters before paging, with a
+  deterministic order and an ID tie-breaker where the sort key can repeat.
+- Name filters by their field (`buildingId`, `status`, etc.); use `search`
+  for free text and `sort` for a supported order. Work orders accept `newest`
+  (default), `oldest`, or `due`; audit accepts `newest` (default) or `oldest`;
+  properties support `search` with fixed name ordering. Unknown sort values
+  and invalid pagination return `400`; fixed-order lists do not offer `sort`.
+- API errors use [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457)
+  (`application/problem+json`) with safe details and a `traceId`. Validation
+  errors include field messages; domain errors use stable problem types.
+
+[Contract tests](backend.Tests/ApiContractTests.cs) verify published responses
+and headers; [SQL-backed API tests](backend.Tests/ApiTests.cs) verify first-time
+creates and retries, a readable `Location`, pagination, filters, and errors.
 
 Notification history and unread counts are scoped to the signed-in account.
 `POST /notifications/read-all` marks only that account's unread notifications
@@ -986,10 +1004,8 @@ sent, and real-tenant Microsoft sign-in still requires external configuration.
 | Real-tenant Microsoft sign-in | Not run: a confidential Web registration and server-side client secret are not configured; offline protocol tests do not replace this acceptance |
 
 That 2026-12-01 verification used the then-current HTTPS website configuration.
-Since 2026-12-09, the standard local browser entry point is
-**http://localhost:8090**; HTTPS remains available when explicitly configured
-for Entra sign-in or Swagger UI. This does not alter the backend's HTTPS
-listener or secure session-cookie attributes.
+Current Rancher verification uses **http://localhost:8090** on both local
+hops without certificate setup. Secure session-cookie attributes are unchanged.
 
 ### Earlier role-matrix validation (2026-12-01)
 

@@ -59,11 +59,10 @@ frontend caching are out of scope.
 ### Local Rancher smoke test
 
 Configure a private `.env` for `Development` and `AUTH_MODE=Local`. Follow the
-[HTTPS and Rancher startup guide](../rancher-startup.md). From the feature
+[Rancher startup guide](../rancher-startup.md). From the feature
 worktree in WSL, with ports 8090 and 8080 free:
 
 ```bash
-pwsh -NoProfile -File scripts/Initialize-LocalHttps.ps1
 READ_CACHE_LOG_LEVEL=Debug bash scripts/deploy-rancher.sh \
   --project-name be-c07-smoke --offline-frontend --ensure-local-admin --seed
 docker compose --project-name be-c07-smoke logs --no-log-prefix backend \

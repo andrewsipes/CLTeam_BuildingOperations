@@ -6,6 +6,25 @@
 
 <!-- Summarize the user-visible changes and release notes. -->
 
+## Version and release record
+
+<!-- Follow docs/releases/README.md. Generate draft notes locally; review them before publication. Do not tag Preview. -->
+
+- Planned version (`vMAJOR.MINOR.PATCH`):
+- Previous release tag:
+- Selected Main commit (pending until promotion is merged):
+- Generated notes and reviewed release notes:
+- Version record (`docs/releases/vMAJOR.MINOR.PATCH.md`):
+
+| Artifact / outcome | State (verified / pending / not applicable) | Reference and evidence / reason |
+|---|---|---|
+| Frontend version tag and registry digest | pending | |
+| Backend version tag and registry digest | pending | |
+| Published-pair migration, startup, and smoke | pending | |
+| Hosted deployment, if applicable | pending | |
+
+<!-- Local Docker image IDs and Preview SHA tags are not Release registry digests. A missing hosted target is "not applicable" with a reason, not a successful deployment. -->
+
 ## Progress against the project plan
 
 <!-- Describe completed milestones, deviations, and remaining work without treating a merge as acceptance of every linked requirement. -->
@@ -53,6 +72,8 @@
 - [ ] Work items and applicable documentation linked.
 - [ ] No secrets or real resident data included.
 - [ ] Migrations, known issues, and rollback plan reviewed.
+- [ ] Generated notes reviewed and the version record linked; pending artifacts remain explicit.
+- [ ] Planned version and Main commit validated; team tagging/publication steps remain governed by the release checklist.
 - [ ] Effort logged on the linked task(s), not the PR's project item.
 - [ ] Issue closure or Done status deferred until explicit approval.
 

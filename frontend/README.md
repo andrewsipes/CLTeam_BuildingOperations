@@ -103,20 +103,38 @@ loopback. The local Compose stack serves the frontend over HTTP at
 `http://localhost:8080`. Set `BACKEND_BASE_URL` to the reachable API origin in
 deployed environments. PaaS TLS termination protects the public connection;
 the application containers listen on HTTP behind that boundary.
-For Entra sign-in or Swagger UI, enable HTTPS on the frontend by setting
-`FRONTEND_TLS_CERT_FILE=/certs/localhost.pem` and
-`FRONTEND_TLS_KEY_FILE=/certs/localhost-key.pem` in `.env`, and set
-`PUBLIC_ORIGIN=https://localhost:8090`. The mounted PEM files must be readable by
-UID 65532. The certificate is used by the optional local frontend HTTPS
-listener; it is not used for backend transport. On Windows, run
-`.\scripts\Initialize-LocalHttps.ps1 -Trust` if the browser must trust the
-local frontend certificate. A deployed frontend listener may use HTTP behind
-the PaaS TLS termination boundary; set `ALLOW_INSECURE_HTTP=true` only when
-that boundary is configured. The frontend still rejects plaintext by default
-in production.
+Local Compose runs Local authentication without certificate setup. Use
+`localhost` for the browser so it accepts the Secure session cookie on loopback.
+Local Development uses a separate HttpOnly, SameSite=Strict CSRF cookie and
+still requires the CSRF token for writes. Deployed cookies retain their Secure
+policy; do not enable `Auth__AllowLocalHttp` there.
+
+For separate App Services, enable **HTTPS Only** on both apps. The frontend
+uses `BACKEND_BASE_URL` for the backend App Service's public `https://`
+origin. Set `ALLOW_INSECURE_HTTP=true` on the frontend so it listens over
+HTTP behind the TLS-terminating edge.
+
+On the backend, set `Auth__PublicOrigin` to the frontend's public HTTPS
+origin and leave `Auth__AllowLocalHttp` unset. Set
+`Hosting__TrustedProxyAddresses__0` (and `__1`, etc.) to the actual immediate
+proxy peer IPs verified for that deployment, not the public app IPs or the
+frontend's outbound IPs. The proxy must overwrite the scheme header or append
+its authoritative value last. The API reads only the rightmost
+`X-Forwarded-Proto` value from those peers; it does not read the forwarded
+host or client address. Do not set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`,
+which would enable broader framework defaults.
+
+App Service has no universal proxy IP allowlist. In a staging slot, use
+restricted server diagnostics to observe `HttpContext.Connection.RemoteIpAddress`
+before forwarded headers run. Verify those addresses and the edge's header
+behavior independently before adding them to the list. An observed address is
+not proof of a stable range. If peers rotate without a documented trust
+boundary, use an ingress design that supplies one rather than automatically
+trusting observed peers. Local Compose needs no proxy list and does not
+verify Entra sign-in.
+
 Do not expose the internal Next.js port (3000).
-Compose checks readiness with `/nodejs/bin/node server.cjs --health-check` using
-the listener's configured scheme.
+Compose checks local HTTP readiness with `/nodejs/bin/node server.cjs --health-check`.
 
 Public `/config.json` returns exactly `{ "mode": "Local" }` or
 `{ "mode": "Entra" }`. Microsoft sign-in is a backend redirect; no MSAL,

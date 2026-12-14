@@ -101,3 +101,34 @@ and does not enumerate an unscoped directory of users. The viewer reloads
 options on scope or data refresh and discards obsolete responses. Native
 dropdowns retain Custom value inputs for existing text-filter behavior.
 No persistence, caching, authentication or ADR status changes are introduced.
+
+## Complementary database capture extension (2026-12-13)
+
+This update supersedes the application-only/direct-SQL exclusion above for
+committed writes to the eleven tables listed in the
+[updated specification](../specs/m7-01-audit-records.md#hybrid-capture-extension-2026-12-13-be-c09).
+The trigger-only migration adds no tables or columns and preserves immutable
+guards. Each affected row appends a distinct `database.*` action in Audit;
+`ChangesJson.source` is `DatabaseTrigger`. Existing semantic events and failure
+hooks remain separate and unchanged. Successful records roll back with domain
+writes; triggers cannot durably capture rejected external SQL attempts.
+
+`OperationsDbContext` holds the same physical connection throughout SaveChanges,
+sets `BuildingOperations.AuditContext` using a parameterized SESSION_CONTEXT
+call, then clears it in finally with cancellation-independent cleanup. Explicit
+caller transactions remain caller-owned. Cleanup failures surface and evict the
+affected SqlClient pool rather than releasing potentially contaminated sessions.
+Raw SQL outside this save boundary has Unknown actor metadata unless its writer
+explicitly supplies context; generated `sql:` correlation covers a statement,
+not an inferred request or full transaction.
+
+Allowlisted database snapshots retain SQL enum ordinals, redact text and exclude
+credentials and idempotency/session keys. Scope derives from the persisted row
+or its parent; cross-building updates are global/admin-only. SESSION_CONTEXT
+does not authorize access or prove a writer's claimed account identity.
+
+The audit viewer already displays extensible action labels and the common
+`changes[]` shape. Its endpoint schemas, generated client types, filters and
+authorization are unchanged. The new action values are additive audit data.
+The [data model](data-model.md) and [dictionary](data-dictionary.md) document
+this deliberate second evidence layer without inventing new FK relationships.

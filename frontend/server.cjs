@@ -1,7 +1,7 @@
 const http = require('node:http');
 const https = require('node:https');
 const fs = require('node:fs/promises');
-const { createReadStream, readFileSync } = require('node:fs');
+const { createReadStream } = require('node:fs');
 const path = require('node:path');
 const { pipeline } = require('node:stream');
 
@@ -19,19 +19,17 @@ function cleanHeaders(headers) {
   const excluded = new Set([...hopByHop, ...(headers.connection || '').toLowerCase().split(',').map(s => s.trim())]);
   return Object.fromEntries(Object.entries(headers).filter(([name]) => !excluded.has(name.toLowerCase())));
 }
-function createServer({ root = '.', backend, config, tls, nextOrigin }) {
+function createServer({ root = '.', backend, config, nextOrigin }) {
   const base = path.resolve(root);
   const target = new URL(backend);
   if (!['http:', 'https:'].includes(target.protocol) || target.pathname !== '/' || target.username || target.password)
     throw new Error('BACKEND_BASE_URL must be an HTTP(S) origin without credentials or a path.');
   const transport = target.protocol === 'https:' ? https : http;
-  const listener = tls ? https : http;
-  return listener.createServer({ ...tls, requestTimeout: 120000, headersTimeout: 15000 }, async (request, response) => {
+  return http.createServer({ requestTimeout: 120000, headersTimeout: 15000 }, async (request, response) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Referrer-Policy', 'no-referrer');
     response.setHeader('X-Frame-Options', 'DENY');
     if (!nextOrigin) response.setHeader('Content-Security-Policy', "default-src 'self'; connect-src 'self'; frame-src 'none'; img-src 'self' data:; style-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
-    if (request.socket.encrypted) response.setHeader('Strict-Transport-Security', 'max-age=31536000');
     let pathname, incoming;
     try { incoming = new URL(request.url, 'http://localhost'); pathname = decodeURIComponent(incoming.pathname); }
     catch { end(response, 400, 'Invalid request path.'); return; }
@@ -43,7 +41,7 @@ function createServer({ root = '.', backend, config, tls, nextOrigin }) {
         method: request.method,
         headers: { ...cleanHeaders(request.headers),
           'x-forwarded-host': request.headers.host,
-          'x-forwarded-proto': request.socket.encrypted ? 'https' : 'http' },
+          'x-forwarded-proto': 'http' },
       }, result => {
         response.writeHead(result.statusCode, cleanHeaders(result.headers));
         pipeline(result, response, () => {});
@@ -109,18 +107,10 @@ function createServer({ root = '.', backend, config, tls, nextOrigin }) {
 }
 if (require.main === module) {
   const port = Number(process.env.PORT || 8090);
-  const certificatePath = process.env.TLS_CERT_FILE;
-  const keyPath = process.env.TLS_KEY_FILE;
-  if (Boolean(certificatePath) !== Boolean(keyPath))
-    throw new Error('TLS_CERT_FILE and TLS_KEY_FILE must both be configured to enable frontend HTTPS.');
-  const tls = certificatePath ? {
-    cert: readFileSync(certificatePath), key: readFileSync(keyPath), minVersion: 'TLSv1.2',
-  } : undefined;
-  if (!tls && process.env.NODE_ENV === 'production' && process.env.ALLOW_INSECURE_HTTP !== 'true')
-    throw new Error('Plain HTTP is allowed only for the local Compose environment.');
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_INSECURE_HTTP !== 'true')
+    throw new Error('Plain HTTP requires explicit configuration for local Compose or a trusted TLS-terminating edge.');
   if (process.argv.includes('--health-check')) {
-    const protocol = tls ? 'https' : 'http';
-    fetch(`${protocol}://localhost:${port}/health/ready`, { signal: AbortSignal.timeout(4000) })
+    fetch(`http://localhost:${port}/health/ready`, { signal: AbortSignal.timeout(4000) })
       .then(result => { process.exitCode = result.ok ? 0 : 1; })
       .catch(() => { process.exitCode = 1; });
   } else {
@@ -132,9 +122,9 @@ if (require.main === module) {
       stdio: 'inherit',
     });
     const server = createServer({ backend: process.env.BACKEND_BASE_URL || 'http://localhost:8080',
-      nextOrigin: `http://127.0.0.1:${nextPort}`, tls });
+      nextOrigin: `http://127.0.0.1:${nextPort}` });
     server.listen(port, '0.0.0.0', () =>
-      console.log(`Building Operations ${tls ? 'HTTPS' : 'HTTP'} frontend listening on port ${port} (Next.js upstream 127.0.0.1:${nextPort} is internal)`));
+      console.log(`Building Operations HTTP frontend listening on port ${port} (Next.js upstream 127.0.0.1:${nextPort} is internal)`));
     const stop = () => { next.kill('SIGTERM'); server.close(() => process.exit(0)); };
     server.on('error', error => { console.error('Frontend host failed:', error.message); next.kill('SIGTERM'); process.exitCode = 1; });
     next.on('error', error => { console.error('Next.js failed to start:', error.message); server.close(() => process.exit(1)); });

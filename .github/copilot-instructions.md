@@ -16,3 +16,12 @@ the affected behavior and document in each finding. If evidence is missing,
 say what you could not verify. A passing documentation check only validates
 the statement and paths; it does not certify the change. Provide advisory
 feedback only; human review and approval are still required.
+
+Apply the root ARC-08 maintenance rule on every change: assess API impact and
+keep [API conventions](../docs/architecture/api-conventions.md), applicable
+specs, OpenAPI/client artifacts, and focused tests synchronized in the same
+API-affecting change. Run the contract checker against the refreshed target
+branch and inspect its coverage/gap report. Code generation and green tests
+do not establish prose accuracy or complete legacy schema coverage. Document
+unsupported headers honestly; do not add ETags, idempotency headers, or other
+new runtime behavior merely to make a documentation check pass.

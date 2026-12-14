@@ -64,6 +64,25 @@ Named SQL CHECKs constrain every persisted integer enum to these values.
 Role assignments additionally enforce global-versus-building scope. Checks do
 not validate permitted status transitions, role eligibility or SLA selection.
 
+### BE-C09 hybrid evidence metadata (2026-12-13)
+
+The trigger migration adds no columns, types, nullability changes, keys, indexes
+or relationships. Existing Audit fields also carry complementary database
+records. `Action` uses `database.<EntityType>.inserted`, `.updated` or `.deleted`;
+`ChangesJson.source` is `DatabaseTrigger`, with the existing `changes[]` shape.
+Database before/after enum values are persisted integer ordinals, not application
+enum-name strings. Text is redacted using a frozen migration allowlist.
+
+`ActorId`/`ActorType` and `CorrelationId` come from unambiguous application save
+metadata or explicit SQL writer context, not a new FK/authentication guarantee.
+Without context, actor is Unknown/null and correlation is a generated `sql:`
+statement identifier. `At` is UTC database capture time and `Outcome` is Success
+only for committed writes. Rolled-back rows disappear with their transaction;
+rejected application operations still use independent application failure records.
+Building scope is derived from persisted ancestry; cross-building updates are
+global/admin-only. The [capture architecture](audit-capture.md) lists the covered
+tables and context isolation/failed-external-write boundaries.
+
 ## M1: identity and personal settings
 
 ### People (Person)

@@ -74,6 +74,19 @@ test('resident home shows personal requests and relevant destinations without st
   expect(screen.queryByRole('link', { name: /audit|assign|configuration/i })).not.toBeInTheDocument();
   expect(api.mock.calls.every(([path]) => /^\/(me\/dashboard-layout|dashboard|work-orders|announcements|notifications)/.test(path))).toBe(true);
 });
+test('technician map reports pending assignments after floor geometry is ready', async () => {
+  const work = Promise.withResolvers<{ items: WorkOrder[]; total: number }>();
+  setup([grant('Technician')], [], {
+    '/work-orders?buildingId=building&sort=due&page=1&pageSize=100': work.promise,
+  });
+  const map = within(screen.getByRole('region', { name: 'Assigned work by floor' }));
+  expect(await map.findByText('Loading assignments for the floor map...')).toHaveAttribute('role', 'status');
+  expect(map.queryByRole('img')).not.toBeInTheDocument();
+  work.resolve({ items: [repair('Synthetic assignment')], total: 1 });
+  expect(await map.findByRole('img', { name: 'First floor unit layout' })).toBeVisible();
+  expect(map.queryByRole('status')).not.toBeInTheDocument();
+});
+
 test('technician deadline buttons default to today plus overdue, filter the queue and label row urgency', async () => {
   const repairId = '00000000-0000-4000-8000-000000000002';
   vi.useFakeTimers({ toFake: ['Date'] });

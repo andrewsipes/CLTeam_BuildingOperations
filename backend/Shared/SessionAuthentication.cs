@@ -25,16 +25,16 @@ public static class SessionAuthentication
     public const string SessionClaim = "buildingops_session";
     public const string ExpiryHeader = "X-Session-Expires-At";
 
-    public static void Configure(IServiceCollection services, SessionPolicy policy)
+    public static void Configure(IServiceCollection services, SessionPolicy policy, bool localHttp)
     {
         services.AddSingleton(policy);
         services.AddScoped<SessionService>();
         services.AddAntiforgery(options =>
         {
             options.HeaderName = CsrfHeader;
-            options.Cookie.Name = "__Host-buildingops.csrf";
+            options.Cookie.Name = localHttp ? "buildingops.local.csrf" : "__Host-buildingops.csrf";
             options.Cookie.HttpOnly = true;
-            options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+            options.Cookie.SecurePolicy = localHttp ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
             options.Cookie.SameSite = SameSiteMode.Strict;
         });
         services.AddAuthentication(options =>

@@ -13,7 +13,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Keep the route names, legacy bookmark behavior, and session-return destinations
 in sync. Reuse the existing role and building checks for visibility; the API
 still authorizes every request. Scope PRs by feature and include its tests and
-docs. For routing changes, provide a reproducible local HTTPS and synthetic
+docs. For routing changes, provide a reproducible local HTTP and synthetic
 role smoke test, including direct allowed and denied visits, sign-in return,
 and any affected legacy bookmarks.
 

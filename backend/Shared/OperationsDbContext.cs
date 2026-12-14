@@ -163,21 +163,45 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         b.Entity<StatementLine>().ToTable(t => t.UseSqlOutputClause(false));
         b.Entity<SimulatedPayment>().ToTable(t => t.UseSqlOutputClause(false));
         b.Entity<BillingRun>().ToTable(t => t.UseSqlOutputClause(false));
+        b.Entity<RoleAssignment>().ToTable(t => t.UseSqlOutputClause(false));
+        b.Entity<Lease>().ToTable(t => t.UseSqlOutputClause(false));
+        b.Entity<WorkOrder>().ToTable(t => t.UseSqlOutputClause(false));
+        b.Entity<Announcement>().ToTable(t => t.UseSqlOutputClause(false));
     }
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         => SaveChangesAsync(true, cancellationToken);
 
-    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         PrepareChanges();
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        await Database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            await DatabaseAuditContext.SetAsync(this, cancellationToken);
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+        finally
+        {
+            try { await DatabaseAuditContext.ClearAsync(this); }
+            finally { await Database.CloseConnectionAsync(); }
+        }
     }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         PrepareChanges();
-        return base.SaveChanges(acceptAllChangesOnSuccess);
+        Database.OpenConnection();
+        try
+        {
+            DatabaseAuditContext.Set(this);
+            return base.SaveChanges(acceptAllChangesOnSuccess);
+        }
+        finally
+        {
+            try { DatabaseAuditContext.Clear(this); }
+            finally { Database.CloseConnection(); }
+        }
     }
 
     private void PrepareChanges()

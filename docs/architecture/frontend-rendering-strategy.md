@@ -95,6 +95,17 @@ not new workflows, authorization rules, or persistence.
 | `/announcements`, `/notifications` | Both lists use the shared collection states. Announcement floor options report loading, failure, and empty results. Inbox visual evidence captures all four states with synthetic data. |
 | `/administration`, `/audit`, `/settings` | Account, grant, and audit lists have distinct states; people and audit filter lookups distinguish empty choices from failure. Settings lists retain independent retry and existing admin/manager permissions. |
 
+Follow-up on `preview` at `bf98184`: the standalone floor map retries failed
+reads through workspace refresh. The technician's assigned-work map reports
+pending assignments even after geometry has loaded. Person and resident form
+choices display an empty option only after their respective reads succeed
+with no results. These changes do not alter the API, cache, or role checks.
+Playwright evidence with synthetic data:
+[empty resident choices](../images/fe-c04-residents-empty-choices.png),
+[pending technician assignments](../images/fe-c04-technician-map-pending.png),
+and [floor map failure](../images/fe-c04-floor-map-retry.png) followed by
+[successful retry](../images/fe-c04-floor-map-recovered.png).
+
 Synthetic browser evidence: Properties inventory
 [loading](../images/fe-c04-properties-loading.png),
 [empty](../images/fe-c04-properties-empty.png),
@@ -121,9 +132,11 @@ to verify direct access, role-aware navigation, sign-in, and error states.
   `BACKEND_BASE_URL`; Compose points it to `http://backend:8080`, while
   host-run development defaults to `http://localhost:8080`. PaaS deployments
   terminate public TLS at the platform edge and configure the backend origin
-  explicitly. Secure cookies and antiforgery remain enabled, and developers
-  must use `localhost` for the browser origin. Optional frontend TLS supports
-  local Entra callbacks. This changes transport, not rendering or data access.
+  explicitly to the backend App Service's HTTPS origin. Local browsers must
+  use `localhost`; the Secure session cookie and antiforgery validation remain.
+  Only opted-in Local Development uses a separate CSRF cookie on HTTP.
+  Verify Entra callbacks at a deployed HTTPS origin. This changes transport,
+  not rendering or data access.
 - Start with ordinary SSR for the dashboard. Streaming SSR is not a baseline
   requirement for every route. Measure it for independent dashboard widgets
   under [FE-A01 (#160)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/160);

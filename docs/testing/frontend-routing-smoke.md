@@ -5,25 +5,13 @@ Use the feature branch with Rancher Desktop in dockerd mode. Follow the
 synthetic data. Use a distinct Compose project; it still binds ports 8090
 and 8080, so stop any conflicting stack without deleting volumes.
 
-From the worktree root in WSL or Linux, generate the API's development
-certificate, then start the source build:
+From the worktree root in WSL or Linux, start the source build:
 
 ```bash
-pwsh -NoProfile -File scripts/Initialize-LocalHttps.ps1
 bash scripts/deploy-rancher.sh --project-name fe-c03-smoke --ensure-local-admin --seed
 ```
 
-The certificate pair in `artifacts/https` is untracked and does not carry over
-to new worktrees. The browser-facing site uses HTTP and does not require the
-certificate to be trusted by Windows. If Rancher reports `/certs/localhost.pem` missing after initialization,
-recreate only the `backend` and `frontend` services for the same Compose
-project:
-
-```bash
-docker compose --project-name fe-c03-smoke up -d --no-build --no-deps --force-recreate backend frontend
-```
-
-This refreshes their certificate mounts without touching the SQL volume.
+Open `http://localhost:8090`; neither local hop uses a certificate.
 
 Add `--offline-frontend` if the Docker build cannot reach npm. In local
 Development mode, add the [four role fixtures](../../README.md#optional-local-role-test-accounts)

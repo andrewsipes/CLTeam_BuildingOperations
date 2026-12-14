@@ -44,6 +44,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     }
 
     [HttpPost("households")]
+    [ProducesResponseType<Household>(StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateHousehold(HouseholdRequest request, CancellationToken ct)
     {
         if (request.BuildingId is not { } building) throw new DomainException(400, "building_required", "Choose a managed building.");
@@ -56,6 +57,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     }
 
     [HttpPost("households/{id:guid}/members")]
+    [ProducesResponseType<HouseholdMember>(StatusCodes.Status201Created)]
     public async Task<IActionResult> AddMember(Guid id, MemberRequest request, CancellationToken ct)
     {
         var building = await access.HouseholdBuildingAsync(id, ct);
@@ -70,7 +72,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         db.Members.Add(member);
         await changes.RecordAsync("household.member_added", member.Id, building, ct);
         await changes.SaveAsync(ct);
-        return Ok(member);
+        return Created($"/api/v1/households/{id}/members/{member.Id}", member);
     }
 
     [HttpPut("households/{id:guid}")]
@@ -88,6 +90,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     }
 
     [HttpPost("units/{id:guid}/owners")]
+    [ProducesResponseType<UnitOwnership>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Owner(Guid id, MemberRequest request, CancellationToken ct)
     {
         var unit = await db.Units.FindAsync([id], ct) ?? throw DomainException.NotFound();
@@ -101,11 +104,12 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         db.Ownerships.Add(owner);
         await changes.RecordAsync("ownership.recorded", owner.Id, unit.BuildingId, ct);
         await changes.SaveAsync(ct);
-        return Ok(owner);
+        return Created($"/api/v1/units/{id}/owners/{owner.Id}", owner);
     }
 
     [HttpPost("units/{id:guid}/leases")]
     [AuditOperation("lease.created", nameof(Unit))]
+    [ProducesResponseType<Lease>(StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateLease(Guid id, LeaseRequest request, CancellationToken ct)
     {
         var unit = await db.Units.FindAsync([id], ct) ?? throw DomainException.NotFound();
@@ -131,7 +135,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         await changes.RecordAsync("lease.created", lease.Id, unit.BuildingId, ct);
         await changes.SaveAsync(ct);
         await changes.CommitAsync(tx, ct);
-        return Created($"/api/v1/units/{id}/leases", lease);
+        return Created($"/api/v1/leases/{lease.Id}", lease);
     }
 
     [HttpGet("units/{id:guid}/owners")]
@@ -184,6 +188,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     }
 
     [HttpPost("leases/{id:guid}/occupancy")]
+    [ProducesResponseType<Shared.Occupancy>(StatusCodes.Status201Created)]
     public async Task<IActionResult> RecordOccupancy(Guid id, OccupancyRequest request, CancellationToken ct)
     {
         var lease = await db.Leases.FindAsync([id], ct) ?? throw DomainException.NotFound();
@@ -198,7 +203,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         await changes.RecordAsync("occupancy.recorded", occupancy.Id, unit.BuildingId, ct);
         await changes.SaveAsync(ct);
         await changes.CommitAsync(tx, ct);
-        return Ok(occupancy);
+        return Created($"/api/v1/leases/{id}/occupancy/{occupancy.Id}", occupancy);
     }
 
     [HttpPut("leases/{leaseId:guid}/occupancy/{id:guid}")]

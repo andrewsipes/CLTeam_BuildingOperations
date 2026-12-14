@@ -127,7 +127,7 @@ public sealed partial class ApiTests : IAsyncLifetime
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
 
         using var initial = await client.PostAsJsonAsync(path, new { date = today.AddDays(-2), value = 10 });
-        Assert.Equal(HttpStatusCode.OK, initial.StatusCode);
+        await ReadCreatedAsync(initial, path);
         using var future = await client.PostAsJsonAsync(path, new { date = today.AddDays(2), value = 12 });
         Assert.Equal("future_reading", (await ReadProblemAsync(future, HttpStatusCode.UnprocessableEntity)).GetProperty("title").GetString());
         using var decreasing = await client.PostAsJsonAsync(path, new { date = today.AddDays(-1), value = 8 });
@@ -397,8 +397,11 @@ public sealed partial class ApiTests : IAsyncLifetime
         await using (var scope = factory.Services.CreateAsyncScope())
             Assert.Empty(await scope.ServiceProvider.GetRequiredService<OperationsDbContext>().Statements.ToListAsync());
         var issued = await manager.PostAsJsonAsync("/api/v1/billing-runs", body);
-        Assert.Equal(HttpStatusCode.Created, issued.StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await manager.PostAsJsonAsync("/api/v1/billing-runs", body)).StatusCode);
+        var issuedRun = (await ReadCreatedAsync(issued, "/api/v1/billing-runs")).GetProperty("id").GetGuid();
+        using var issueReplay = await manager.PostAsJsonAsync("/api/v1/billing-runs", body);
+        Assert.Equal(HttpStatusCode.OK, issueReplay.StatusCode);
+        Assert.Null(issueReplay.Headers.Location);
+        Assert.Equal(issuedRun, (await issueReplay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
         var statements = await resident.GetFromJsonAsync<JsonElement>("/api/v1/statements");
         var statement = statements.GetProperty("items")[0];
         var id = statement.GetProperty("id").GetGuid();
@@ -406,7 +409,13 @@ public sealed partial class ApiTests : IAsyncLifetime
         var payment = new { idempotencyKey = Guid.NewGuid(), amount = total };
         var results = await Task.WhenAll(resident.PostAsJsonAsync($"/api/v1/statements/{id}/simulated-payments", payment),
             resident.PostAsJsonAsync($"/api/v1/statements/{id}/simulated-payments", payment));
-        Assert.All(results, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+        using var created = Assert.Single(results, r => r.StatusCode == HttpStatusCode.Created);
+        using var replayed = Assert.Single(results, r => r.StatusCode == HttpStatusCode.OK);
+        var paymentId = (await ReadCreatedAsync(created, $"/api/v1/statements/{id}/simulated-payments")).GetProperty("id").GetGuid();
+        Assert.Null(replayed.Headers.Location);
+        var replay = await replayed.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(replay.GetProperty("replayed").GetBoolean());
+        Assert.Equal(paymentId, replay.GetProperty("id").GetGuid());
         Assert.Equal(HttpStatusCode.Conflict, (await resident.PostAsJsonAsync($"/api/v1/statements/{id}/simulated-payments",
             new { idempotencyKey = Guid.NewGuid(), amount = 0.01m })).StatusCode);
         await using var checkScope = factory.Services.CreateAsyncScope();
@@ -535,9 +544,8 @@ public sealed partial class ApiTests : IAsyncLifetime
 
         using var readingResponse = await manager.PostAsJsonAsync($"/api/v1/meters/{meter!.Id}/readings",
             new { date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1), value = 10 });
-        Assert.Equal(HttpStatusCode.OK, readingResponse.StatusCode);
-        var reading = await readingResponse.Content.ReadFromJsonAsync<MeterReading>(Json);
-        Assert.NotNull(reading);
+        var reading = await ReadCreatedAsync(readingResponse, $"/api/v1/meters/{meter.Id}/readings");
+        var readingId = reading.GetProperty("id").GetGuid();
 
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
@@ -545,11 +553,11 @@ public sealed partial class ApiTests : IAsyncLifetime
                 a.ObjectId == ApiFactory.ManagerOid || a.ObjectId == ApiFactory.OutsiderOid)
             .ToDictionaryAsync(a => a.ObjectId, a => a.Id);
         var notifications = await db.Outbox.Where(o => o.Kind == "meter.reading_recorded" &&
-            o.ResourceId == reading.Id).ToListAsync();
+            o.ResourceId == readingId).ToListAsync();
         Assert.Collection(notifications, notification =>
         {
             Assert.Equal(recipients[ApiFactory.AdminOid], notification.RecipientId);
-            Assert.Equal(reading.Id, notification.ResourceId);
+            Assert.Equal(readingId, notification.ResourceId);
         });
         Assert.DoesNotContain(notifications, n => n.RecipientId == recipients[ApiFactory.ManagerOid]);
         Assert.DoesNotContain(notifications, n => n.RecipientId == recipients[ApiFactory.OutsiderOid]);
@@ -765,6 +773,71 @@ public sealed partial class ApiTests : IAsyncLifetime
         {
             await Execute($"IF DB_ID(N'{restored}') IS NOT NULL BEGIN ALTER DATABASE [{restored}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{restored}]; END");
         }
+    }
+
+    [Fact]
+    public async Task WorkOrderListFiltersBeforePagingAndUsesStableDateSort()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var existing = await db.WorkOrders.SingleAsync(w => w.Id == factory.WorkOrderId);
+        const string search = "BE-C02 list example";
+        existing.Title = search;
+        var matching = new WorkOrder
+        {
+            BuildingId = existing.BuildingId, UnitId = existing.UnitId, ReportedBy = existing.ReportedBy,
+            Title = search, Status = existing.Status, CreatedAt = existing.CreatedAt.AddDays(1), DueAt = existing.DueAt
+        };
+        var nonMatching = new WorkOrder
+        {
+            BuildingId = existing.BuildingId, UnitId = existing.UnitId, ReportedBy = existing.ReportedBy,
+            Title = "Outside the search", Status = existing.Status, CreatedAt = existing.CreatedAt.AddDays(-1), DueAt = existing.DueAt
+        };
+        db.WorkOrders.AddRange(matching, nonMatching);
+        await db.SaveChangesAsync();
+
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var url = $"/api/v1/work-orders?buildingId={factory.BuildingId}&search={Uri.EscapeDataString(search)}&pageSize=1";
+        var oldest = await manager.GetFromJsonAsync<Page<WorkOrder>>($"{url}&sort=oldest", Json);
+        Assert.NotNull(oldest);
+        Assert.Equal(2, oldest.Total);
+        Assert.Equal(1, oldest.PageSize);
+        Assert.Equal(existing.Id, Assert.Single(oldest.Items).Id);
+        var next = await manager.GetFromJsonAsync<Page<WorkOrder>>($"{url}&sort=oldest&page=2", Json);
+        Assert.NotNull(next);
+        Assert.Equal(2, next.PageNumber);
+        Assert.Equal(matching.Id, Assert.Single(next.Items).Id);
+        var newest = await manager.GetFromJsonAsync<Page<WorkOrder>>(url, Json);
+        Assert.NotNull(newest);
+        Assert.Equal(matching.Id, Assert.Single(newest.Items).Id);
+
+        using var badPage = await manager.GetAsync($"{url}&page=0");
+        var problem = await ReadProblemAsync(badPage, HttpStatusCode.BadRequest);
+        Assert.Equal("urn:building-operations:problem:invalid_pagination", problem.GetProperty("type").GetString());
+        using var badSort = await manager.GetAsync($"{url}&sort=unknown");
+        problem = await ReadProblemAsync(badSort, HttpStatusCode.BadRequest);
+        Assert.Equal("urn:building-operations:problem:invalid_sort", problem.GetProperty("type").GetString());
+    }
+
+    [Fact]
+    public async Task BuildingCreateLocationIdentifiesTheReadableBuilding()
+    {
+        using var admin = factory.Client(ApiFactory.AdminOid);
+        using var response = await admin.PostAsJsonAsync("/api/v1/buildings",
+            new { name = "Synthetic contract building", address = "Example" });
+        var id = (await ReadCreatedAsync(response, "/api/v1/buildings")).GetProperty("id").GetGuid();
+        var building = await admin.GetFromJsonAsync<Building>(response.Headers.Location, Json);
+        Assert.NotNull(building);
+        Assert.Equal(id, building.Id);
+    }
+
+    private static async Task<JsonElement> ReadCreatedAsync(HttpResponseMessage response, string collection)
+    {
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var id = result.GetProperty("id").GetGuid();
+        Assert.Equal($"{collection}/{id}", response.Headers.Location?.OriginalString);
+        return result;
     }
 
     private static async Task<JsonElement> ReadProblemAsync(HttpResponseMessage response, HttpStatusCode status)

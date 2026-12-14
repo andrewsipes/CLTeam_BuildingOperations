@@ -24,6 +24,7 @@ public sealed class ConfigurationController(OperationsDbContext db, Access acces
     }
 
     [HttpPost]
+    [ProducesResponseType<ConfigurationEntry>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Create(CatalogRequest request, CancellationToken ct)
     {
         await access.RequireAdminAsync(ct);
@@ -32,7 +33,7 @@ public sealed class ConfigurationController(OperationsDbContext db, Access acces
         db.ConfigurationEntries.Add(entry);
         await changes.RecordAsync("configuration.created", entry.Id, null, ct);
         await changes.SaveAsync(ct);
-        return Created("/api/v1/settings/catalog", entry);
+        return Created($"/api/v1/settings/catalog/{entry.Id}", entry);
     }
 
     [HttpPut("{id:guid}")]

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using BuildingOperations.Shared;
@@ -6,6 +7,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 
 if (args.Contains("--health-check"))
@@ -22,6 +24,21 @@ if (args.Contains("--health-check"))
 }
 
 var builder = WebApplication.CreateBuilder(args);
+if (builder.Configuration.GetValue<bool>("ForwardedHeaders_Enabled"))
+    throw new InvalidOperationException("Disable ASPNETCORE_FORWARDEDHEADERS_ENABLED and configure Hosting:TrustedProxyAddresses instead.");
+var forwardedScheme = new ForwardedHeadersOptions
+{
+    ForwardedHeaders = ForwardedHeaders.XForwardedProto,
+    ForwardLimit = 1,
+};
+forwardedScheme.KnownIPNetworks.Clear();
+forwardedScheme.KnownProxies.Clear();
+foreach (var entry in builder.Configuration.GetSection("Hosting:TrustedProxyAddresses").GetChildren())
+{
+    if (!IPAddress.TryParse(entry.Value, out var address) || address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any))
+        throw new InvalidOperationException("Hosting:TrustedProxyAddresses must contain individual proxy IP addresses.");
+    forwardedScheme.KnownProxies.Add(address);
+}
 builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole();
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
@@ -61,7 +78,12 @@ builder.Services.AddHostedService<OperationsWorker>();
 builder.Services.AddHealthChecks().AddDbContextCheck<OperationsDbContext>("sql");
 
 var localAuthentication = LocalAuthentication.Enabled(builder.Configuration, builder.Environment);
-SessionAuthentication.Configure(builder.Services, SessionPolicy.Read(builder.Configuration));
+var localHttp = builder.Configuration.GetValue<bool>("Auth:AllowLocalHttp");
+if (localHttp && (!localAuthentication || !builder.Environment.IsDevelopment() ||
+    !Uri.TryCreate(builder.Configuration["Auth:PublicOrigin"], UriKind.Absolute, out var localOrigin) ||
+    localOrigin.Scheme != Uri.UriSchemeHttp || localOrigin.Host != "localhost"))
+    throw new InvalidOperationException("Auth:AllowLocalHttp requires Development, Local authentication, and an HTTP localhost public origin.");
+SessionAuthentication.Configure(builder.Services, SessionPolicy.Read(builder.Configuration), localHttp);
 if (builder.Configuration["Auth:KeyPath"] is { Length: > 0 } keyPath)
     builder.Services.AddDataProtection().SetApplicationName("BuildingOperations").PersistKeysToFileSystem(new DirectoryInfo(keyPath));
 if (localAuthentication) LocalAuthentication.Configure(builder.Services);
@@ -88,6 +110,12 @@ builder.Services.AddRateLimiter(options =>
 });
 
 var app = builder.Build();
+if (forwardedScheme.KnownProxies.Count > 0)
+{
+    // The framework can accept forwarded headers when the connection has no peer address.
+    app.UseWhen(context => context.Connection.RemoteIpAddress is not null,
+        branch => branch.UseForwardedHeaders(forwardedScheme));
+}
 app.Use(async (context, next) =>
 {
     context.Response.OnStarting(() =>
