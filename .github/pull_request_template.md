@@ -20,7 +20,7 @@ feature | fix | refactor | test | docs | chore | ci | perf
 
 - [ ] Unit / integration / component / E2E tests added or updated, or their omission justified.
 - Automated checks and results:
-- Manual steps and screenshots (UI changes):
+- Manual steps and screenshots (embed synthetic UI screenshots in this description; explain if not applicable):
 - Not verified and why:
 
 ## Database changes

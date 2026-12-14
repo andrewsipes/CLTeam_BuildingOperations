@@ -19,11 +19,12 @@ and any affected legacy bookmarks.
 
 ## PR visual evidence
 
-Include screenshots of the working frontend in frontend module PRs. Use
-synthetic data and attach or link images reviewers can open from the PR
-description. For view-state changes, show the relevant states, such as
-loading, empty, error, and populated. If a change has no visible behavior,
-explain why screenshots do not apply.
+Embed screenshots of the working frontend directly in the PR description
+for frontend changes. Use synthetic data, descriptive alt text, and image
+Markdown (`![Description](image-url)`), not just links. Verify the images
+render in the PR body. For view-state changes, show the relevant states,
+such as loading, empty, error, and populated. If a change has no visible
+behavior, explain why screenshots do not apply.
 
 ## Data-backed views
 
