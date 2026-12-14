@@ -143,7 +143,17 @@ belongs in the frontend. Requests use Secure/HttpOnly cookies and CSRF headers.
 The backend owns authorization and the repair reopening deadline; the UI
 consumes `canReopen` and `reopenUntil` rather than calculating seven days locally.
 
-CI/offline builders must install this lockfile and copy `server.cjs` and
-`runtime-config.cjs` beside standalone `server.js`, along with `.next/static`
+Frontend-generated failures, including backend/Next.js unavailability and invalid
+public configuration, return safe ProblemDetails with matching `traceId` and
+`X-Correlation-ID`, `no-store`, and no body for HEAD. Failure diagnostics use
+fixed classifications and allow-listed network codes, never raw exception objects
+or messages. Upstream API errors and correlation pass through unchanged. A stream
+that fails after headers are sent is terminated, not rewritten. See the
+[SEC-11 error contract](../docs/architecture/api-conventions.md#authentication-and-frontend-boundaries-sec-11-2026-12-14).
+This changes error payloads only; rendering, cookies, CSRF, authorization and data
+access remain unchanged.
+
+CI/offline builders must install this lockfile and copy `server.cjs`,
+`runtime-config.cjs` and `http-errors.cjs` beside standalone `server.js`, along with `.next/static`
 and `public`. The Dockerfile does this automatically. Regenerate any offline npm
 cache after these dependency changes.

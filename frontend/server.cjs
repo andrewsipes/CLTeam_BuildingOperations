@@ -6,14 +6,21 @@ const path = require('node:path');
 const { pipeline } = require('node:stream');
 
 const { environmentConfig } = require('./runtime-config.cjs');
+const { createProblem, logFailure } = require('./http-errors.cjs');
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml',
   '.png': 'image/png', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.woff2': 'font/woff2' };
 const hopByHop = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
   'te', 'trailer', 'transfer-encoding', 'upgrade']);
-function end(response, status, message) {
-  response.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
-  response.end(message);
+function end(response, status, message, error, boundary) {
+  const problem = createProblem(status, message);
+  if (error !== undefined) logFailure(boundary, error, problem.body.traceId);
+  response.writeHead(status, problem.headers);
+  response.end(JSON.stringify(problem.body));
+}
+function responseTrace(response) {
+  const traceId = response.getHeader('X-Correlation-ID');
+  return typeof traceId === 'string' ? traceId : undefined;
 }
 function cleanHeaders(headers) {
   const excluded = new Set([...hopByHop, ...(headers.connection || '').toLowerCase().split(',').map(s => s.trim())]);
@@ -44,14 +51,14 @@ function createServer({ root = '.', backend, config, nextOrigin }) {
           'x-forwarded-proto': 'http' },
       }, result => {
         response.writeHead(result.statusCode, cleanHeaders(result.headers));
-        pipeline(result, response, () => {});
+        pipeline(result, response, error => { if (error) logFailure('frontend', error, responseTrace(response)); });
       });
-      upstream.on('error', () => {
-        if (!response.headersSent) end(response, 502, 'The frontend is starting. Retry shortly.');
-        else response.destroy();
+      upstream.on('error', error => {
+        if (!response.headersSent) end(response, 502, 'The frontend is starting. Retry shortly.', error, 'frontend');
+        else { logFailure('frontend', error, responseTrace(response)); response.destroy(); }
       });
       request.on('aborted', () => upstream.destroy());
-      request.on('error', () => upstream.destroy());
+      request.on('error', error => { logFailure('frontend', error, responseTrace(response)); upstream.destroy(); });
       response.on('close', () => { if (!response.writableFinished) upstream.destroy(); });
       request.pipe(upstream);
       return;
@@ -64,16 +71,15 @@ function createServer({ root = '.', backend, config, nextOrigin }) {
         method: request.method, headers: { ...cleanHeaders(request.headers), host: target.host },
       }, result => {
         response.writeHead(result.statusCode, { ...cleanHeaders(result.headers), 'cache-control': 'no-store' });
-        pipeline(result, response, error => { if (error) console.error('API response stream failed:', error.code); });
+        pipeline(result, response, error => { if (error) logFailure('api', error, responseTrace(response)); });
       });
       upstream.setTimeout(30000, () => upstream.destroy(new Error('API request timeout')));
       upstream.on('error', error => {
-        console.error('API connection failed:', error.code || 'timeout');
-        if (!response.headersSent) end(response, 502, 'The backend is unavailable. Check backend health and retry.');
-        else response.destroy();
+        if (!response.headersSent) end(response, 502, 'The backend is unavailable. Check backend health and retry.', error, 'api');
+        else { logFailure('api', error, responseTrace(response)); response.destroy(); }
       });
       request.on('aborted', () => upstream.destroy());
-      request.on('error', error => { console.error('API request stream failed:', error.code); upstream.destroy(); });
+      request.on('error', error => { logFailure('api', error, responseTrace(response)); upstream.destroy(); });
       response.on('close', () => { if (!response.writableFinished) upstream.destroy(); });
       request.pipe(upstream);
       return;
@@ -98,10 +104,10 @@ function createServer({ root = '.', backend, config, nextOrigin }) {
         'Cache-Control': pathname.startsWith('/static/') ? 'public, max-age=31536000, immutable' : 'no-cache',
         'Content-Length': stat.size });
       if (request.method === 'HEAD') response.end();
-      else pipeline(createReadStream(file), response, error => { if (error) console.error('Asset stream failed:', error.code); });
+      else pipeline(createReadStream(file), response, error => { if (error) logFailure('frontend', error, responseTrace(response)); });
     } catch (error) {
       if (error.code === 'ENOENT' || error.code === 'ENOTDIR') end(response, 404, 'Not found.');
-      else { console.error('Asset read failed:', error.code); end(response, 500, 'Asset could not be read.'); }
+      else end(response, 500, 'Asset could not be read.', error, 'frontend');
     }
   });
 }

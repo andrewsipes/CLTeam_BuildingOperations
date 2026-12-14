@@ -28,7 +28,10 @@ page data. Unknown paths and missing repairs have a not-found view; unexpected
 rendering failures have a retryable error boundary.
 The [browser API client](../../frontend/src/api.ts) fetches with `no-store`.
 `/config.json`, `/api/*`, `/openapi/*`, and `/health/*` are request-time
-handlers, not pages. Leave their response and authorization behavior unchanged.
+handlers, not pages. Preserve upstream response and authorization behavior.
+The [SEC-11 boundary contract](api-conventions.md#authentication-and-frontend-boundaries-sec-11-2026-12-14)
+adds safe correlated ProblemDetails for frontend-generated errors without changing
+rendering, session handling, data access, or the boundaries in ADR 006.
 
 ## Proposed routes
 

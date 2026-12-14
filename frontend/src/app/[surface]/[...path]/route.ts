@@ -1,3 +1,5 @@
+import { createProblem, logFailure } from "../../../../http-errors.cjs";
+
 const surfaces = new Set(["api", "health", "openapi"]);
 const hopByHop = [
   "connection",
@@ -24,7 +26,13 @@ async function forward(
   context: { params: Promise<{ surface: string; path: string[] }> },
 ) {
   const { surface } = await context.params;
-  if (!surfaces.has(surface)) return new Response("Not found", { status: 404 });
+  if (!surfaces.has(surface)) {
+    const problem = createProblem(404, "Not found.");
+    return new Response(
+      request.method === "HEAD" ? null : JSON.stringify(problem.body),
+      { status: 404, headers: problem.headers },
+    );
+  }
 
   const incoming = new URL(request.url);
   const headers = forwardedHeaders(request.headers);
@@ -67,13 +75,14 @@ async function forward(
       headers: responseHeaders,
     });
   } catch (error) {
-    console.error("API forwarding failed:", error);
-    return new Response(
+    const problem = createProblem(
+      502,
       "The backend is unavailable. Check backend health and retry.",
-      {
-        status: 502,
-        headers: { "Cache-Control": "no-store" },
-      },
+    );
+    logFailure("api", error, problem.body.traceId);
+    return new Response(
+      request.method === "HEAD" ? null : JSON.stringify(problem.body),
+      { status: 502, headers: problem.headers },
     );
   }
 }
