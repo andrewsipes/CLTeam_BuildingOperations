@@ -1,5 +1,5 @@
 import { post, put, read } from './workspace-api';
-import React, { useState } from 'react';
+import React, { useOptimistic, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ApiError } from './api';
 import { RouteStatus } from './route-status';
@@ -108,6 +108,8 @@ export function MaintenancePage() {
 export function WorkOrderPage({ id, dedicatedRoute = false }: { id: string; dedicatedRoute?: boolean }) {
   const { api, profile, buildingId, revision, refresh, download } = useApplication();
   const [failure, setFailure] = useState<unknown>();
+  const commentInFlight = useRef(false);
+  const [pendingComment, showPendingComment] = useOptimistic<string | null, string>(null, (_, text) => text);
   const detail = useLoad(() => read(api, `/work-orders/${id}`), [api, id, revision]);
   const work = detail.data?.workOrder;
   const manager = !!work && permits(profile, 'BuildingManager', work.buildingId);
@@ -132,7 +134,8 @@ export function WorkOrderPage({ id, dedicatedRoute = false }: { id: string; dedi
   const allowed = availableTransitions(work, triage, technician, own, detail.data!.canReopen === true);
   const writes = manager || technician || own;
   return <>{dedicatedRoute ? <Link href={workOrdersHref(buildingId)}>Back to maintenance</Link> :
-    <a href="#work-orders">Back to maintenance</a>}<button onClick={refresh}>Refresh repair</button><h1>{work.title}</h1>
+    <a href="#work-orders">Back to maintenance</a>}
+    <button disabled={pendingComment !== null} onClick={refresh}>Refresh repair</button><h1>{work.title}</h1>
     <ErrorMessage error={failure} />
     <section className="card"><div className="section-heading"><span className="badge">Status: {workStatusLabel(work.status)}</span><strong>{work.priority} priority</strong></div>
       <p><strong>Assigned technician:</strong> {detail.data!.assignedTechnician?.displayName ||
@@ -185,11 +188,25 @@ export function WorkOrderPage({ id, dedicatedRoute = false }: { id: string; dedi
       <ol className="timeline">{detail.data!.history.map((h, index) =>
       <li key={`${h.at}-${index}`}><strong>{workStatusLabel(h.status)}</strong><span>{date(h.at)}</span>
         {h.actorName && <span>by {h.actorName}</span>}</li>)}</ol>}</section>
-    <section className="card"><h2>Resident-visible comments</h2>{detail.data!.comments.length === 0 && <p>No comments yet.</p>}
+    <section className="card"><h2>Resident-visible comments</h2>
+      {detail.data!.comments.length === 0 && !pendingComment && <p>No comments yet.</p>}
       {detail.data!.comments.map(c => <article key={c.id}><p className="preserve">{c.text}</p>
-        <small>{c.authorName || 'Author unavailable'} · {date(c.at)}</small></article>)}</section>
-    {writes && <ActionForm title="Add public comment" onSuccess={refresh} onSubmit={f => post(api, `/work-orders/${id}/comments`, { text: text(f, 'text') })}>
+        <small>{c.authorName || 'Author unavailable'} · {date(c.at)}</small></article>)}
+      {pendingComment && <article><p className="preserve">{pendingComment}</p><small role="status">Sending comment...</small></article>}
+    </section>
+    {writes && <ActionForm title="Add public comment" onSuccess={refresh} onSubmit={async f => {
+      if (commentInFlight.current) throw new Error('A comment is already being sent.');
+      const comment = text(f, 'text');
+      commentInFlight.current = true;
+      try {
+        showPendingComment(comment.trim());
+        return await post(api, `/work-orders/${id}/comments`, { text: comment });
+      } finally {
+        commentInFlight.current = false;
+      }
+    }}>
       <Field label="Comment (visible to the resident)"><textarea name="text" required maxLength={4000} /></Field>
+      <p className="muted">If the connection drops while sending, refresh the repair before trying again to check whether the comment was saved.</p>
     </ActionForm>}
     {(admin || manager || technician) && <>
       <section className="card private"><h2>Private staff notes</h2><p>These notes are not returned to residents.</p>

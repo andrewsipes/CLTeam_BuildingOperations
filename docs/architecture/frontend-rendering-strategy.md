@@ -54,6 +54,39 @@ or widget. A prerendered shell contains no account, session, or deployment data.
 
 ## Implementation and verification
 
+### FE-C06: Optimistic interactions
+
+[FE-C06 (#92)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/92)
+applies to single-notification read/unread and public repair comments. Show
+the updated inbox row or pending comment immediately, prevent duplicate
+submits while saving, and restore the last confirmed state with a visible
+error on failure. Keep the comment draft so it can be corrected; if the
+network outcome is uncertain, refresh the repair before resubmitting to
+avoid duplicates. On success, revalidate from the API. The unread badge
+remains server-confirmed so a row update does not guess the account-wide
+count across pages.
+
+The [maintenance](../specs/m4-maintenance-lifecycle.md) and
+[notifications](../specs/m6-announcements-and-notifications.md) API contracts
+and data model stay unchanged. Pending changes are temporary React state,
+not shared cache entries. Keep mark-all-read, private staff notes, repair
+lifecycle changes, and financial actions (including billing issuance and
+payments) server-confirmed. Bulk updates affect records beyond the visible
+page; private notes and lifecycle changes depend on server authorization
+and workflow rules; financial actions should not appear complete until the
+server confirms the resulting records and balances.
+
+Test each interaction with a delayed response: check the pending UI before
+the request settles, then verify rollback, error visibility, and a successful
+retry. Check that comment input is retained on failure and that duplicate
+writes are blocked.
+
+Synthetic browser evidence: notification
+[pending](../images/fe-c06-inbox-pending.png) and
+[rolled back](../images/fe-c06-inbox-rollback.png); public repair comment
+[pending](../images/fe-c06-comment-pending.png) and
+[rolled back with draft retained](../images/fe-c06-comment-rollback.png).
+
 ### FE-C04 existing view audit
 
 Baseline: `preview` at `cd88715`, plus the Properties and view-state

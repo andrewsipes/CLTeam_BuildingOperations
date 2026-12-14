@@ -20,7 +20,7 @@ feature | fix | refactor | test | docs | chore | ci | perf
 
 - [ ] Unit / integration / component / E2E tests added or updated, or their omission justified.
 - Automated checks and results:
-- Manual steps and screenshots (UI changes):
+- Manual steps and screenshots (embed synthetic UI screenshots in this description; explain if not applicable):
 - Not verified and why:
 
 ## Database changes
@@ -60,7 +60,7 @@ none | migration <name> | data fix (describe)
 
 ## Existing behavior and integration
 
-<!-- Record the checked preview/main revisions, relevant PRs and tests, and what this change reuses, extends, or preserves. Note any remaining overlap or recheck, or link to this evidence in the spec. -->
+<!-- Follow AGENTS.md. Record the checked preview/main revisions, relevant work items and acceptance criteria regardless of status, and the evidence that the diff meets them. Note preserved behavior and tests, resolved overlaps, and any agreed deferrals. Link to the spec if it already records this evidence. -->
 
 ## Spec and architecture impact (required)
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Application } from './context';
 import { BillingPage, StatementView } from './billing';
 import { MaintenancePage, WorkOrderPage } from './maintenance';
@@ -19,6 +19,43 @@ function workspace(children: React.ReactNode, api: Mock, role: Role, id = 'resid
     buildingId: 'building', revision: 0, unreadCount: 0, refresh, download: vi.fn(),
   }}>{children}</Application.Provider>);
 }
+test('a failed optimistic public comment disappears without losing the draft, which can be retried', async () => {
+  const pending = Promise.withResolvers<never>();
+  const save = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue({ id: 'saved' });
+  const api = vi.fn(async (path: string) => {
+    if (path.endsWith('/comments')) return save();
+    if (path === '/work-orders/repair') return { workOrder: work, history: [], comments: [], attachments: [] };
+    return { units: [], floors: [] };
+  });
+  const refresh = vi.fn();
+  workspace(<WorkOrderPage id="repair" />, api, 'Resident', 'resident', refresh);
+  const form = await screen.findByRole('form', { name: 'Add public comment' });
+  const draft = within(form).getByLabelText('Comment (visible to the resident)');
+  const message = 'The tap is still leaking.';
+  fireEvent.change(draft, { target: { value: message } });
+  fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+
+  expect(await screen.findByText('Sending comment...')).toBeVisible();
+  expect(screen.getByText(message, { selector: 'article p' })).toBeVisible();
+  expect(draft).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Refresh repair' })).toBeDisabled();
+  fireEvent.submit(form);
+  expect(save).toHaveBeenCalledTimes(1);
+  pending.reject(new ApiError(403, 'Comment could not be saved.'));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Comment could not be saved.');
+  expect(screen.queryByText(message, { selector: 'article p' })).not.toBeInTheDocument();
+  expect(screen.getByText('No comments yet.')).toBeVisible();
+  expect(draft).toHaveValue(message);
+  expect(refresh).not.toHaveBeenCalled();
+
+  fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+  await screen.findByText('Completed successfully.');
+  expect(api).toHaveBeenCalledWith('/work-orders/repair/comments', 'POST', { text: message });
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(refresh).toHaveBeenCalledTimes(1);
+});
+
 test('repair details distinguish loading and API failure from missing history and attachments after retry', async () => {
   const pending = Promise.withResolvers<never>();
   const details = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue({
