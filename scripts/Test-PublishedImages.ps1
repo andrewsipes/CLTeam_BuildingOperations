@@ -79,14 +79,14 @@ services:
         --output ([IO.Path]::Combine($scratch, 'ready.json')) "$baseUrl/health/ready"
     if ($LASTEXITCODE -ne 0) { throw 'HTTP readiness through the website, API, and SQL failed.' }
 
-    $query = "SET NOCOUNT ON; IF NOT EXISTS (SELECT 1 FROM dbo.[__EFMigrationsHistory]) OR (SELECT COUNT(*) FROM dbo.[Buildings]) <> 2 OR (SELECT COUNT(*) FROM dbo.[Units]) <> 60 OR (SELECT COUNT(*) FROM dbo.[People]) < 100 OR (SELECT COUNT(*) FROM dbo.[LocalCredentials]) <> 5 OR (SELECT COUNT(*) FROM dbo.[Statements]) <> 720 OR (SELECT COUNT(*) FROM dbo.[WorkOrders]) <> 300 THROW 51000, 'Expected migrated schema, local administrator, and complete PX-08 seed.', 1;"
+    $query = "SET NOCOUNT ON; IF NOT EXISTS (SELECT 1 FROM dbo.[__EFMigrationsHistory]) OR (SELECT COUNT(*) FROM dbo.[Buildings]) <> 2 OR EXISTS (SELECT 1 FROM dbo.[Buildings] WHERE Contact = N'' OR Status = N'') OR (SELECT COUNT(*) FROM dbo.[Units] WHERE IsCommonSpace = 0) <> 60 OR (SELECT COUNT(*) FROM dbo.[Units] WHERE IsCommonSpace = 1) <> 8 OR (SELECT COUNT(DISTINCT Type) FROM dbo.[Units] WHERE IsCommonSpace = 0) <> 4 OR EXISTS (SELECT 1 FROM dbo.[Units] WHERE IsCommonSpace = 0 AND Rooms IS NULL) OR (SELECT COUNT(*) FROM dbo.[People]) < 100 OR (SELECT COUNT(*) FROM dbo.[LocalCredentials]) <> 5 OR (SELECT COUNT(*) FROM dbo.[Statements]) <> 720 OR (SELECT COUNT(*) FROM dbo.[WorkOrders]) <> 300 THROW 51000, 'Expected migrated schema, local administrator, M2-01 inventory, and complete PX-08 seed.', 1;"
     Invoke-TestCompose 'Fresh database verification failed' @(
         'exec', '-T', 'sql', 'sh', '-c',
         'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -d BuildingOperations -b -Q "$1"',
         'sh', $query
     )
     & (Join-Path $PSScriptRoot 'Test-SignatureScenarios.ps1') -BaseUrl $baseUrl
-    & (Join-Path $PSScriptRoot 'Test-SignatureScenarios.ps1') -BaseUrl $baseUrl
+    & (Join-Path $PSScriptRoot 'Test-SignatureScenarios.ps1') -BaseUrl $baseUrl -Replay
     $source = if ($LocalImages) { 'Locally built' } else { 'Pulled' }
     Write-Host "PASS: $source $ImagePrefix app images at $Tag; controlled migration, least-privilege API, PX-08 seed, and both signature scenarios verified."
 }

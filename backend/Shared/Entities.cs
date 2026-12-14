@@ -6,6 +6,8 @@ public enum Role { Administrator, BuildingManager, Resident, Technician }
 public enum WorkStatus { Submitted, Triaged, Assigned, InProgress, Resolved, Closed, Cancelled, OnHold }
 public enum Priority { Low, Normal, High, Urgent }
 public enum AllocationMethod { Equal, FloorArea }
+public enum UnitType { Apartment, Commercial, Storage, Parking }
+public enum BuildingStatus { Active, Inactive }
 
 public abstract class Entity
 {
@@ -57,6 +59,8 @@ public sealed class Building : Entity
 {
     [MaxLength(120)] public string Name { get; set; } = "";
     [MaxLength(300)] public string Address { get; set; } = "";
+    [MaxLength(200)] public string Contact { get; set; } = "";
+    public BuildingStatus Status { get; set; } = BuildingStatus.Active;
 }
 public sealed class Floor : Entity
 {
@@ -70,6 +74,8 @@ public sealed class Unit : Entity
     public Guid FloorId { get; set; }
     [MaxLength(30)] public string Number { get; set; } = "";
     public decimal Area { get; set; }
+    public UnitType? Type { get; set; }
+    public int? Rooms { get; set; }
     public decimal X { get; set; }
     public decimal Y { get; set; }
     public decimal Width { get; set; } = 1;

@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][uri]$BaseUrl,
-    [string]$ReferenceDate = $env:DEMO_REFERENCE_DATE
+    [string]$ReferenceDate = $env:DEMO_REFERENCE_DATE,
+    [switch]$Replay
 )
 $ErrorActionPreference = 'Stop'
 if ($BaseUrl.Scheme -ne 'http' -or $BaseUrl.Host -ne 'localhost') {
@@ -143,20 +144,20 @@ try {
         sharedCost = 300; allocation = 'Equal'
     }
     $preview = @(Invoke-Api $mihai POST 'billing-runs/preview' $request)
-    if ($preview.Count -ne 30) { throw 'Month-end preview must include all 30 Aurora apartments.' }
+    if ($preview.Count -ne 30) { throw 'Month-end preview must include all 30 Aurora units.' }
     foreach ($item in $preview) {
         $sum = ($item.lines | Measure-Object amount -Sum).Sum
         if ([decimal]$sum -ne [decimal]$item.total) { throw 'Preview lines do not reconcile.' }
     }
     $request.expectedFingerprints = @($preview.fingerprint)
-    $run = Invoke-Api $mihai POST 'billing-runs' $request -Expected @(201)
+    $run = Invoke-Api $mihai POST 'billing-runs' $request -Expected $(if ($Replay) { 200 } else { 201 })
     $retry = Invoke-Api $mihai POST 'billing-runs' $request
     if ($retry.id -ne $run.id -or !$retry.replayed) { throw 'Billing issue retry created a duplicate.' }
     $statements = Invoke-Api $ana GET "statements?buildingId=$building&pageSize=100"
     $statement = @($statements.items | Where-Object { $_.billingRunId -eq $run.id })
     if ($statement.Count -ne 1 -or $statement[0].unitId -ne $unit) { throw 'Ana must see only her Aurora 4B statement for the new run.' }
     $payment = @{ idempotencyKey = $statement[0].id; amount = $statement[0].total }
-    $null = Invoke-Api $ana POST "statements/$($statement[0].id)/simulated-payments" $payment -Expected @(201)
+    $null = Invoke-Api $ana POST "statements/$($statement[0].id)/simulated-payments" $payment -Expected $(if ($Replay) { 200 } else { 201 })
     $null = Invoke-Api $ana POST "statements/$($statement[0].id)/simulated-payments" $payment
     $paid = Invoke-Api $ana GET "statements/$($statement[0].id)"
     if ([decimal]$paid.paid -ne [decimal]$statement[0].total) { throw 'Simulated payment retry was not idempotent.' }

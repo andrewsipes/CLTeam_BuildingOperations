@@ -126,7 +126,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["Building"];
+                        "application/json": components["schemas"]["Building"];
+                        "text/json": components["schemas"]["Building"];
+                    };
                 };
             };
         };
@@ -152,7 +156,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["Building"];
+                        "application/json": components["schemas"]["Building"];
+                        "text/json": components["schemas"]["Building"];
+                    };
                 };
             };
         };
@@ -261,7 +269,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["PageOfUnit"];
+                        "application/json": components["schemas"]["PageOfUnit"];
+                        "text/json": components["schemas"]["PageOfUnit"];
+                    };
                 };
             };
         };
@@ -327,7 +339,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["PropertyMap"];
+                        "application/json": components["schemas"]["PropertyMap"];
+                        "text/json": components["schemas"]["PropertyMap"];
+                    };
                 };
             };
         };
@@ -370,7 +386,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["Floor"];
+                        "application/json": components["schemas"]["Floor"];
+                        "text/json": components["schemas"]["Floor"];
+                    };
                 };
             };
         };
@@ -438,7 +458,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["Unit"];
+                        "application/json": components["schemas"]["Unit"];
+                        "text/json": components["schemas"]["Unit"];
+                    };
                 };
             };
         };
@@ -4058,6 +4082,8 @@ export interface components {
          * @example {
          *       "name": "Example Apartments",
          *       "address": "100 Sample Street",
+         *       "contact": "Office - office@example.invalid",
+         *       "status": "Active",
          *       "id": "10000000-0000-0000-0000-000000000001",
          *       "version": "AAAAAAAAAAE="
          *     }
@@ -4065,6 +4091,8 @@ export interface components {
         Building: {
             name: string;
             address: string;
+            contact: string;
+            status: components["schemas"]["BuildingStatus"];
             /** Format: uuid */
             id: string;
             /** Format: byte */
@@ -4073,12 +4101,16 @@ export interface components {
         /**
          * @example {
          *       "name": "Example Apartments",
-         *       "address": "100 Sample Street"
+         *       "address": "100 Sample Street",
+         *       "contact": "Office - office@example.invalid",
+         *       "status": "Active"
          *     }
          */
         BuildingRequest: {
             name: string;
             address: string;
+            contact?: null | string;
+            status?: null | components["schemas"]["BuildingStatus"];
         };
         BuildingSnapshot: {
             /** Format: uuid */
@@ -4091,6 +4123,8 @@ export interface components {
             /** Format: int32 */
             openWorkOrders: number | string;
         };
+        /** @enum {string} */
+        BuildingStatus: "Active" | "Inactive";
         CatalogRequest: {
             kind: components["schemas"]["ConfigurationKind"];
             name: string;
@@ -4160,14 +4194,14 @@ export interface components {
         };
         Floor: {
             /** Format: uuid */
-            buildingId?: string;
+            buildingId: string;
             /** Format: int32 */
-            number?: number | string;
-            name?: string;
+            number: number | string;
+            name: string;
             /** Format: uuid */
-            id?: string;
+            id: string;
             /** Format: byte */
-            version?: string;
+            version: string;
         };
         FloorRequest: {
             /** Format: int32 */
@@ -4465,6 +4499,8 @@ export interface components {
          *         {
          *           "name": "Example Apartments",
          *           "address": "100 Sample Street",
+         *           "contact": "Office - office@example.invalid",
+         *           "status": "Active",
          *           "id": "10000000-0000-0000-0000-000000000001",
          *           "version": "AAAAAAAAAAE="
          *         }
@@ -4503,6 +4539,15 @@ export interface components {
         };
         PageOfReadingView: {
             items: components["schemas"]["ReadingView"][];
+            /** Format: int32 */
+            pageNumber: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
+        PageOfUnit: {
+            items: components["schemas"]["Unit"][];
             /** Format: int32 */
             pageNumber: number | string;
             /** Format: int32 */
@@ -4564,6 +4609,12 @@ export interface components {
             status?: null | number | string;
             detail?: null | string;
             instance?: null | string;
+        };
+        PropertyMap: {
+            floors: components["schemas"]["Floor"][];
+            units: components["schemas"]["Unit"][];
+            occupiedUnitIds: null | string[];
+            openWorkOrderUnitIds: string[];
         };
         PropertySnapshot: {
             name: string;
@@ -4726,25 +4777,28 @@ export interface components {
         };
         Unit: {
             /** Format: uuid */
-            buildingId?: string;
+            buildingId: string;
             /** Format: uuid */
-            floorId?: string;
-            number?: string;
+            floorId: string;
+            number: string;
             /** Format: double */
-            area?: number | string;
+            area: number | string;
+            type: null | components["schemas"]["UnitType"];
+            /** Format: int32 */
+            rooms: null | number | string;
             /** Format: double */
-            x?: number | string;
+            x: number | string;
             /** Format: double */
-            y?: number | string;
+            y: number | string;
             /** Format: double */
-            width?: number | string;
+            width: number | string;
             /** Format: double */
-            height?: number | string;
-            isCommonSpace?: boolean;
+            height: number | string;
+            isCommonSpace: boolean;
             /** Format: uuid */
-            id?: string;
+            id: string;
             /** Format: byte */
-            version?: string;
+            version: string;
         };
         UnitOwnership: {
             /** Format: uuid */
@@ -4776,7 +4830,12 @@ export interface components {
             height: number | string;
             /** @default false */
             isCommonSpace: boolean;
+            type?: null | components["schemas"]["UnitType"];
+            /** Format: int32 */
+            rooms?: null | number | string;
         };
+        /** @enum {null|string} */
+        UnitType: "Apartment" | "Commercial" | "Storage" | "Parking" | null;
         UnreadNotificationCountResponse: {
             /** Format: int32 */
             count: number | string;

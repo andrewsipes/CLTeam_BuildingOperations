@@ -126,7 +126,7 @@ internal static class AuditCapture
         UnitOwnership => ["UnitId", "PersonId", "From", "Until"],
         Occupancy => ["LeaseId", "From", "Until"],
         Floor => ["BuildingId", "Number"],
-        Unit => ["BuildingId", "FloorId", "Area", "X", "Y", "Width", "Height", "IsCommonSpace"],
+        Unit => ["BuildingId", "FloorId", "Area", "Type", "Rooms", "X", "Y", "Width", "Height", "IsCommonSpace"],
         SlaPolicy => ["Priority", "Hours", "AutoCloseHours"],
         ConfigurationEntry => ["Kind", "Enabled"],
         Building => [],
@@ -136,7 +136,7 @@ internal static class AuditCapture
     private static string[] RedactedProperties(Entity entity) => entity switch
     {
         Person => ["DisplayName"],
-        Building => ["Name", "Address"],
+        Building => ["Name", "Address", "Contact", "Status"],
         Household or Floor or ConfigurationEntry => ["Name"],
         Unit => ["Number"],
         Meter => ["SerialNumber"],
