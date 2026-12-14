@@ -25,16 +25,16 @@ public static class SessionAuthentication
     public const string SessionClaim = "buildingops_session";
     public const string ExpiryHeader = "X-Session-Expires-At";
 
-    public static void Configure(IServiceCollection services, SessionPolicy policy)
+    public static void Configure(IServiceCollection services, SessionPolicy policy, bool localHttp)
     {
         services.AddSingleton(policy);
         services.AddScoped<SessionService>();
         services.AddAntiforgery(options =>
         {
             options.HeaderName = CsrfHeader;
-            options.Cookie.Name = "__Host-buildingops.csrf";
+            options.Cookie.Name = localHttp ? "buildingops.local.csrf" : "__Host-buildingops.csrf";
             options.Cookie.HttpOnly = true;
-            options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+            options.Cookie.SecurePolicy = localHttp ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
             options.Cookie.SameSite = SameSiteMode.Strict;
         });
         services.AddAuthentication(options =>
@@ -83,8 +83,19 @@ public sealed class SessionService(OperationsDbContext db, TimeProvider time, Se
             UserAccountId = account.Id, CreatedAt = now, LastSeenAt = now, ExpiresAt = now + policy.MaximumLifetime
         };
         db.Sessions.Add(session);
+        db.Audit.Add(new AuditEntry
+        {
+            ActorId = account.Id, ActorType = "Account", EntityType = nameof(UserAccount),
+            Action = "session.signed_in", ResourceId = account.Id, At = now,
+            CorrelationId = context.TraceIdentifier,
+            ChangesJson = "{\"before\":{\"signedIn\":false},\"after\":{\"signedIn\":true}}"
+        });
         await db.SaveChangesAsync(ct);
-        if (transaction is not null) await transaction.CommitAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+            AuditRequestState.MarkCommitted(context);
+        }
         var principal = new ClaimsPrincipal(new ClaimsIdentity([
             new Claim(ClaimTypes.NameIdentifier, account.Id.ToString()), new Claim(ClaimTypes.Name, name),
             new Claim(SessionAuthentication.SessionClaim, session.Id.ToString())

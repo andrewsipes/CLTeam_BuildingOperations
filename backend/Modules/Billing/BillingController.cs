@@ -9,6 +9,7 @@ namespace BuildingOperations.Modules.Billing;
 public sealed class BillingController(OperationsDbContext db, Access access, Changes changes, TimeProvider time) : ControllerBase
 {
     [HttpPost("meters")]
+    [ProducesResponseType<Meter>(StatusCodes.Status201Created)]
     public async Task<IActionResult> AddMeter(MeterRequest request, CancellationToken ct)
     {
         await access.RequireManagerAsync(request.BuildingId, ct);
@@ -20,7 +21,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         db.Meters.Add(meter);
         await changes.RecordAsync("meter.created", meter.Id, request.BuildingId, ct);
         await changes.SaveAsync(ct);
-        return Created($"/api/v1/meters?buildingId={request.BuildingId}", meter);
+        return Created($"/api/v1/meters/{meter.Id}", meter);
     }
 
     [HttpGet("meters")]
@@ -37,6 +38,8 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
     }
 
     [HttpPut("meters/{id:guid}")]
+    [ProducesResponseType<Meter>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity, "application/problem+json")]
     public async Task<IActionResult> UpdateMeter(Guid id, MeterUpdateRequest request, CancellationToken ct)
     {
         var meter = await db.Meters.SingleOrDefaultAsync(m => m.Id == id, ct) ?? throw DomainException.NotFound();
@@ -51,7 +54,8 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
             throw DomainException.Conflict("meter_history", "A meter with readings cannot change utility or scope. Retire it and create a replacement.");
         if (request.RetiredOn is { } retired)
         {
-            if (retired > access.Today) throw new DomainException(400, "future_retirement", "Retirement cannot be future dated.");
+            if (retired > access.Today)
+                throw DomainException.Unprocessable("future_retirement", "Retirement cannot be future dated.");
             if (await db.Readings.AnyAsync(r => r.MeterId == id && r.Date > retired, ct) ||
                 await db.BillingRuns.AnyAsync(r => r.BuildingId == meter.BuildingId && r.Until > retired, ct))
                 throw DomainException.Conflict("meter_history", "Retirement cannot precede recorded readings or an issued billing boundary.");
@@ -67,11 +71,13 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         db.Entry(meter).Property(m => m.SerialNumber).IsModified = true;
         await changes.RecordAsync("meter.updated", id, meter.BuildingId, ct);
         await changes.SaveAsync(ct);
-        await tx.CommitAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Ok(meter);
     }
 
     [HttpPost("meters/{id:guid}/readings")]
+    [AuditOperation("meter.reading_recorded", nameof(Meter))]
+    [ProducesResponseType<MeterReading>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Read(Guid id, ReadingRequest request, CancellationToken ct)
     {
         var meter = await db.Meters.FindAsync([id], ct) ?? throw DomainException.NotFound();
@@ -85,9 +91,9 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
             throw DomainException.Conflict("meter_retired", "Readings after the meter's retirement date are not allowed.");
         if (await db.BillingRuns.AnyAsync(r => r.BuildingId == meter.BuildingId && r.Until >= request.Date, ct))
             throw DomainException.Conflict("issued_period", "Readings at or before an issued boundary are immutable.");
-        var previous = await db.Readings.Where(r => r.MeterId == id && r.Date < request.Date)
+        var previous = await EffectiveReadings(id).Where(r => r.Date < request.Date)
             .OrderByDescending(r => r.Date).FirstOrDefaultAsync(ct);
-        var next = await db.Readings.Where(r => r.MeterId == id && r.Date > request.Date)
+        var next = await EffectiveReadings(id).Where(r => r.Date > request.Date)
             .OrderBy(r => r.Date).FirstOrDefaultAsync(ct);
         if (previous?.Value > request.Value || next?.Value < request.Value)
             throw DomainException.Conflict("non_monotonic_reading", "The reading must not decrease across dates.");
@@ -98,20 +104,81 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         await changes.NotifyManagersAsync(meter.BuildingId, $"meter-reading:{reading.Id}",
             "meter.reading_recorded", reading.Id, ct, actor.Id);
         await changes.SaveAsync(ct);
-        await tx.CommitAsync(ct);
-        return Ok(reading);
+        await changes.CommitAsync(tx, ct);
+        return Created($"/api/v1/meters/{id}/readings/{reading.Id}", reading);
     }
 
     [HttpGet("meters/{id:guid}/readings")]
+    [ProducesResponseType<Page<ReadingView>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Readings(Guid id, CancellationToken ct, int page = 1, int pageSize = 25)
     {
         var meter = await db.Meters.FindAsync([id], ct) ?? throw DomainException.NotFound();
         await access.RequireMeterReaderAsync(meter, ct);
-        return Ok(await db.Readings.AsNoTracking().Where(r => r.MeterId == id).OrderByDescending(r => r.Date)
+        return Ok(await EffectiveReadings(id).OrderByDescending(r => r.Date)
             .ThenBy(r => r.Id).PageAsync(page, pageSize, ct));
     }
 
+    [HttpPost("readings/{id:guid}/corrections")]
+    [AuditOperation("meter.reading_corrected", nameof(MeterReading))]
+    [ProducesResponseType<MeterReadingCorrection>(StatusCodes.Status201Created)]
+    public async Task<IActionResult> CorrectReading(Guid id, ReadingCorrectionRequest request, CancellationToken ct)
+    {
+        var reading = await db.Readings.SingleOrDefaultAsync(r => r.Id == id, ct) ?? throw DomainException.NotFound();
+        var meter = await db.Meters.SingleAsync(m => m.Id == reading.MeterId, ct);
+        await access.RequireManagerAsync(meter.BuildingId, ct);
+        if (string.IsNullOrWhiteSpace(request.Reason))
+            throw new DomainException(400, "correction_reason_required", "A correction requires a reason.");
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockBuildingAsync(meter.BuildingId, ct);
+        if (await db.BillingRuns.AnyAsync(r => r.BuildingId == meter.BuildingId && r.Until >= reading.Date, ct))
+            throw DomainException.Conflict("issued_period", "Readings at or before an issued boundary are immutable.");
+        var current = await EffectiveReadings(meter.Id).SingleAsync(r => r.Id == id, ct);
+        if (current.CorrectionSequence != request.ExpectedSequence)
+            throw DomainException.Conflict("concurrent_change", "The reading changed. Reload and retry.");
+        var previous = await EffectiveReadings(meter.Id).Where(r => r.Date < reading.Date)
+            .OrderByDescending(r => r.Date).FirstOrDefaultAsync(ct);
+        var next = await EffectiveReadings(meter.Id).Where(r => r.Date > reading.Date)
+            .OrderBy(r => r.Date).FirstOrDefaultAsync(ct);
+        if (previous?.Value > request.Value || next?.Value < request.Value)
+            throw DomainException.Conflict("non_monotonic_reading", "The reading must not decrease across dates.");
+        if (current.Value == request.Value)
+            throw DomainException.Conflict("reading_unchanged", "The correction must change the effective reading.");
+        var correction = new MeterReadingCorrection
+        {
+            ReadingId = id, Sequence = current.CorrectionSequence + 1, PreviousValue = current.Value,
+            Value = request.Value, Reason = request.Reason.Trim(), At = time.GetUtcNow()
+        };
+        db.ReadingCorrections.Add(correction);
+        await changes.RecordAsync("meter.reading_corrected", correction.Id, meter.BuildingId, ct);
+        await changes.SaveAsync(ct);
+        await changes.CommitAsync(tx, ct);
+        return Created($"/api/v1/readings/{id}/corrections/{correction.Id}", correction);
+    }
+
+    [HttpGet("readings/{id:guid}/corrections")]
+    [ProducesResponseType<Page<MeterReadingCorrection>>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> Corrections(Guid id, CancellationToken ct, int page = 1, int pageSize = 25)
+    {
+        var reading = await db.Readings.SingleOrDefaultAsync(r => r.Id == id, ct) ?? throw DomainException.NotFound();
+        var meter = await db.Meters.SingleAsync(m => m.Id == reading.MeterId, ct);
+        await access.RequireManagerAsync(meter.BuildingId, ct);
+        return Ok(await db.ReadingCorrections.AsNoTracking().Where(c => c.ReadingId == id)
+            .OrderByDescending(c => c.Sequence).PageAsync(page, pageSize, ct));
+    }
+
+    private IQueryable<ReadingView> EffectiveReadings(Guid meterId) =>
+        db.Readings.AsNoTracking().Where(r => r.MeterId == meterId).Select(r => new ReadingView
+        {
+            Id = r.Id, Version = r.Version, MeterId = r.MeterId, Date = r.Date,
+            Value = db.ReadingCorrections.Where(c => c.ReadingId == r.Id).OrderByDescending(c => c.Sequence)
+                .Select(c => (decimal?)c.Value).FirstOrDefault() ?? r.Value,
+            OriginalValue = r.Value,
+            CorrectionSequence = db.ReadingCorrections.Where(c => c.ReadingId == r.Id).OrderByDescending(c => c.Sequence)
+                .Select(c => (int?)c.Sequence).FirstOrDefault() ?? 0
+        });
+
     [HttpPost("tariffs")]
+    [ProducesResponseType<Tariff>(StatusCodes.Status201Created)]
     public async Task<IActionResult> AddTariff(TariffRequest request, CancellationToken ct)
     {
         await access.RequireManagerAsync(request.BuildingId, ct);
@@ -124,8 +191,8 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         db.Tariffs.Add(tariff);
         await changes.RecordAsync("tariff.created", tariff.Id, tariff.BuildingId, ct);
         await changes.SaveAsync(ct);
-        await tx.CommitAsync(ct);
-        return Ok(tariff);
+        await changes.CommitAsync(tx, ct);
+        return Created($"/api/v1/tariffs/{tariff.Id}", tariff);
     }
 
     [HttpGet("tariffs")]
@@ -156,6 +223,9 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
     }
 
     [HttpPost("billing-runs")]
+    [AuditOperation("billing_run.issued", nameof(BillingRun))]
+    [ProducesResponseType<BillingIssueResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<BillingIssueResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Issue(BillingRequest request, CancellationToken ct)
     {
         await access.RequireManagerAsync(request.BuildingId, ct);
@@ -167,7 +237,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         {
             if (existing.SharedCost != request.SharedCost || existing.Allocation != request.Allocation || existing.DueDate != request.DueDate)
                 throw DomainException.Conflict("billing_retry_mismatch", "The period was already issued with different inputs.");
-            return Ok(new { existing.Id, Replayed = true });
+            return Ok(new BillingIssueResponse(existing.Id, Replayed: true));
         }
         if (await db.BillingRuns.AnyAsync(r => r.BuildingId == request.BuildingId && r.From < request.Until && r.Until > request.From, ct))
             throw DomainException.Conflict("billing_overlap", "The billing period overlaps an issued period.");
@@ -192,6 +262,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
             db.Statements.Add(statement);
             foreach (var line in item.Lines)
                 db.StatementLines.Add(new StatementLine { StatementId = statement.Id, Description = line.Description, Amount = line.Amount });
+            await changes.RecordAsync("statement.issued", statement.Id, run.BuildingId, ct);
             var recipients = await (from a in db.Accounts
                                     join m in db.Members on a.PersonId equals m.PersonId
                                     where a.Enabled && m.HouseholdId == item.HouseholdId && m.From <= request.From &&
@@ -201,8 +272,8 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         }
         await changes.RecordAsync("billing_run.issued", run.Id, run.BuildingId, ct);
         await changes.SaveAsync(ct);
-        await tx.CommitAsync(ct);
-        return Created($"/api/v1/statements?buildingId={run.BuildingId}", new { run.Id, Replayed = false });
+        await changes.CommitAsync(tx, ct);
+        return Created($"/api/v1/billing-runs/{run.Id}", new BillingIssueResponse(run.Id, Replayed: false));
     }
 
     [HttpGet("statements")]
@@ -227,6 +298,9 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
     }
 
     [HttpPost("statements/{id:guid}/simulated-payments")]
+    [AuditOperation("payment.simulated", nameof(Statement))]
+    [ProducesResponseType<SimulatedPaymentResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<SimulatedPaymentResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Pay(Guid id, PaymentRequest request, CancellationToken ct)
     {
         var statement = await (await access.StatementsAsync(ct)).SingleOrDefaultAsync(s => s.Id == id, ct)
@@ -248,7 +322,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         {
             if (existing.Amount != request.Amount || existing.StatementId != id)
                 throw DomainException.Conflict("payment_retry_mismatch", "The idempotency key belongs to a different payment.");
-            return Ok(new { existing.Id, Replayed = true, Simulated = true });
+            return Ok(new SimulatedPaymentResponse(existing.Id, Replayed: true, Simulated: true));
         }
         var paid = await db.Payments.Where(p => p.StatementId == id).SumAsync(p => (decimal?)p.Amount, ct) ?? 0m;
         if (paid + request.Amount > statement.Total)
@@ -259,8 +333,9 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         await changes.RecordAsync("payment.simulated", payment.Id, run.BuildingId, ct);
         changes.Notify($"payment:{payment.Id}", "payment.recorded", id, actor.Id);
         await changes.SaveAsync(ct);
-        await tx.CommitAsync(ct);
-        return Ok(new { payment.Id, Replayed = false, Simulated = true });
+        await changes.CommitAsync(tx, ct);
+        return Created($"/api/v1/statements/{id}/simulated-payments/{payment.Id}",
+            new SimulatedPaymentResponse(payment.Id, Replayed: false, Simulated: true));
     }
 
     private Task<int> LockBuildingAsync(Guid id, CancellationToken ct) => db.Database.ExecuteSqlInterpolatedAsync(
@@ -298,8 +373,8 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         {
             if (meter.RetiredOn is { } retired && retired < request.Until)
                 throw DomainException.Conflict("meter_retired_in_period", "Split the billing period at the meter's retirement date and supply boundary readings.");
-            var readings = await db.Readings.Where(r => r.MeterId == meter.Id &&
-                (r.Date == request.From || r.Date == request.Until)).OrderBy(r => r.Date).ToListAsync(ct);
+            var readings = await EffectiveReadings(meter.Id).Where(r =>
+                r.Date == request.From || r.Date == request.Until).OrderBy(r => r.Date).ToListAsync(ct);
             if (readings.Count != 2)
                 throw DomainException.Conflict("missing_readings", "Each meter requires readings on both billing boundaries.");
             var tariffs = await db.Tariffs.Where(t => t.BuildingId == request.BuildingId && t.Utility == meter.Utility &&
@@ -339,8 +414,22 @@ public sealed record MeterUpdateRequest(Guid? UnitId, [Required, StringLength(60
     [Required, StringLength(30)] string Utility, DateOnly? RetiredOn,
     [Required, MinLength(8), MaxLength(8)] byte[] Version);
 public sealed record ReadingRequest(DateOnly Date, [Range(typeof(decimal), "0", "1000000000")] decimal Value);
+public sealed record ReadingCorrectionRequest([Range(typeof(decimal), "0", "1000000000")] decimal Value,
+    [Required, StringLength(500)] string Reason, [Range(0, int.MaxValue)] int ExpectedSequence);
+public sealed record ReadingView
+{
+    public required Guid Id { get; init; }
+    public required byte[] Version { get; init; }
+    public required Guid MeterId { get; init; }
+    public required DateOnly Date { get; init; }
+    public required decimal Value { get; init; }
+    public required decimal OriginalValue { get; init; }
+    public required int CorrectionSequence { get; init; }
+}
 public sealed record TariffRequest(Guid BuildingId, [Required, StringLength(30)] string Utility, DateOnly EffectiveFrom,
     [Range(typeof(decimal), "0", "1000000")] decimal Rate);
+public sealed record BillingIssueResponse(Guid Id, bool Replayed);
+public sealed record SimulatedPaymentResponse(Guid Id, bool Replayed, bool Simulated);
 public sealed record BillingRequest(Guid BuildingId, DateOnly From, DateOnly Until,
     [Range(typeof(decimal), "0", "100000000")] decimal SharedCost, AllocationMethod Allocation, DateOnly DueDate,
     IReadOnlyList<string>? ExpectedFingerprints = null);

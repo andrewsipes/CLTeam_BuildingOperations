@@ -1,0 +1,134 @@
+# Feature spec: M2 properties and floor maps (retrospective)
+
+- Requirements: [M2 (#10)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/10);
+  baseline and implementation: [feature-spec index](README.md).
+- Evidence: [property API](../../backend/Modules/Properties/PropertiesController.cs),
+  [map and property UI](../../frontend/src/pages.tsx).
+
+## Problem and scope
+
+Staff need to maintain a building's inventory and floor layouts. Residents
+and technicians need location context without getting access to property
+administration or other households' occupancy data.
+
+## Acceptance criteria and current evidence
+
+- **M2-01–03:** Scoped staff can manage buildings, floors, and residential
+  units or common spaces. Units store rectangle coordinates and dimensions.
+  Authorized map data includes occupancy derived from current leases and
+  repair markers derived from caller-visible work orders. Version and
+  referenced-record checks protect property edits and deletes.
+- **M2-04–07:** The current UI renders an SVG with unit labels, a color
+  legend, and a staff inventory table. The SVG is an image, not a
+  keyboard-operable unit picker. A per-unit keyboard/detail flow, the
+  full unit-detail acceptance criteria, and deployed accessibility
+  verification are not established. The API omits occupancy for callers
+  outside the staff view and scopes technician maps to assignments.
+- **M2-08–09:** The workspace refreshes after relevant changes; no
+  interval/focus refresh or optional zoom/print behavior is credited here.
+  The M4 spec records the difference between current map markers and
+  M4's active-state definition.
+
+## API contract
+
+Under `/api/v1`, `/buildings` and `/buildings/{id}/floors` or `/units`
+manage inventory. `GET /buildings/{id}/map` returns floor and unit geometry,
+optional occupied-unit IDs, and visible work-order unit IDs.
+`GET /buildings/{id}/maintenance-units` supplies scoped repair choices
+without granting property-management access. See [OpenAPI](../openapi/v1.json).
+
+## Data changes
+
+Buildings, floors, and units retain their relationships, layout geometry,
+and common-space flags in SQL Server. Occupancy and repair indicators
+are derived, not separate editable map states. No schema change in this PR.
+
+## Test cases
+
+**2026-12-08, BE-C07:** The map geometry cache uses `IMemoryCache` with
+post-commit invalidation; live status and building authorization are unchanged.
+See the [cache spec and verification](be-c07-read-cache.md).
+
+[PermissionTests](../../backend.Tests/PermissionTests.cs) cover layout
+editing scope, resident map access with property management denied, and
+assigned-technician visibility. [LifecycleTests](../../backend.Tests/LifecycleTests.cs)
+cover referenced deletes and stale versions; [ApiTests](../../backend.Tests/ApiTests.cs)
+cover map cache invalidation. Still needed: real-browser keyboard and
+accessible-name checks for each unit and end-to-end unit-detail/map behavior.
+
+## M2-01 inventory extension (2026-12-13)
+
+Requirement: [M2-01 (#16)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/16).
+Implementation starts from preview `e5327bb930099c1c58d08156a8bd7b46b83968ac`;
+main was checked at `aab77de6d2835ee912275f60838b47f1be38e484`.
+This extension supersedes the earlier M2-01 field coverage and no-schema-change
+statement, not the separate M2-02 through M2-09 acceptance boundaries.
+
+| Inventory | Persisted fields and management |
+|---|---|
+| Building | Name, address, contact (200 characters), status (Active or Inactive); administrator creates/deletes unused buildings; administrator or scoped manager edits. |
+| Floor | Existing `Number` is level (including negative basement levels); `Name` is label. Scoped create/edit/delete retain unique building/level and referenced-record guards. |
+| Unit | Number, type (Apartment, Commercial, Storage, Parking), positive area in square metres, room count (integer 0-1000), floor, and existing layout geometry. The staff inventory displays these attributes and forms edit them. |
+| Common area | Existing `Unit.IsCommonSpace` representation, editable label/area/floor/geometry; stairwell, basement, elevator, roof and arbitrary similar labels. Type and rooms are null, not apartment defaults. No additional common-area table or relationship. |
+
+**Building-status clarification (2026-12-13):** the engineer confirmed exactly
+`Active` and `Inactive`, replacing the initial free-text assumption. Create/edit
+forms use a dropdown; API/domain validation and SQL enforce the same two states.
+New buildings default to Active; omitted updates preserve the saved state.
+Status is not an access switch or M2-02's derived unit occupancy/repair state.
+Common areas remain available for repairs and excluded
+from billing. Ownership, lease, meter, repair or statement history blocks
+switching between unit and common-area classification.
+
+### Compatibility and persistence
+
+The generated `PropertyInventory` migration adds four columns and three SQL
+CHECKs. It preserves existing inventory and relationships: building contact
+backfills to empty, status to `Not recorded`, unit type/rooms to null.
+Unknown historical attributes are not fabricated. Older create requests may
+omit the additions (building: empty contact/Active; non-common unit:
+Apartment/0); older updates preserve existing new attributes. New UI forms
+require explicit contact/status and non-common unit type/room count. A common-area
+write clears inapplicable type/rooms. Null type/rooms on legacy inventory display
+as `Not recorded`; zero rooms remains a valid recorded value.
+
+The subsequent `BuildingStatusOptions` migration retains the existing string
+column, adds the closed-domain check and Active SQL default, and changes only
+the original Cedar demo value when the reserved identity and v2 seed marker
+match. Other unrecognized historical statuses, including `Not recorded`, stop
+the upgrade for explicit classification; they are not silently made Active.
+No database reset or history rewrite is required. Fresh demo seed v2 has Aurora
+Active and Cedar Inactive; repeat seeding still preserves existing progress.
+
+Request validation rejects invalid enum names, out-of-range/fractional room
+counts, unsupported supplied status, excessive text and invalid geometry.
+Existing backend authorization, composite building/floor keys, pagination,
+audit redaction and post-commit map-cache invalidation remain authoritative.
+Building contact/status are redacted in audit snapshots; unit type/rooms are
+safe structured fields. OpenAPI and generated client types include the additions.
+No new service, frontend rendering boundary, dependency or deployment target.
+See [Proposed ADR 002](../adr/002-database-engine-and-hosting.md),
+[data model](../architecture/data-model.md), and
+[dictionary](../architecture/data-dictionary.md).
+
+### Synthetic seed and validation
+
+Demo seed version 2 retains stable IDs, Aurora 4B, 60 leased units, financial
+history and signature scenarios. Each building has contact/status, all four
+unit types and room counts, six existing levels plus basement/roof levels, and
+four common areas: Stairwell, Basement, Elevator, Roof. There are 68 inventory
+rows: 60 non-common units and eight common areas. Repeat seeding is a no-op;
+older version-1 fixtures are explicitly refused rather than rewritten. Use
+a fresh, separately named disposable database for this expanded fixture.
+The small isolated API-test seed also records the new attributes.
+
+[PropertyManagementTests](../../backend.Tests/PropertyManagementTests.cs)
+cover field round trips, every type, zero rooms, common-area CRUD, cross-building
+rejection, authorization, validation, compatibility, ownership conversion guards,
+audit redaction and map refresh. [MigrationSeedTests](../../backend.Tests/MigrationSeedTests.cs)
+cover retained-data upgrade, current fixture reproducibility/idempotence and
+old-fixture refusal. [Frontend cases](../../frontend/src/properties.test.tsx)
+cover display, form payloads, common-area fields and denied roles.
+The [validation checklist](../testing/m2-01-property-inventory.md) gives exact
+commands and manual cases. Local results are evidence for this worktree only;
+they do not imply a commit, PR, Preview merge or deployment.

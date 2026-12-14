@@ -8,6 +8,9 @@
 - Implementation: [#153](https://github.com/andrewsipes/CLTeam_BuildingOperations/pull/153).
   [#272](https://github.com/andrewsipes/CLTeam_BuildingOperations/pull/272) moved the existing inbox
   to `/notifications` without changing delivery.
+- The sections below preserve the `027b44c` baseline. See the
+  [Preview update](#preview-update) for changes since that revision and the
+  [feature-spec index](README.md) for the review baseline and other workflows.
 
 ## Problem and scope
 
@@ -82,3 +85,30 @@ schema, data migration, or runtime changes.
 Agree on how to migrate existing `Urgent` values and already scheduled
 auto-close timestamps before changing those contracts. Keep the M4 cards
 open until the behavior and Release verification are supported by evidence.
+
+## Preview update
+
+At [`d51a43c`](https://github.com/andrewsipes/CLTeam_BuildingOperations/commit/d51a43c592cbb85715ada8112d7f704e173d6b95),
+[#278](https://github.com/andrewsipes/CLTeam_BuildingOperations/pull/278) extends
+the lifecycle and permissions, and
+[#282](https://github.com/andrewsipes/CLTeam_BuildingOperations/pull/282)
+adds `/work-orders/{id}` in the UI, preserving legacy repair bookmarks,
+building context and inbox navigation. These are Preview changes, not
+Release acceptance evidence.
+
+| Requirements | Change from the historical baseline |
+|---|---|
+| M4-01 | Staff can submit for an eligible resident, with server-side scope checks. Create accepts optional `reportedBy` and `categoryId` and rejects disabled categories. Creation still starts at `Normal`; uploads remain separate PNG/JPEG requests capped at 2 MiB per file, with no three-photo cap per order. |
+| M4-02–03, M4-05 | Assigned technicians can hold, resume and resolve work. Staff can reject before work starts (stored as `Cancelled`). The reporter can reopen from Resolved to `InProgress` within seven days; detail exposes `canReopen` and `reopenUntil`. There is no distinct `Reopened` state or transition-reason payload. Full per-role transition coverage is not established. Resolved orders still appear in the map's open markers. |
+| M4-06–09 | Explicit role-based actions replace the generic status picker. Staff-note authorization remains server-side; rejection, reopen and close have specific audit events. [#280](https://github.com/andrewsipes/CLTeam_BuildingOperations/pull/280) improves inbox delivery visibility and read-state controls, not proof of delivery at each M4 scenario step. Existing history and queue-filter gaps still apply. |
+| M4-11, M4-13 | Auto-close waits at least seven days, including existing three-day deadlines, and can wait longer if configured. The reporter can confirm or reopen; no rating is credited. |
+
+[WorkOrderActionTests](../../backend.Tests/WorkOrderActionTests.cs) cover
+rejection, expired reopen, reporter-only confirmation, and a single
+auto-close history entry and notification after repeated job runs. See
+[PermissionTests](../../backend.Tests/PermissionTests.cs) for on-behalf
+intake and assigned execution, and [App tests](../../frontend/src/App.test.tsx)
+for routing regressions. The #282 browser smoke used a synthetic API;
+it does not establish Scenario A against Release, real role sessions, or
+SQL. Remaining evidence includes the complete role matrix, upload limits,
+SLA indicators and notification recipients, and the deployed scenario.

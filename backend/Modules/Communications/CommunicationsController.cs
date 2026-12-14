@@ -10,12 +10,13 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
     TimeProvider time, ReadCache cache) : ControllerBase
 {
     [HttpPost("announcements")]
+    [AuditOperation("announcement.created", nameof(Announcement))]
+    [ProducesResponseType<Announcement>(StatusCodes.Status201Created, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity, "application/problem+json")]
     public async Task<IActionResult> Create(AnnouncementRequest request, CancellationToken ct)
     {
         await access.RequirePropertyEditorAsync(request.BuildingId, ct);
-        if (request.ExpiresAt <= request.PublishAt || request.ExpiresAt <= time.GetUtcNow() ||
-            request.TargetRole is { } role && !Enum.IsDefined(role))
-            throw new DomainException(400, "invalid_announcement", "Choose a valid audience and publication/expiry interval.");
+        ValidateAnnouncement(request.PublishAt, request.ExpiresAt, request.TargetRole);
         if (!await db.Buildings.AnyAsync(b => b.Id == request.BuildingId, ct) ||
             request.FloorId is { } floor && !await db.Floors.AnyAsync(f => f.Id == floor && f.BuildingId == request.BuildingId, ct))
             throw DomainException.NotFound();
@@ -32,7 +33,7 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
         db.Announcements.Add(announcement);
         await changes.RecordAsync("announcement.created", announcement.Id, request.BuildingId, ct);
         await changes.SaveAsync(ct);
-        return Created($"/api/v1/announcements?buildingId={request.BuildingId}", announcement);
+        return Created($"/api/v1/announcements/{announcement.Id}", announcement);
     }
 
     [HttpGet("announcements")]
@@ -55,13 +56,17 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
     }
 
     [HttpPut("announcements/{id:guid}")]
+    [AuditOperation("announcement.updated", nameof(Announcement))]
+    [ProducesResponseType<Announcement>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity, "application/problem+json")]
     public async Task<IActionResult> Update(Guid id, AnnouncementUpdateRequest request, CancellationToken ct)
     {
         var announcement = await db.Announcements.SingleOrDefaultAsync(a => a.Id == id, ct) ?? throw DomainException.NotFound();
         await access.RequirePropertyEditorAsync(announcement.BuildingId, ct);
-        if (announcement.Expired || request.ExpiresAt <= request.PublishAt || request.ExpiresAt <= time.GetUtcNow() ||
-            request.TargetRole is { } role && !Enum.IsDefined(role))
-            throw new DomainException(400, "invalid_announcement", "Choose valid dates and audience for a notice that has not expired or been withdrawn.");
+        if (announcement.Expired)
+            throw DomainException.Conflict("invalid_announcement", "Expired or withdrawn announcements cannot be edited.");
+        ValidateAnnouncement(request.PublishAt, request.ExpiresAt, request.TargetRole);
         if (request.FloorId is { } floor && !await db.Floors.AnyAsync(f => f.Id == floor && f.BuildingId == announcement.BuildingId, ct))
             throw DomainException.NotFound();
         if (announcement.Published && (request.FloorId != announcement.FloorId || request.TargetRole != announcement.TargetRole ||
@@ -80,7 +85,16 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
         return Ok(announcement);
     }
 
+    private void ValidateAnnouncement(DateTimeOffset publishAt, DateTimeOffset expiresAt, Role? targetRole)
+    {
+        if (expiresAt <= publishAt || expiresAt <= time.GetUtcNow())
+            throw DomainException.Unprocessable("invalid_announcement", "Choose a valid publication and expiry interval.");
+        if (targetRole is { } role && !Enum.IsDefined(role))
+            throw new DomainException(400, "invalid_announcement", "Choose a valid audience.");
+    }
+
     [HttpDelete("announcements/{id:guid}")]
+    [AuditOperation("announcement.withdrawn", nameof(Announcement))]
     public async Task<IActionResult> Withdraw(Guid id, VersionRequest request, CancellationToken ct)
     {
         var announcement = await db.Announcements.SingleOrDefaultAsync(a => a.Id == id, ct) ?? throw DomainException.NotFound();
@@ -94,6 +108,7 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
     }
 
     [HttpGet("notifications")]
+    [ProducesResponseType<Page<Notification>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Notifications(CancellationToken ct, int page = 1, int pageSize = 25)
     {
         var user = await access.AccountAsync(ct);
@@ -161,7 +176,8 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
             .OrderBy(l => l.Id).Select(l => new { l.Id, l.Version }).ToListAsync(ct);
         var membershipKey = string.Join(',', memberships.Select(m => $"{m.Id}:{Convert.ToBase64String(m.Version)}"));
         var leaseKey = string.Join(',', leaseScopes.Select(l => $"{l.Id}:{Convert.ToBase64String(l.Version)}"));
-        return Ok(await cache.GetAsync($"dashboard:{user.Id}:{buildingId}:{access.Today}:{string.Join(',', roles)}:{membershipKey}:{leaseKey}", async () =>
+        return Ok(await cache.GetAsync(ReadCacheTarget.LegacyDashboard,
+            $"{user.Id}:{buildingId}:{access.Today}:{string.Join(',', roles)}:{membershipKey}:{leaseKey}", async () =>
         {
             var work = await access.WorkOrdersAsync(ct);
             var statements = await access.StatementsAsync(ct);
@@ -182,8 +198,7 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
         }));
     }
 
-    [HttpGet("audit")]
-    public async Task<IActionResult> Audit(CancellationToken ct, Guid? buildingId = null, int page = 1, int pageSize = 25)
+    private async Task<IQueryable<AuditView>> AuditRecordsAsync(Guid? buildingId, CancellationToken ct)
     {
         var query = db.Audit.AsNoTracking();
         if (buildingId is { } building)
@@ -192,22 +207,76 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
             query = query.Where(a => a.BuildingId == building);
         }
         else await access.RequireAdminAsync(ct);
-        return Ok(await query.OrderByDescending(a => a.At).ThenBy(a => a.Id).Select(a => new
+        return query.Select(a => new AuditView
         {
-            a.Id,
-            a.Action,
-            a.ResourceId,
-            a.ActorId,
-            a.BuildingId,
-            a.At,
-            a.CorrelationId,
-            a.Version,
-            ActorName = a.ActorId == null ? "Scheduler" :
+            Id = a.Id,
+            Action = a.Action,
+            EntityType = a.EntityType,
+            ResourceId = a.ResourceId,
+            ActorId = a.ActorId,
+            ActorType = a.ActorType,
+            BuildingId = a.BuildingId,
+            At = a.At,
+            CorrelationId = a.CorrelationId,
+            Outcome = a.Outcome,
+            ChangesJson = a.ChangesJson,
+            Version = a.Version,
+            ActorName = a.ActorId == null ? a.ActorType :
                 (from account in db.Accounts
                  join person in db.People on account.PersonId equals person.Id
                  where account.Id == a.ActorId
                  select person.DisplayName).FirstOrDefault()
-        }).PageAsync(page, pageSize, ct));
+        });
+    }
+
+    [HttpGet("audit/filter-options")]
+    [ProducesResponseType<AuditFilterOptions>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> AuditOptions(CancellationToken ct, Guid? buildingId = null)
+    {
+        var records = await AuditRecordsAsync(buildingId, ct);
+        var entities = await records.Select(a => a.EntityType).Distinct().OrderBy(value => value).ToArrayAsync(ct);
+        var actions = await records.Select(a => a.Action).Distinct().OrderBy(value => value).ToArrayAsync(ct);
+        var actors = await records.Select(a => new { a.ActorId, a.ActorType, a.ActorName }).Distinct()
+            .OrderBy(a => a.ActorName).ThenBy(a => a.ActorId).ThenBy(a => a.ActorType)
+            .Select(a => new AuditActorOption(a.ActorId, a.ActorType, a.ActorName)).ToArrayAsync(ct);
+        return Ok(new AuditFilterOptions(entities, actions, actors));
+    }
+
+    [HttpGet("audit")]
+    [ProducesResponseType<Page<AuditView>>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> Audit(CancellationToken ct, Guid? buildingId = null, int page = 1, int pageSize = 25,
+        [StringLength(80)] string? entityType = null, Guid? entityId = null,
+        [StringLength(200)] string? actor = null, [StringLength(100)] string? action = null,
+        DateTimeOffset? from = null, DateTimeOffset? until = null,
+        [StringLength(200)] string? search = null, [RegularExpression("^(newest|oldest)$")] string sort = "newest")
+    {
+        var records = await AuditRecordsAsync(buildingId, ct);
+        if (from is { } start && until is { } end && end <= start)
+            throw DomainException.Unprocessable("invalid_date_range", "The end of the UTC range must be after its start.");
+        if (!string.IsNullOrWhiteSpace(entityType)) records = records.Where(a => a.EntityType == entityType.Trim());
+        if (entityId is { } entity) records = records.Where(a => a.ResourceId == entity);
+        if (!string.IsNullOrWhiteSpace(action)) records = records.Where(a => a.Action.Contains(action.Trim()));
+        if (from is { } since) records = records.Where(a => a.At >= since);
+        if (until is { } before) records = records.Where(a => a.At < before);
+        if (!string.IsNullOrWhiteSpace(actor))
+        {
+            var value = actor.Trim();
+            if (Guid.TryParse(value, out var actorId)) records = records.Where(a => a.ActorId == actorId);
+            else records = records.Where(a => a.ActorType.Contains(value) ||
+                (a.ActorName != null && a.ActorName.Contains(value)));
+        }
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var value = search.Trim();
+            var identifier = Guid.TryParse(value, out var id) ? (Guid?)id : null;
+            records = records.Where(a => a.Action.Contains(value) || a.EntityType.Contains(value) ||
+                a.ActorType.Contains(value) || (a.ActorName != null && a.ActorName.Contains(value)) ||
+                a.CorrelationId.Contains(value) ||
+                (identifier != null && (a.ResourceId == identifier || a.ActorId == identifier)));
+        }
+        var ordered = sort == "oldest" ? records.OrderBy(a => a.At).ThenBy(a => a.Id) :
+            records.OrderByDescending(a => a.At).ThenBy(a => a.Id);
+        return Ok(await ordered.PageAsync(page, pageSize, ct));
     }
 
     [HttpGet("buildings/{id:guid}/work-orders.csv")]

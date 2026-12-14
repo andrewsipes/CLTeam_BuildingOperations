@@ -1,8 +1,9 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Application } from './context';
 import { BillingPage, StatementView } from './billing';
-import { WorkOrderPage } from './maintenance';
+import { MaintenancePage, WorkOrderPage } from './maintenance';
+import { ApiError } from './api';
 import { Role, WorkOrder } from './types';
 import type { Mock } from 'vitest';
 
@@ -18,6 +19,69 @@ function workspace(children: React.ReactNode, api: Mock, role: Role, id = 'resid
     buildingId: 'building', revision: 0, unreadCount: 0, refresh, download: vi.fn(),
   }}>{children}</Application.Provider>);
 }
+test('a failed optimistic public comment disappears without losing the draft, which can be retried', async () => {
+  const pending = Promise.withResolvers<never>();
+  const save = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue({ id: 'saved' });
+  const api = vi.fn(async (path: string) => {
+    if (path.endsWith('/comments')) return save();
+    if (path === '/work-orders/repair') return { workOrder: work, history: [], comments: [], attachments: [] };
+    return { units: [], floors: [] };
+  });
+  const refresh = vi.fn();
+  workspace(<WorkOrderPage id="repair" />, api, 'Resident', 'resident', refresh);
+  const form = await screen.findByRole('form', { name: 'Add public comment' });
+  const draft = within(form).getByLabelText('Comment (visible to the resident)');
+  const message = 'The tap is still leaking.';
+  fireEvent.change(draft, { target: { value: message } });
+  fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+
+  expect(await screen.findByText('Sending comment...')).toBeVisible();
+  expect(screen.getByText(message, { selector: 'article p' })).toBeVisible();
+  expect(draft).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Refresh repair' })).toBeDisabled();
+  fireEvent.submit(form);
+  expect(save).toHaveBeenCalledTimes(1);
+  pending.reject(new ApiError(403, 'Comment could not be saved.'));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Comment could not be saved.');
+  expect(screen.queryByText(message, { selector: 'article p' })).not.toBeInTheDocument();
+  expect(screen.getByText('No comments yet.')).toBeVisible();
+  expect(draft).toHaveValue(message);
+  expect(refresh).not.toHaveBeenCalled();
+
+  fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+  await screen.findByText('Completed successfully.');
+  expect(api).toHaveBeenCalledWith('/work-orders/repair/comments', 'POST', { text: message });
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(refresh).toHaveBeenCalledTimes(1);
+});
+
+test('repair details distinguish loading and API failure from missing history and attachments after retry', async () => {
+  const pending = Promise.withResolvers<never>();
+  const details = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue({
+    workOrder: work, history: [], comments: [], attachments: [],
+  });
+  const api = vi.fn(async (path: string) => path === '/work-orders/repair' ? details() : { units: [], floors: [] });
+  function Repair() {
+    const [revision, setRevision] = React.useState(0);
+    return <Application.Provider value={{
+      api, profile: { id: 'resident', personId: 'person', roles: [{ id: 'grant', role: 'Resident', buildingId: 'building' }] },
+      buildings: [], buildingId: 'building', revision, unreadCount: 0, refresh: () => setRevision(n => n + 1), download: vi.fn(),
+    }}><WorkOrderPage id="repair" /></Application.Provider>;
+  }
+  render(<Repair />);
+  expect(screen.getByRole('status')).toHaveTextContent('Loading repair...');
+  expect(screen.queryByText('No attachments yet.')).not.toBeInTheDocument();
+  pending.reject(new ApiError(503, 'Repair unavailable.'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Repair unavailable.');
+  expect(screen.queryByText('No attachments yet.')).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Retry loading repair' }));
+  expect(await screen.findByRole('heading', { name: work.title })).toBeVisible();
+  expect(screen.getByText('No attachments yet.')).toBeVisible();
+  expect(screen.getByText('No status history recorded.')).toBeVisible();
+});
+
 test('a resident can close their resolved repair but never fetches staff notes', async () => {
   const api = vi.fn().mockImplementation(async (path: string) => path === '/work-orders/repair'
     ? { workOrder: work, history: [{ status: 'Resolved', at: work.dueAt }], comments: [], attachments: [],
@@ -101,6 +165,41 @@ test('a simulated payment retry reuses its key after an uncertain network failur
   expect(posts[0][2]).toEqual(posts[1][2]);
   expect(posts[1][2].amount).toBe(100);
 });
+test('repair submission preserves values, blocks duplicate writes, and focuses the first API error in form order', async () => {
+  const pending = Promise.withResolvers<never>();
+  const api = vi.fn().mockImplementation(async (path: string, method?: string) =>
+    method === 'POST' ? pending.promise :
+      path === '/maintenance-categories' ? [] :
+        { items: path.includes('maintenance-units') ? [{ id: 'unit', number: '101' }] : [], total: 0, page: 1, pageSize: 25 });
+  workspace(<MaintenancePage />, api, 'Resident');
+  await screen.findByRole('option', { name: '101' });
+  const unit = screen.getByLabelText('Unit or shared space');
+  const title = screen.getByLabelText('Short title');
+  fireEvent.change(unit, { target: { value: 'unit' } });
+  fireEvent.change(title, { target: { value: '   ' } });
+  fireEvent.change(screen.getByLabelText('What needs repair?'), { target: { value: 'The kitchen tap is leaking.' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Submit repair' }));
+  await screen.findByText('Enter a repair title of 1–160 characters.');
+  await waitFor(() => expect(title).toHaveFocus());
+  expect(api.mock.calls.filter(([, method]) => method === 'POST')).toHaveLength(0);
+
+  fireEvent.change(title, { target: { value: 'Kitchen tap' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Submit repair' }));
+  expect(await screen.findByRole('button', { name: 'Working...' })).toBeDisabled();
+  fireEvent.submit(screen.getByRole('form', { name: 'Report a repair' }));
+  expect(api.mock.calls.filter(([, method]) => method === 'POST')).toHaveLength(1);
+  pending.reject(new ApiError(400, 'Validation failed.', 'fixture-ref', {
+    Title: ['Choose another title.'], '$.unitId': ['Choose a valid unit.'],
+  }));
+  await waitFor(() => expect(unit).toHaveFocus());
+  expect(unit).toHaveAccessibleName('Unit or shared space');
+  expect(unit).toHaveAccessibleDescription('Choose a valid unit.');
+  expect(title).toHaveAttribute('aria-invalid', 'true');
+  expect(title).toHaveAccessibleDescription('Choose another title.');
+  expect(title).toHaveValue('Kitchen tap');
+  expect(screen.queryByText('Completed successfully.')).not.toBeInTheDocument();
+});
+
 test('changing billing inputs invalidates a preview before statements can be issued', async () => {
   const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/preview')
     ? [{ unitId: 'unit', total: 100, lines: [{ description: 'Rent', amount: 100 }] }]
@@ -108,7 +207,13 @@ test('changing billing inputs invalidates a preview before statements can be iss
   workspace(<BillingPage />, api, 'BuildingManager', 'manager');
   fireEvent.change(screen.getByLabelText('Period starts'), { target: { value: '2026-10-01' } });
   fireEvent.change(screen.getByLabelText('Period ends (exclusive)'), { target: { value: '2026-11-01' } });
-  fireEvent.change(screen.getByLabelText('Payment due date'), { target: { value: '2026-11-15' } });
+  const due = screen.getByLabelText('Payment due date');
+  fireEvent.change(due, { target: { value: '2026-10-15' } });
+  fireEvent.submit(screen.getByRole('form', { name: 'Calculate billing preview' }));
+  await waitFor(() => expect(due).toHaveFocus());
+  expect(due).toHaveAccessibleDescription('The due date must be on or after the period end.');
+  expect(api.mock.calls.some(([, method]) => method === 'POST')).toBe(false);
+  fireEvent.change(due, { target: { value: '2026-11-15' } });
   fireEvent.submit(screen.getByRole('form', { name: 'Calculate billing preview' }));
   expect(await screen.findByRole('button', { name: 'Confirm and issue statements' })).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Shared costs'), { target: { value: '50' } });

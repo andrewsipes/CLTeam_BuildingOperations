@@ -42,6 +42,13 @@ test('leaves multipart boundaries to the browser and handles a no-content respon
   expect(fetchMock.mock.calls[1][1].headers).toEqual({ 'X-CSRF-TOKEN': 'csrf' });
   expect(fetchMock.mock.calls[1][1].body).toBe(body);
 });
+test('preserves MVC field errors separately from the problem title and correlation reference', async () => {
+  const errors = { Title: ['A title is required.'], '$.unitId': ['Enter a valid unit.'] };
+  fetchMock.mockResolvedValue(Response.json({ title: 'Validation failed.', traceId: 'ref', errors }, {
+    status: 400, headers: { 'Content-Type': 'application/problem+json' },
+  }));
+  await expect(request('/work-orders')).rejects.toMatchObject({ status: 400, traceId: 'ref', fieldErrors: errors });
+});
 test('server expiration updates the deadline and an expired session returns to sign-in', async () => {
   vi.useFakeTimers();
   const expired = vi.fn();

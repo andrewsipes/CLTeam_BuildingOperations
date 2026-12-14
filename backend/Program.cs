@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using BuildingOperations.Shared;
@@ -6,6 +7,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 
 if (args.Contains("--health-check"))
@@ -22,6 +24,21 @@ if (args.Contains("--health-check"))
 }
 
 var builder = WebApplication.CreateBuilder(args);
+if (builder.Configuration.GetValue<bool>("ForwardedHeaders_Enabled"))
+    throw new InvalidOperationException("Disable ASPNETCORE_FORWARDEDHEADERS_ENABLED and configure Hosting:TrustedProxyAddresses instead.");
+var forwardedScheme = new ForwardedHeadersOptions
+{
+    ForwardedHeaders = ForwardedHeaders.XForwardedProto,
+    ForwardLimit = 1,
+};
+forwardedScheme.KnownIPNetworks.Clear();
+forwardedScheme.KnownProxies.Clear();
+foreach (var entry in builder.Configuration.GetSection("Hosting:TrustedProxyAddresses").GetChildren())
+{
+    if (!IPAddress.TryParse(entry.Value, out var address) || address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any))
+        throw new InvalidOperationException("Hosting:TrustedProxyAddresses must contain individual proxy IP addresses.");
+    forwardedScheme.KnownProxies.Add(address);
+}
 builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole();
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
@@ -42,28 +59,36 @@ builder.Services.AddControllers(options =>
     options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
 });
 builder.Services.AddOpenApi(ApiContract.Configure);
+// Local SqlClient pooling keeps its defaults; the opt-in Azure SQL profile is documented in docs/architecture/sql-transactions-and-pooling.md.
 builder.Services.AddDbContext<OperationsDbContext>(options => options.UseSqlServer(
-    builder.Configuration.GetConnectionString("Operations")
-        ?? throw new InvalidOperationException("ConnectionStrings:Operations is required."))
+    SqlConnectionSettings.GetOperationsConnectionString(builder.Configuration))
     .ConfigureWarnings(warnings => warnings.Ignore(CoreEventId.SaveChangesFailed, CoreEventId.QueryIterationFailed)));
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<Access>();
+builder.Services.AddScoped<CurrentAccount>();
+builder.Services.AddScoped<IAuthorizationHandler, BuildingAccessHandler>();
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<ReadCache>();
 builder.Services.AddScoped<Changes>();
+builder.Services.AddSingleton<AuditFailureWriter>();
 builder.Services.AddScoped<ScheduledOperations>();
 builder.Services.AddSingleton<JobHealth>();
 builder.Services.AddHostedService<OperationsWorker>();
 builder.Services.AddHealthChecks().AddDbContextCheck<OperationsDbContext>("sql");
 
 var localAuthentication = LocalAuthentication.Enabled(builder.Configuration, builder.Environment);
-SessionAuthentication.Configure(builder.Services, SessionPolicy.Read(builder.Configuration));
+var localHttp = builder.Configuration.GetValue<bool>("Auth:AllowLocalHttp");
+if (localHttp && (!localAuthentication || !builder.Environment.IsDevelopment() ||
+    !Uri.TryCreate(builder.Configuration["Auth:PublicOrigin"], UriKind.Absolute, out var localOrigin) ||
+    localOrigin.Scheme != Uri.UriSchemeHttp || localOrigin.Host != "localhost"))
+    throw new InvalidOperationException("Auth:AllowLocalHttp requires Development, Local authentication, and an HTTP localhost public origin.");
+SessionAuthentication.Configure(builder.Services, SessionPolicy.Read(builder.Configuration), localHttp);
 if (builder.Configuration["Auth:KeyPath"] is { Length: > 0 } keyPath)
     builder.Services.AddDataProtection().SetApplicationName("BuildingOperations").PersistKeysToFileSystem(new DirectoryInfo(keyPath));
 if (localAuthentication) LocalAuthentication.Configure(builder.Services);
 else MicrosoftAuthentication.Configure(builder.Services, builder.Configuration, builder.Environment);
-builder.Services.AddAuthorization(options => options.FallbackPolicy =
-    new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+builder.Services.AddAuthorization(BuildingPolicies.Configure);
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
 {
     var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
@@ -85,6 +110,12 @@ builder.Services.AddRateLimiter(options =>
 });
 
 var app = builder.Build();
+if (forwardedScheme.KnownProxies.Count > 0)
+{
+    // The framework can accept forwarded headers when the connection has no peer address.
+    app.UseWhen(context => context.Connection.RemoteIpAddress is not null,
+        branch => branch.UseForwardedHeaders(forwardedScheme));
+}
 app.Use(async (context, next) =>
 {
     context.Response.OnStarting(() =>
@@ -95,24 +126,15 @@ app.Use(async (context, next) =>
     });
     using var scope = app.Logger.BeginScope(new Dictionary<string, object>
     { ["CorrelationId"] = context.TraceIdentifier });
-    if (!context.Request.IsHttps && !context.Request.Path.StartsWithSegments("/health"))
-    {
-        context.Response.StatusCode = 400;
-        await context.Response.WriteAsJsonAsync(new { title = "HTTPS is required." });
-        return;
-    }
     await next();
     app.Logger.LogInformation("HTTP {Method} completed {StatusCode} ({CorrelationId})",
         context.Request.Method, context.Response.StatusCode, context.TraceIdentifier);
 });
 app.UseExceptionHandler();
 app.UseStatusCodePages();
-if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))
-{
-    app.UseHsts();
-    app.UseHttpsRedirection();
-}
+app.UseRouting();
 app.UseCors();
+app.UseMiddleware<AuditFailureMiddleware>();
 app.UseAuthentication();
 app.UseRateLimiter();
 if (localAuthentication || !app.Environment.IsEnvironment("Testing"))
@@ -149,13 +171,15 @@ var bootstrap = args.Contains("--bootstrap");
 var ensureLocalAdmin = args.Contains("--ensure-local-admin");
 if (bootstrap && ensureLocalAdmin)
     throw new InvalidOperationException("Choose either --bootstrap or --ensure-local-admin, not both.");
-if (args.Contains("--migrate") || args.Contains("--seed") || bootstrap || ensureLocalAdmin || args.Contains("--seed-role-tests"))
+if (args.Contains("--migrate") || args.Contains("--seed") || args.Contains("--provision-app-login") || bootstrap || ensureLocalAdmin ||
+    args.Contains("--seed-role-tests") || args.Contains("--seed-dashboard-tests"))
 {
     try
     {
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
         if (args.Contains("--migrate")) await db.Database.MigrateAsync();
+        if (args.Contains("--provision-app-login")) await DatabaseInitialization.ProvisionApplicationAsync(app.Configuration);
         if (bootstrap) await SeedData.BootstrapAsync(db, app.Configuration);
         if (ensureLocalAdmin)
         {
@@ -166,13 +190,23 @@ if (args.Contains("--migrate") || args.Contains("--seed") || bootstrap || ensure
         }
         if (args.Contains("--seed"))
         {
-            if (!app.Environment.IsDevelopment()) throw new InvalidOperationException("Synthetic seeding requires Development.");
-            await SeedData.SeedAsync(db);
+            var created = await DemoSeedData.SeedAsync(db, app.Configuration, app.Environment,
+                app.Services.GetRequiredService<TimeProvider>());
+            app.Logger.LogInformation(created ? "Created the PX-08 synthetic demo fixtures." :
+                "PX-08 demo fixtures already exist; passwords and workflow progress were preserved.");
         }
         if (args.Contains("--seed-role-tests"))
         {
             await RoleTestData.SeedAsync(db, app.Configuration, app.Environment, app.Services.GetRequiredService<TimeProvider>());
             app.Logger.LogInformation("Four local role-test accounts are ready in Role Test Building.");
+        }
+        if (args.Contains("--seed-dashboard-tests"))
+        {
+            var created = await DashboardTestData.SeedAsync(db, app.Configuration, app.Environment,
+                app.Services.GetRequiredService<TimeProvider>());
+            app.Logger.LogInformation(created
+                ? "Created Dashboard Demo buildings and role-dashboard scenarios. Existing passwords and data were preserved."
+                : "Dashboard Demo data already exists. Existing fixtures and workflow progress were left unchanged.");
         }
     }
     catch (Exception exception) when (FailureLog.IsDatabaseFailure(exception))

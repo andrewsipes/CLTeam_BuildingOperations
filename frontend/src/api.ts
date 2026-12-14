@@ -1,9 +1,20 @@
+export type FieldErrors = Readonly<Record<string, readonly string[]>>;
+
 export class ApiError extends Error {
-  constructor(public status: number, message: string, public traceId?: string) {
+  constructor(public status: number, message: string, public traceId?: string, public fieldErrors?: FieldErrors) {
     super(message);
     this.name = 'ApiError';
   }
 }
+
+function validationErrors(value: unknown): FieldErrors | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+  const entries = Object.entries(value).flatMap(([key, messages]) =>
+    Array.isArray(messages) && messages.every(message => typeof message === 'string') && messages.length
+      ? [[key, messages] as const] : []);
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
 let csrf: Promise<string> | undefined;
 let expiryTimer: ReturnType<typeof setTimeout> | undefined;
 export function clearSessionExpiry() {
@@ -53,17 +64,19 @@ export async function request<T>(path: string, method = 'GET', body?: unknown): 
     const text = await response.text();
     let detail = `Request failed (${response.status}).`;
     let traceId = response.headers.get('X-Correlation-ID') || undefined;
+    let fieldErrors: FieldErrors | undefined;
     if (response.headers.get('content-type')?.includes('json')) {
       try {
         const problem = JSON.parse(text);
-        const errors = problem.errors ? Object.values(problem.errors).flat().join(' ') : '';
+        fieldErrors = validationErrors(problem.errors);
+        const errors = fieldErrors ? Object.values(fieldErrors).flat().join(' ') : '';
         detail = problem.detail || errors || problem.title || detail;
         traceId = problem.traceId || traceId;
       } catch {
         detail = `The server returned an unreadable error (${response.status}).`;
       }
     }
-    throw new ApiError(response.status, detail, traceId);
+    throw new ApiError(response.status, detail, traceId, fieldErrors);
   }
   if (response.status === 204) return undefined as T;
   return response.json();

@@ -26,6 +26,37 @@ cost of a distributed, partitioned financial system.
 
 ## Decision
 
+**M3-02 update (2026-12-14):** retain the existing normalized Ownerships
+unit/person/date relation and SQL date-order constraint. Do not introduce an
+optional share field or a new store. Effective ownership now participates in
+resident-unit access alongside existing household/lease relationships, with the
+same building-scoped Resident role. This is an application authorization-query
+change, not a migration or a change to the Proposed status of this ADR.
+
+**M2-01 extension (2026-12-13):** retain the same SQL store and property
+aggregate. Add bounded building contact/status strings and nullable
+unit type/room-count columns with SQL domain checks. Common areas remain Units
+with `IsCommonSpace`, not a second store/table. Null unit attributes preserve
+unknown legacy history; the new UI requires explicit values for individually
+managed units, including commercial, storage and parking. Building status does
+not copy the derived occupancy/repair state. Following the engineer's same-day
+clarification, use a `BuildingStatus` enum stored as Active/Inactive strings,
+a two-choice dropdown and matching API/SQL validation. A subsequent migration
+preserves the original migration and requires explicit classification of unknown
+legacy statuses; only the positively identified v2 synthetic fixture is updated.
+No historical unit data is synthesized.
+See the [M2 spec](../specs/m2-properties-and-floor-maps.md) and updated
+[model/dictionary](../architecture/data-model.md). No hosting, service or
+authorization boundary changes. This ADR remains **Proposed**.
+
+**DB-C04 update (2026-12-10):** initialization and runtime credentials are now
+separate. The Compose `migrate` service applies EF migrations and provisions a
+limited SQL login before API startup; the API no longer runs migrations as `sa`.
+This supersedes historical startup/credential descriptions below, not the
+engine, model, or hosting decision. See
+[Proposed ADR 009](009-controlled-database-initialization.md) and the
+[migration/seed runbook](../architecture/migrations-and-seed.md).
+
 Retain **Microsoft SQL Server 2022 with Entity Framework Core**, hosted as the
 **`sql` Linux container in Docker Compose on Rancher Desktop's dockerd (moby)
 engine** for local development and demonstrations. Tests use an isolated SQL
@@ -66,6 +97,11 @@ transaction and lock boundaries described below.
 
 ## How the current implementation enforces correctness
 
+**BE-C06 update (2026-12-08):** See the
+[transaction and connection-pooling note](../architecture/sql-transactions-and-pooling.md)
+for the shared explicit write boundary, effective driver defaults, and
+rollback verification. The engine and hosting decision is unchanged.
+
 | Invariant | Implemented mechanism and source |
 | --- | --- |
 | Related records exist and history is retained | [OperationsDbContext](../../backend/Shared/OperationsDbContext.cs) defines foreign keys with restricted deletion, date/value checks, and unique keys. [Entities](../../backend/Shared/Entities.cs) use SQL `rowversion` through `[Timestamp]` to detect stale edits. Resource authorization remains in the backend. |
@@ -82,6 +118,14 @@ the correctness of arbitrary inserted charges. Direct SQL writers must not
 bypass the application's validation/transaction paths; a database owner can
 also bypass database protections. SQL is the foundation, not a substitute for
 tested domain rules.
+
+**DB-C03 follow-up (2026-12-09):** strengthens the SQL implementation with composite ancestor-scope FKs,
+closed integer-enum CHECKs and an explicit transaction precondition on the shared
+unit guard, rejecting dirty-read/snapshot isolation. Lease and occupancy writers
+pin the same primary-key index so covering indexes cannot split the lock boundary.
+The [integrity evidence](../architecture/data-integrity.md) documents the
+migration, controlled contention tests and validation commands. This follow-up
+does not change this ADR's Proposed status or introduce a different lease story.
 
 ### What a NoSQL choice would require instead
 
@@ -117,6 +161,34 @@ The additional implementation and operating burden is not justified by the
 current access patterns or confirmed team familiarity.
 
 ## Hosting, operations, and consequences
+
+**HTTP and TLS termination update (2026-12-10):** The local Compose API now
+listens on HTTP at `backend:8080`; its direct host binding is restricted to
+loopback. The frontend proxy uses `BACKEND_BASE_URL`, with Compose configured
+for the service address and host-run development defaulting to
+`http://localhost:8080`. The intended PaaS boundary terminates public TLS before
+traffic reaches the application containers. This records the requested
+transport arrangement; it does not select a PaaS provider or establish a
+production hosting decision. Secure cookies and antiforgery remain enabled.
+This changes no SQL engine, persistence, schema, or access pattern, so the data
+model and dictionary are unaffected. ADR status remains Proposed.
+
+**Local login follow-up (2026-12-11):** The
+[local Compose path](../specs/ops-c04-deployment-and-bootstrap.md#certificate-free-local-login-2026-12-11)
+no longer uses service TLS or certificates. Separate App Services can still
+communicate over public HTTPS by setting `BACKEND_BASE_URL`; each edge
+terminates TLS before the request reaches its container. The backend
+processes only the original scheme from explicitly configured immediate
+proxy IPs. Validate this trust boundary in the actual deployment; do not
+assume a universal App Service proxy IP range.
+
+### Local browser transport update (2026-12-09; superseded by the update above)
+
+At this revision, the default local Compose frontend served the browser over
+HTTP at `http://localhost:8090`, while the API proxy used HTTPS to the backend.
+The December 10 update above supersedes that backend transport. The local
+frontend HTTP entry point remains; use the December 11 update for the current
+local cookie and TLS setup. This does not mark the ADR's decision accepted.
 
 - [Base Compose](../../docker-compose.yaml) uses
   `mcr.microsoft.com/mssql/server:2022-latest`, mounts the `operations-sql`

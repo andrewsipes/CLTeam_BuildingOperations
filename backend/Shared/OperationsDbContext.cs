@@ -6,6 +6,7 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
 {
     public DbSet<Person> People => Set<Person>();
     public DbSet<UserAccount> Accounts => Set<UserAccount>();
+    public DbSet<DashboardPreference> DashboardPreferences => Set<DashboardPreference>();
     public DbSet<LocalCredential> LocalCredentials => Set<LocalCredential>();
     public DbSet<UserSession> Sessions => Set<UserSession>();
     public DbSet<RoleAssignment> Roles => Set<RoleAssignment>();
@@ -26,6 +27,7 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
     public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<Meter> Meters => Set<Meter>();
     public DbSet<MeterReading> Readings => Set<MeterReading>();
+    public DbSet<MeterReadingCorrection> ReadingCorrections => Set<MeterReadingCorrection>();
     public DbSet<Tariff> Tariffs => Set<Tariff>();
     public DbSet<BillingRun> BillingRuns => Set<BillingRun>();
     public DbSet<Statement> Statements => Set<Statement>();
@@ -48,6 +50,8 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         }
         b.Entity<Person>().HasOne<Building>().WithMany().HasForeignKey(x => x.BuildingId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<UserAccount>().HasIndex(x => x.ObjectId).IsUnique();
+        b.Entity<DashboardPreference>().HasOne<UserAccount>().WithMany()
+            .HasForeignKey(x => x.UserAccountId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<LocalCredential>().HasIndex(x => x.NormalizedUserName).IsUnique();
         b.Entity<LocalCredential>().HasIndex(x => x.UserAccountId).IsUnique();
         b.Entity<LocalCredential>().HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserAccountId).OnDelete(DeleteBehavior.Restrict);
@@ -66,8 +70,16 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         b.Entity<Floor>().HasOne<Building>().WithMany().HasForeignKey(x => x.BuildingId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Unit>().HasOne<Floor>().WithMany().HasForeignKey(x => new { x.FloorId, x.BuildingId })
             .HasPrincipalKey(x => new { x.Id, x.BuildingId }).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Unit>().HasAlternateKey(x => new { x.Id, x.BuildingId });
         b.Entity<Unit>().HasIndex(x => new { x.BuildingId, x.Number }).IsUnique();
         b.Entity<Unit>().ToTable(t => t.HasCheckConstraint("CK_Unit_Area", "[Area] > 0 AND [Width] > 0 AND [Height] > 0"));
+        b.Entity<Unit>().ToTable(t => t.HasCheckConstraint("CK_Unit_Type", "[Type] IS NULL OR [Type] BETWEEN 0 AND 3"));
+        b.Entity<Unit>().ToTable(t => t.HasCheckConstraint("CK_Unit_Rooms", "[Rooms] IS NULL OR [Rooms] BETWEEN 0 AND 1000"));
+        b.Entity<Building>().Property(x => x.Status).HasConversion<string>().HasMaxLength(40)
+            .HasDefaultValue(BuildingStatus.Active);
+        b.Entity<Building>().ToTable(t => t.HasCheckConstraint("CK_Building_Status",
+            "([Status] COLLATE Latin1_General_100_BIN2 = N'Active' AND DATALENGTH([Status]) = 12) OR " +
+            "([Status] COLLATE Latin1_General_100_BIN2 = N'Inactive' AND DATALENGTH([Status]) = 16)"));
         b.Entity<Household>().HasOne<Building>().WithMany().HasForeignKey(x => x.BuildingId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<HouseholdMember>().HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<HouseholdMember>().HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
@@ -84,6 +96,7 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         b.Entity<Occupancy>().ToTable(t => t.HasCheckConstraint("CK_Occupancy_Dates", "[Until] IS NULL OR [Until] > [From]"));
         b.Entity<SlaPolicy>().HasIndex(x => x.Priority).IsUnique();
         b.Entity<SlaPolicy>().ToTable(t => t.HasCheckConstraint("CK_Sla_Hours", "[Hours] > 0 AND [AutoCloseHours] > 0"));
+        b.Entity<SlaPolicy>().ToTable(t => t.HasCheckConstraint("CK_Sla_Priority", "[Priority] BETWEEN 0 AND 3"));
         b.Entity<SlaPolicy>().HasData(
             new SlaPolicy { Id = Guid.Parse("30000000-0000-0000-0000-000000000001"), Priority = Priority.Low, Hours = 168 },
             new SlaPolicy { Id = Guid.Parse("30000000-0000-0000-0000-000000000002"), Priority = Priority.Normal, Hours = 72 },
@@ -91,32 +104,47 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
             new SlaPolicy { Id = Guid.Parse("30000000-0000-0000-0000-000000000004"), Priority = Priority.Urgent, Hours = 4 });
         b.Entity<WorkOrder>().HasIndex(x => new { x.BuildingId, x.Status, x.CreatedAt });
         b.Entity<ConfigurationEntry>().HasIndex(x => new { x.Kind, x.Name }).IsUnique();
+        b.Entity<ConfigurationEntry>().ToTable(t => t.HasCheckConstraint("CK_Configuration_Kind", "[Kind] BETWEEN 0 AND 1"));
         b.Entity<ConfigurationEntry>().HasData(
             new ConfigurationEntry { Id = Guid.Parse("40000000-0000-0000-0000-000000000001"), Kind = ConfigurationKind.UtilityType, Name = "water" },
             new ConfigurationEntry { Id = Guid.Parse("40000000-0000-0000-0000-000000000002"), Kind = ConfigurationKind.UtilityType, Name = "electricity" },
             new ConfigurationEntry { Id = Guid.Parse("40000000-0000-0000-0000-000000000003"), Kind = ConfigurationKind.UtilityType, Name = "gas" },
             new ConfigurationEntry { Id = Guid.Parse("40000000-0000-0000-0000-000000000004"), Kind = ConfigurationKind.Category, Name = "general" });
         b.Entity<WorkOrder>().HasOne<ConfigurationEntry>().WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.Restrict);
-        b.Entity<WorkOrder>().HasOne<Unit>().WithMany().HasForeignKey(x => x.UnitId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<WorkOrder>().HasOne<Unit>().WithMany().HasForeignKey(x => new { x.UnitId, x.BuildingId })
+            .HasPrincipalKey(x => new { x.Id, x.BuildingId }).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<WorkOrder>().ToTable(t => t.HasCheckConstraint("CK_WorkOrder_Enums",
+            "[Status] BETWEEN 0 AND 7 AND [Priority] BETWEEN 0 AND 3"));
         b.Entity<WorkOrder>().HasOne<UserAccount>().WithMany().HasForeignKey(x => x.ReportedBy).OnDelete(DeleteBehavior.Restrict);
         b.Entity<WorkOrder>().HasOne<UserAccount>().WithMany().HasForeignKey(x => x.TechnicianId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<StatusHistory>().HasOne<WorkOrder>().WithMany().HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<StatusHistory>().ToTable(t => t.HasCheckConstraint("CK_History_Status", "[Status] BETWEEN 0 AND 7"));
         b.Entity<WorkComment>().HasOne<WorkOrder>().WithMany().HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<InternalNote>().HasOne<WorkOrder>().WithMany().HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Attachment>().HasOne<WorkOrder>().WithMany().HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Attachment>().ToTable(t => t.HasCheckConstraint("CK_Attachment_Size", "DATALENGTH([Content]) BETWEEN 1 AND 2097152"));
         b.Entity<Meter>().HasOne<Building>().WithMany().HasForeignKey(x => x.BuildingId).OnDelete(DeleteBehavior.Restrict);
-        b.Entity<Meter>().HasOne<Unit>().WithMany().HasForeignKey(x => x.UnitId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Meter>().HasOne<Unit>().WithMany().HasForeignKey(x => new { x.UnitId, x.BuildingId })
+            .HasPrincipalKey(x => new { x.Id, x.BuildingId }).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Meter>().HasIndex(x => x.SerialNumber).IsUnique();
         b.Entity<MeterReading>().HasOne<Meter>().WithMany().HasForeignKey(x => x.MeterId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<MeterReading>().HasIndex(x => new { x.MeterId, x.Date }).IsUnique();
         b.Entity<MeterReading>().ToTable(t => t.HasCheckConstraint("CK_Reading_Value", "[Value] >= 0"));
+        b.Entity<MeterReadingCorrection>().HasOne<MeterReading>().WithMany()
+            .HasForeignKey(x => x.ReadingId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<MeterReadingCorrection>().HasIndex(x => new { x.ReadingId, x.Sequence }).IsUnique();
+        b.Entity<MeterReadingCorrection>().ToTable(t =>
+        {
+            t.UseSqlOutputClause(false);
+            t.HasCheckConstraint("CK_ReadingCorrection_Value", "[Value] >= 0 AND [PreviousValue] >= 0 AND [Sequence] > 0 AND LEN(LTRIM(RTRIM([Reason]))) > 0");
+        });
         b.Entity<Tariff>().HasOne<Building>().WithMany().HasForeignKey(x => x.BuildingId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Tariff>().HasIndex(x => new { x.BuildingId, x.Utility, x.EffectiveFrom }).IsUnique();
         b.Entity<Tariff>().ToTable(t => t.HasCheckConstraint("CK_Tariff_Rate", "[Rate] >= 0"));
         b.Entity<BillingRun>().HasOne<Building>().WithMany().HasForeignKey(x => x.BuildingId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<BillingRun>().HasIndex(x => new { x.BuildingId, x.From, x.Until }).IsUnique();
         b.Entity<BillingRun>().ToTable(t => t.HasCheckConstraint("CK_Billing_Dates", "[Until] > [From] AND [SharedCost] >= 0 AND [DueDate] >= [Until]"));
+        b.Entity<BillingRun>().ToTable(t => t.HasCheckConstraint("CK_Billing_Allocation", "[Allocation] BETWEEN 0 AND 1"));
         b.Entity<Statement>().HasOne<BillingRun>().WithMany().HasForeignKey(x => x.BillingRunId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Statement>().HasOne<Unit>().WithMany().HasForeignKey(x => x.UnitId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Statement>().HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Restrict);
@@ -126,8 +154,10 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         b.Entity<SimulatedPayment>().HasIndex(x => new { x.ActorId, x.IdempotencyKey }).IsUnique();
         b.Entity<SimulatedPayment>().ToTable(t => t.HasCheckConstraint("CK_Payment_Amount", "[Amount] > 0 AND [Amount] = ROUND([Amount], 2)"));
         b.Entity<Announcement>().HasOne<Building>().WithMany().HasForeignKey(x => x.BuildingId).OnDelete(DeleteBehavior.Restrict);
-        b.Entity<Announcement>().HasOne<Floor>().WithMany().HasForeignKey(x => x.FloorId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Announcement>().HasOne<Floor>().WithMany().HasForeignKey(x => new { x.FloorId, x.BuildingId })
+            .HasPrincipalKey(x => new { x.Id, x.BuildingId }).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Announcement>().ToTable(t => t.HasCheckConstraint("CK_Announcement_Dates", "[ExpiresAt] > [PublishAt]"));
+        b.Entity<Announcement>().ToTable(t => t.HasCheckConstraint("CK_Announcement_Role", "[TargetRole] IS NULL OR [TargetRole] BETWEEN 0 AND 3"));
         b.Entity<Notification>().HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserAccountId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<OutboxMessage>().HasIndex(x => x.Key).IsUnique();
         b.Entity<OutboxMessage>().HasIndex(x => x.DeliveredAt);
@@ -140,19 +170,58 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         b.Entity<StatementLine>().ToTable(t => t.UseSqlOutputClause(false));
         b.Entity<SimulatedPayment>().ToTable(t => t.UseSqlOutputClause(false));
         b.Entity<BillingRun>().ToTable(t => t.UseSqlOutputClause(false));
+        b.Entity<RoleAssignment>().ToTable(t => t.UseSqlOutputClause(false));
+        b.Entity<Lease>().ToTable(t => t.UseSqlOutputClause(false));
+        b.Entity<WorkOrder>().ToTable(t => t.UseSqlOutputClause(false));
+        b.Entity<Announcement>().ToTable(t => t.UseSqlOutputClause(false));
     }
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        => SaveChangesAsync(true, cancellationToken);
+
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        PrepareChanges();
+        await Database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            await DatabaseAuditContext.SetAsync(this, cancellationToken);
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+        finally
+        {
+            try { await DatabaseAuditContext.ClearAsync(this); }
+            finally { await Database.CloseConnectionAsync(); }
+        }
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        PrepareChanges();
+        Database.OpenConnection();
+        try
+        {
+            DatabaseAuditContext.Set(this);
+            return base.SaveChanges(acceptAllChangesOnSuccess);
+        }
+        finally
+        {
+            try { DatabaseAuditContext.Clear(this); }
+            finally { Database.CloseConnection(); }
+        }
+    }
+
+    private void PrepareChanges()
     {
         foreach (var entry in ChangeTracker.Entries())
         {
-            if (entry.Entity is AuditEntry or StatusHistory or MeterReading or Tariff or StatementLine or SimulatedPayment or BillingRun &&
+            if (entry.Entity is AuditEntry or StatusHistory or MeterReading or MeterReadingCorrection or Tariff or StatementLine or SimulatedPayment or BillingRun &&
                 entry.State is EntityState.Modified or EntityState.Deleted)
                 throw DomainException.Conflict("immutable_record", "Historical and issued records cannot be changed.");
             if (entry.Entity is Statement && entry.State == EntityState.Modified &&
                 entry.Properties.Any(p => p.IsModified && p.Metadata.Name != nameof(Statement.Overdue)))
                 throw DomainException.Conflict("immutable_statement", "Issued statement amounts and ownership cannot be changed.");
         }
-        return base.SaveChangesAsync(cancellationToken);
+        AuditCapture.Enrich(this);
     }
 }

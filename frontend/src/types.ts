@@ -4,11 +4,14 @@ export interface Entity { id: string; version: string }
 export interface Page<T> { items: T[]; total: number; page: number; pageSize: number }
 export interface RoleGrant { id: string; role: Role; buildingId: string | null; version?: string }
 export interface Profile { id: string; personId: string; roles: RoleGrant[]; localAccountsEnabled?: boolean }
-export interface Building extends Entity { name: string; address: string }
+export type BuildingStatus = 'Active' | 'Inactive';
+export interface Building extends Entity { name: string; address: string; contact?: string; status?: BuildingStatus }
+export type UnitType = 'Apartment' | 'Commercial' | 'Storage' | 'Parking';
 export interface Floor extends Entity { number: number; name: string }
 export interface Unit extends Entity {
   buildingId: string; floorId: string; number: string; area: number;
   x: number; y: number; width: number; height: number; isCommonSpace: boolean;
+  type?: UnitType | null; rooms?: number | null;
 }
 export interface BuildingMap {
   floors: Floor[]; units: Unit[]; occupiedUnitIds: string[] | null; openWorkOrderUnitIds: string[];
@@ -47,7 +50,7 @@ export interface Announcement extends Entity {
   targetRole: Role | null; published: boolean; expired: boolean;
 }
 export interface Notification { id: string; kind: string; resourceId: string; at: string; read: boolean }
-export interface Audit { id: string; action: string; resourceId: string; actorId: string | null; actorName: string | null; at: string; correlationId: string }
+export interface Audit { id: string; action: string; entityType: string; resourceId: string; actorId: string | null; actorType: string; actorName: string | null; at: string; correlationId: string; outcome: string; changesJson: string }
 export interface Sla { priority: string; hours: number; autoCloseHours: number }
 export interface CatalogEntry { id: string; kind: 'Category' | 'UtilityType'; name: string; enabled: boolean }
 export interface Dashboard { openWorkOrders: number; overdueWorkOrders: number; outstandingBalance: number; unreadNotifications: number }

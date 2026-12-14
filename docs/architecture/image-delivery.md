@@ -1,0 +1,42 @@
+# Container image delivery
+
+The [publish workflow](../../.github/workflows/publish-images.yml) builds the
+web/API pair for a Preview commit or a version tag on `main`. The build job
+has no Azure permissions. It uploads the pair only after both image scans
+pass. Release also requires the [reused CI workflow](../../.github/workflows/ci.yml)
+to pass on the tagged commit.
+
+The publish job is the only job with OIDC permission. GitHub restricts it to
+the matching environment (`acr-preview` or `acr-release`), and only the
+Release environment requires separate approval. The registry identity is
+scoped to ACR. Preview and Release identities are separate, but registry
+RBAC does not isolate tags on their shared image repositories.
+
+After pushing, the job pulls the matching tagged pair and runs controlled
+migrations and a seeded smoke test on disposable Compose SQL. It records the
+verified digests. This is publication and CI verification, not deployment
+to a hosted environment. See the [decision](../adr/008-acr-release-publishing.md),
+[runbook](../rancher-startup.md), and [scan policy](../operations/security-scanning.md).
+
+## DB-C04 update (2026-12-10)
+
+The same backend image also runs the one-shot `migrate` service. Successful
+migration/application-login provisioning gates API startup; only that initializer
+and SQL receive the SQL administrator credential. The API uses a mounted
+application secret and limited CRUD grants. Explicit seeding remains separate
+from schema upgrades. The published-pair smoke test now asserts PX-08 volumes
+and replays both signature scenarios through the HTTPS website proxy using real
+local sessions. Release images retain Development/Local only for isolated demo
+verification, not production authentication. See
+[ADR 009](../adr/009-controlled-database-initialization.md) (Proposed) and
+[migration/seed rules](migrations-and-seed.md).
+
+## Verification integration fix (2026-12-11)
+
+The original PR CI and published-image checks used disposable certificates
+on both hops. That configuration was superseded by the
+[certificate-free Compose update](../specs/ops-c04-deployment-and-bootstrap.md#certificate-free-local-login-2026-12-11).
+PR CI and tagged-image verification now exercise HTTP loopback authentication
+and both signature scenarios without a certificate. That smoke does not
+validate the separate hosted TLS boundaries. Scan thresholds, exceptions,
+database schema, and API contracts are unchanged.

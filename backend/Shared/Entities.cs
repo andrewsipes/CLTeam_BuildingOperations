@@ -6,6 +6,8 @@ public enum Role { Administrator, BuildingManager, Resident, Technician }
 public enum WorkStatus { Submitted, Triaged, Assigned, InProgress, Resolved, Closed, Cancelled, OnHold }
 public enum Priority { Low, Normal, High, Urgent }
 public enum AllocationMethod { Equal, FloorArea }
+public enum UnitType { Apartment, Commercial, Storage, Parking }
+public enum BuildingStatus { Active, Inactive }
 
 public abstract class Entity
 {
@@ -23,6 +25,12 @@ public sealed class UserAccount : Entity
     public Guid ObjectId { get; set; }
     public Guid PersonId { get; set; }
     public bool Enabled { get; set; } = true;
+}
+public sealed class DashboardPreference
+{
+    [Key] public Guid UserAccountId { get; set; }
+    [MaxLength(50000)] public string LayoutJson { get; set; } = "";
+    [Timestamp] public byte[] Version { get; set; } = [];
 }
 public sealed class LocalCredential : Entity
 {
@@ -51,6 +59,8 @@ public sealed class Building : Entity
 {
     [MaxLength(120)] public string Name { get; set; } = "";
     [MaxLength(300)] public string Address { get; set; } = "";
+    [MaxLength(200)] public string Contact { get; set; } = "";
+    public BuildingStatus Status { get; set; } = BuildingStatus.Active;
 }
 public sealed class Floor : Entity
 {
@@ -64,6 +74,8 @@ public sealed class Unit : Entity
     public Guid FloorId { get; set; }
     [MaxLength(30)] public string Number { get; set; } = "";
     public decimal Area { get; set; }
+    public UnitType? Type { get; set; }
+    public int? Rooms { get; set; }
     public decimal X { get; set; }
     public decimal Y { get; set; }
     public decimal Width { get; set; } = 1;
@@ -176,6 +188,15 @@ public sealed class MeterReading : Entity
     public DateOnly Date { get; set; }
     public decimal Value { get; set; }
 }
+public sealed class MeterReadingCorrection : Entity
+{
+    public Guid ReadingId { get; set; }
+    public int Sequence { get; set; }
+    public decimal PreviousValue { get; set; }
+    public decimal Value { get; set; }
+    [MaxLength(500)] public string Reason { get; set; } = "";
+    public DateTimeOffset At { get; set; }
+}
 public sealed class Tariff : Entity
 {
     public Guid BuildingId { get; set; }
@@ -243,6 +264,10 @@ public sealed class AuditEntry : Entity
     public Guid ResourceId { get; set; }
     public DateTimeOffset At { get; set; }
     [MaxLength(100)] public string CorrelationId { get; set; } = "";
+    [MaxLength(80)] public string EntityType { get; set; } = "Unknown";
+    [MaxLength(20)] public string ActorType { get; set; } = "Unknown";
+    [MaxLength(20)] public string Outcome { get; set; } = "Unknown";
+    public string ChangesJson { get; set; } = "{}";
 }
 public sealed class OutboxMessage : Entity
 {

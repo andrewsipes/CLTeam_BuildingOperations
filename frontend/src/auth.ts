@@ -1,3 +1,4 @@
+import { post, read } from './workspace-api';
 import { RuntimeConfig } from './types';
 import { request, resetCsrfToken, clearSessionExpiry } from './api';
 
@@ -18,7 +19,7 @@ export function initializeAuth(config: RuntimeConfig): Promise<Auth> {
   return promise;
 }
 async function createAuth(config: RuntimeConfig): Promise<Auth> {
-  const session = await request<{ signedIn: boolean; name: string }>('/auth/session');
+  const session = await read(request, '/auth/session');
   return {
     mode: config.mode, signedIn: session.signedIn, name: session.name,
     signIn: async (userName, password, returnQuery) => {
@@ -28,12 +29,13 @@ async function createAuth(config: RuntimeConfig): Promise<Auth> {
         window.location.assign(`/api/v1/auth/microsoft${returnQuery?.size ? `?${returnQuery}` : ''}`);
         return;
       }
-      const result = await request<{ name: string }>('/auth/login', 'POST', { userName, password });
+      if (!userName || !password) throw new Error('Username and password are required.');
+      const result = await post(request, '/auth/login', { userName, password });
       resetCsrfToken();
       return result;
     },
     signOut: async () => {
-      await request('/auth/logout', 'POST');
+      await post(request, '/auth/logout');
       resetCsrfToken(); clearSessionExpiry();
     },
   };

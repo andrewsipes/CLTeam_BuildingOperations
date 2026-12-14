@@ -1,21 +1,23 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { post, put, read, remove, withBuilding, type PeriodUpdatePath } from './workspace-api';
+import React, { useEffect, useOptimistic, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { all, permits, readsBuilding, useApplication } from './context';
 import { workOrdersHref } from './work-order-navigation';
 import { workspaceUrl } from './workspace-navigation';
-import { Account, Announcement, Audit, BuildingLease, BuildingMap, CatalogEntry, Household, HouseholdMember, Lease, Notification, Occupancy, Ownership, Person, Role, RoleGrant, Sla } from './types';
+import { Account, Announcement, BuildingMap, BuildingStatus, CatalogEntry, Household, Lease, Person, Role, RoleGrant, Unit } from './types';
 import { ActionForm, amount, Collection, date, ErrorMessage, Field, number, optional, text, today, useLoad, VersionedRemoval } from './ui';
 
 export function useMap() {
   const { api, buildingId, revision } = useApplication();
-  return useLoad(() => buildingId ? api<BuildingMap>(`/buildings/${buildingId}/map`) : Promise.resolve(null), [api, buildingId, revision]);
+  return useLoad(() => buildingId ? read(api, `/buildings/${buildingId}/map`) : Promise.resolve(null), [api, buildingId, revision]);
 }
 export function UnitOptions({ includeShared = true }: { includeShared?: boolean }) {
   const map = useMap();
   if (map.error) return <option value="">Unit lookup failed. Refresh the page.</option>;
   if (map.loading) return <option value="">Loading units...</option>;
-  return <><option value="">Select a unit</option>{map.data?.units.filter(u => includeShared || !u.isCommonSpace)
-    .map(u => <option value={u.id} key={u.id}>{u.number}{u.isCommonSpace ? ' (shared)' : ''}</option>)}</>;
+  const units = map.data?.units.filter(u => includeShared || !u.isCommonSpace);
+  return <><option value="">{units?.length === 0 ? 'No units available' : 'Select a unit'}</option>
+    {units?.map(u => <option value={u.id} key={u.id}>{u.number}{u.isCommonSpace ? ' (shared)' : ''}</option>)}</>;
 }
 
 export function PropertiesPage() {
@@ -25,23 +27,28 @@ export function PropertiesPage() {
 }
 
 export function BuildingMapPage() {
-  const { buildingId } = useApplication();
+  const { buildingId, refresh } = useApplication();
   const map = useMap();
   return <><h1>Floor map</h1><ErrorMessage error={map.error} />
     {!buildingId && <p>Select a building to view its map.</p>}
-    {map.loading && <p role="status">Loading floor map...</p>}
+    {buildingId && map.loading && <p role="status">Loading floor map...</p>}
+    {!!map.error && <button onClick={refresh}>Retry loading floor map</button>}
     {map.data && <FloorMap map={map.data} />}
   </>;
 }
 
-export function FloorMap({ map, inventory = false }: { map: BuildingMap; inventory?: boolean }) {
-  return <section className="card"><h2>Building map</h2>
-    <p className="muted">Orange = open repair; green = occupied; gray = no visible status.</p>
+export function FloorMap({ map, inventory = false, embedded = false }: { map: BuildingMap; inventory?: boolean; embedded?: boolean }) {
+  return <section className={embedded ? 'dashboard-map' : 'card'}>
+    {!embedded && <h2>Building map</h2>}
+    <p className="muted">Orange = open repair; {map.occupiedUnitIds !== null && 'green = occupied; '}gray = no visible status.</p>
+    {map.floors.length === 0 && <p>No floors configured.</p>}
     {map.floors.map(floor => {
       const units = map.units.filter(u => u.floorId === floor.id);
       const width = Math.max(400, ...units.map(u => u.x + u.width + 10));
       const height = Math.max(100, ...units.map(u => u.y + u.height + 10));
-      return <div key={floor.id}><h3>{floor.name}</h3><svg className="floor-map" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${floor.name} unit layout`}>
+      return <div key={floor.id}>{embedded ? <h4>{floor.name}</h4> : <h3>{floor.name}</h3>}
+        {units.length === 0 && <p>No units configured on this floor.</p>}
+        <svg className="floor-map" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${floor.name} unit layout`}>
         {units.map(unit => <g key={unit.id}>
           <rect x={unit.x} y={unit.y} width={unit.width} height={unit.height} rx="4"
             fill={map.openWorkOrderUnitIds.includes(unit.id) ? '#f5be72' : map.occupiedUnitIds?.includes(unit.id) ? '#a7d8c4' : '#e1e6eb'} />
@@ -49,8 +56,13 @@ export function FloorMap({ map, inventory = false }: { map: BuildingMap; invento
         </g>)}
       </svg></div>;
     })}
-    {inventory && <div className="table-scroll"><table><thead><tr><th>Unit</th><th>Area</th><th>Type</th></tr></thead>
-      <tbody>{map.units.map(u => <tr key={u.id}><td>{u.number}</td><td>{u.area}</td><td>{u.isCommonSpace ? 'Shared space' : 'Residential'}</td></tr>)}</tbody></table></div>}
+    {inventory && map.units.length > 0 && <div className="table-scroll"><table><thead><tr>
+      <th>Unit or common area</th><th>Area (m²)</th><th>Type</th><th>Rooms</th><th>Floor</th>
+    </tr></thead>
+      <tbody>{map.units.map(u => <tr key={u.id}><td>{u.number}</td><td>{u.area}</td>
+        <td>{u.isCommonSpace ? 'Common area' : u.type || 'Not recorded'}</td>
+        <td>{u.isCommonSpace ? 'Not applicable' : u.rooms ?? 'Not recorded'}</td>
+        <td>{map.floors.find(f => f.id === u.floorId)?.name || 'Not recorded'}</td></tr>)}</tbody></table></div>}
   </section>;
 }
 
@@ -59,46 +71,104 @@ function PropertyManagementPage() {
   const map = useMap();
   const manager = readsBuilding(profile, buildingId);
   const selected = buildings.find(b => b.id === buildingId);
-  return <><h1>Properties</h1>{selected && <p>{selected.name} · {selected.address}</p>}<ErrorMessage error={map.error} />
-    {map.data && <FloorMap map={map.data} inventory />}
+  return <><h1>Properties</h1>{selected && <p>{selected.name} · {selected.address}</p>}
+    {selected && <dl><dt>Building contact</dt><dd>{selected.contact || 'Not recorded'}</dd>
+      <dt>Building status</dt><dd>{selected.status || 'Not recorded'}</dd></dl>}
+    <section aria-label="Property inventory">
+      {!buildingId && <p>Select a building to view its inventory.</p>}
+      {buildingId && map.loading && <p role="status">Loading property inventory...</p>}
+      {!!map.error && <>
+        <ErrorMessage error={map.error} />
+        <button onClick={refresh}>Retry property inventory</button>
+      </>}
+      {map.data && <FloorMap map={map.data} inventory />}
+    </section>
     {manager && <LeaseHistory />}
     <div className="form-grid">
       {permits(profile, 'Administrator') && <ActionForm title="Create building" onSuccess={refresh} onSubmit={f =>
-        api('/buildings', 'POST', { name: text(f, 'name'), address: text(f, 'address') })}>
+        post(api, '/buildings', { name: text(f, 'name'), address: text(f, 'address'),
+          ...buildingAttributes(f) })}>
         <Field label="Building name"><input name="name" required maxLength={120} /></Field>
         <Field label="Address"><input name="address" required maxLength={300} /></Field>
+        <BuildingAttributes />
       </ActionForm>}
       {permits(profile, 'Administrator') && selected && <VersionedRemoval api={api} path={`/buildings/${selected.id}`}
         version={selected.version} title={`Delete unused building ${selected.name}`} onSuccess={refresh}
         explanation="Only unused buildings can be deleted. Remove empty floors and role assignments first. Operational and financial history cannot be deleted here." />}
       {manager && buildingId && <>
         <ActionForm key={`edit-${buildingId}`} title="Edit building" onSuccess={refresh} onSubmit={f =>
-          api(`/buildings/${buildingId}`, 'PUT', { name: text(f, 'name'), address: text(f, 'address') })}>
+          put(api, `/buildings/${buildingId}`, { name: text(f, 'name'), address: text(f, 'address'),
+            ...buildingAttributes(f) })}>
           <Field label="Name"><input name="name" defaultValue={selected?.name} required maxLength={120} /></Field>
           <Field label="Address"><input name="address" defaultValue={selected?.address} required maxLength={300} /></Field>
+          <BuildingAttributes contact={selected?.contact} status={selected?.status} />
         </ActionForm>
         <ActionForm title="Add floor" onSuccess={refresh} onSubmit={f =>
-          api(`/buildings/${buildingId}/floors`, 'POST', { name: text(f, 'name'), number: number(f, 'number') })}>
+          post(api, `/buildings/${buildingId}/floors`, { name: text(f, 'name'), number: number(f, 'number') })}>
           <Field label="Floor name"><input name="name" required maxLength={100} /></Field>
           <Field label="Floor number"><input name="number" type="number" required /></Field>
         </ActionForm>
         <ActionForm title="Add unit or shared space" onSuccess={refresh} onSubmit={f =>
-          api(`/buildings/${buildingId}/units`, 'POST', {
+          post(api, `/buildings/${buildingId}/units`, {
             floorId: text(f, 'floorId'), number: text(f, 'number'), area: number(f, 'area'),
             x: number(f, 'x'), y: number(f, 'y'), width: number(f, 'width'), height: number(f, 'height'),
-            isCommonSpace: f.get('shared') === 'on',
+            ...unitAttributes(f),
           })}>
           <Field label="Floor"><select name="floorId" required><option value="">Select a floor</option>
             {map.data?.floors.map(f => <option value={f.id} key={f.id}>{f.name}</option>)}</select></Field>
-          <Field label="Unit number"><input name="number" required maxLength={30} /></Field>
-          <Field label="Area"><input name="area" type="number" min="0.0001" step="0.0001" max="1000000" required /></Field>
+          <Field label="Unit number or common-area label" errorKey="number"><input name="number" required maxLength={30} /></Field>
+          <UnitAttributes />
+          <Field label="Area (m²)" errorKey="area"><input name="area" type="number" min="0.0001" step="0.0001" max="1000000" required /></Field>
           <div className="inline-fields">{['x', 'y', 'width', 'height'].map((key, index) =>
             <Field label={`Map ${key}`} key={key}><input name={key} type="number" min={index < 2 ? 0 : '0.0001'} step="0.0001" max="1000000" defaultValue={index < 2 ? 0 : 90} required /></Field>)}</div>
-          <Field label="Shared space"><input name="shared" type="checkbox" /></Field>
         </ActionForm>
         <LayoutEditor />
       </>}
     </div></>;
+}
+
+const buildingStatuses = ['Active', 'Inactive'] as const;
+function buildingAttributes(form: FormData) {
+  const status = buildingStatuses.find(value => value === text(form, 'status'));
+  if (!status) throw new Error('Select Active or Inactive.');
+  return { contact: text(form, 'contact'), status };
+}
+
+function BuildingAttributes({ contact = '', status = 'Active' }: { contact?: string; status?: BuildingStatus }) {
+  return <>
+    <Field label="Contact"><input name="contact" defaultValue={contact} required maxLength={200} /></Field>
+    <Field label="Status"><select name="status" defaultValue={status} required>
+      {buildingStatuses.map(value => <option key={value}>{value}</option>)}
+    </select></Field>
+    <p>Building status does not set a unit&apos;s occupancy or repair state.</p>
+  </>;
+}
+
+const unitTypes = ['Apartment', 'Commercial', 'Storage', 'Parking'] as const;
+function unitAttributes(form: FormData) {
+  if (form.get('shared') === 'on') return { isCommonSpace: true, type: null, rooms: null };
+  const type = unitTypes.find(value => value === text(form, 'type'));
+  if (!type) throw new Error('Select a unit type.');
+  return { isCommonSpace: false, type, rooms: number(form, 'rooms') };
+}
+
+function UnitAttributes({ unit }: { unit?: Unit }) {
+  const [shared, setShared] = useState(unit?.isCommonSpace ?? false);
+  return <>
+    <Field label={unit ? 'Updated shared space' : 'Shared space'} errorKey="isCommonSpace">
+      <input name="shared" type="checkbox" checked={shared} onChange={event => setShared(event.target.checked)} />
+    </Field>
+    {shared ? <p>Enter a common-area label such as Stairwell, Basement, Elevator or Roof. Type and rooms do not apply.</p> : <>
+      <Field label={unit ? 'Updated unit type' : 'Unit type'} errorKey="type">
+        <select name="type" defaultValue={unit ? unit.type || '' : 'Apartment'} required>
+          <option value="">Select a unit type</option>{unitTypes.map(type => <option key={type}>{type}</option>)}
+        </select>
+      </Field>
+      <Field label={unit ? 'Updated room count' : 'Room count'} errorKey="rooms">
+        <input name="rooms" type="number" defaultValue={unit ? unit.rooms ?? '' : 0} min="0" max="1000" step="1" required />
+      </Field>
+    </>}
+  </>;
 }
 
 function LayoutEditor() {
@@ -113,7 +183,7 @@ function LayoutEditor() {
       <option value="">Choose floor</option>{map.data?.floors.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
     </select></Field>
     {floor && <ActionForm key={floor.id} title="Edit floor" onSuccess={refresh} onSubmit={f =>
-      api(`/buildings/${buildingId}/floors/${floor.id}`, 'PUT', { name: text(f, 'name'), number: number(f, 'number') })}>
+      put(api, `/buildings/${buildingId}/floors/${floor.id}`, { name: text(f, 'name'), number: number(f, 'number') })}>
       <Field label="Updated floor name"><input name="name" defaultValue={floor.name} required maxLength={100} /></Field>
       <Field label="Updated floor number"><input name="number" type="number" defaultValue={floor.number} required /></Field>
     </ActionForm>}
@@ -122,18 +192,18 @@ function LayoutEditor() {
       explanation="The floor must have no units or announcement history." />}
     <Field label="Unit to edit"><select value={unitId} onChange={e => setUnitId(e.target.value)}><UnitOptions /></select></Field>
     {unit && <ActionForm key={unit.id} title="Edit unit and layout" onSuccess={refresh} onSubmit={f =>
-      api(`/buildings/${buildingId}/units/${unit.id}`, 'PUT', {
+      put(api, `/buildings/${buildingId}/units/${unit.id}`, {
         floorId: text(f, 'floor'), number: text(f, 'number'), area: number(f, 'area'), x: number(f, 'x'), y: number(f, 'y'),
-        width: number(f, 'width'), height: number(f, 'height'), isCommonSpace: f.get('shared') === 'on',
+        width: number(f, 'width'), height: number(f, 'height'), ...unitAttributes(f),
       })}>
-      <Field label="Updated unit floor"><select name="floor" defaultValue={unit.floorId} required>
+      <Field label="Updated unit floor" errorKey="floorId"><select name="floor" defaultValue={unit.floorId} required>
         {map.data?.floors.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></Field>
       <Field label="Updated unit number"><input name="number" defaultValue={unit.number} required maxLength={30} /></Field>
-      <Field label="Updated unit area"><input name="area" type="number" defaultValue={unit.area} min="0.0001" step="0.0001" max="1000000" required /></Field>
+      <UnitAttributes unit={unit} />
+      <Field label="Updated unit area (m²)" errorKey="area"><input name="area" type="number" defaultValue={unit.area} min="0.0001" step="0.0001" max="1000000" required /></Field>
       {(['x', 'y', 'width', 'height'] as const).map((key, index) =>
         <Field label={`Updated map ${key}`} key={key}><input name={key} type="number" defaultValue={unit[key]}
           min={index < 2 ? 0 : '0.0001'} step="0.0001" max="1000000" required /></Field>)}
-      <Field label="Updated shared space"><input name="shared" type="checkbox" defaultChecked={unit.isCommonSpace} /></Field>
     </ActionForm>}
     {unit && <VersionedRemoval key={`delete-${unit.id}`} api={api} path={`/buildings/${buildingId}/units/${unit.id}`}
       version={unit.version} title={`Delete unused unit ${unit.number}`} onSuccess={refresh}
@@ -146,21 +216,25 @@ function LeaseHistory() {
   const [unit, setUnit] = useState('');
   const map = useMap();
   const safeUnit = map.data?.units.some(u => u.id === unit) ? unit : '';
-  return <section className="card"><h2>Lease and occupancy history</h2>
-    <Field label="View leases for unit"><select value={safeUnit} onChange={e => setUnit(e.target.value)}><UnitOptions includeShared={false} /></select></Field>
-    {safeUnit && <Collection<Lease> api={api} revision={revision} path={`/units/${safeUnit}/leases`} columns={['Household', 'From', 'Until (exclusive)', 'Monthly rent', 'State']}>
+  const residential = map.data?.units.some(u => u.id === safeUnit && !u.isCommonSpace);
+  return <section className="card"><h2>Ownership, lease and occupancy history</h2>
+    <Field label="View history for unit"><select value={safeUnit} onChange={e => setUnit(e.target.value)}><UnitOptions /></select></Field>
+    {safeUnit && residential && <h3>Leases</h3>}
+    {safeUnit && residential && <Collection api={api} revision={revision} path={`/units/${safeUnit}/leases`} columns={['Household', 'From', 'Until (exclusive)', 'Monthly rent', 'State']}>
       {l => <><td>{l.householdName}</td><td>{l.from}</td><td>{l.until}</td><td>{amount(l.monthlyRent)}</td>
         <td>{l.cancelled ? 'Cancelled' : 'Recorded'}
           {permits(profile, 'BuildingManager', buildingId) && <details><summary>Change lease</summary><LeaseEditor lease={l} /></details>}</td></>}
     </Collection>}
-    {safeUnit && <Collection<Ownership> api={api} revision={revision}
+    {safeUnit && <h3>Ownership records</h3>}
+    {safeUnit && <p>Each owner has a separate dated record. Multiple owners may hold the same unit at the same time. End dates are exclusive; a blank end is open-ended.</p>}
+    {safeUnit && <Collection api={api} revision={revision}
       path={`/units/${safeUnit}/owners`} columns={['Owner', 'From', 'Until (exclusive)']}>
       {o => <><td>{o.personName}</td><td>{o.from}</td><td>{o.until || 'Open-ended'}
         {permits(profile, 'BuildingManager', buildingId) && <details><summary>Change ownership dates</summary>
           <PeriodEditor title={`Ownership for ${o.personName}`} path={`/units/${safeUnit}/owners/${o.id}`} period={o} />
         </details>}</td></>}
     </Collection>}
-    {safeUnit && readsBuilding(profile, buildingId) && <Collection<Occupancy> api={api} revision={revision}
+    {safeUnit && residential && readsBuilding(profile, buildingId) && <Collection api={api} revision={revision}
       path={`/units/${safeUnit}/occupancy`} columns={['Household', 'Occupied from', 'Until (exclusive)']}>
       {o => <><td>{o.householdName}</td><td>{o.from}</td><td>{o.until || 'Open-ended'}
         {permits(profile, 'BuildingManager', buildingId) && <details><summary>Change occupancy dates</summary>
@@ -173,21 +247,21 @@ function LeaseHistory() {
 function LeaseEditor({ lease }: { lease: Lease }) {
   const { api, refresh } = useApplication();
   return <ActionForm title={`Edit lease for ${lease.householdName}`} onSuccess={refresh} onSubmit={f =>
-    api(`/leases/${lease.id}`, 'PUT', {
+    put(api, `/leases/${lease.id}`, {
       from: text(f, 'from'), until: text(f, 'until'), monthlyRent: number(f, 'rent'), cancelled: f.get('cancelled') === 'on', version: lease.version,
     })}>
     <Field label="Updated lease start"><input name="from" type="date" defaultValue={lease.from} required /></Field>
     <Field label="Updated lease end (exclusive)"><input name="until" type="date" defaultValue={lease.until} required /></Field>
-    <Field label="Updated monthly rent"><input name="rent" type="number" defaultValue={lease.monthlyRent} min="0" max="100000000" step="0.01" required /></Field>
+    <Field label="Updated monthly rent" errorKey="monthlyRent"><input name="rent" type="number" defaultValue={lease.monthlyRent} min="0" max="100000000" step="0.01" required /></Field>
     <Field label="Cancel lease"><input name="cancelled" type="checkbox" defaultChecked={lease.cancelled} /></Field>
     <p>To end a tenancy, set its end date. Issued rent and periods cannot be changed or cancelled; records are retained.</p>
   </ActionForm>;
 }
 
-function PeriodEditor({ title, path, period }: { title: string; path: string; period: { from: string; until: string | null; version: string } }) {
+function PeriodEditor({ title, path, period }: { title: string; path: PeriodUpdatePath; period: { from: string; until: string | null; version: string } }) {
   const { api, refresh } = useApplication();
   return <ActionForm title={title} onSuccess={refresh} onSubmit={f =>
-    api(path, 'PUT', { from: text(f, 'from'), until: optional(f, 'until'), version: period.version })}>
+    put(api, path, { from: text(f, 'from'), until: optional(f, 'until'), version: period.version })}>
     <Field label="Updated from"><input name="from" type="date" defaultValue={period.from} required /></Field>
     <Field label="Updated until (optional, exclusive)"><input name="until" type="date" defaultValue={period.until || ''} /></Field>
   </ActionForm>;
@@ -204,24 +278,37 @@ export function ResidentsPage() {
     setCreated(undefined); setCreatedHousehold(undefined); setExistingHousehold('');
   }
   const manager = permits(profile, 'BuildingManager', buildingId);
-  const people = useLoad(() => buildingId && manager ? all<Person>(api, `/buildings/${buildingId}/people`) : Promise.resolve([]),
+  const people = useLoad(() => buildingId && manager ? all(api, `/buildings/${buildingId}/people`) : Promise.resolve([]),
     [api, buildingId, manager, revision]);
-  const residents = useLoad(() => buildingId && manager ? all<Person>(api, `/buildings/${buildingId}/residents`) : Promise.resolve([]),
+  const residents = useLoad(() => buildingId && manager ? all(api, `/buildings/${buildingId}/residents`) : Promise.resolve([]),
     [api, buildingId, manager, revision]);
-  const households = useLoad(() => buildingId && manager ? all<Household>(api, `/buildings/${buildingId}/households`) : Promise.resolve([]),
+  const households = useLoad(() => buildingId && manager ? all(api, `/buildings/${buildingId}/households`) : Promise.resolve([]),
     [api, buildingId, manager, revision]);
-  const leases = useLoad(() => buildingId && manager ? all<Lease>(api, `/buildings/${buildingId}/leases`) : Promise.resolve([]),
+  const leases = useLoad(() => buildingId && manager ? all(api, `/buildings/${buildingId}/leases`) : Promise.resolve([]),
     [api, buildingId, manager, revision]);
   const householdChoices = [...(households.data || []), ...(createdHousehold && !households.data?.some(h => h.id === createdHousehold.id) ? [createdHousehold] : [])];
-  const personOptions = <><option value="">Choose a person</option>{people.data?.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}</>;
+  const occupancyLeases = leases.data?.filter(l => !l.cancelled);
+  const personOptions = <><option value="">{people.data?.length === 0 ? 'No people available' : 'Choose a person'}</option>
+    {people.data?.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}</>;
+  const residentOptions = <><option value="">{residents.data?.length === 0 ? 'No residents available' : 'Choose a resident'}</option>
+    {residents.data?.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}</>;
   const householdOptions = <><option value="">Choose a household</option>{householdChoices.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</>;
   if (!buildingId || !(readsBuilding(profile, buildingId) || permits(profile, 'Resident', buildingId)))
     return <p>Select an authorized building to view resident records.</p>;
-  return <><h1>Residents & leases</h1><ErrorMessage error={people.error || residents.error || households.error || leases.error} />
+  return <><h1>Residents & leases</h1>
+    {manager && <>
+      {(people.loading || residents.loading || households.loading || leases.loading) &&
+        <p role="status">Loading choices for resident and lease forms...</p>}
+      <ErrorMessage error={people.error} />
+      <ErrorMessage error={residents.error} />
+      <ErrorMessage error={households.error} />
+      <ErrorMessage error={leases.error} />
+      {households.data && householdChoices.length === 0 && <p>No households available for lease forms.</p>}
+    </>}
     {readsBuilding(profile, buildingId) && <section className="card" aria-labelledby="existing-leases-title">
       <h2 id="existing-leases-title">Existing leases</h2>
       <p>View recorded leases with the residents linked to each household during the lease period. End dates are exclusive.</p>
-      <Collection<BuildingLease> api={api} revision={revision} path={`/buildings/${buildingId}/leases`}
+      <Collection api={api} revision={revision} path={`/buildings/${buildingId}/leases`}
         columns={['Residents', 'Household', 'Unit', 'From', 'Until (exclusive)', 'Monthly rent', 'Date status']}>
         {l => <><td>{l.residentNames.length ? l.residentNames.join(', ') : 'No household members recorded for this lease'}</td>
           <td>{l.householdName}</td><td>{l.unitNumber}</td><td>{l.from}</td><td>{l.until}</td><td>{amount(l.monthlyRent)}</td>
@@ -229,77 +316,75 @@ export function ResidentsPage() {
             {manager && <details><summary>Change lease</summary><LeaseEditor lease={l} /></details>}</td></>}
       </Collection>
     </section>}
-    <Collection<Person> api={api} revision={revision} path={`/buildings/${buildingId}/people`} columns={['Person']}>
+    <Collection api={api} revision={revision} path={`/buildings/${buildingId}/people`} columns={['Person']}>
       {p => <td>{p.displayName}</td>}
     </Collection>
-    <Collection<Person> api={api} revision={revision} path={`/buildings/${buildingId}/residents`} columns={['Resident']}>
+    <Collection api={api} revision={revision} path={`/buildings/${buildingId}/residents`} columns={['Resident']}>
       {p => <td>{p.displayName}</td>}
     </Collection>
     {!readsBuilding(profile, buildingId) && permits(profile, 'Resident', buildingId) && <LeaseHistory />}
     {created && <section className="notice success" role="status">Move-in recorded. Use Invite resident access below to create a login.</section>}
     {manager && <div className="form-grid">
       <ActionForm title="Create building person" onSuccess={refresh} onSubmit={f =>
-        api(`/buildings/${buildingId}/people`, 'POST', { displayName: text(f, 'name') })}>
-        <Field label="New person's display name"><input name="name" required maxLength={120} /></Field>
+        post(api, `/buildings/${buildingId}/people`, { displayName: text(f, 'name') })}>
+        <Field label="New person's display name" errorKey="displayName"><input name="name" required maxLength={120} /></Field>
       </ActionForm>
       {profile.localAccountsEnabled && <ActionForm title="Invite resident with local login" submit="Create resident login" onSuccess={refresh}
-        onSubmit={f => api(`/buildings/${buildingId}/resident-invitations/local`, 'POST', {
+        onSubmit={f => post(api, `/buildings/${buildingId}/resident-invitations/local`, {
           personId: text(f, 'person'), userName: text(f, 'username'), password: text(f, 'password'),
         })}>
         <p>Development only. Creates a new resident account for this building; no email is sent. Existing accounts must use their current login.</p>
-        <Field label="Resident for local login"><select name="person" required defaultValue={created?.personId || ''}>
-          <option value="">Choose a resident</option>{residents.data?.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}</select></Field>
+        <Field label="Resident for local login" errorKey="personId"><select name="person" required defaultValue={created?.personId || ''}>
+          {residentOptions}</select></Field>
         <LocalLoginFields />
       </ActionForm>}
       <details><summary>Invite resident access (advanced Microsoft sign-in setup)</summary>
       <ActionForm key={created?.personId || 'existing'} title="Invite resident access" onSuccess={refresh} onSubmit={f =>
-        api(`/buildings/${buildingId}/resident-invitations`, 'POST', { personId: text(f, 'person'), objectId: text(f, 'object') })}>
+        post(api, `/buildings/${buildingId}/resident-invitations`, { personId: text(f, 'person'), objectId: text(f, 'object') })}>
         <p>Provision Resident access for an existing resident of this building. No email is sent. The resident signs in with their Entra account.</p>
-        <Field label="Resident to invite"><select name="person" required defaultValue={created?.personId || ''}>
-          <option value="">Choose a resident</option>{residents.data?.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}</select></Field>
-        <Field label="Resident Entra object ID"><input name="object" required /></Field>
+        <Field label="Resident to invite" errorKey="personId"><select name="person" required defaultValue={created?.personId || ''}>
+          {residentOptions}</select></Field>
+        <Field label="Resident Entra object ID" errorKey="objectId"><input name="object" required /></Field>
       </ActionForm></details>
       <ActionForm title="Update resident name" onSuccess={refresh} onSubmit={f =>
-        api(`/buildings/${buildingId}/people/${text(f, 'person')}`, 'PUT', { displayName: text(f, 'name') })}>
+        put(api, `/buildings/${buildingId}/people/${text(f, 'person')}`, { displayName: text(f, 'name') })}>
         <Field label="Person to update"><select name="person" required>{personOptions}</select></Field>
-        <Field label="Updated display name"><input name="name" required maxLength={120} /></Field>
+        <Field label="Updated display name" errorKey="displayName"><input name="name" required maxLength={120} /></Field>
       </ActionForm>
       {householdChoices.some(h => h.id === existingHousehold) && <section className="card"><h3>Household membership dates</h3>
         <ActionForm title="Rename selected household" onSuccess={refresh} onSubmit={f =>
-          api(`/households/${existingHousehold}`, 'PUT', {
+          put(api, `/households/${existingHousehold}`, {
             name: text(f, 'name'), version: householdChoices.find(h => h.id === existingHousehold)!.version,
           })}>
           <Field label="Updated household name"><input name="name" required maxLength={120}
             key={existingHousehold} defaultValue={householdChoices.find(h => h.id === existingHousehold)?.name} /></Field>
         </ActionForm>
-        <Collection<HouseholdMember> api={api} revision={revision} path={`/households/${existingHousehold}/members`}>
+        <Collection api={api} revision={revision} path={`/households/${existingHousehold}/members`}>
           {m => <details><summary>{m.personName}: {m.from} to {m.until || 'Open-ended'}</summary>
             <PeriodEditor title={`Membership for ${m.personName}`} path={`/households/${existingHousehold}/members/${m.id}`} period={m} />
           </details>}
         </Collection>
       </section>}
       <ActionForm title="Create building household" onSubmit={f =>
-        api<{ id: string }>('/households', 'POST', { buildingId, name: text(f, 'name') })}
-        onSuccess={value => { const household = value as Household; setCreatedHousehold(household); setExistingHousehold(household.id); refresh(); }}>
+        post(api, '/households', { buildingId, name: text(f, 'name') })}
+        onSuccess={household => { setCreatedHousehold(household); setExistingHousehold(household.id); refresh(); }}>
         <Field label="New household name"><input name="name" required maxLength={120} /></Field>
       </ActionForm>
       <ActionForm title="Add household member" onSuccess={refresh} onSubmit={f =>
-        api(`/households/${text(f, 'household')}/members`, 'POST', {
+        post(api, `/households/${text(f, 'household')}/members`, {
           personId: text(f, 'person'), from: text(f, 'from'), until: optional(f, 'until'),
         })}>
         <Field label="Household for member"><select name="household" required value={existingHousehold} onChange={e => setExistingHousehold(e.target.value)}>{householdOptions}</select></Field>
-        <Field label="Household member"><select name="person" required>{personOptions}</select></Field>
+        <Field label="Household member" errorKey="personId"><select name="person" required>{personOptions}</select></Field>
         <Field label="Member from"><input name="from" type="date" defaultValue={today()} required /></Field>
         <Field label="Member until"><input name="until" type="date" /></Field>
       </ActionForm>
-      <ActionForm title="Move in a new resident" onSuccess={value => {
-        setCreated(value as { personId: string; householdId: string; leaseId: string });
-        refresh();
-      }} onSubmit={async f => {
-        const value = await api(`/buildings/${buildingId}/residents`, 'POST', {
+      <ActionForm title="Move in a new resident" onSuccess={refresh} onSubmit={async f => {
+        const value = await post(api, `/buildings/${buildingId}/residents`, {
           unitId: text(f, 'unitId'), displayName: text(f, 'displayName'), householdName: text(f, 'householdName'),
           from: text(f, 'from'), until: text(f, 'until'), monthlyRent: number(f, 'rent'),
         });
+        setCreated(value);
         return value;
       }}>
         <Field label="Resident name"><input name="displayName" required maxLength={120} /></Field>
@@ -307,11 +392,11 @@ export function ResidentsPage() {
         <LeaseFields />
       </ActionForm>
       <ActionForm title="Lease to an existing household" onSuccess={refresh} onSubmit={f =>
-        api(`/units/${text(f, 'unitId')}/leases`, 'POST', { householdId: text(f, 'householdId'), from: text(f, 'from'), until: text(f, 'until'), monthlyRent: number(f, 'rent') })}>
+        post(api, `/units/${text(f, 'unitId')}/leases`, { householdId: text(f, 'householdId'), from: text(f, 'from'), until: text(f, 'until'), monthlyRent: number(f, 'rent') })}>
         <Field label="Household to lease to"><select name="householdId" required value={existingHousehold} onChange={e => setExistingHousehold(e.target.value)}>{householdOptions}</select></Field>
         <LeaseFields />
       </ActionForm>
-      <ActionForm title="Record unit ownership" onSuccess={refresh} onSubmit={f => api(`/units/${text(f, 'unitId')}/owners`, 'POST', {
+      <ActionForm title="Record unit ownership" onSuccess={refresh} onSubmit={f => post(api, `/units/${text(f, 'unitId')}/owners`, {
         personId: text(f, 'personId'), from: text(f, 'from'), until: optional(f, 'until'),
       })}>
         <Field label="Unit"><select name="unitId" required><UnitOptions /></select></Field>
@@ -319,11 +404,12 @@ export function ResidentsPage() {
         <Field label="From"><input type="date" name="from" required defaultValue={today()} /></Field>
         <Field label="Until (optional, exclusive)"><input type="date" name="until" /></Field>
       </ActionForm>
-      <ActionForm title="Record occupancy history" onSuccess={refresh} onSubmit={f => api(`/leases/${text(f, 'lease')}/occupancy`, 'POST', {
+      <ActionForm title="Record occupancy history" onSuccess={refresh} onSubmit={f => post(api, `/leases/${text(f, 'lease')}/occupancy`, {
         from: text(f, 'from'), until: optional(f, 'until'),
       })}>
-        <Field label="Lease"><select name="lease" required><option value="">Choose a lease</option>
-          {leases.data?.filter(l => !l.cancelled).map(l => <option key={l.id} value={l.id}>
+        <Field label="Lease"><select name="lease" required>
+          <option value="">{occupancyLeases?.length === 0 ? 'No leases available for occupancy' : 'Choose a lease'}</option>
+          {occupancyLeases?.map(l => <option key={l.id} value={l.id}>
             Unit {l.unitNumber} · {l.householdName} · {l.from} to {l.until}</option>)}</select></Field>
         <Field label="Occupied from"><input name="from" type="date" defaultValue={today()} required /></Field>
         <Field label="Occupied until (optional, exclusive)"><input name="until" type="date" /></Field>
@@ -336,60 +422,62 @@ function LeaseFields() {
   return <><Field label="Residential unit"><select name="unitId" required><UnitOptions includeShared={false} /></select></Field>
     <Field label="Lease start"><input name="from" type="date" defaultValue={today()} required /></Field>
     <Field label="Lease end (exclusive)"><input name="until" type="date" required /></Field>
-    <Field label="Monthly rent"><input name="rent" type="number" min="0" max="100000000" step="0.01" required /></Field></>;
+    <Field label="Monthly rent" errorKey="monthlyRent"><input name="rent" type="number" min="0" max="100000000" step="0.01" required /></Field></>;
 }
 
 export function AnnouncementsPage() {
   const { api, buildingId, profile, revision, refresh } = useApplication();
-  const map = useMap();
   return <><h1>Announcements</h1>
-    <Collection<Announcement> api={api} revision={revision} path={`/announcements${buildingId ? `?buildingId=${buildingId}` : ''}`}>
+    <Collection api={api} revision={revision} path={withBuilding('/announcements', buildingId)}>
       {a => <article className="card"><h2>{a.title}</h2><p className="preserve">{a.body}</p>
         <small>{date(a.publishAt)} to {date(a.expiresAt)} · {a.expired ? 'Expired / withdrawn' : a.published ? 'Published' : 'Scheduled'}</small>
         {!a.expired && readsBuilding(profile, a.buildingId) && <details><summary>Edit or withdraw announcement</summary><AnnouncementEditor announcement={a} /></details>}
       </article>}
     </Collection>
     {buildingId && readsBuilding(profile, buildingId) && <ActionForm title="Schedule announcement" onSuccess={refresh}
-      onSubmit={f => api('/announcements', 'POST', {
-        buildingId, floorId: optional(f, 'floor'), targetRole: optional(f, 'role'), title: text(f, 'title'), body: text(f, 'body'),
+      onSubmit={f => post(api, '/announcements', {
+        buildingId, floorId: optional(f, 'floor'), targetRole: announcementRole(f), title: text(f, 'title'), body: text(f, 'body'),
         publishAt: new Date(text(f, 'publish')).toISOString(), expiresAt: new Date(text(f, 'expires')).toISOString(),
       })}>
       <Field label="Title"><input name="title" required maxLength={160} /></Field>
       <Field label="Message"><textarea name="body" required maxLength={4000} /></Field>
-      <Field label="Floor audience"><select name="floor"><option value="">Entire building</option>
-        {map.data?.floors.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></Field>
-      <Field label="Role audience"><select name="role"><option value="">All roles</option>
+      <AnnouncementFloorField buildingId={buildingId} label="Floor audience" />
+      <Field label="Role audience" errorKey="targetRole"><select name="role"><option value="">All roles</option>
         {['Resident', 'Technician', 'BuildingManager'].map(r => <option key={r}>{r}</option>)}</select></Field>
-      <Field label="Publish at (your local time)"><input name="publish" type="datetime-local" required /></Field>
-      <Field label="Expires at (your local time)"><input name="expires" type="datetime-local" required /></Field>
+      <Field label="Publish at (your local time)" errorKey="publishAt"><input name="publish" type="datetime-local" required /></Field>
+      <Field label="Expires at (your local time)" errorKey="expiresAt"><input name="expires" type="datetime-local" required /></Field>
       <p className="muted">The scheduler publishes and expires announcements within its next 30-second tick.</p>
     </ActionForm>}</>;
 }
 
+function announcementRole(form: FormData): Role | null {
+  const role = optional(form, 'role');
+  if (role === null || role === 'Administrator' || role === 'BuildingManager' || role === 'Technician' || role === 'Resident') return role;
+  throw new Error('Select a valid announcement audience.');
+}
+
 function AnnouncementEditor({ announcement: a }: { announcement: Announcement }) {
   const { api, refresh } = useApplication();
-  const map = useLoad(() => api<BuildingMap>(`/buildings/${a.buildingId}/map`), [api, a.buildingId]);
   const localTime = (value: string) => {
     const instant = new Date(value);
     return new Date(instant.getTime() - instant.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   };
-  return <><ErrorMessage error={map.error} /><ActionForm title={`Edit announcement ${a.title}`} onSuccess={refresh} onSubmit={f =>
-    api(`/announcements/${a.id}`, 'PUT', {
+  return <><ActionForm title={`Edit announcement ${a.title}`} onSuccess={refresh} onSubmit={f =>
+    put(api, `/announcements/${a.id}`, {
       title: text(f, 'title'), body: text(f, 'body'), version: a.version,
-      floorId: a.published ? a.floorId : optional(f, 'floor'), targetRole: a.published ? a.targetRole : optional(f, 'role'),
+      floorId: a.published ? a.floorId : optional(f, 'floor'), targetRole: a.published ? a.targetRole : announcementRole(f),
       publishAt: a.published ? a.publishAt : new Date(text(f, 'publish')).toISOString(),
       expiresAt: new Date(text(f, 'expires')).toISOString(),
     })}>
     <Field label="Updated announcement title"><input name="title" defaultValue={a.title} maxLength={160} required /></Field>
     <Field label="Updated announcement message"><textarea name="body" defaultValue={a.body} maxLength={4000} required /></Field>
     {!a.published && <>
-      <Field label="Updated floor audience"><select name="floor" defaultValue={a.floorId || ''}><option value="">Entire building</option>
-        {map.data?.floors.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></Field>
-      <Field label="Updated role audience"><select name="role" defaultValue={a.targetRole || ''}><option value="">All roles</option>
+      <AnnouncementFloorField buildingId={a.buildingId} label="Updated floor audience" floorId={a.floorId ?? undefined} />
+      <Field label="Updated role audience" errorKey="targetRole"><select name="role" defaultValue={a.targetRole || ''}><option value="">All roles</option>
         {['Resident', 'Technician', 'BuildingManager'].map(r => <option key={r}>{r}</option>)}</select></Field>
-      <Field label="Updated publish time"><input name="publish" type="datetime-local" defaultValue={localTime(a.publishAt)} required /></Field>
+      <Field label="Updated publish time" errorKey="publishAt"><input name="publish" type="datetime-local" defaultValue={localTime(a.publishAt)} required /></Field>
     </>}
-    <Field label="Updated expiry time"><input name="expires" type="datetime-local" defaultValue={localTime(a.expiresAt)} required /></Field>
+    <Field label="Updated expiry time" errorKey="expiresAt"><input name="expires" type="datetime-local" defaultValue={localTime(a.expiresAt)} required /></Field>
     <p>Published audiences cannot be changed. Withdraw and recreate a notice to change its audience.</p>
   </ActionForm>
     <VersionedRemoval api={api} path={`/announcements/${a.id}`} version={a.version} title={`Withdraw announcement ${a.title}`}
@@ -398,36 +486,68 @@ function AnnouncementEditor({ announcement: a }: { announcement: Announcement })
   </>;
 }
 
+function AnnouncementFloorField({ buildingId, label, floorId = '' }: { buildingId: string; label: string; floorId?: string }) {
+  const { api, revision } = useApplication();
+  const map = useLoad(() => read(api, `/buildings/${buildingId}/map`), [api, buildingId, revision]);
+  const floors = map.data?.floors;
+  return <>
+    <ErrorMessage error={map.error} />
+    {map.loading && <p role="status">Loading floors for the announcement audience...</p>}
+    {floors?.length === 0 && <p>No floors configured. This announcement can target the entire building.</p>}
+    <Field label={label} errorKey="floorId"><select name="floor" defaultValue={floorId}>
+      <option value="">Entire building</option>
+      {floorId && !floors?.some(floor => floor.id === floorId) && <option value={floorId}>Current floor</option>}
+      {floors?.map(floor => <option key={floor.id} value={floor.id}>{floor.name}</option>)}
+    </select></Field>
+  </>;
+}
+
 export function NotificationsPage() {
   const { api, buildingId, revision, unreadCount, refresh } = useApplication();
   const [error, setError] = useState<unknown>();
-  const [updating, setUpdating] = useState(false);
-  async function setRead(id: string, read: boolean) {
-    setUpdating(true); setError(undefined);
-    try { await api(`/notifications/${id}/${read ? 'read' : 'unread'}`, 'POST'); refresh(); }
-    catch (reason) { setError(reason); }
-    finally { setUpdating(false); }
+  const [updating, startUpdate] = useTransition();
+  const writeInFlight = useRef(false);
+  type ReadChange = { id: string; read: boolean };
+  const [pendingRead, showPendingRead] = useOptimistic<ReadChange | null, ReadChange>(null, (_, change) => change);
+
+  function updateRead(change?: ReadChange) {
+    if (writeInFlight.current || updating) return;
+    writeInFlight.current = true;
+    setError(undefined);
+    startUpdate(async () => {
+      try {
+        if (change) {
+          showPendingRead(change);
+          await post(api, `/notifications/${encodeURIComponent(change.id)}/${change.read ? 'read' : 'unread'}`);
+        } else {
+          await post(api, '/notifications/read-all');
+        }
+        refresh();
+      } catch (reason) {
+        setError(reason);
+      } finally {
+        writeInFlight.current = false;
+      }
+    });
   }
-  async function markAllRead() {
-    setUpdating(true); setError(undefined);
-    try { await api('/notifications/read-all', 'POST'); refresh(); }
-    catch (reason) { setError(reason); }
-    finally { setUpdating(false); }
-  }
-  return <><h1>Notifications</h1><button onClick={refresh}>Refresh inbox</button>
-    <button disabled={updating || unreadCount === 0} onClick={markAllRead}>Mark all as read</button>
+  return <><h1>Notifications</h1><button disabled={updating} onClick={refresh}>Refresh inbox</button>
+    <button disabled={updating || unreadCount === 0} onClick={() => updateRead()}>Mark all as read</button>
+    {updating && <p role="status">Saving notification changes...</p>}
     <ErrorMessage error={error} />
-    <Collection<Notification> api={api} revision={revision} path="/notifications">
-      {n => <article className={`card ${n.read ? '' : 'unread'}`}><h2>{n.kind.replaceAll('.', ' ')}</h2><p>{date(n.at)}</p>
-        {n.kind.startsWith('work_order.') && <Link href={workOrdersHref(buildingId, n.resourceId)}>Open repair</Link>}
-        {n.kind.startsWith('statement.') && <Link href={workspaceUrl('/billing', buildingId)}>View statements</Link>}
-        {n.kind === 'lease.expiring' && <Link href={workspaceUrl('/residents', buildingId)}>View leases</Link>}
-        {n.kind === 'announcement.published' && <Link href={workspaceUrl('/announcements', buildingId)}>View announcement</Link>}
-        {n.kind === 'meter.reading_recorded' && <Link href={workspaceUrl('/billing', buildingId)}>Review meter readings</Link>}
-        <p><small>Record: {n.resourceId}</small></p>
-        <button disabled={updating} onClick={() => setRead(n.id, !n.read)}>
-          Mark as {n.read ? 'unread' : 'read'}
-        </button></article>}
+    <Collection api={api} revision={revision} path="/notifications">
+      {n => {
+        const read = pendingRead?.id === n.id ? pendingRead.read : n.read;
+        return <article className={`card ${read ? '' : 'unread'}`}><h2>{n.kind.replaceAll('.', ' ')}</h2><p>{date(n.at)}</p>
+          {n.kind.startsWith('work_order.') && <Link href={workOrdersHref(buildingId, n.resourceId)}>Open repair</Link>}
+          {n.kind.startsWith('statement.') && <Link href={workspaceUrl('/billing', buildingId)}>View statements</Link>}
+          {n.kind === 'lease.expiring' && <Link href={workspaceUrl('/residents', buildingId)}>View leases</Link>}
+          {n.kind === 'announcement.published' && <Link href={workspaceUrl('/announcements', buildingId)}>View announcement</Link>}
+          {n.kind === 'meter.reading_recorded' && <Link href={workspaceUrl('/billing', buildingId)}>Review meter readings</Link>}
+          <p><small>Record: {n.resourceId}</small></p>
+          <button disabled={updating} onClick={() => updateRead({ id: n.id, read: !read })}>
+            Mark as {read ? 'unread' : 'read'}
+          </button></article>;
+      }}
     </Collection></>;
 }
 
@@ -438,13 +558,13 @@ export function AdministrationPage() {
   const [changingAccount, setChangingAccount] = useState<string>();
   const [statusError, setStatusError] = useState<unknown>();
   const [statusMessage, setStatusMessage] = useState('');
-  const people = useLoad(() => permits(profile, 'Administrator') ? all<Person>(api, '/people') : Promise.resolve([]), [api, profile, revision]);
+  const people = useLoad(() => permits(profile, 'Administrator') ? all(api, '/people') : Promise.resolve([]), [api, profile, revision]);
   async function changeAccountStatus(account: Account, name: string) {
     if (changingAccount) return;
     if (account.enabled && !window.confirm(`Disable ${name}'s account? This blocks application access without deleting their roles or records.`)) return;
     setChangingAccount(account.id); setStatusError(undefined); setStatusMessage('');
     try {
-      await api(`/accounts/${account.id}/status`, 'PUT', { enabled: !account.enabled, version: account.version });
+      await put(api, `/accounts/${account.id}/status`, { enabled: !account.enabled, version: account.version });
       setStatusMessage(`${name}'s account is now ${account.enabled ? 'disabled' : 'enabled'}.`);
       refresh();
     } catch (reason) { setStatusError(reason); }
@@ -452,9 +572,12 @@ export function AdministrationPage() {
   }
   if (!permits(profile, 'Administrator')) return <p>Administrator access is required.</p>;
   return <><h1>People & access</h1><p>Use the user list to manage roles or enable and disable accounts.</p>
-    <ErrorMessage error={people.error || statusError} />
+    <ErrorMessage error={people.error} />
+    <ErrorMessage error={statusError} />
+    {people.loading && <p role="status">Loading people...</p>}
+    {people.data?.length === 0 && <p>No people available for account setup.</p>}
     {statusMessage && <p className="notice success" role="status">{statusMessage}</p>}
-    <Collection<Account> api={api} revision={revision} path="/accounts" columns={['Person', 'Login', 'State', 'Actions']}>
+    <Collection api={api} revision={revision} path="/accounts" columns={['Person', 'Login', 'State', 'Actions']}>
       {a => {
         const name = people.data?.find(p => p.id === a.personId)?.displayName;
         return <><td>{name || (people.loading ? 'Loading name...' : 'Name unavailable')}</td>
@@ -473,25 +596,25 @@ export function AdministrationPage() {
     {person && <div className="notice success">Created person: {person.displayName}
       <button onClick={refresh}>Refresh person choices</button></div>}
     <div className="form-grid">
-      <ActionForm title="Create person" onSubmit={f => api('/people', 'POST', { displayName: text(f, 'name') })}
-        onSuccess={value => { setPerson(value as Person); refresh(); }}>
-        <Field label="Display name"><input name="name" required maxLength={120} /></Field>
+      <ActionForm title="Create person" onSubmit={f => post(api, '/people', { displayName: text(f, 'name') })}
+        onSuccess={value => { setPerson(value); refresh(); }}>
+        <Field label="Display name" errorKey="displayName"><input name="name" required maxLength={120} /></Field>
       </ActionForm>
       {profile.localAccountsEnabled && <ActionForm title="Create local login" submit="Create login" onSuccess={refresh}
-        onSubmit={f => api('/accounts/local', 'POST', {
+        onSubmit={f => post(api, '/accounts/local', {
           personId: text(f, 'person'), userName: text(f, 'username'), password: text(f, 'password'),
         })}>
         <p>Development only. Create the person first, create their login, then use the user list to grant roles. Existing passwords are never overwritten.</p>
-        <Field label="Person for local login"><select name="person" required defaultValue={person?.id || ''}>
+        <Field label="Person for local login" errorKey="personId"><select name="person" required defaultValue={person?.id || ''}>
           <option value="">Choose a person</option>{people.data?.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}</select></Field>
         <LocalLoginFields />
       </ActionForm>}
       <details><summary>Connect an Entra account (advanced Microsoft sign-in setup)</summary>
       <ActionForm title="Connect Entra account" onSuccess={refresh} onSubmit={f =>
-        api('/accounts', 'POST', { personId: text(f, 'person'), objectId: text(f, 'object') })}>
-        <Field label="Person"><select name="person" required><option value="">Choose a person</option>
+        post(api, '/accounts', { personId: text(f, 'person'), objectId: text(f, 'object') })}>
+        <Field label="Person" errorKey="personId"><select name="person" required><option value="">Choose a person</option>
           {people.data?.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}</select></Field>
-        <Field label="Entra user object ID (not the app client ID)"><input name="object" required /></Field>
+        <Field label="Entra user object ID (not the app client ID)" errorKey="objectId"><input name="object" required /></Field>
       </ActionForm></details>
     </div>
   </>;
@@ -512,7 +635,7 @@ function RoleEditor({ account, name, buildings, onClose }: {
   const [revoking, setRevoking] = useState(false);
   const [editing, setEditing] = useState<string>();
   const [saved, setSaved] = useState(false);
-  const grants = useLoad(() => api<RoleGrant[]>(`/accounts/${account.id}/roles`), [api, account.id, revision]);
+  const grants = useLoad(() => read(api, `/accounts/${account.id}/roles`), [api, account.id, revision]);
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;
@@ -538,7 +661,7 @@ function RoleEditor({ account, name, buildings, onClose }: {
           <button disabled={selfAdmin || revoking} aria-label={`Revoke ${roleName(grant.role)} for ${scope}`} onClick={async () => {
             if (!window.confirm(`Revoke ${roleName(grant.role)} for ${name} (${scope})?`)) return;
             setFailure(undefined); setRevoking(true);
-            try { await api(`/accounts/${account.id}/roles/${grant.id}`, 'DELETE'); refresh(); }
+            try { await remove(api, `/accounts/${account.id}/roles/${grant.id}`); refresh(); }
             catch (reason) { setFailure(reason); }
             finally { setRevoking(false); }
           }}>Revoke</button>{selfAdmin && <small>You cannot revoke your own administrator access.</small>}
@@ -550,13 +673,13 @@ function RoleEditor({ account, name, buildings, onClose }: {
         setEditing(undefined); setSaved(true); refresh();
       }} onCancel={() => setEditing(undefined)} />)}
     {account.enabled ? <ActionForm title="Grant Role" submit="Grant Role" onSuccess={refresh}
-      onSubmit={f => api(`/accounts/${account.id}/roles`, 'POST', {
+      onSubmit={f => post(api, `/accounts/${account.id}/roles`, {
         role, buildingId: role === 'Administrator' ? null : text(f, 'building'),
       })}>
-      <Field label="Role"><select value={role} onChange={e => setRole(e.target.value as Role)}>
+      <Field label="Role"><select name="role" value={role} onChange={e => setRole(e.target.value as Role)}>
         {(['Resident', 'Technician', 'BuildingManager', 'Administrator'] as const).map(r =>
           <option key={r} value={r}>{roleName(r)}</option>)}</select></Field>
-      {role !== 'Administrator' && <Field label="Building"><select name="building" required><option value="">Choose building</option>
+      {role !== 'Administrator' && <Field label="Building" errorKey="buildingId"><select name="building" required><option value="">Choose building</option>
         {buildings.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>}
     </ActionForm> : <p>This account is disabled. New roles cannot be granted.</p>}
   </dialog>;
@@ -569,58 +692,69 @@ function RoleAssignmentEditor({ account, grant, buildings, onSaved, onCancel }: 
   const [role, setRole] = useState<Role>(grant.role);
   return <ActionForm title="Edit assigned role" submit="Save changes" onSuccess={onSaved} onSubmit={f => {
     if (!grant.version) throw new Error('Refresh the assigned roles before saving this change.');
-    return api(`/accounts/${account.id}/roles/${grant.id}`, 'PUT', {
+    return put(api, `/accounts/${account.id}/roles/${grant.id}`, {
       role, buildingId: role === 'Administrator' ? null : text(f, 'building'), version: grant.version,
     });
   }}>
-    <Field label="Assigned role"><select value={role} onChange={e => setRole(e.target.value as Role)}>
+    <Field label="Assigned role"><select name="role" value={role} onChange={e => setRole(e.target.value as Role)}>
       {(['Resident', 'Technician', 'BuildingManager', 'Administrator'] as const).map(value => <option key={value} value={value}>
         {value === 'BuildingManager' ? 'Building manager' : value}</option>)}
     </select></Field>
-    {role !== 'Administrator' && <Field label="Assigned building"><select name="building" defaultValue={grant.buildingId || ''} required>
+    {role !== 'Administrator' && <Field label="Assigned building" errorKey="buildingId"><select name="building" defaultValue={grant.buildingId || ''} required>
       <option value="">Choose building</option>{buildings.map(building => <option key={building.id} value={building.id}>{building.name}</option>)}
     </select></Field>}
     <button type="button" onClick={onCancel}>Cancel changes</button>
   </ActionForm>;
 }
 
-export function AuditPage() {
-  const { api, profile, buildingId, revision, download } = useApplication();
-  const [error, setError] = useState<unknown>();
-  const admin = permits(profile, 'Administrator');
-  if (!readsBuilding(profile, buildingId) || (!buildingId && !admin)) return <p>Select a building you manage.</p>;
-  return <><h1>Audit & export</h1><ErrorMessage error={error} />
-    {buildingId && <button onClick={() => download(`/buildings/${buildingId}/work-orders.csv`, 'work-orders.csv').catch(setError)}>Download work-order CSV</button>}
-    <Collection<Audit> api={api} path={`/audit${buildingId ? `?buildingId=${buildingId}` : ''}`} revision={revision} columns={['When', 'Action', 'Performed by']}>
-      {a => <><td>{date(a.at)}</td><td>{a.action.replaceAll('.', ' ')}</td><td>{a.actorName || 'Name unavailable'}</td></>}
-    </Collection></>;
-}
+export { AuditPage } from './audit';
 
 export function SettingsPage() {
   const { api, profile, revision, refresh } = useApplication();
   const admin = permits(profile, 'Administrator');
   const reader = readsBuilding(profile);
-  const policies = useLoad(() => reader ? api<Sla[]>('/settings/sla') : Promise.resolve([]), [api, reader, revision]);
-  const catalog = useLoad(() => reader ? api<CatalogEntry[]>('/settings/catalog') : Promise.resolve([]), [api, reader, revision]);
+  const [policyAttempt, setPolicyAttempt] = useState(0);
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
+  const policies = useLoad(() => reader ? read(api, '/settings/sla') : Promise.resolve([]), [api, reader, revision, policyAttempt]);
+  const catalog = useLoad(() => reader ? read(api, '/settings/catalog') : Promise.resolve([]), [api, reader, revision, catalogAttempt]);
   if (!reader) return <p>Administrator or building manager access is required.</p>;
   return <><h1>Service-level settings</h1><p>Elapsed-hour deadlines apply to new work. Changing a policy does not silently rewrite existing deadlines.</p>
-    <ErrorMessage error={policies.error || catalog.error} />
-    {!admin && <section className="card"><h2>SLA policies (read only)</h2>{policies.data?.map(s =>
-      <p key={s.priority}>{s.priority}: {s.hours} hours; auto-close after {s.autoCloseHours} hours.</p>)}</section>}
-    <div className="form-grid">{admin && policies.data?.map(s => <ActionForm key={s.priority}
-      title={`${s.priority} priority`} onSuccess={refresh} onSubmit={f => api(`/settings/sla/${s.priority}`, 'PUT', {
-        hours: number(f, 'hours'), autoCloseHours: number(f, 'auto'),
-      })}>
-      <Field label="Resolution deadline (hours)"><input name="hours" type="number" min="1" max="8760" required defaultValue={s.hours} /></Field>
-      <Field label="Auto-close after resolution (hours)"><input name="auto" type="number" min="1" max="8760" required defaultValue={s.autoCloseHours} /></Field>
-      <p>Repairs remain open for at least seven days after resolution so residents can reopen them, even if a shorter auto-close period is configured.</p>
-    </ActionForm>)}</div>
-    <section className="card"><h2>Categories and utility types</h2>{catalog.data?.map(c => <p key={c.id}>
-      {c.kind}: {c.name} ({c.enabled ? 'Enabled' : 'Disabled'})
-      {admin && <CatalogToggle entry={c} />}
-    </p>)}</section>
-    {admin && <ActionForm title="Add category or utility type" onSuccess={refresh} onSubmit={f =>
-      api('/settings/catalog', 'POST', { kind: text(f, 'kind'), name: text(f, 'name'), enabled: true })}>
+    <section aria-labelledby="sla-policies-title">
+      <h2 id="sla-policies-title">{admin ? 'SLA policies' : 'SLA policies (read only)'}</h2>
+      {policies.loading && <p role="status">Loading SLA policies...</p>}
+      {!!policies.error && <>
+        <ErrorMessage error={policies.error} />
+        <button onClick={() => setPolicyAttempt(attempt => attempt + 1)}>Retry SLA policies</button>
+      </>}
+      {policies.data?.length === 0 && <p className="empty">No SLA policies configured.</p>}
+      {!!policies.data?.length && (admin ? <div className="form-grid">{policies.data.map(s => <ActionForm key={s.priority}
+        title={`${s.priority} priority`} onSuccess={refresh} onSubmit={f => put(api, `/settings/sla/${s.priority}`, {
+          hours: number(f, 'hours'), autoCloseHours: number(f, 'auto'),
+        })}>
+        <Field label="Resolution deadline (hours)"><input name="hours" type="number" min="1" max="8760" required defaultValue={s.hours} /></Field>
+        <Field label="Auto-close after resolution (hours)" errorKey="autoCloseHours"><input name="auto" type="number" min="1" max="8760" required defaultValue={s.autoCloseHours} /></Field>
+        <p>Repairs remain open for at least seven days after resolution so residents can reopen them, even if a shorter auto-close period is configured.</p>
+      </ActionForm>)}</div> : <div className="card">{policies.data.map(s =>
+        <p key={s.priority}>{s.priority}: {s.hours} hours; auto-close after {s.autoCloseHours} hours.</p>)}</div>)}
+    </section>
+    <section className="card" aria-labelledby="settings-catalog-title">
+      <h2 id="settings-catalog-title">Categories and utility types</h2>
+      {catalog.loading && <p role="status">Loading categories and utility types...</p>}
+      {!!catalog.error && <>
+        <ErrorMessage error={catalog.error} />
+        <button onClick={() => setCatalogAttempt(attempt => attempt + 1)}>Retry categories and utility types</button>
+      </>}
+      {catalog.data?.length === 0 && <p className="empty">No categories or utility types configured.</p>}
+      {catalog.data?.map(c => <p key={c.id}>
+        {c.kind}: {c.name} ({c.enabled ? 'Enabled' : 'Disabled'})
+        {admin && <CatalogToggle entry={c} />}
+      </p>)}
+    </section>
+    {admin && <ActionForm title="Add category or utility type" onSuccess={refresh} onSubmit={async f => {
+      const kind = text(f, 'kind');
+      if (kind !== 'Category' && kind !== 'UtilityType') throw new Error('Select a valid configuration type.');
+      return post(api, '/settings/catalog', { kind, name: text(f, 'name'), enabled: true });
+    }}>
       <Field label="Configuration type"><select name="kind"><option value="Category">Maintenance category</option><option value="UtilityType">Utility type</option></select></Field>
       <Field label="Configuration name"><input name="name" required maxLength={30} /></Field>
     </ActionForm>}
@@ -631,7 +765,7 @@ function CatalogToggle({ entry }: { entry: CatalogEntry }) {
   const { api, refresh } = useApplication();
   const [error, setError] = useState<unknown>();
   return <><button onClick={async () => {
-    try { await api(`/settings/catalog/${entry.id}`, 'PUT', { kind: entry.kind, name: entry.name, enabled: !entry.enabled }); refresh(); }
+    try { await put(api, `/settings/catalog/${entry.id}`, { kind: entry.kind, name: entry.name, enabled: !entry.enabled }); refresh(); }
     catch (reason) { setError(reason); }
   }}>{entry.enabled ? 'Disable' : 'Enable'} {entry.name}</button><ErrorMessage error={error} /></>;
 }

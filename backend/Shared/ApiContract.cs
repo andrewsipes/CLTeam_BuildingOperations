@@ -1,9 +1,11 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using BuildingOperations.Modules.Identity;
 using BuildingOperations.Modules.Properties;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
 
@@ -13,7 +15,10 @@ internal static class ApiContract
 {
     private const string Cookie = "Session";
     private const string Csrf = "Csrf";
-    private static readonly JsonSerializerOptions ExampleJson = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions ExampleJson = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
 
     public static void Configure(OpenApiOptions options)
     {
@@ -57,14 +62,39 @@ internal static class ApiContract
             }
             else if (needsCsrf)
                 operation.Security = [Requirement(context.Document, Csrf)];
+            if (operation.Responses?.TryGetValue("201", out var response) == true &&
+                response is OpenApiResponse created)
+            {
+                created.Headers ??= new Dictionary<string, IOpenApiHeader>();
+                created.Headers["Location"] = new OpenApiHeader
+                {
+                    Required = true,
+                    Description = "URI reference identifying the resource created by the request.",
+                    Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "uri-reference" }
+                };
+            }
             return Task.CompletedTask;
         });
 
         options.AddSchemaTransformer((schema, context, _) =>
         {
             var type = context.JsonTypeInfo.Type;
-            if (type == typeof(BuildingRequest))
-                schema.Examples = [Example(new BuildingRequest("Example Apartments", "100 Sample Street"))];
+            var underlyingType = Nullable.GetUnderlyingType(type);
+            if ((underlyingType ?? type).IsEnum)
+            {
+                // MVC writes enum names through JsonStringEnumConverter.
+                schema.Type = JsonSchemaType.String;
+                schema.Format = null;
+                schema.Enum = Enum.GetNames(underlyingType ?? type).Select(name => (JsonNode)JsonValue.Create(name)).ToList();
+                if (underlyingType is not null && context.ParameterDescription?.Source != BindingSource.Query)
+                {
+                    schema.Type |= JsonSchemaType.Null;
+                    schema.Enum.Add(null!);
+                }
+            }
+            else if (type == typeof(BuildingRequest))
+                schema.Examples = [Example(new BuildingRequest("Example Apartments", "100 Sample Street",
+                    "Office - office@example.invalid", BuildingStatus.Active))];
             else if (type == typeof(Building) || type == typeof(Page<Building>))
             {
                 var building = new Building
@@ -72,12 +102,18 @@ internal static class ApiContract
                     Id = Guid.Parse("10000000-0000-0000-0000-000000000001"),
                     Name = "Example Apartments",
                     Address = "100 Sample Street",
+                    Contact = "Office - office@example.invalid",
+                    Status = BuildingStatus.Active,
                     Version = [0, 0, 0, 0, 0, 0, 0, 1]
                 };
                 schema.Examples = [type == typeof(Building)
                     ? Example(building)
                     : Example(new Page<Building>([building], 1, 25, 1))];
             }
+            if ((type == typeof(Building) || type == typeof(Floor) || type == typeof(Unit) ||
+                type == typeof(Household) || type == typeof(Notification)) &&
+                schema.Properties is { } properties)
+                schema.Required = properties.Keys.ToHashSet();
             return Task.CompletedTask;
         });
     }

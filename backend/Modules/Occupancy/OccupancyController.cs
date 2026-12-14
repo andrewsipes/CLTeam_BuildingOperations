@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using BuildingOperations.Shared;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -44,6 +45,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     }
 
     [HttpPost("households")]
+    [ProducesResponseType<Household>(StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateHousehold(HouseholdRequest request, CancellationToken ct)
     {
         if (request.BuildingId is not { } building) throw new DomainException(400, "building_required", "Choose a managed building.");
@@ -56,6 +58,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     }
 
     [HttpPost("households/{id:guid}/members")]
+    [ProducesResponseType<HouseholdMember>(StatusCodes.Status201Created)]
     public async Task<IActionResult> AddMember(Guid id, MemberRequest request, CancellationToken ct)
     {
         var building = await access.HouseholdBuildingAsync(id, ct);
@@ -70,7 +73,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         db.Members.Add(member);
         await changes.RecordAsync("household.member_added", member.Id, building, ct);
         await changes.SaveAsync(ct);
-        return Ok(member);
+        return Created($"/api/v1/households/{id}/members/{member.Id}", member);
     }
 
     [HttpPut("households/{id:guid}")]
@@ -88,12 +91,12 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     }
 
     [HttpPost("units/{id:guid}/owners")]
-    public async Task<IActionResult> Owner(Guid id, MemberRequest request, CancellationToken ct)
+    [ProducesResponseType<UnitOwnership>(StatusCodes.Status201Created)]
+    public async Task<IActionResult> Owner(Guid id, OwnershipRequest request, CancellationToken ct)
     {
         var unit = await db.Units.FindAsync([id], ct) ?? throw DomainException.NotFound();
         await access.RequireManagerAsync(unit.BuildingId, ct);
-        if (request.Until is { } end && end <= request.From)
-            throw DomainException.Unprocessable("invalid_dates", "Until must be after From.");
+        RequireOwnershipDates(request.From, request.Until);
         if (!await db.People.AnyAsync(p => p.Id == request.PersonId, ct)) throw DomainException.NotFound();
         if (!await access.BuildingPeople(unit.BuildingId).AnyAsync(p => p.Id == request.PersonId, ct))
             throw DomainException.Forbidden();
@@ -101,10 +104,12 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         db.Ownerships.Add(owner);
         await changes.RecordAsync("ownership.recorded", owner.Id, unit.BuildingId, ct);
         await changes.SaveAsync(ct);
-        return Ok(owner);
+        return Created($"/api/v1/units/{id}/owners/{owner.Id}", owner);
     }
 
     [HttpPost("units/{id:guid}/leases")]
+    [AuditOperation("lease.created", nameof(Unit))]
+    [ProducesResponseType<Lease>(StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateLease(Guid id, LeaseRequest request, CancellationToken ct)
     {
         var unit = await db.Units.FindAsync([id], ct) ?? throw DomainException.NotFound();
@@ -129,12 +134,29 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         db.Leases.Add(lease);
         await changes.RecordAsync("lease.created", lease.Id, unit.BuildingId, ct);
         await changes.SaveAsync(ct);
-        await tx.CommitAsync(ct);
-        return Created($"/api/v1/units/{id}/leases", lease);
+        await changes.CommitAsync(tx, ct);
+        return Created($"/api/v1/leases/{lease.Id}", lease);
     }
 
     [HttpGet("units/{id:guid}/owners")]
+    [ProducesResponseType<Page<OwnershipResponse>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Owners(Guid id, CancellationToken ct, int page = 1, int pageSize = 25)
+    {
+        var query = await ReadableOwnershipsAsync(id, ct);
+        return Ok(await OwnershipViews(query.OrderByDescending(o => o.From).ThenBy(o => o.Id))
+            .PageAsync(page, pageSize, ct));
+    }
+
+    [HttpGet("units/{unitId:guid}/owners/{id:guid}")]
+    [ProducesResponseType<OwnershipResponse>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetOwner(Guid unitId, Guid id, CancellationToken ct)
+    {
+        var query = await ReadableOwnershipsAsync(unitId, ct);
+        return Ok(await OwnershipViews(query.Where(o => o.Id == id)).SingleOrDefaultAsync(ct)
+            ?? throw DomainException.NotFound());
+    }
+
+    private async Task<IQueryable<UnitOwnership>> ReadableOwnershipsAsync(Guid id, CancellationToken ct)
     {
         var unit = await db.Units.SingleOrDefaultAsync(u => u.Id == id, ct) ?? throw DomainException.NotFound();
         var query = db.Ownerships.AsNoTracking().Where(o => o.UnitId == id);
@@ -144,16 +166,17 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
             query = query.Where(o => o.PersonId == user.PersonId && db.Roles.Any(r => r.UserAccountId == user.Id &&
                 r.Role == Role.Resident && r.BuildingId == unit.BuildingId));
         }
-        return Ok(await query.OrderByDescending(o => o.From).ThenBy(o => o.Id).Select(o => new
-        {
-            o.Id,
-            o.UnitId,
-            o.PersonId,
-            o.From,
-            o.Until,
-            o.Version,
-            PersonName = db.People.Where(p => p.Id == o.PersonId).Select(p => p.DisplayName).First()
-        }).PageAsync(page, pageSize, ct));
+        return query;
+    }
+
+    private IQueryable<OwnershipResponse> OwnershipViews(IQueryable<UnitOwnership> query) =>
+        query.Select(o => new OwnershipResponse(o.Id, o.UnitId, o.PersonId, o.From, o.Until, o.Version,
+            db.People.Where(p => p.Id == o.PersonId).Select(p => p.DisplayName).First()));
+
+    private static void RequireOwnershipDates(DateOnly from, DateOnly? until)
+    {
+        if (from == DateOnly.MinValue || until is { } end && end <= from)
+            throw DomainException.Unprocessable("invalid_dates", "Provide a start date and an optional exclusive end after it.");
     }
 
     [HttpGet("units/{id:guid}/leases")]
@@ -183,22 +206,22 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     }
 
     [HttpPost("leases/{id:guid}/occupancy")]
+    [ProducesResponseType<Shared.Occupancy>(StatusCodes.Status201Created)]
     public async Task<IActionResult> RecordOccupancy(Guid id, OccupancyRequest request, CancellationToken ct)
     {
         var lease = await db.Leases.FindAsync([id], ct) ?? throw DomainException.NotFound();
         var unit = await db.Units.SingleAsync(u => u.Id == lease.UnitId, ct);
         await access.RequireManagerAsync(unit.BuildingId, ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT [Id] FROM [Units] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {unit.Id}", ct);
+        await LeaseRules.LockUnitAsync(db, unit.Id, ct);
         await db.Entry(lease).ReloadAsync(ct);
         ValidateOccupancy(lease, request.From, request.Until);
         var occupancy = new Shared.Occupancy { LeaseId = id, From = request.From, Until = request.Until };
         db.Occupancies.Add(occupancy);
         await changes.RecordAsync("occupancy.recorded", occupancy.Id, unit.BuildingId, ct);
         await changes.SaveAsync(ct);
-        await tx.CommitAsync(ct);
-        return Ok(occupancy);
+        await changes.CommitAsync(tx, ct);
+        return Created($"/api/v1/leases/{id}/occupancy/{occupancy.Id}", occupancy);
     }
 
     [HttpPut("leases/{leaseId:guid}/occupancy/{id:guid}")]
@@ -208,8 +231,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         var unit = await db.Units.SingleAsync(u => u.Id == lease.UnitId, ct);
         await access.RequireManagerAsync(unit.BuildingId, ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT [Id] FROM [Units] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {unit.Id}", ct);
+        await LeaseRules.LockUnitAsync(db, unit.Id, ct);
         await db.Entry(lease).ReloadAsync(ct);
         ValidateOccupancy(lease, request.From, request.Until);
         var occupancy = await db.Occupancies.SingleOrDefaultAsync(o => o.Id == id && o.LeaseId == leaseId, ct) ?? throw DomainException.NotFound();
@@ -219,7 +241,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         db.Entry(occupancy).Property(o => o.From).IsModified = true;
         await changes.RecordAsync("occupancy.updated", id, unit.BuildingId, ct);
         await changes.SaveAsync(ct);
-        await tx.CommitAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Ok(occupancy);
     }
 
@@ -254,6 +276,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     }
 
     [HttpPut("leases/{id:guid}")]
+    [AuditOperation("lease.updated", nameof(Lease))]
     public async Task<IActionResult> UpdateLease(Guid id, LeaseUpdateRequest request, CancellationToken ct)
     {
         var lease = await db.Leases.SingleOrDefaultAsync(l => l.Id == id, ct) ?? throw DomainException.NotFound();
@@ -293,18 +316,18 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         db.Entry(lease).Property(l => l.Cancelled).IsModified = true;
         await changes.RecordAsync(request.Cancelled ? "lease.cancelled" : "lease.updated", lease.Id, unit.BuildingId, ct);
         await changes.SaveAsync(ct);
-        await tx.CommitAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Ok(lease);
     }
 
     [HttpPut("units/{unitId:guid}/owners/{id:guid}")]
-    public async Task<IActionResult> UpdateOwner(Guid unitId, Guid id, PeriodUpdateRequest request, CancellationToken ct)
+    [ProducesResponseType<UnitOwnership>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> UpdateOwner(Guid unitId, Guid id, OwnershipUpdateRequest request, CancellationToken ct)
     {
         var unit = await db.Units.SingleOrDefaultAsync(u => u.Id == unitId, ct) ?? throw DomainException.NotFound();
         await access.RequireManagerAsync(unit.BuildingId, ct);
         var owner = await db.Ownerships.SingleOrDefaultAsync(o => o.Id == id && o.UnitId == unitId, ct) ?? throw DomainException.NotFound();
-        if (request.Until <= request.From)
-            throw DomainException.Unprocessable("invalid_dates", "Until must be after From.");
+        RequireOwnershipDates(request.From, request.Until);
         db.Entry(owner).Property(o => o.Version).OriginalValue = request.Version;
         owner.From = request.From;
         owner.Until = request.Until;
@@ -355,7 +378,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         db.Entry(member).Property(m => m.From).IsModified = true;
         await changes.RecordAsync("household.member_updated", id, building, ct);
         await changes.SaveAsync(ct);
-        await tx.CommitAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Ok(member);
     }
 }
@@ -364,6 +387,12 @@ public sealed record HouseholdRequest([Required, StringLength(120)] string Name,
 public sealed record HouseholdUpdateRequest([Required, StringLength(120)] string Name,
     [Required, MinLength(8), MaxLength(8)] byte[] Version);
 public sealed record MemberRequest(Guid PersonId, DateOnly From, DateOnly? Until);
+public sealed record OwnershipRequest([property: JsonRequired] Guid PersonId,
+    [property: JsonRequired] DateOnly From, DateOnly? Until);
+public sealed record OwnershipUpdateRequest([property: JsonRequired] DateOnly From, DateOnly? Until,
+    [Required, MinLength(8), MaxLength(8)] byte[] Version);
+public sealed record OwnershipResponse(Guid Id, Guid UnitId, Guid PersonId, DateOnly From, DateOnly? Until,
+    byte[] Version, string PersonName);
 public sealed record LeaseRequest(Guid HouseholdId, DateOnly From, DateOnly Until,
     [Range(typeof(decimal), "0", "100000000")] decimal MonthlyRent);
 public sealed record OccupancyRequest(DateOnly From, DateOnly? Until);

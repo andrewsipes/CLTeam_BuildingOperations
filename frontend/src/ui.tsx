@@ -1,6 +1,7 @@
-import React, { FormEvent, useEffect, useState } from 'react';
-import { ApiError } from './api';
-import { Api, Page } from './types';
+import React, { createContext, startTransition, useActionState, useContext, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { ApiError, type FieldErrors } from './api';
+import { Api } from './types';
+import { readPage, remove, type PagedPath, type PageItem, type VersionedDeletePath } from './workspace-api';
 
 export function ErrorMessage({ error }: { error: unknown }) {
   if (!error) return null;
@@ -38,42 +39,87 @@ export function useLoad<T>(load: () => Promise<T>, dependencies: React.Dependenc
   return { data: result.data, error: result.error, loading: result.loading };
 }
 
-export function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <label className="field"><span>{label}</span>{children}</label>;
+const FormErrors = createContext<FieldErrors | undefined>(undefined);
+
+function fieldKey(key: string) {
+  return key.split('.').at(-1)?.toLowerCase();
 }
 
-export function ActionForm({ title, children, onSubmit, submit = 'Save', onSuccess, onChange, destructive = false }: {
-  title: string; children: React.ReactNode; onSubmit: (data: FormData) => Promise<unknown>;
-  submit?: string; onSuccess?: (value: unknown) => void; onChange?: () => void; destructive?: boolean;
+export function Field({ label, children, errorKey }: { label: string; children: React.ReactNode; errorKey?: string }) {
+  const errors = useContext(FormErrors);
+  const id = useId();
+  const control = React.isValidElement<{ name?: string; 'aria-invalid'?: boolean; 'aria-describedby'?: string; 'aria-labelledby'?: string }>(children) &&
+    (children.type === 'input' || children.type === 'select' || children.type === 'textarea') ? children : null;
+  const key = errorKey ?? control?.props.name;
+  const messages = key && errors ? Object.entries(errors).flatMap(([name, values]) =>
+    fieldKey(name) === fieldKey(key) ? values : []) : [];
+  return <label className="field"><span id={`${id}-label`}>{label}</span>
+    {control && messages.length > 0 ? React.cloneElement(control, {
+      'aria-invalid': true,
+      'aria-labelledby': control.props['aria-labelledby'] ?? `${id}-label`,
+      'aria-describedby': [control.props['aria-describedby'], id].filter(Boolean).join(' '),
+    }) : children}
+    {messages.length > 0 && <small id={id} className="field-error">{messages.join(' ')}</small>}
+  </label>;
+}
+
+type FormResult = { error?: unknown; fields?: FieldErrors; saved?: boolean };
+
+export function ActionForm<T>({ title, children, onSubmit, submit = 'Save', onSuccess, onChange, validate, destructive = false }: {
+  title: string; children: React.ReactNode; onSubmit: (data: FormData) => Promise<T>;
+  submit?: string; onSuccess?: (value: T) => void; onChange?: () => void; destructive?: boolean;
+  validate?: (data: FormData) => FieldErrors;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>();
-  const [saved, setSaved] = useState(false);
-  async function send(event: FormEvent<HTMLFormElement>) {
+  const form = useRef<HTMLFormElement>(null);
+  const submitting = useRef(false);
+  const [edited, setEdited] = useState(false);
+  const [result, dispatch, pending] = useActionState<FormResult, FormData>(async (_, data) => {
+    try {
+      const fields = validate?.(data);
+      if (fields && Object.keys(fields).length) return { error: new Error('Check the highlighted fields.'), fields };
+      const value = await onSubmit(data);
+      onSuccess?.(value);
+      return { saved: true };
+    } catch (error) {
+      return { error, fields: error instanceof ApiError ? error.fieldErrors : undefined };
+    } finally {
+      submitting.current = false;
+    }
+  }, {});
+  useEffect(() => {
+    if (!pending && !edited && result.fields)
+      form.current?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)')?.focus();
+  }, [edited, pending, result]);
+
+  function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending || submitting.current) return;
     const data = new FormData(event.currentTarget);
-    setBusy(true); setError(undefined); setSaved(false);
-    try { const result = await onSubmit(data); setSaved(true); onSuccess?.(result); }
-    catch (reason) { setError(reason); }
-    finally { setBusy(false); }
+    submitting.current = true;
+    setEdited(false);
+    // Keep the native form values on failure and use the existing cookie API transport.
+    startTransition(() => dispatch(data));
   }
-  return <section className="card"><h3>{title}</h3><form onSubmit={send} aria-label={title} onChange={() => { setSaved(false); onChange?.(); }}>
-    <fieldset disabled={busy}>{children}<button className={destructive ? 'danger' : 'primary'} type="submit">
-      {busy ? 'Working...' : submit}</button></fieldset>
-    <ErrorMessage error={error} />
-    {saved && <p className="success" role="status">Completed successfully.</p>}
+  const visible = pending || edited ? {} : result;
+  return <section className="card"><h3>{title}</h3><form ref={form} onSubmit={send} aria-label={title}
+    aria-busy={pending} onChange={() => { setEdited(true); onChange?.(); }}>
+    <FormErrors.Provider value={visible.fields}>
+      <fieldset disabled={pending}>{children}<button className={destructive ? 'danger' : 'primary'} type="submit">
+        {pending ? 'Working...' : submit}</button></fieldset>
+    </FormErrors.Provider>
+    <ErrorMessage error={visible.error} />
+    {visible.saved && <p className="success" role="status">Completed successfully.</p>}
   </form></section>;
 }
 
-export function Collection<T extends { id: string }>({ api, path, revision, children, columns }: {
-  api: Api; path: string; revision: number; children: (item: T) => React.ReactNode;
-  columns?: string[];
+export function Collection<P extends PagedPath>({ api, path, revision, children, columns, pageSize = 25 }: {
+  api: Api; path: P; revision: number; children: (item: PageItem<P>) => React.ReactNode;
+  columns?: string[]; pageSize?: number;
 }) {
-  const [pagination, setPagination] = useState({ path, page: 1 });
-  const page = pagination.path === path ? pagination.page : 1;
-  if (pagination.path !== path) setPagination({ path, page });
-  const separator = path.includes('?') ? '&' : '?';
-  const { data, error, loading } = useLoad(() => api<Page<T>>(`${path}${separator}page=${page}&pageSize=25`), [api, path, page, revision]);
+  const [pagination, setPagination] = useState({ path, pageSize, page: 1 });
+  const page = pagination.path === path && pagination.pageSize === pageSize ? pagination.page : 1;
+  if (pagination.path !== path || pagination.pageSize !== pageSize) setPagination({ path, pageSize, page });
+  const { data, error, loading } = useLoad(() => readPage(api, path, page, pageSize), [api, path, page, pageSize, revision]);
   return <section className="collection">
     <ErrorMessage error={error} />
     {loading && <p role="status">Loading...</p>}
@@ -83,19 +129,19 @@ export function Collection<T extends { id: string }>({ api, path, revision, chil
           <tbody>{data.items.map(item => <tr key={item.id}>{children(item)}</tr>)}</tbody></table></div> :
           <div className="cards">{data.items.map(item => <React.Fragment key={item.id}>{children(item)}</React.Fragment>)}</div>}
       <div className="pager">
-        <button disabled={page <= 1} onClick={() => setPagination({ path, page: page - 1 })}>Previous</button>
+        <button disabled={page <= 1} onClick={() => setPagination({ path, pageSize, page: page - 1 })}>Previous</button>
         <span>Page {page} · {data.total} records</span>
-        <button disabled={page * data.pageSize >= data.total} onClick={() => setPagination({ path, page: page + 1 })}>Next</button>
+        <button disabled={page * data.pageSize >= data.total} onClick={() => setPagination({ path, pageSize, page: page + 1 })}>Next</button>
       </div>
     </>}
   </section>;
 }
 
 export function VersionedRemoval({ api, path, version, title, explanation, onSuccess, submit = 'Delete' }: {
-  api: Api; path: string; version: string; title: string; explanation: string; onSuccess: () => void; submit?: string;
+  api: Api; path: VersionedDeletePath; version: string; title: string; explanation: string; onSuccess: () => void; submit?: string;
 }) {
   return <ActionForm title={title} submit={submit} destructive onSuccess={onSuccess}
-    onSubmit={() => api(path, 'DELETE', { version })}>
+    onSubmit={() => remove(api, path, { version })}>
     <p>{explanation}</p>
     <Field label={`Confirm: ${title}`}><input type="checkbox" required /></Field>
   </ActionForm>;

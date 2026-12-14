@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.OpenApi;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -16,6 +18,68 @@ namespace BuildingOperations.Tests;
 
 public sealed class ApiContractTests
 {
+    [Fact]
+    public void LocalDatabaseConfigurationDoesNotUseAzureOverrides()
+    {
+        const string connection = "Server=unused;Database=unused;Integrated Security=true;Pooling=false;Max Pool Size=43;TrustServerCertificate=true";
+        using var factory = new ContractFactory(connection: connection);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var settings = new SqlConnectionStringBuilder(db.Database.GetConnectionString());
+
+        Assert.True(settings.IntegratedSecurity);
+        Assert.Equal(SqlAuthenticationMethod.NotSpecified, settings.Authentication);
+        Assert.False(settings.Pooling);
+        Assert.Equal(43, settings.MaxPoolSize);
+        Assert.True(settings.TrustServerCertificate);
+        Assert.False(settings.MultiSubnetFailover);
+        Assert.False(db.Database.CreateExecutionStrategy().RetriesOnFailure);
+    }
+
+    [Theory]
+    [InlineData("Pooling=false;Min Pool Size=5;TrustServerCertificate=true;Encrypt=false;Connect Retry Count=4", 20, 15, 30, false)]
+    [InlineData("Max Pool Size=35;Connect Timeout=8;Command Timeout=12;Encrypt=Strict", 35, 8, 12, true)]
+    public void AzureDatabaseConfigurationUsesManagedIdentityAndSecurePooling(
+        string options, int maxPoolSize, int connectTimeout, int commandTimeout, bool strict)
+    {
+        using var factory = new ContractFactory(connection: $"Server=example.database.windows.net;Database=unused;{options}", useAzureSql: true);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var settings = new SqlConnectionStringBuilder(db.Database.GetConnectionString());
+
+        Assert.Equal(SqlAuthenticationMethod.ActiveDirectoryManagedIdentity, settings.Authentication);
+        Assert.Empty(settings.UserID);
+        Assert.Empty(settings.Password);
+        Assert.Equal(strict ? SqlConnectionEncryptOption.Strict : SqlConnectionEncryptOption.Mandatory, settings.Encrypt);
+        Assert.False(settings.TrustServerCertificate);
+        Assert.True(settings.Pooling);
+        Assert.Equal(0, settings.MinPoolSize);
+        Assert.Equal(maxPoolSize, settings.MaxPoolSize);
+        Assert.Equal(connectTimeout, settings.ConnectTimeout);
+        Assert.Equal(commandTimeout, settings.CommandTimeout);
+        Assert.Equal(0, settings.ConnectRetryCount);
+        Assert.True(settings.MultiSubnetFailover);
+        Assert.False(db.Database.CreateExecutionStrategy().RetriesOnFailure);
+    }
+
+    [Theory]
+    [InlineData("User ID=synthetic-input", "system-assigned managed identity")]
+    [InlineData("Password=synthetic-input", "system-assigned managed identity")]
+    [InlineData("Integrated Security=true", "system-assigned managed identity")]
+    [InlineData("Authentication=Active Directory Default", "system-assigned managed identity")]
+    [InlineData("Connect Timeout=0", "finite connection and command timeouts")]
+    [InlineData("Command Timeout=0", "finite connection and command timeouts")]
+    [InlineData("Unsupported Keyword=synthetic-input", "not a valid SQL Server connection string")]
+    public void AzureDatabaseConfigurationRejectsUnsafeOrInvalidOptions(string options, string expectedError)
+    {
+        using var factory = new ContractFactory(connection: $"Server=example.database.windows.net;Database=unused;{options}", useAzureSql: true);
+        using var scope = factory.Services.CreateScope();
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            scope.ServiceProvider.GetRequiredService<OperationsDbContext>());
+        Assert.Contains(expectedError, error.Message);
+        Assert.DoesNotContain("synthetic-input", error.ToString());
+    }
+
     [Fact]
     public async Task OpenApiRequiresAuthenticationAndDoesNotAcceptBearerTokens()
     {
@@ -90,6 +154,7 @@ public sealed class ApiContractTests
         Assert.Equal("#/components/schemas/PageOfBuilding", (string?)list["responses"]!["200"]!["content"]!["application/json"]!["schema"]!["$ref"]);
         Assert.Equal("#/components/schemas/BuildingRequest", (string?)create["requestBody"]!["content"]!["application/json"]!["schema"]!["$ref"]);
         Assert.Equal("#/components/schemas/Building", (string?)create["responses"]!["201"]!["content"]!["application/json"]!["schema"]!["$ref"]);
+        Assert.Equal("uri-reference", (string?)create["responses"]!["201"]!["headers"]!["Location"]!["schema"]!["format"]);
         Assert.False(string.IsNullOrEmpty((string?)schemas["BuildingRequest"]!["examples"]![0]!["address"]));
         Assert.True(Guid.TryParse((string?)schemas["PageOfBuilding"]!["examples"]![0]!["items"]![0]!["id"], out _));
         Assert.True(Guid.TryParse((string?)schemas["Building"]!["examples"]![0]!["id"], out _));
@@ -109,13 +174,50 @@ public sealed class ApiContractTests
         Assert.Null(paths["/health/live"]!["get"]!["security"]);
     }
 
+    [Fact]
+    public async Task OpenApiDistinguishesCreationFromSuccessfulRetries()
+    {
+        using var factory = new ContractFactory();
+        using var client = Client(factory);
+        Authenticate(client);
+        var document = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"))!;
+        var paths = document["paths"]!;
+        var payment = paths["/api/v1/statements/{id}/simulated-payments"]!["post"]!["responses"]!;
+        Assert.Equal(true, (bool?)payment["201"]!["headers"]!["Location"]!["required"]);
+        Assert.Null(payment["200"]!["headers"]?["Location"]);
+        var reading = paths["/api/v1/meters/{id}/readings"]!["post"]!["responses"]!;
+        Assert.Equal("#/components/schemas/MeterReading", (string?)reading["201"]!["content"]!["application/json"]!["schema"]!["$ref"]);
+        Assert.Null(reading["200"]);
+        var logout = paths["/api/v1/auth/logout"]!["post"]!["responses"]!;
+        Assert.NotNull(logout["204"]);
+        Assert.Null(logout["204"]!["content"]);
+    }
+
+    [Fact]
+    public async Task OpenApiDescribesTheClientSessionAndNotificationPayloads()
+    {
+        using var factory = new ContractFactory();
+        using var client = Client(factory);
+        Authenticate(client);
+        var document = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"))!;
+        var paths = document["paths"]!;
+        const string schemaRoot = "#/components/schemas/";
+        Assert.Equal(schemaRoot + "SessionResponse", (string?)paths["/api/v1/auth/session"]!["get"]!["responses"]!["200"]!["content"]!["application/json"]!["schema"]!["$ref"]);
+        Assert.Equal(schemaRoot + "LoginResponse", (string?)paths["/api/v1/auth/login"]!["post"]!["responses"]!["200"]!["content"]!["application/json"]!["schema"]!["$ref"]);
+        Assert.Equal(schemaRoot + "PageOfNotification", (string?)paths["/api/v1/notifications"]!["get"]!["responses"]!["200"]!["content"]!["application/json"]!["schema"]!["$ref"]);
+        var schemas = document["components"]!["schemas"]!;
+        Assert.Contains("InProgress", schemas["WorkStatus"]!["enum"]!.AsArray().Select(value => (string?)value));
+        Assert.Contains("kind", schemas["Notification"]!["required"]!.AsArray().Select(value => (string?)value));
+    }
+
     private static HttpClient Client(ContractFactory factory) => factory.CreateClient(
         new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
 
     private static void Authenticate(HttpClient client) =>
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Test", ApiFactory.AdminOid.ToString());
 
-    private sealed class ContractFactory(string environment = "Testing") : WebApplicationFactory<Program>
+    private sealed class ContractFactory(string environment = "Testing",
+        string connection = "Server=unused;Database=unused;Integrated Security=true", bool useAzureSql = false) : WebApplicationFactory<Program>
     {
         protected override IHost CreateHost(IHostBuilder builder)
         {
@@ -135,7 +237,8 @@ public sealed class ApiContractTests
             builder.UseEnvironment(environment);
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:Operations"] = "Server=unused;Database=unused;Integrated Security=true",
+                ["ConnectionStrings:Operations"] = connection,
+                ["Database:UseAzureSqlManagedIdentity"] = useAzureSql ? "true" : null,
                 ["Jobs:Enabled"] = "false",
                 ["Logging:LogLevel:Default"] = "Warning"
             }));

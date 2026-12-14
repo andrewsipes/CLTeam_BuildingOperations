@@ -182,6 +182,18 @@ public sealed partial class ApiTests
         var body = new { unitId = factory.UnitId, serialNumber = "Updated serial", utility = "water", retiredOn = retired, version = meter.GetProperty("version").GetString() };
         Assert.Equal(HttpStatusCode.Forbidden, (await admin.PutAsJsonAsync(path, body)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await resident.PutAsJsonAsync(path, body)).StatusCode);
+        using var future = await manager.PutAsJsonAsync(path, body with { retiredOn = today.AddDays(1) });
+        var problem = await ReadProblemAsync(future, HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("future_retirement", problem.GetProperty("title").GetString());
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+            var id = meter.GetProperty("id").GetGuid();
+            var stored = await db.Meters.SingleAsync(m => m.Id == id);
+            Assert.Null(stored.RetiredOn);
+            Assert.Equal("Retirement meter", stored.SerialNumber);
+            Assert.False(await db.Audit.AnyAsync(a => a.ResourceId == id && a.Action == "meter.updated"));
+        }
         (await resident.PostAsJsonAsync(path + "/readings", new { date = start, value = 10 })).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Conflict, (await manager.PutAsJsonAsync(path, body)).StatusCode);
         (await resident.PostAsJsonAsync(path + "/readings", new { date = retired, value = 20 })).EnsureSuccessStatusCode();
@@ -259,14 +271,58 @@ public sealed partial class ApiTests
         Assert.Equal(HttpStatusCode.Conflict, (await manager.PutAsJsonAsync(path, body)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await LifecycleDelete(outsider, path, saved)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await LifecycleDelete(manager, path, saved)).StatusCode);
+        var withdrawn = Assert.Single((await manager.GetFromJsonAsync<JsonElement>($"/api/v1/announcements?buildingId={factory.BuildingId}"))
+            .GetProperty("items").EnumerateArray(), a => a.GetProperty("id").GetGuid() == id);
+        using var rejectedEdit = await manager.PutAsJsonAsync(path, body with
+        {
+            title = "Do not save",
+            version = withdrawn.GetProperty("version").GetString()
+        });
+        var problem = await ReadProblemAsync(rejectedEdit, HttpStatusCode.Conflict);
+        Assert.Equal("invalid_announcement", problem.GetProperty("title").GetString());
         await using var scope = factory.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<ScheduledOperations>().RunAsync(default);
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
         var stored = await db.Announcements.SingleAsync(a => a.Id == id);
         Assert.True(stored.Expired);
         Assert.False(stored.Published);
+        Assert.Equal("After editing", stored.Title);
+        var correlationId = Assert.Single(rejectedEdit.Headers.GetValues("X-Correlation-ID"));
+        var rejection = await db.Audit.SingleAsync(a => a.CorrelationId == correlationId);
+        Assert.Equal("announcement.updated", rejection.Action);
+        Assert.Equal("Failure", rejection.Outcome);
+        using var auditChanges = JsonDocument.Parse(rejection.ChangesJson!);
+        Assert.Equal((int)HttpStatusCode.Conflict, auditChanges.RootElement.GetProperty("status").GetInt32());
+        Assert.False(auditChanges.RootElement.GetProperty("committed").GetBoolean());
         Assert.Empty((await resident.GetFromJsonAsync<JsonElement>($"/api/v1/announcements?buildingId={factory.BuildingId}")).GetProperty("items").EnumerateArray());
         Assert.False(await db.Notifications.AnyAsync(n => n.ResourceId == id));
+    }
+
+    [Fact]
+    public async Task InvalidAnnouncementDatesReturnUnprocessableWithoutWriting()
+    {
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var publishAt = DateTimeOffset.UtcNow.AddHours(1);
+        var body = new { buildingId = factory.BuildingId, title = "Synthetic notice", body = "Synthetic content", publishAt, expiresAt = publishAt.AddHours(1) };
+        using var rejectedCreate = await manager.PostAsJsonAsync("/api/v1/announcements", body with { expiresAt = publishAt });
+        Assert.Equal("invalid_announcement",
+            (await ReadProblemAsync(rejectedCreate, HttpStatusCode.UnprocessableEntity)).GetProperty("title").GetString());
+
+        var notice = await LifecycleBody(await manager.PostAsJsonAsync("/api/v1/announcements", body));
+        var id = notice.GetProperty("id").GetGuid();
+        using var rejectedUpdate = await manager.PutAsJsonAsync($"/api/v1/announcements/{id}", new
+        {
+            title = "Do not save", body = body.body, publishAt, expiresAt = publishAt.AddMinutes(-1),
+            version = notice.GetProperty("version").GetString()
+        });
+        Assert.Equal("invalid_announcement",
+            (await ReadProblemAsync(rejectedUpdate, HttpStatusCode.UnprocessableEntity)).GetProperty("title").GetString());
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var stored = Assert.Single(await db.Announcements.Where(a => a.BuildingId == factory.BuildingId).ToListAsync());
+        Assert.Equal(id, stored.Id);
+        Assert.Equal(body.title, stored.Title);
+        Assert.Equal(body.expiresAt, stored.ExpiresAt);
     }
 
     [Fact]

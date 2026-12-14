@@ -93,9 +93,9 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
         if (defect == "disabled-account")
         {
             await using var disabledScope = factory.Services.CreateAsyncScope();
-            var db = disabledScope.ServiceProvider.GetRequiredService<OperationsDbContext>();
-            (await db.Accounts.SingleAsync()).Enabled = false;
-            await db.SaveChangesAsync();
+            var disabledDb = disabledScope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+            (await disabledDb.Accounts.SingleAsync()).Enabled = false;
+            await disabledDb.SaveChangesAsync();
         }
         using var client = Client();
         var result = await SignInAsync(client);
@@ -104,7 +104,14 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
             cookie => cookie.StartsWith(SessionAuthentication.CookieName + "=", StringComparison.Ordinal));
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/me")).StatusCode);
         await using var scope = factory.Services.CreateAsyncScope();
-        Assert.Empty(await scope.ServiceProvider.GetRequiredService<OperationsDbContext>().Sessions.ToListAsync());
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        Assert.Empty(await db.Sessions.ToListAsync());
+        var failure = Assert.Single(await db.Audit.Where(a => a.Action == "session.signed_in").ToListAsync());
+        Assert.Equal("Failure", failure.Outcome);
+        Assert.Equal("Anonymous", failure.ActorType);
+        Assert.Null(failure.ActorId);
+        Assert.Equal(result.Headers.GetValues("X-Correlation-ID").Single(), failure.CorrelationId);
+        Assert.DoesNotContain("synthetic-authorization-code", failure.ChangesJson);
     }
 
     [Fact]
@@ -125,6 +132,16 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
         Assert.Empty(ticket.Properties.GetTokens());
         Assert.DoesNotContain(ticket.Principal.Claims, c => c.Type is "access_token" or "id_token" or "refresh_token");
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/me")).StatusCode);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+            var signIn = Assert.Single(await db.Audit.Where(a => a.Action == "session.signed_in").ToListAsync());
+            Assert.Equal("Success", signIn.Outcome);
+            Assert.Equal("Account", signIn.ActorType);
+            Assert.Equal((await db.Accounts.SingleAsync()).Id, signIn.ActorId);
+            Assert.Equal(result.Headers.GetValues("X-Correlation-ID").Single(), signIn.CorrelationId);
+            Assert.DoesNotContain("synthetic-authorization-code", signIn.ChangesJson);
+        }
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/v1/auth/logout", null)).StatusCode);
         var csrf = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/csrf");
         client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());

@@ -29,14 +29,15 @@ provisioned, stop the Compose frontend before running Next.js directly:
 Set-Location frontend
 npm ci --no-audit
 $env:AUTH_MODE = 'Local'
-$env:BACKEND_URL = 'https://localhost:8080'
-$env:NODE_EXTRA_CA_CERTS = '<absolute path to trusted local CA certificate>'
-npm run dev -- --port 8090 --experimental-https
+$env:BACKEND_BASE_URL = 'http://localhost:8080'
+npm run dev -- --port 8090
 ```
 
-Open <https://localhost:8090>. The frontend forwards API calls to the specified
-backend at runtime. Use the same hostname for the page and its sign-in flow.
-Do not run bootstrap or seed against an existing initialized database.
+Open <http://localhost:8090>. The frontend forwards API calls to the specified
+HTTP backend at runtime. `BACKEND_BASE_URL` defaults to
+`http://localhost:8080` when unset. Use `localhost` (not `127.0.0.1`) so the
+browser can send Secure session cookies on the loopback HTTP origin. Do not run
+bootstrap or seed against an existing initialized database.
 
 When changing dependencies, regenerate `package-lock.json` with the builder's
 npm version and verify with `npm ci` in a clean checkout. Older npm versions
@@ -58,22 +59,82 @@ This accepts the known risk; it does not fix the dependency. Upgrade to patched
 `7.1.2` and remove the exception when the configured feed makes it available.
 No other findings, package versions, or production-image scans are exempted.
 Scanner or vulnerability-database failures also fail the check.
-`npm run test:server` tests the HTTPS front door and legacy hosting compatibility;
-the Next.js forwarding checks run under Vitest. The Entra browser flow needs
-separate verification before cutover; see [SEC-02 / ARC-05 (#131)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/131).
+`npm run test:server` tests the HTTP/HTTPS front door and legacy hosting compatibility;
+the Next.js forwarding checks run under Vitest. The live Entra browser flow
+needs separate verification before cutover; see [SEC-02 (#131)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/131)
+and [ARC-05 (#206)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/206).
 
-## Production HTTPS and cookie sessions
+## Forms and validation
 
-The standalone image runs `server.cjs`, which terminates TLS on port 8090 and
+Use the shared `ActionForm` and `Field` for API-backed forms. The client React
+Action sends requests through the existing typed cookie/CSRF client. Pending
+submissions disable the fieldset; failed submissions preserve input values.
+Match field names to the API DTO, or set `Field`'s `errorKey` for an alias
+such as `unitId`. MVC `ProblemDetails.errors` render alongside their controls;
+the first invalid control in form order receives focus, and errors without a
+matching control remain visible in the form alert.
+
+Use native constraints for required values, lengths, ranges, and number
+precision. Mirror payload-only rules that need multiple fields or whitespace
+checks in the `validate` callback, as in repair reporting and billing preview.
+The generated OpenAPI types check request shapes, not validation at runtime.
+Leave authorization, concurrency, and database-dependent rules to the API.
+These changes do not alter the data model or API contracts.
+
+## Update the generated API client
+
+After an API contract change, run `pwsh -File scripts/Update-OpenApi.ps1`
+from the repository root, then `npm run api:generate` from `frontend`.
+Check in the updated OpenAPI document and generated types together.
+`npm run api:check` verifies that the generated types match the document.
+The workspace client derives paths, methods, request bodies, and documented
+JSON responses from these types. For endpoints that do not yet declare a
+response schema, it uses explicit response models until the server contract
+includes them. Generation does not change cookie or CSRF handling.
+
+## Frontend HTTPS and cookie sessions
+
+The standalone image runs `server.cjs` as the public frontend listener and
 streams requests to the generated Next.js standalone server bound only to
-loopback. Set `TLS_CERT_FILE` and `TLS_KEY_FILE` to mounted PEM files readable by
-UID 65532, `BACKEND_URL=https://backend:8443`, and
-`NODE_EXTRA_CA_CERTS=/certs/localhost.pem` to trust the backend and local frontend
-certificate. Certificate SANs must cover `localhost` and `backend` as appropriate.
-Compose publishes frontend port 8090 as `https://localhost:8090`.
+loopback. The local Compose stack serves the frontend over HTTP at
+`http://localhost:8090` and the API over HTTP on loopback at
+`http://localhost:8080`. The frontend container calls the backend service at
+`http://backend:8080`; host-run frontend development defaults to
+`http://localhost:8080`. Set `BACKEND_BASE_URL` to the reachable API origin in
+deployed environments. PaaS TLS termination protects the public connection;
+the application containers listen on HTTP behind that boundary.
+Local Compose runs Local authentication without certificate setup. Use
+`localhost` for the browser so it accepts the Secure session cookie on loopback.
+Local Development uses a separate HttpOnly, SameSite=Strict CSRF cookie and
+still requires the CSRF token for writes. Deployed cookies retain their Secure
+policy; do not enable `Auth__AllowLocalHttp` there.
+
+For separate App Services, enable **HTTPS Only** on both apps. The frontend
+uses `BACKEND_BASE_URL` for the backend App Service's public `https://`
+origin. Set `ALLOW_INSECURE_HTTP=true` on the frontend so it listens over
+HTTP behind the TLS-terminating edge.
+
+On the backend, set `Auth__PublicOrigin` to the frontend's public HTTPS
+origin and leave `Auth__AllowLocalHttp` unset. Set
+`Hosting__TrustedProxyAddresses__0` (and `__1`, etc.) to the actual immediate
+proxy peer IPs verified for that deployment, not the public app IPs or the
+frontend's outbound IPs. The proxy must overwrite the scheme header or append
+its authoritative value last. The API reads only the rightmost
+`X-Forwarded-Proto` value from those peers; it does not read the forwarded
+host or client address. Do not set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`,
+which would enable broader framework defaults.
+
+App Service has no universal proxy IP allowlist. In a staging slot, use
+restricted server diagnostics to observe `HttpContext.Connection.RemoteIpAddress`
+before forwarded headers run. Verify those addresses and the edge's header
+behavior independently before adding them to the list. An observed address is
+not proof of a stable range. If peers rotate without a documented trust
+boundary, use an ingress design that supplies one rather than automatically
+trusting observed peers. Local Compose needs no proxy list and does not
+verify Entra sign-in.
+
 Do not expose the internal Next.js port (3000).
-Compose can check readiness with `/nodejs/bin/node server.cjs --health-check`;
-this calls `https://localhost:8090/health/ready` with certificate verification.
+Compose checks local HTTP readiness with `/nodejs/bin/node server.cjs --health-check`.
 
 Public `/config.json` returns exactly `{ "mode": "Local" }` or
 `{ "mode": "Entra" }`. Microsoft sign-in is a backend redirect; no MSAL,

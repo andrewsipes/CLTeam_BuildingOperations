@@ -23,7 +23,11 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
     public async Task<IActionResult> Create(BuildingRequest request, CancellationToken ct)
     {
         await access.RequireAdminAsync(ct);
-        var building = new Building { Name = request.Name.Trim(), Address = request.Address.Trim() };
+        var building = new Building
+        {
+            Name = request.Name.Trim(), Address = request.Address.Trim(),
+            Contact = request.Contact?.Trim() ?? "", Status = request.Status ?? BuildingStatus.Active
+        };
         db.Buildings.Add(building);
         await changes.RecordAsync("building.created", building.Id, building.Id, ct);
         await changes.SaveAsync(ct);
@@ -31,6 +35,7 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
     }
 
     [HttpGet("{id:guid}")]
+    [ProducesResponseType<Building>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Get(Guid id, CancellationToken ct)
     {
         var building = await (await access.BuildingsAsync(ct)).SingleOrDefaultAsync(b => b.Id == id, ct)
@@ -40,18 +45,22 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
     }
 
     [HttpPut("{id:guid}")]
+    [ProducesResponseType<Building>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Update(Guid id, BuildingRequest request, CancellationToken ct)
     {
         await access.RequirePropertyEditorAsync(id, ct);
         var building = await db.Buildings.FindAsync([id], ct) ?? throw DomainException.NotFound();
         building.Name = request.Name.Trim();
         building.Address = request.Address.Trim();
+        if (request.Contact is not null) building.Contact = request.Contact.Trim();
+        if (request.Status is { } status) building.Status = status;
         await changes.RecordAsync("building.updated", id, id, ct);
         await changes.SaveAsync(ct);
         return Ok(building);
     }
 
     [HttpPost("{id:guid}/floors")]
+    [ProducesResponseType<Floor>(StatusCodes.Status201Created)]
     public async Task<IActionResult> AddFloor(Guid id, FloorRequest request, CancellationToken ct)
     {
         await access.RequirePropertyEditorAsync(id, ct);
@@ -60,10 +69,11 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
         db.Floors.Add(floor);
         await changes.RecordAsync("floor.created", floor.Id, id, ct);
         await changes.SaveAsync(ct);
-        return Created($"/api/v1/buildings/{id}/map", floor);
+        return Created($"/api/v1/buildings/{id}/floors/{floor.Id}", floor);
     }
 
     [HttpPost("{id:guid}/units")]
+    [ProducesResponseType<Unit>(StatusCodes.Status201Created)]
     public async Task<IActionResult> AddUnit(Guid id, UnitRequest request, CancellationToken ct)
     {
         await access.RequirePropertyEditorAsync(id, ct);
@@ -75,6 +85,8 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
             FloorId = request.FloorId,
             Number = request.Number.Trim(),
             Area = request.Area,
+            Type = request.IsCommonSpace ? null : request.Type ?? UnitType.Apartment,
+            Rooms = request.IsCommonSpace ? null : request.Rooms ?? 0,
             X = request.X,
             Y = request.Y,
             Width = request.Width,
@@ -84,10 +96,11 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
         db.Units.Add(unit);
         await changes.RecordAsync("unit.created", unit.Id, id, ct);
         await changes.SaveAsync(ct);
-        return Created($"/api/v1/buildings/{id}/map", unit);
+        return Created($"/api/v1/buildings/{id}/units/{unit.Id}", unit);
     }
 
     [HttpGet("{id:guid}/map")]
+    [ProducesResponseType<PropertyMap>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Map(Guid id, CancellationToken ct)
     {
         if (!await (await access.BuildingsAsync(ct)).AnyAsync(b => b.Id == id, ct))
@@ -95,29 +108,24 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
         var staff = await access.IsPropertyEditorAsync(id, ct);
         var visibleWork = await access.WorkOrdersAsync(ct);
         // Geometry is shared; live statuses are scoped to this caller and never contain personal data.
-        var geometry = await cache.GetAsync($"map:{id}", async () => new
+        var geometry = await cache.GetAsync(ReadCacheTarget.MapGeometry, id.ToString(), async () => new
         {
             Floors = await db.Floors.AsNoTracking().Where(f => f.BuildingId == id)
-                .OrderBy(f => f.Number).Select(f => new { f.Id, f.Number, f.Name, f.Version }).ToListAsync(ct),
+                .OrderBy(f => f.Number).ToListAsync(ct),
             Units = await db.Units.AsNoTracking().Where(u => u.BuildingId == id)
-                .OrderBy(u => u.Number).Select(u => new
-                { u.Id, u.FloorId, u.Number, u.Area, u.X, u.Y, u.Width, u.Height, u.IsCommonSpace, u.Version }).ToListAsync(ct)
+                .OrderBy(u => u.Number).ToListAsync(ct)
         });
         var unitIds = await db.Units.Where(u => u.BuildingId == id).Select(u => u.Id).ToListAsync(ct);
         var today = access.Today;
         var occupied = staff ? await db.Leases.Where(l => !l.Cancelled && unitIds.Contains(l.UnitId) &&
             l.From <= today && l.Until > today).Select(l => l.UnitId).Distinct().ToListAsync(ct) : [];
-        return Ok(new
-        {
-            geometry.Floors,
-            geometry.Units,
-            OccupiedUnitIds = staff ? occupied : null,
-            OpenWorkOrderUnitIds = await visibleWork.Where(w => w.BuildingId == id && w.Status != WorkStatus.Closed &&
-                w.Status != WorkStatus.Cancelled).Select(w => w.UnitId).Distinct().ToListAsync(ct)
-        });
+        return Ok(new PropertyMap(geometry.Floors, geometry.Units, staff ? occupied : null,
+            await visibleWork.Where(w => w.BuildingId == id && w.Status != WorkStatus.Closed &&
+                w.Status != WorkStatus.Cancelled).Select(w => w.UnitId).Distinct().ToListAsync(ct)));
     }
 
     [HttpPut("{id:guid}/floors/{floorId:guid}")]
+    [ProducesResponseType<Floor>(StatusCodes.Status200OK)]
     public async Task<IActionResult> UpdateFloor(Guid id, Guid floorId, FloorRequest request, CancellationToken ct)
     {
         await access.RequirePropertyEditorAsync(id, ct);
@@ -130,6 +138,7 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
     }
 
     [HttpPut("{id:guid}/units/{unitId:guid}")]
+    [ProducesResponseType<Unit>(StatusCodes.Status200OK)]
     public async Task<IActionResult> UpdateUnit(Guid id, Guid unitId, UnitRequest request, CancellationToken ct)
     {
         await access.RequirePropertyEditorAsync(id, ct);
@@ -137,11 +146,14 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
         if (!await db.Floors.AnyAsync(f => f.Id == request.FloorId && f.BuildingId == id, ct)) throw DomainException.NotFound();
         if (unit.IsCommonSpace != request.IsCommonSpace &&
             (await db.Leases.AnyAsync(l => l.UnitId == unitId, ct) || await db.Meters.AnyAsync(m => m.UnitId == unitId, ct) ||
-             await db.WorkOrders.AnyAsync(w => w.UnitId == unitId, ct)))
-            throw DomainException.Conflict("unit_in_use", "Cannot change residential/shared type after leases, meters, or repairs reference the unit.");
+             await db.WorkOrders.AnyAsync(w => w.UnitId == unitId, ct) || await db.Ownerships.AnyAsync(o => o.UnitId == unitId, ct) ||
+             await db.Statements.AnyAsync(s => s.UnitId == unitId, ct)))
+            throw DomainException.Conflict("unit_in_use", "Cannot change unit/common-area classification after ownership, lease, meter, repair, or billing history references the unit.");
         unit.FloorId = request.FloorId;
         unit.Number = request.Number.Trim();
         unit.Area = request.Area;
+        unit.Type = request.IsCommonSpace ? null : request.Type ?? unit.Type;
+        unit.Rooms = request.IsCommonSpace ? null : request.Rooms ?? unit.Rooms;
         unit.X = request.X;
         unit.Y = request.Y;
         unit.Width = request.Width;
@@ -153,6 +165,7 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
     }
 
     [HttpGet("{id:guid}/units")]
+    [ProducesResponseType<Page<Unit>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Units(Guid id, CancellationToken ct, int page = 1, int pageSize = 25)
     {
         if (!await (await access.BuildingsAsync(ct)).AnyAsync(b => b.Id == id, ct)) throw DomainException.NotFound();
@@ -221,11 +234,15 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
     }
 }
 
+public sealed record PropertyMap(IReadOnlyList<Floor> Floors, IReadOnlyList<Unit> Units,
+    IReadOnlyList<Guid>? OccupiedUnitIds, IReadOnlyList<Guid> OpenWorkOrderUnitIds);
 public sealed record BuildingRequest([Required, StringLength(120, MinimumLength = 1)] string Name,
-    [Required, StringLength(300, MinimumLength = 1)] string Address);
+    [Required, StringLength(300, MinimumLength = 1)] string Address,
+    [StringLength(200)] string? Contact = null, [EnumDataType(typeof(BuildingStatus))] BuildingStatus? Status = null);
 public sealed record FloorRequest(int Number, [Required, StringLength(100)] string Name);
 public sealed record UnitRequest(Guid FloorId, [Required, StringLength(30)] string Number,
     [Range(typeof(decimal), "0.0001", "1000000")] decimal Area,
     [Range(typeof(decimal), "0", "1000000")] decimal X, [Range(typeof(decimal), "0", "1000000")] decimal Y,
     [Range(typeof(decimal), "0.0001", "1000000")] decimal Width,
-    [Range(typeof(decimal), "0.0001", "1000000")] decimal Height, bool IsCommonSpace = false);
+    [Range(typeof(decimal), "0.0001", "1000000")] decimal Height, bool IsCommonSpace = false,
+    [EnumDataType(typeof(UnitType))] UnitType? Type = null, [Range(0, 1000)] int? Rooms = null);

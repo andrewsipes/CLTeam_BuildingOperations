@@ -61,11 +61,8 @@ changes are planned.
    `preview`; don't force-push or treat PR #78's earlier green run as evidence
    for the combined app. Promote verified `preview` through the release PR.
 
-Aim for 100-250 hand-edited changed lines per PR, including tests and deletions,
-with 400 as the review ceiling. Report generated lockfiles separately. Pause
-for review after every slice; if a change does not fit, split it before opening
-a PR rather than hiding changes. Do not split off the tests for a behavior
-change into an unrelated later PR.
+These slices describe the original FE-C01 review plan, not current repository
+policy. See the [PR guidance](../../AGENTS.md#pull-requests) for current practice.
 
 ## Acceptance evidence
 

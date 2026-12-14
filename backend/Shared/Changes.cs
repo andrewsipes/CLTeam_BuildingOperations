@@ -1,27 +1,31 @@
-using System.Collections.Concurrent;
+using System.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace BuildingOperations.Shared;
 
-public sealed class ReadCache(TimeProvider time)
+public enum ReadCacheTarget { MapGeometry, LegacyDashboard }
+
+public sealed class ReadCache(IMemoryCache cache, ILogger<ReadCache> logger, IHttpContextAccessor http)
 {
-    private readonly ConcurrentDictionary<string, (DateTimeOffset Until, object Value)> entries = new();
     private long generation;
-    public async Task<T> GetAsync<T>(string key, Func<Task<T>> load)
+    public async Task<T> GetAsync<T>(ReadCacheTarget target, string key, Func<Task<T>> load)
     {
         var version = Interlocked.Read(ref generation);
-        var scopedKey = $"{version}:{key}";
-        if (entries.TryGetValue(scopedKey, out var cached) && cached.Until > time.GetUtcNow())
-            return (T)cached.Value;
+        var scopedKey = (target, key, version);
+        var hit = cache.TryGetValue<T>(scopedKey, out var cached);
+        logger.LogDebug("Read cache {CacheTarget}: {CacheOutcome} ({CorrelationId})",
+            target.ToString(), hit ? "hit" : "miss", http.HttpContext?.TraceIdentifier);
+        if (hit) return cached!;
         var value = await load();
-        entries[scopedKey] = (time.GetUtcNow().AddSeconds(30), value!);
+        // A load spanning a commit must never populate the new generation.
+        if (version == Interlocked.Read(ref generation))
+            cache.Set(scopedKey, value, TimeSpan.FromSeconds(30));
         return value;
     }
-    public void Invalidate()
-    {
-        Interlocked.Increment(ref generation);
-        entries.Clear();
-    }
+
+    public void Invalidate() => Interlocked.Increment(ref generation);
 }
 
 public sealed class Changes(OperationsDbContext db, Access access, IHttpContextAccessor http,
@@ -33,11 +37,14 @@ public sealed class Changes(OperationsDbContext db, Access access, IHttpContextA
         db.Audit.Add(new AuditEntry
         {
             ActorId = actor.Id,
+            ActorType = "Account",
             BuildingId = buildingId,
             Action = action,
             ResourceId = resourceId,
             At = time.GetUtcNow(),
-            CorrelationId = http.HttpContext?.TraceIdentifier ?? "background"
+            CorrelationId = http.HttpContext?.TraceIdentifier ?? Guid.NewGuid().ToString("N"),
+            EntityType = action == "work_orders.exported" ? nameof(Building) : "Unknown",
+            ChangesJson = action == "work_orders.exported" ? "{\"operation\":\"export\",\"dataChanged\":false}" : "{}"
         });
     }
 
@@ -63,7 +70,21 @@ public sealed class Changes(OperationsDbContext db, Access access, IHttpContextA
 
     public async Task SaveAsync(CancellationToken ct)
     {
+        if (db.Database.CurrentTransaction is not null)
+        {
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         await db.SaveChangesAsync(ct);
+        await CommitAsync(transaction, ct);
+    }
+
+    public async Task CommitAsync(IDbContextTransaction transaction, CancellationToken ct)
+    {
+        await transaction.CommitAsync(ct);
+        AuditRequestState.MarkCommitted(http.HttpContext);
         cache.Invalidate();
     }
 }

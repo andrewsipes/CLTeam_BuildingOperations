@@ -29,13 +29,16 @@ public sealed class LocalAuthController(OperationsDbContext db, IConfiguration c
     }
 
     [HttpGet("session")]
+    [ProducesResponseType<SessionResponse>(StatusCodes.Status200OK)]
     public IActionResult Session()
     {
         Response.Headers.CacheControl = "no-store";
-        return Ok(new { signedIn = User.Identity?.IsAuthenticated == true, name = User.Identity?.Name ?? "" });
+        return Ok(new SessionResponse(User.Identity?.IsAuthenticated == true, User.Identity?.Name ?? ""));
     }
 
     [HttpPost("login"), EnableRateLimiting("login")]
+    [AuditOperation("session.signed_in", nameof(UserAccount))]
+    [ProducesResponseType<LoginResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Login(LoginRequest request, CancellationToken ct)
     {
         RequireLocal();
@@ -69,22 +72,16 @@ public sealed class LocalAuthController(OperationsDbContext db, IConfiguration c
         credential.LockedUntil = null;
         if (result == PasswordVerificationResult.SuccessRehashNeeded)
             credential.PasswordHash = passwordHasher.HashPassword(credential, request.Password);
-        db.Audit.Add(new AuditEntry
-        {
-            ActorId = account.Id,
-            Action = "session.signed_in",
-            ResourceId = account.Id,
-            At = now,
-            CorrelationId = HttpContext.TraceIdentifier
-        });
         await db.SaveChangesAsync(ct);
         var ticket = await sessions.CreateAsync(HttpContext, account, credential.UserName, ct);
         await tx.CommitAsync(ct);
+        AuditRequestState.MarkCommitted(HttpContext);
         await HttpContext.SignInAsync(ticket.AuthenticationScheme, ticket.Principal, ticket.Properties);
-        return Ok(new { name = credential.UserName });
+        return Ok(new LoginResponse(credential.UserName));
     }
 
     [HttpPost("logout")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Logout(CancellationToken ct)
     {
         Response.Headers.CacheControl = "no-store";
@@ -121,3 +118,5 @@ public sealed class LocalAuthController(OperationsDbContext db, IConfiguration c
 }
 
 public sealed record LoginRequest([Required, StringLength(64)] string UserName, [Required, StringLength(128)] string Password);
+public sealed record SessionResponse(bool SignedIn, string Name);
+public sealed record LoginResponse(string Name);

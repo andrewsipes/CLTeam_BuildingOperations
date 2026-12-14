@@ -78,11 +78,14 @@ public static class MicrosoftAuthentication
         });
     }
 
-    private static Task SignInFailureAsync(HttpResponse response)
+    private static async Task SignInFailureAsync(HttpResponse response)
     {
+        await response.HttpContext.RequestServices.GetRequiredService<AuditFailureWriter>().WriteAsync(
+            response.HttpContext, new AuditOperationAttribute("session.signed_in", nameof(UserAccount)),
+            401, "microsoft_sign_in_failed");
         response.StatusCode = 401;
         response.Headers.CacheControl = "no-store";
-        return response.WriteAsJsonAsync(new { title = "Microsoft sign-in failed.",
+        await response.WriteAsJsonAsync(new { title = "Microsoft sign-in failed.",
             detail = "Sign in again or ask an administrator to verify your enabled account and sign-in configuration." });
     }
 }

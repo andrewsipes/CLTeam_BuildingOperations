@@ -42,17 +42,17 @@ test('starts a new collection path on page one without requesting the old page',
   })));
   vi.stubGlobal('fetch', fetchMock);
   const api: Api = (path, method, body) => request(path, method, body);
-  const collection = (path: string) => (
+  const collection = (path: `/work-orders?${string}`) => (
     <Collection api={api} path={path} revision={0}>{item => item.id}</Collection>
   );
-  const { rerender } = render(collection('/first'));
+  const { rerender } = render(collection('/work-orders?status=Assigned'));
   fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
   await screen.findByText(/Page 2/);
 
   fetchMock.mockClear();
-  rerender(collection('/second?filter=open'));
+  rerender(collection('/work-orders?status=Resolved'));
   await screen.findByText(/Page 1/);
   expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-    '/api/v1/second?filter=open&page=1&pageSize=25', expect.any(Object),
+    '/api/v1/work-orders?status=Resolved&page=1&pageSize=25', expect.any(Object),
   );
 });

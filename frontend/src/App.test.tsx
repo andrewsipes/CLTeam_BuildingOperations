@@ -10,6 +10,7 @@ import { initializeAuth } from './auth';
 import { replaceSessionPage } from './session-navigation';
 import { platformDashboard } from './test/dashboard-data';
 import type { BuildingMap } from './types';
+import { WorkspaceLayout } from './workspace-layout';
 
 vi.mock('./auth', () => ({ initializeAuth: vi.fn() }));
 vi.mock('next/server', () => ({ connection: vi.fn() }));
@@ -78,6 +79,31 @@ test('returns an already signed-in user from sign-in to the workspace', async ()
   await waitFor(() => expect(navigate).toHaveBeenCalledWith('/'));
   expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
 });
+test('workspace keeps a pending building lookup distinct from failure and a confirmed empty list', async () => {
+  const pending = Promise.withResolvers<Response>();
+  const loadBuildings = vi.fn().mockReturnValueOnce(pending.promise)
+    .mockImplementation(async () => Response.json({ items: [], total: 0, pageSize: 100 }));
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url.endsWith('/me')) return Response.json({ id: 'resident', personId: 'person', roles: [] });
+    if (url.includes('/buildings?')) return loadBuildings();
+    if (url.endsWith('/notifications/unread-count')) return Response.json({ count: 0 });
+    return Response.json({ items: [], total: 0, pageSize: 25 });
+  });
+  initialize.mockResolvedValue({ signedIn: true, name: 'Resident', signIn: vi.fn(), signOut: vi.fn() });
+  render(await renderNotifications());
+
+  await screen.findByRole('link', { name: 'Notifications' });
+  expect(screen.getByText('Loading your workspace...')).toBeVisible();
+  expect(screen.queryByRole('option', { name: 'No buildings assigned' })).not.toBeInTheDocument();
+  pending.resolve(Response.json({ title: 'Buildings unavailable.' }, { status: 503 }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Buildings unavailable.');
+  expect(screen.queryByRole('option', { name: 'No buildings assigned' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry loading buildings' }));
+  expect(await screen.findByRole('option', { name: 'No buildings assigned' })).toBeVisible();
+  expect(await screen.findByRole('heading', { name: 'Notifications' })).toBeVisible();
+});
+
 test('reports unread notification count failures', async () => {
   fetchMock.mockImplementation(async (url: string) => {
     if (url.endsWith('/config.json')) return Response.json({});
@@ -95,12 +121,14 @@ test('routes to sign-in after the local session is signed out', async () => {
   fetchMock.mockImplementation(async (url: string) => ({
     ok: true, status: 200, json: async () => url.endsWith('/me') ?
       { id: 'admin', personId: 'person', roles: [{ role: 'Administrator' }] } : url.includes('/dashboard/administrator') ? platformDashboard :
+      url.endsWith('/me/dashboard-layout') ? { layout: { order: [], sizes: {}, hidden: [] }, version: null } :
       { items: [], total: 0, page: 1, pageSize: 100 },
   }));
   const signOut = vi.fn().mockResolvedValue(undefined);
   initialize.mockResolvedValue({ mode: 'Local', signedIn: true, name: 'admin', signIn: vi.fn(), signOut });
   render(<App />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+  const signOutButton = await screen.findByRole('button', { name: 'Sign out' });
+  await act(async () => fireEvent.click(signOutButton));
   await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sign-in'));
   expect(signOut).toHaveBeenCalledTimes(1);
 });
@@ -237,11 +265,117 @@ test.each(['/', '/notifications'])('keeps inbox and destination links working fr
   render(path === '/' ? <App /> : await renderNotifications());
 
   expect(await screen.findByRole('heading', { name: 'Notifications' })).toBeVisible();
-  const inbox = screen.getByRole('link', { name: 'Notifications, 1 unread' });
+  const inbox = await screen.findByRole('link', { name: 'Notifications, 1 unread' });
   expect(inbox).toHaveAttribute('href', '/notifications');
   expect(inbox).toHaveAttribute('aria-current', 'page');
   expect(await screen.findByRole('link', { name: 'Open repair' })).toHaveAttribute('href', `/work-orders/${repairId}`);
   expect(screen.getByRole('link', { name: 'View statements' })).toHaveAttribute('href', '/billing');
+});
+
+test('shows inbox loading and errors, then retries into the empty state', async () => {
+  const initialPage = Promise.withResolvers<Response>();
+  const list = vi.fn().mockReturnValueOnce(initialPage.promise)
+    .mockImplementation(() => Promise.resolve(Response.json({ items: [], total: 0, page: 1, pageSize: 25 })));
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url.endsWith('/me')) return Response.json({ id: 'resident', personId: 'person', roles: [] });
+    if (url.endsWith('/notifications/unread-count')) return Response.json({ count: 0 });
+    if (url.startsWith('/api/v1/notifications?')) return list(url);
+    return Response.json({ items: [], total: 0, page: 1, pageSize: 100 });
+  });
+  initialize.mockResolvedValue({ signedIn: true, name: 'Resident', signIn: vi.fn(), signOut: vi.fn() });
+  render(<WorkspaceLayout>{await renderNotifications()}</WorkspaceLayout>);
+
+  expect(await screen.findByText('Loading...', { exact: true })).toBeVisible();
+  expect(screen.queryByText('No records found.')).not.toBeInTheDocument();
+  initialPage.resolve(Response.json({ title: 'Inbox is unavailable.' }, { status: 503 }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Inbox is unavailable.');
+  expect(screen.queryByText('No records found.')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh inbox' }));
+  expect(await screen.findByText('No records found.')).toBeVisible();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(list.mock.calls).toEqual([
+    ['/api/v1/notifications?page=1&pageSize=25'],
+    ['/api/v1/notifications?page=1&pageSize=25'],
+  ]);
+});
+
+test.each(['sign out', 'expire'])('reuses notifications on route return but clears them on %s', async action => {
+  let account = 'resident';
+  let kind = 'first.notice';
+  const list = vi.fn(() => Response.json({
+    items: [{ id: 'notice', kind, resourceId: 'record', read: false, at: '2026-12-01T10:00:00Z' }],
+    total: 1, page: 1, pageSize: 25,
+  }));
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url.endsWith('/me')) return Response.json({ id: account, personId: 'person', roles: [] });
+    if (url.endsWith('/notifications/unread-count')) return Response.json({ count: account === 'resident' ? 1 : 2 });
+    if (url.startsWith('/api/v1/notifications?')) return list();
+    return Response.json({ items: [], total: 0, page: 1, pageSize: 100 });
+  });
+  initialize.mockResolvedValue({ signedIn: true, name: 'Resident', signIn: vi.fn(), signOut: vi.fn().mockResolvedValue(undefined) });
+  const inbox = (key: string) => <WorkspaceLayout><App key={key} workspacePath="/notifications" /></WorkspaceLayout>;
+  const { rerender } = render(inbox('first'));
+  await screen.findByRole('heading', { name: 'first notice' });
+  await screen.findByRole('link', { name: 'Notifications, 1 unread' });
+  rerender(inbox('return'));
+  await screen.findByRole('heading', { name: 'first notice' });
+  expect(list).toHaveBeenCalledTimes(1);
+  expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/notifications/unread-count'))).toHaveLength(1);
+
+  if (action === 'sign out') fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  else act(() => window.dispatchEvent(new Event('buildingops:session-expired')));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith(
+    action === 'expire' ? '/sign-in?next=notifications&expired=1' : '/sign-in?next=notifications',
+  ));
+  kind = 'fresh.notice';
+  rerender(inbox('new-session'));
+  await screen.findByRole('heading', { name: 'fresh notice' });
+  expect(list).toHaveBeenCalledTimes(2);
+
+  account = 'other';
+  kind = 'other.notice';
+  rerender(inbox('other-account'));
+  await screen.findByRole('heading', { name: 'other notice' });
+  await screen.findByRole('link', { name: 'Notifications, 2 unread' });
+  expect(list).toHaveBeenCalledTimes(3);
+});
+
+test('notification read updates before confirmation and rolls back on failure, then retries', async () => {
+  const pending = Promise.withResolvers<Response>();
+  const save = vi.fn().mockReturnValueOnce(pending.promise).mockImplementation(async () => {
+    read = true;
+    return new Response(null, { status: 204 });
+  });
+  let read = false;
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url.endsWith('/me')) return Response.json({ id: 'resident', personId: 'person', roles: [] });
+    if (url.endsWith('/auth/csrf')) return Response.json({ token: 'test-csrf' });
+    if (url.endsWith('/notifications/unread-count')) return Response.json({ count: read ? 0 : 1 });
+    if (url.endsWith('/notifications/notice/read')) return save();
+    const items = url.includes('/notifications?') ?
+      [{ id: 'notice', kind: 'statement.issued', resourceId: 'statement', at: '2026-12-01T10:00:00Z', read }] : [];
+    return Response.json({ items, total: items.length, pageSize: 25 });
+  });
+  initialize.mockResolvedValue({ signedIn: true, name: 'Resident', signIn: vi.fn(), signOut: vi.fn() });
+  render(<WorkspaceLayout>{await renderNotifications()}</WorkspaceLayout>);
+
+  await screen.findByRole('link', { name: 'Notifications, 1 unread' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Mark as read' }));
+  const optimisticButton = await screen.findByRole('button', { name: 'Mark as unread' });
+  expect(optimisticButton).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Mark all as read' })).toBeDisabled();
+  expect(screen.getByRole('link', { name: 'Notifications, 1 unread' })).toBeVisible();
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+  pending.resolve(Response.json({ title: 'Notification could not be updated.' }, { status: 503 }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Notification could not be updated.');
+  const restored = await screen.findByRole('button', { name: 'Mark as read' });
+  expect(restored).toBeEnabled();
+  fireEvent.click(restored);
+  expect(await screen.findByRole('link', { name: 'Notifications' })).toBeVisible();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Mark as unread' })).toBeEnabled());
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
 test('marks notifications read or unread and clears all unread notifications', async () => {
@@ -274,7 +408,7 @@ test('marks notifications read or unread and clears all unread notifications', a
     return Response.json({ items: [], total: 0, page: 1, pageSize: 100 });
   });
   initialize.mockResolvedValue({ signedIn: true, name: 'Resident', signIn: vi.fn(), signOut: vi.fn() });
-  render(await renderNotifications());
+  render(<WorkspaceLayout>{await renderNotifications()}</WorkspaceLayout>);
 
   async function statementButton(name: string) {
     const heading = await screen.findByRole('heading', { name: 'statement issued' });

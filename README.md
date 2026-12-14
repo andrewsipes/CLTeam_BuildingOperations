@@ -2,6 +2,7 @@
 
 [Features](#current-features) | [Deployment](#start-locally) |
 [Testing](#tests) | [API](#api-guide) |
+[Dependency licenses](#dependency-licenses) |
 [Requirements and remaining work](#requirements-traceability-and-unresolved-pdf-requirements)
 
 ## Application
@@ -16,11 +17,17 @@ and lease history, maintenance workflows and attachments, utility readings,
 billing previews and simulated payments, announcements, notifications, audit
 export, and administration.
 
-The local deployment has three containers:
+The [M1-M7 relational model](docs/architecture/data-model.md) and
+[data dictionary](docs/architecture/data-dictionary.md) document the current
+SQL schema, access patterns, and deliberate normalization exceptions (DB-C02).
+The [DB-C03 integrity evidence](docs/architecture/data-integrity.md) covers SQL
+constraints, lease concurrency, migration safety, and focused/full test commands.
+
+The local deployment has three long-running containers and a one-shot database initializer:
 
 ```text
-Browser: https://localhost:8090
-    -> HTTPS Next.js web app + same-origin API proxy
+Browser: http://localhost:8090
+    -> HTTP Next.js web app + same-origin API proxy (loopback only)
     -> HTTPS ASP.NET Core API
     -> SQL Server (persistent named volume, no published database port)
 ```
@@ -43,10 +50,14 @@ the authorization and setup boundaries below still apply.
 | Administration and automation | Account/role administration, manager-scoped resident access invitations, configurable SLA hours/categories/utility types, lease-expiry reminders, overdue checks, and eligible repair auto-closure. |
 | Operations | SQL migrations and persistent storage, transactional updates, concurrency checks, bounded caching, health endpoints, structured logs, and correlation IDs. |
 
-**Available immediately in local mode:** the initial administrator can inspect
-the seeded properties and use administrator-authorized features. `-Seed` creates
-two buildings, each with three leased residential units and synthetic residents.
-It does not create technician, manager, or resident login accounts.
+**Available immediately in local mode:** `-Seed` creates Aurora Residence and
+Cedar Residence, 60 leased units, 123 synthetic people, 12 months of statements,
+14 monthly reading boundaries, and 300 repairs covering every state. The demo
+accounts are **ana** (Resident, Aurora 4B), **mihai** (Building Manager),
+**ioana** (Technician), and **radu** (Administrator). Supply `DEMO_PASSWORD`
+privately; there is no default password. See the
+[DB-C04 seed and migration runbook](docs/architecture/migrations-and-seed.md)
+for reproducibility, replay, upgrade, and review rules.
 
 **Role-based local testing:** the explicit `--seed-role-tests` command below
 creates four local role accounts and dedicated workflow fixtures. Additional
@@ -59,13 +70,22 @@ requirements. See the requirements section for the remaining decisions.
 
 ### Start locally
 
+Windows users can keep database/demo passwords encrypted outside the checkout
+using the [DPAPI setup](docs/operations/secrets-and-identity.md#encrypted-windows-credentials).
+After initialization, `.\scripts\Deploy-Rancher.ps1 -RequireLocalSecrets -Seed`
+starts the stack with that protected source. Preserve existing passwords when
+importing a retained database; do not generate replacements.
+
+Before committing, follow the [secret handling guide](docs/operations/secrets-and-identity.md)
+to enable the repository's Gitleaks hook.
+
 Run the quick start from **PowerShell 7.5+ on the Windows host**, not inside WSL.
 
 Prerequisites: a checkout containing this implementation,
 **Rancher Desktop** with the **dockerd (moby)** container engine, and available
 loopback ports **8090** (website) and **8080** (API). Run the commands below from
 the repository root. Do not use Docker Desktop for this project.
-Open the website at **https://localhost:8090**. Next.js also logs port 3000
+Open the website at **http://localhost:8090**. Next.js also logs port 3000
 inside the frontend container; that listener is not published to the host.
 Normal container builds do not need a local Node.js or .NET SDK installation;
 the build containers provide both. Builds need access to the configured package
@@ -119,43 +139,43 @@ when the output identifies Rancher Desktop, for example
    Open `.env` in your editor. Keep it private and untracked.
 2. Leave `AUTH_MODE=Local` and `ASPNETCORE_ENVIRONMENT=Development`. Set
    `LOCAL_ADMIN_USERNAME=admin`, a `LOCAL_ADMIN_PASSWORD` of 12-128 characters,
-   and a separate strong `MSSQL_SA_PASSWORD`. No Entra registrations or identity
+   a separate strong `MSSQL_SA_PASSWORD`, `MSSQL_APP_PASSWORD` (16-128 characters),
+   and `DEMO_PASSWORD` (12-128 characters). No Entra registrations or identity
    IDs are needed for this mode.
 3. For the **first** deployment, run:
 
    ```powershell
-   .\scripts\Initialize-LocalHttps.ps1 -Trust
    .\scripts\Deploy-Rancher.ps1 -Bootstrap -Seed
    ```
 
-   For the Bash launcher in WSL, first run
-   `pwsh -NoProfile -File scripts/Initialize-LocalHttps.ps1` from the worktree
-   root. The HTTPS files are untracked, so repeat this in each new worktree.
-   To trust the generated certificate for a Windows browser, run the
-   PowerShell initializer with `-Trust` from that same worktree on Windows.
+   The Bash launcher in WSL also uses HTTP for both local hops; neither
+   launcher needs a development certificate.
 
-   The script checks the selected engine is Rancher Desktop, builds all three
-   services, waits for SQL/API/website health, applies migrations, bootstraps
+   The script checks the selected engine is Rancher Desktop, builds the
+   services, waits for SQL, applies migrations with a one-shot initializer,
+   provisions the limited application login, waits for API/website health, bootstraps
    the administrator, and adds synthetic properties. It does not install a
    container runtime or switch your Docker context. Bootstrap is an explicit,
    one-time operation. It refuses to run when an
    administrator already exists. There are no default passwords, fake production
    tokens, or header-based production authentication shortcuts.
 
-4. Open **`https://localhost:8090`** and sign in as **admin** with the password
+4. Open **`http://localhost:8090`** and sign in as **admin** with the password
    you configured. The synthetic seed contains two buildings with three leased
    residential units each. Inspect **Properties**, **Residents & leases**,
    **Maintenance**, **Billing**, and **Audit & export**.
 
-Bootstrap provisions the initial administrator only. Use the optional role-test
-setup below for separate local manager, resident, and technician sign-ins, or
+Bootstrap provisions the initial administrator only. `-Seed` supplies the named
+demo sign-ins; the optional role-test setup below supplies separate test accounts. Alternatively,
 configure Entra for real identities. A resident also needs household membership
 and a current lease; the role-test setup includes both.
 
 Local passwords are stored as salted, iterated password hashes in SQL. Sessions
 use HttpOnly, Secure, SameSite=Strict `__Host-` cookies; mutations also require the CSRF token from
 `GET /api/v1/auth/csrf` in the `X-CSRF-TOKEN` header. The website handles this
-automatically. Five incorrect passwords lock an account for five minutes.
+automatically. Use `localhost` for the HTTP website so the browser honors the
+Secure loopback cookies; do not substitute `127.0.0.1`. Five incorrect passwords
+lock an account for five minutes.
 Local mode is rejected in Production. Sessions expire after **30 minutes without
 an authenticated API request**, or **1 hour after sign-in**, whichever comes first.
 The website returns to sign-in at the server's deadline. API activity extends only
@@ -174,7 +194,7 @@ the password inside an initialized database.
 #### Optional local role-test accounts
 
 After deploying the current images, run this explicit setup from the repository
-root. It requires both Development and Local authentication. Enter the test
+root. It requires both Development and local authentication. Enter the test
 password at the prompt; it is passed only to the setup container and stored as a
 salted hash, not written to source or `.env`.
 
@@ -212,6 +232,47 @@ Setup is repeatable without duplicating fixtures or resetting workflow progress.
 It refuses username/identity collisions or changed account credentials/roles
 rather than overwriting them. It does not replace the original administrator.
 Compare roles in separate browser profiles, or sign out between accounts.
+
+#### Optional dashboard demonstration data
+
+With the four enabled `testadministrator`, `testbuildingmanager`, `testresident`,
+and `testtechnician` local logins already present, run:
+
+```powershell
+docker compose --project-name clteam-building-operations run --rm --no-deps backend --seed-dashboard-tests --exit
+```
+
+This Development/Local-only command creates **Dashboard Demo - Cedar Court** and
+**Dashboard Demo - Maple House**. It reuses the test logins without reading,
+changing, or requiring their passwords. Existing buildings and records are left
+alone. The manager and technician gain their matching roles in both demo
+buildings; the resident gains only Cedar Court access and a unit 101 lease.
+The administrator already has platform-wide access.
+
+| Dashboard | Initial demonstration data |
+|---|---|
+| Manager, Cedar Court | 3 of 4 residential units occupied (75%), plus a common lobby; 6 open requests across all 6 open statuses and 4 priorities; 2 unresolved SLA breaches; ageing counts 3 / 2 / 1 for up-to-7 / 8-to-30 / over-30 days; 2,200 outstanding across 3 statements; cumulative 30/60/90-day lease counts 1 / 2 / 3; 2 of 3 meters missing a current-month reading. |
+| Manager, Maple House | 1 of 2 units occupied (50%); 1 assigned request; no issued balances. Use the building selector to compare scopes. |
+| Technician | Cedar Court has 3 actionable assignments: one due at seed time today, one overdue from three days ago, and one on hold with a future deadline. Resolved and closed examples stay out of the actionable queue. Maple House has a separate future assignment. |
+| Resident | Cedar Court unit 101, 5 open personal requests, latest statement 1,250 with 300 paid and 950 remaining, current water reading, and 2 published notices. The technician-only notice and Maple House data are not visible. |
+| Administrator | Existing users counted by role, both demo buildings, explicitly labeled demo-seeding audit events, and actual worker health. The seed does not fabricate background-job runs, successes, or failures. |
+
+Dates are relative to the **first execution**, using UTC. Due-today display uses
+the browser's local timezone and includes deadlines already passed today.
+Counts naturally change as time passes or workflows are exercised. Running the
+command again does not duplicate records, refresh dates, reset workflow progress,
+or restore hidden dashboard modules. Use **Reset layout** if personal settings
+hide a module you want to inspect. Do not delete existing data to rerun this seed.
+
+Dashboards have one named module picker and drag-and-drop grid per account.
+Only widgets authorized for the account's roles in the selected building, plus
+shared notifications and profile widgets, are offered. Required modules start
+enabled and can be restored with **Reset layout**. Width, height, visibility,
+and placement save to the signed-in account across browsers/devices and follow
+it between buildings; permissions and displayed data remain independently scoped.
+The account layout replaces the earlier browser-only, separate role layouts.
+Failed saves keep an explicitly unsaved draft with a retry option. Concurrent
+edits require reloading saved account state rather than silently overwriting it.
 
 All roles are independent, not hierarchical: administrator read-only billing and
 technician inability to triage, for example, are intentional. Local accounts
@@ -339,14 +400,9 @@ Do not delete the `operations-sql` volume unless intentionally discarding the
 database. Public website configuration contains no passwords; local administrator
 and SQL passwords stay in ignored local/server configuration.
 
-The certificate setup creates a 180-day localhost development certificate in
-ignored `artifacts\https`; `-Trust` trusts only this certificate for the current
-Windows user. Keep its private key local. Website-to-API TLS verifies this
-certificate too; certificate-validation bypasses are not used.
-
-Check `https://localhost:8090/health/ready` for end-to-end web/API/database
-connectivity. API routes start at `/api/v1` on that same origin.
-The API is also available at `https://localhost:8080` for direct API testing.
+Check `http://localhost:8090/health/ready` for end-to-end web/API/database
+connectivity. API routes start at `/api/v1` on that same browser origin.
+The API is also available at `http://localhost:8080` for direct API testing.
 Both modes require the sign-in cookie; bearer tokens are not accepted.
 This also applies to `GET /openapi/v1.json`.
 The generated [OpenAPI v1 contract](docs/openapi/v1.json) is versioned with the
@@ -354,10 +410,11 @@ source and documents the cookie session shared by both sign-in modes.
 
 #### Interactive API documentation
 
-With the local Compose app running in `Development`,
-sign in at **https://localhost:8090**, then open
-**https://localhost:8080/swagger** in the same browser. Use `localhost` for both
-URLs so the browser sends the existing session cookie. Swagger UI and its
+For interactive Swagger UI with local authentication, sign in at
+**http://localhost:8090** and open **http://localhost:8080/swagger** in the same
+browser. Use `localhost` for both URLs so the browser sends the existing session
+cookie. Entra sign-in is verified on deployed HTTPS as described in the
+[frontend guide](frontend/README.md#frontend-https-and-cookie-sessions). Swagger UI and its
 OpenAPI document both require that session; no separate sign-in is needed. For
 write requests, fetch a fresh token from `GET /api/v1/auth/csrf` after
 signing in and enter it under `Csrf` in **Authorize**. The browser sends the
@@ -383,15 +440,15 @@ JSON in the same change; the backend tests check it against the current generato
 #### Verify a deployment
 
 ```powershell
-Invoke-WebRequest https://localhost:8090/health/ready
+Invoke-WebRequest http://localhost:8090/health/ready
 .\scripts\Test-LocalApplication.ps1
 ```
 
 The health endpoint must return HTTP 200. In local mode, the second command
-prompts for the administrator credentials and checks actual sign-in, protected
-property/map/dashboard reads, OpenAPI, CSRF enforcement, and logout. Then open
-**https://localhost:8090** in a browser to exercise the screens. The HTTPS check
-does not replace browser acceptance testing.
+prompts for the administrator credentials and checks sign-in over HTTP on
+loopback, protected property/map/dashboard reads, OpenAPI, CSRF enforcement, and
+logout. Then open **http://localhost:8090** in a browser to exercise the screens.
+This check does not replace browser acceptance testing.
 
 #### Common startup issues
 
@@ -413,12 +470,16 @@ For Entra instead, set `AUTH_MODE=Entra` and configure these settings:
 | `ENTRA_TENANT_ID` | Directory (tenant) ID |
 | `ENTRA_WEB_CLIENT_ID` | Confidential Web application's client ID |
 | `ENTRA_WEB_CLIENT_SECRET` | Web application's secret; server configuration only |
-| `PUBLIC_ORIGIN` | Public HTTPS origin, locally `https://localhost:8090` |
+| `PUBLIC_ORIGIN` | Deployed frontend's public HTTPS origin |
 | `BOOTSTRAP_ADMIN_OBJECT_ID` | Initial administrator user's Object ID |
 
+Entra sign-in requires HTTPS in the browser and is not part of local HTTP
+Compose testing. In deployed environments, omit `Auth__AllowLocalHttp` and set
+the frontend's `BACKEND_BASE_URL` to the backend HTTPS origin.
+
 Configure a **Web**, not SPA, redirect URI:
-**`https://localhost:8090/api/v1/auth/microsoft/callback`** (substitute the actual
-public origin when hosted elsewhere). The backend handles authorization-code
+**`https://<frontend-host>/api/v1/auth/microsoft/callback`** using the deployed
+frontend hostname. The backend handles authorization-code
 flow with PKCE and validates the identity server-side, including signature,
 issuer, tenant, audience, expiry and user object ID. Only `openid profile` is
 requested; tokens are not saved to the authentication ticket or browser storage.
@@ -461,11 +522,43 @@ outside the image. Compose uses SA and a trusted self-signed SQL certificate
 | Reporting | `/dashboard`; `/dashboard/resident` and `/dashboard/manager` (required `buildingId`); `/dashboard/administrator` (optional `buildingId`); `/audit`; `/buildings/{id}/work-orders.csv` |
 | Settings | `/settings/sla`, `/settings/sla/{priority}`, `/settings/catalog`, `/settings/catalog/{id}`; enabled maintenance categories at `/maintenance-categories` |
 
-All paths above are relative to `/api/v1`. Consult OpenAPI for HTTP verbs and
-request schemas. Lists use `page` (default 1) and `pageSize` (default 25, maximum
-100). Work orders support `buildingId`, `status`, `search`, and `sort=newest|due`;
-properties support `search`. Unsupported sort values and invalid pagination
-return ProblemDetails.
+### API conventions (BE-C02)
+
+The [canonical API conventions](docs/architecture/api-conventions.md) cover
+ARC-08's complete topic set, including unsupported HTTP header behavior and
+date/money formats. Keep that reference, OpenAPI, client types, and focused
+tests synchronized for API-affecting changes; see its automated check/report commands.
+
+All paths above are relative to `/api/v1`. Use plural resource collections
+and nest resources when the parent determines their scope. Use `GET` to read,
+`POST` to create or execute a command, `PUT` to update a named resource, and
+`DELETE` to remove it. See [OpenAPI](docs/openapi/v1.json) for each operation.
+
+- A first-time create returns `201 Created`, the existing JSON result, and a
+  `Location` identifying the **new resource**, not its collection. A move-in
+  identifies the resulting lease; billing issuance identifies the billing run.
+  `Location` is not a new read grant: follow it with `GET` only when OpenAPI
+  exposes that method. Otherwise use the documented detail or collection read.
+- Successful billing, simulated payment, and Entra resident-invitation replays
+  return `200 OK`, without `Location`. A billing preview also returns `200`
+  and does not persist a run. Updates with a result return `200`; operations
+  with no response body, such as marking a notification read, return `204`.
+- Paginated lists use one-based `page` (default 1) and `pageSize` (default 25,
+  maximum 100). Responses include `items`, `pageNumber`, `pageSize`, and the
+  filtered `total`. Apply authorization and filters before paging, with a
+  deterministic order and an ID tie-breaker where the sort key can repeat.
+- Name filters by their field (`buildingId`, `status`, etc.); use `search`
+  for free text and `sort` for a supported order. Work orders accept `newest`
+  (default), `oldest`, or `due`; audit accepts `newest` (default) or `oldest`;
+  properties support `search` with fixed name ordering. Unknown sort values
+  and invalid pagination return `400`; fixed-order lists do not offer `sort`.
+- API errors use [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457)
+  (`application/problem+json`) with safe details and a `traceId`. Validation
+  errors include field messages; domain errors use stable problem types.
+
+[Contract tests](backend.Tests/ApiContractTests.cs) verify published responses
+and headers; [SQL-backed API tests](backend.Tests/ApiTests.cs) verify first-time
+creates and retries, a readable `Location`, pagination, filters, and errors.
 
 Notification history and unread counts are scoped to the signed-in account.
 `POST /notifications/read-all` marks only that account's unread notifications
@@ -474,12 +567,15 @@ as read. Meter-reading events notify other building managers and administrators.
 Malformed JSON and invalid query values return `400` validation ProblemDetails
 with field errors, without echoing rejected values or parser details. A
 well-formed request can still return `422`, for example a future-dated meter
-reading (`future_reading`) or an end date at or before the start for membership,
-ownership, lease creation, move-in, or occupancy (`invalid_dates`, `invalid_lease`,
-or `invalid_occupancy`). A conflict with stored data, such as a decreasing reading
+reading or retirement (`future_reading` or `future_retirement`), an invalid
+announcement publication/expiry interval (`invalid_announcement`), or an end
+date at or before the start for membership, ownership, lease creation, move-in,
+or occupancy (`invalid_dates`, `invalid_lease`, or `invalid_occupancy`).
+A conflict with stored data, such as a decreasing reading
 (`non_monotonic_reading`), an overlapping lease (`lease_overlap`), leasing common
 space (`invalid_lease`), or recording occupancy against a cancelled lease or
-outside its period (`invalid_occupancy`), returns `409`. Error responses use
+outside its period (`invalid_occupancy`), returns `409`, as does editing an
+expired or withdrawn announcement (`invalid_announcement`). Error responses use
 `X-Correlation-ID` for support; when the client accepts ProblemDetails, its
 `traceId` matches that header. Stack traces and raw database exceptions are not
 part of the API response.
@@ -613,11 +709,13 @@ in the resident-facing detail response.
   dashboard reports observed starts, completions, failures, and staleness for this
   API instance since restart, plus the global pending-notification count. This is
   not durable execution history or a cluster-wide health guarantee.
-- Map geometry and the legacy `/dashboard` aggregates are cached for at most 30
-  seconds. Successful mutations and job runs explicitly invalidate the local
-  cache. Map statuses are queried with current authorization. With multiple API
-  instances, another instance may retain aggregates for the remainder of that
-  30-second window; distributed invalidation is not implemented.
+- Map geometry and the legacy `/dashboard` aggregates use an API-local
+  `IMemoryCache` with a 30-second expiration. Successful writes and job runs
+  invalidate it after commit. Map statuses are queried with current
+  authorization, and role-dashboard endpoints remain live. Other API instances
+  can serve older results until their own entries expire. See the
+  [BE-C07 local cache smoke test](docs/specs/be-c07-read-cache.md#local-rancher-smoke-test)
+  for opt-in hit/miss logs.
 - Role dashboard summaries are live, read-only projections with exact role and
   building checks. Resident units, meters, and statements remain personal even
   with additional staff roles; latest statements use the billing run's issue
@@ -659,7 +757,97 @@ in the resident-facing detail response.
 | [002](docs/adr/002-database-engine-and-hosting.md) | SQL Server 2022 + EF Core on local Rancher Compose | DB-C01 compares SQL/NoSQL and hosting options against consistency, query patterns, and confirmed team familiarity. Transactions, domain rules, and SQL constraints protect financial/lease invariants; single-host operation and SQL-specific locking are explicit trade-offs. |
 | 003 | Server-side Entra authorization-code/PKCE and revocable cookie sessions; local password sign-in for development | HttpOnly/Secure/SameSite cookies, no browser token storage, CSRF, SQL revocation, 30-minute idle and 1-hour maximum lifetime. Local sign-in uses hashed credentials/lockout and is forbidden in Production. |
 | 004 | Transactional outbox + SQL-locked worker | State/history/audit/notification events commit together; in-app delivery retries without duplicates. External messaging and real-time transport are not included. |
-| 005 | Local bounded cache with explicit invalidation | Simple initial deployment. Multi-instance distributed invalidation is deferred and its 30-second staleness is explicit. |
+| [005](docs/adr/005-local-read-cache.md) | Local read cache with explicit invalidation | Simple initial deployment. Multi-instance distributed invalidation is deferred and its 30-second staleness is explicit. |
+
+### Dependency licenses
+
+ARC-10 permits Microsoft products, software under an OSI-approved license,
+or an explicit jury-approved exception. See the
+[vetting checklist](docs/dependency-vetting.md) before adopting a dependency.
+This inventory records the main platforms and all direct npm and NuGet
+versions at [Preview `13c0c9e`](https://github.com/andrewsipes/CLTeam_BuildingOperations/commit/13c0c9ea99fc724ab39c28c3f8bfd34659e659af),
+checked on 2026-12-08. [Release `aab77de`](https://github.com/andrewsipes/CLTeam_BuildingOperations/commit/aab77de6d2835ee912275f60838b47f1be38e484)
+has the same direct package versions except that it does not yet include
+`openapi-typescript`. The NuGet review covers the resolved `net10.0` graphs;
+this is not a released-image SBOM.
+
+| Main platform | Version or source | License or terms |
+|---|---|---|
+| .NET SDK and ASP.NET Core | SDK `10.0.405` and runtime `10.0.16`; MCR digests in the [backend Dockerfile](backend/Dockerfile) | Microsoft product; [.NET MIT terms and notices](https://github.com/dotnet/dotnet/blob/main/LICENSE.TXT). Base image components have their own terms. |
+| Microsoft SQL Server | SQL Server 2022, `2022-latest` in [Compose](docker-compose.yaml); the registry returned `sha256:11927f5edc5122658e90b3a80ee36e8aef779310bf771415c1d89271859c73fd` on 2026-12-08 | [Microsoft SQL Server terms](https://www.microsoft.com/en-us/sql-server/sql-server-2022-pricing). Developer edition is for non-production use. The tag is mutable; record the digest and edition of the actual deployment separately. |
+| Microsoft Entra ID | Hosted identity service; no package version | Microsoft product under the applicable [Microsoft Product Terms](https://www.microsoft.com/licensing/terms/product/ForOnlineServices/all). |
+| Node.js and frontend images | Node.js [`24.22.3`](https://github.com/nodejs/node/blob/v24.22.3/LICENSE) build image and Node.js 24 on Debian 13 Distroless for runtime; both digests in the [frontend Dockerfile](frontend/Dockerfile) | Node.js: MIT plus bundled notices. [Distroless project: Apache-2.0](https://github.com/GoogleContainerTools/distroless/blob/main/LICENSE); the image is a collection of components with separate terms. |
+| Rancher Desktop and Docker Compose | Local tooling; installed versions are not pinned in the repository | [Rancher Desktop](https://github.com/rancher-sandbox/rancher-desktop/blob/main/LICENSE) and [Docker Compose](https://github.com/docker/compose/blob/main/LICENSE) projects: Apache-2.0. Check the installed builds and their bundled notices separately. |
+
+**Frontend.** The published archives for the [direct npm dependencies](frontend/package.json)
+matched the registry and [lockfile](frontend/package-lock.json) digests.
+Licenses below are the exact artifact's declarations; the ESLint Next
+configuration uses the [MIT license at the exact upstream tag](https://github.com/vercel/next.js/blob/v16.4.6/license.md).
+
+| Scope | Exact npm package versions | License |
+|---|---|---|
+| Runtime | [`next@16.4.6`](https://www.npmjs.com/package/next/v/16.4.6); [`react@19.3.0`](https://www.npmjs.com/package/react/v/19.3.0); [`react-dom@19.3.0`](https://www.npmjs.com/package/react-dom/v/19.3.0) | MIT |
+| Styles and build | [`tailwindcss@4.3.3`](https://www.npmjs.com/package/tailwindcss/v/4.3.3); [`@tailwindcss/turbopack@4.3.3`](https://www.npmjs.com/package/@tailwindcss/turbopack/v/4.3.3) | MIT |
+| Compiler | [`typescript@5.9.3`](https://www.npmjs.com/package/typescript/v/5.9.3) | Apache-2.0 |
+| Types | [`@types/node@20.19.43`](https://www.npmjs.com/package/@types/node/v/20.19.43); [`@types/react@19.3.3`](https://www.npmjs.com/package/@types/react/v/19.3.3); [`@types/react-dom@19.3.0`](https://www.npmjs.com/package/@types/react-dom/v/19.3.0) | MIT |
+| API code generation | [`openapi-typescript@7.13.0`](https://www.npmjs.com/package/openapi-typescript/v/7.13.0) | MIT |
+| Lint and format | [`eslint@9.39.5`](https://www.npmjs.com/package/eslint/v/9.39.5); [`eslint-config-next@16.4.6`](https://www.npmjs.com/package/eslint-config-next/v/16.4.6); [`prettier@3.10.1`](https://www.npmjs.com/package/prettier/v/3.10.1) | MIT |
+| Tests | [`vitest@4.1.12`](https://www.npmjs.com/package/vitest/v/4.1.12); [`jsdom@27.4.0`](https://www.npmjs.com/package/jsdom/v/27.4.0); [`@testing-library/dom@10.4.2`](https://www.npmjs.com/package/@testing-library/dom/v/10.4.2); [`@testing-library/jest-dom@6.9.1`](https://www.npmjs.com/package/@testing-library/jest-dom/v/6.9.1); [`@testing-library/react@16.3.3`](https://www.npmjs.com/package/@testing-library/react/v/16.3.3) | MIT |
+
+**Backend.** Verified the exact installed package metadata in the NuGet
+archives for the [API](backend/backend.csproj) and [test project](backend.Tests/backend.Tests.csproj).
+
+| Scope | Exact NuGet package versions | License |
+|---|---|---|
+| API and contract export | [Microsoft.AspNetCore.OpenApi](https://www.nuget.org/packages/Microsoft.AspNetCore.OpenApi/10.0.12), [Microsoft.AspNetCore.Authentication.OpenIdConnect](https://www.nuget.org/packages/Microsoft.AspNetCore.Authentication.OpenIdConnect/10.0.12), [Microsoft.Extensions.ApiDescription.Server](https://www.nuget.org/packages/Microsoft.Extensions.ApiDescription.Server/10.0.12): `10.0.12` each | MIT |
+| Persistence and health | [Microsoft.EntityFrameworkCore.SqlServer](https://www.nuget.org/packages/Microsoft.EntityFrameworkCore.SqlServer/10.0.12), [Microsoft.EntityFrameworkCore.Design](https://www.nuget.org/packages/Microsoft.EntityFrameworkCore.Design/10.0.12), [Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore](https://www.nuget.org/packages/Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore/10.0.12): `10.0.12` each | MIT |
+| API UI and cryptography | [Swashbuckle.AspNetCore.SwaggerUI `11.0.1`](https://www.nuget.org/packages/Swashbuckle.AspNetCore.SwaggerUI/11.0.1); [System.Security.Cryptography.Pkcs `10.0.13`](https://www.nuget.org/packages/System.Security.Cryptography.Pkcs/10.0.13); [Microsoft.Bcl.Cryptography `10.0.16`](https://www.nuget.org/packages/Microsoft.Bcl.Cryptography/10.0.16) | MIT; [security pin vetting and approval](docs/dependency-vetting.md#db-c04-security-pin) |
+| Test host and SDK | [Microsoft.AspNetCore.Mvc.Testing `10.0.12`](https://www.nuget.org/packages/Microsoft.AspNetCore.Mvc.Testing/10.0.12); [Microsoft.NET.Test.Sdk `17.12.0`](https://www.nuget.org/packages/Microsoft.NET.Test.Sdk/17.12.0) | MIT |
+| Test framework and runner | [xunit `2.9.3`](https://www.nuget.org/packages/xunit/2.9.3); [xunit.runner.visualstudio `3.0.0`](https://www.nuget.org/packages/xunit.runner.visualstudio/3.0.0) | Apache-2.0 |
+
+**Backend update (2026-12-10).** The API directly references
+[`Microsoft.Bcl.Cryptography@10.0.16`](https://www.nuget.org/packages/Microsoft.Bcl.Cryptography/10.0.16)
+to replace the vulnerable `10.0.2` version pulled in by IdentityModel
+([GHSA-jhxf-6qff-p2jg](https://github.com/advisories/GHSA-jhxf-6qff-p2jg)).
+The patched package is [MIT-licensed at its source revision](https://github.com/dotnet/dotnet/blob/70751fcf866e05a69b085a8d9e233b5da81aef80/src/runtime/LICENSE.TXT).
+The [backend Dockerfile](backend/Dockerfile) also pins the Microsoft ASP.NET
+Core/.NET `10.0.16` runtime image; the SDK and license terms are unchanged.
+
+**Transitive NuGet.** A fresh restore using the configured feed resolved 46
+transitive packages for the API and 77 for the test project. Across both
+graphs, 95 distinct package/version pairs were transitive in at least one
+project. Their exact package archives or upstream sources support the
+following classification:
+
+| License or terms | Transitive package versions | Evidence |
+|---|---:|---|
+| MIT | 87 | Exact `.nuspec` license expressions in the restored archives. |
+| Apache-2.0 | 6 | Five exact `.nuspec` expressions and test-only [`xunit.abstractions@2.0.3`](https://www.nuget.org/packages/xunit.abstractions/2.0.3). Its older metadata links to a mutable license URL; upstream [added the Apache-2.0 notice without changing the tagged source](https://github.com/xunit/abstractions.xunit/compare/489a2b3949a9ae8587201a22a8ecfc1d791fa1f3...f62f6907f7a209865fe9cbbd99612c0a28fe4bf5) before NuGet publication. |
+| Microsoft product terms | 2 | [`Microsoft.Data.SqlClient.SNI.runtime@6.0.2`](https://www.nuget.org/packages/Microsoft.Data.SqlClient.SNI.runtime/6.0.2) and [`Microsoft.Identity.Client.NativeInterop@0.20.6`](https://www.nuget.org/packages/Microsoft.Identity.Client.NativeInterop/0.20.6). Both ship license files and come through the EF Core SQL Server provider and `Microsoft.Data.SqlClient`; NativeInterop is reached via `Microsoft.Identity.Client.Broker`. They qualify under ARC-10's Microsoft-product allowance, not as OSI-licensed packages. |
+
+This records the graph resolved on 2026-12-08. NuGet transitive versions
+are not pinned by a checked-in lockfile, and restore does not prove which
+assets ship in a released image or that all redistribution notices ship.
+
+**Transitive npm data.** Screening all 583 npm lockfile entries against
+the [SPDX license list's OSI flags](https://spdx.org/licenses/) identified
+three transitive data packages without an OSI-approved license option.
+Both branches have the same parent paths; none is pulled in by React.
+
+| Data package and terms | Immediate parent | Direct dependency path |
+|---|---|---|
+| [`caniuse-lite@1.0.30001828`](https://www.npmjs.com/package/caniuse-lite/v/1.0.30001828), CC-BY-4.0 | `next` and `browserslist` | `next` directly; also `eslint-config-next` → `eslint-plugin-react-hooks` → `@babel/core` → `@babel/helper-compilation-targets` → `browserslist` |
+| [`language-subtag-registry@0.3.23`](https://www.npmjs.com/package/language-subtag-registry/v/0.3.23), CC0-1.0 | `language-tags` | `eslint-config-next` → `eslint-plugin-jsx-a11y` → `language-tags` (development only) |
+| [`mdn-data@2.27.1`](https://www.npmjs.com/package/mdn-data/v/2.27.1), CC0-1.0 | `css-tree` | `jsdom` → `@asamuzakjp/dom-selector` → `css-tree`; Vitest also reaches it through jsdom (development only) |
+
+The [team decision to retain the two Next.js data dependencies](docs/dependency-vetting.md#team-decision-nextjs-transitive-data)
+does not establish a jury-approved exception or cover `mdn-data`. Confirm
+ARC-10's treatment of these datasets before claiming compliance.
+`type-fest@4.41.0` offers MIT as an alternative to CC0. Do not assume that a
+lockfile entry ships in a release image.
+The registry also marks the locked `eslint@9.39.5` unsupported; that's a
+maintenance follow-up, not a license mismatch. Released-image component
+and notice verification remain outstanding.
 
 ### Tests
 
@@ -736,6 +924,25 @@ local-cookie integration tests use the actual cookie/password/CSRF pipeline,
 not the test principal handler.
 CI runs the same domain, HTTP
 authorization, database, concurrency, and API workflow tests.
+
+Backend verification for [BE-C11 (#107)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/107):
+
+| What to verify | Representative tests |
+| --- | --- |
+| Work-order transitions, allocation and rent rounding, and half-open lease overlap | [DomainTests](backend.Tests/DomainTests.cs); the lease tests exercise the same predicate used by the SQL query. |
+| HTTP endpoints, persisted data, safe error contracts, and cache invalidation after commit | [ApiTests](backend.Tests/ApiTests.cs) against disposable SQL Server. |
+| Transaction ownership, rollback, and concurrent lease writes | [TransactionTests](backend.Tests/TransactionTests.cs) and [LeaseIntegrityTests](backend.Tests/LeaseIntegrityTests.cs) against disposable SQL Server. |
+| Role and resource authorization | [PermissionTests](backend.Tests/PermissionTests.cs), included in the unfiltered [backend CI job](.github/workflows/ci.yml). |
+
+For a focused check of the domain rules and SQL lease behavior:
+
+```powershell
+.\scripts\Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~DomainTests|FullyQualifiedName~LeaseIntegrity'
+```
+
+Run the unfiltered command above for full verification, including the
+permission matrix. The focused run does not replace it.
+
 The suite also validates the real OpenID Connect code flow using a local fake
 token endpoint and synthetic signing keys (no real Entra sign-in), including
 invalid signatures, issuer/audience/tenant/nonce/expiry, missing identities,
@@ -796,8 +1003,9 @@ sent, and real-tenant Microsoft sign-in still requires external configuration.
 | Internal plaintext authentication request | Rejected with HTTP 400; internal health checks remain available |
 | Real-tenant Microsoft sign-in | Not run: a confidential Web registration and server-side client secret are not configured; offline protocol tests do not replace this acceptance |
 
-Use **https://localhost:8090** for the deployed app. The former HTTP endpoint is
-no longer the application entry point.
+That 2026-12-01 verification used the then-current HTTPS website configuration.
+Current Rancher verification uses **http://localhost:8090** on both local
+hops without certificate setup. Secure session-cookie attributes are unchanged.
 
 ### Earlier role-matrix validation (2026-12-01)
 

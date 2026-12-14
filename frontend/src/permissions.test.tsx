@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Application, canVisit, permits, readsBuilding } from './context';
+import { ApiError } from './api';
 import { BillingPage, StatementView } from './billing';
 import { availableTransitions, MaintenancePage, WorkOrderPage } from './maintenance';
 import { AdministrationPage, AnnouncementsPage, BuildingMapPage, PropertiesPage, ResidentsPage, SettingsPage } from './pages';
-import { Profile, Role, WorkOrder, WorkStatus } from './types';
+import { BuildingMap, Profile, Role, WorkOrder, WorkStatus } from './types';
 
 const profile = (role: Role): Profile => ({
   id: role, personId: 'person', roles: [{ id: 'grant', role, buildingId: role === 'Administrator' ? null : 'building' }],
@@ -65,7 +66,7 @@ function workspace(children: React.ReactNode, api: import('vitest').Mock, role: 
       : path.includes('/units/unit/leases?') ? { items: [lease], total: 1 } : { items: [], total: 0 });
     workspace(<PropertiesPage />, api, 'BuildingManager');
     await screen.findAllByRole('option', { name: '101' });
-    fireEvent.change(screen.getByLabelText('View leases for unit'), { target: { value: 'unit' } });
+    fireEvent.change(screen.getByLabelText('View history for unit'), { target: { value: 'unit' } });
     fireEvent.click(await screen.findByText('Change lease'));
     const form = await screen.findByRole('form', { name: 'Edit lease for Household' });
     fireEvent.change(within(form).getByLabelText('Updated lease end (exclusive)'), { target: { value: '2026-12-15' } });
@@ -97,6 +98,25 @@ function workspace(children: React.ReactNode, api: import('vitest').Mock, role: 
     fireEvent.submit(removal);
     await waitFor(() => expect(api).toHaveBeenCalledWith('/announcements/notice', 'DELETE', { version: 'notice-version' }));
   });
+  test('editing an unpublished announcement preserves its floor when the options lookup fails', async () => {
+    const notice = { id: 'notice', buildingId: 'building', floorId: 'floor', targetRole: null,
+      title: 'Water notice', body: 'Original', publishAt: '2026-12-01T10:00:00Z', expiresAt: '2099-12-01T10:00:00Z',
+      version: 'notice-version', published: false, expired: false };
+    const api = vi.fn(async (path: string) => {
+      if (path.endsWith('/map')) throw new ApiError(503, 'Floor options unavailable.');
+      return path.startsWith('/announcements?') ? { items: [notice], total: 1 } : {};
+    });
+    workspace(<AnnouncementsPage />, api, 'BuildingManager');
+    fireEvent.click(await screen.findByText('Edit or withdraw announcement'));
+    const form = await screen.findByRole('form', { name: 'Edit announcement Water notice' });
+    expect(await within(form).findByRole('alert')).toHaveTextContent('Floor options unavailable.');
+    expect(within(form).getByLabelText('Updated floor audience')).toHaveValue('floor');
+    fireEvent.submit(form);
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/announcements/notice', 'PUT', expect.objectContaining({
+      floorId: 'floor',
+    })));
+  });
+
   test('manager can save meter retirement without deleting readings', async () => {
     const meter = { id: 'meter', serialNumber: 'Meter A', utility: 'water', unitId: null, version: 'meter-version' };
     const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/map') ? { units: [], floors: [] }
@@ -148,6 +168,47 @@ test('resident property component is blocked without fetching the management dat
   expect(screen.getByRole('alert')).toHaveTextContent('does not have access to property management');
   expect(api).not.toHaveBeenCalled();
 });
+
+test('Properties announces inventory loading before rendering the scoped floor map and table', async () => {
+  const pending = Promise.withResolvers<BuildingMap>();
+  workspace(<PropertiesPage />, vi.fn().mockReturnValue(pending.promise), 'BuildingManager');
+
+  const inventory = within(screen.getByRole('region', { name: 'Property inventory' }));
+  expect(inventory.getByRole('status')).toHaveTextContent('Loading property inventory...');
+  expect(inventory.queryByRole('table')).not.toBeInTheDocument();
+  expect(inventory.queryByText('No floors configured.')).not.toBeInTheDocument();
+
+  pending.resolve({
+    floors: [{ id: 'floor', name: 'First floor', number: 1, version: 'v1' }],
+    units: [{ id: 'unit', buildingId: 'building', floorId: 'floor', number: '101', area: 70,
+      x: 0, y: 0, width: 90, height: 90, isCommonSpace: false, version: 'v1' }],
+    occupiedUnitIds: [], openWorkOrderUnitIds: [],
+  });
+  expect(await inventory.findByRole('img', { name: 'First floor unit layout' })).toBeVisible();
+  expect(inventory.getByRole('cell', { name: '101' })).toBeVisible();
+  expect(inventory.queryByRole('status')).not.toBeInTheDocument();
+});
+
+test('Properties distinguishes an inventory error from an empty result after retry', async () => {
+  const retry = Promise.withResolvers<BuildingMap>();
+  const api = vi.fn<() => Promise<BuildingMap>>()
+    .mockRejectedValue(new ApiError(503, 'Inventory unavailable.', 'fixture-ref'));
+  workspace(<PropertiesPage />, api, 'BuildingManager');
+
+  const inventory = within(screen.getByRole('region', { name: 'Property inventory' }));
+  expect(await inventory.findByRole('alert')).toHaveTextContent('Inventory unavailable.');
+  expect(inventory.queryByText('No floors configured.')).not.toBeInTheDocument();
+
+  api.mockReturnValue(retry.promise);
+  fireEvent.click(inventory.getByRole('button', { name: 'Retry property inventory' }));
+  expect(inventory.getByRole('status')).toHaveTextContent('Loading property inventory...');
+  retry.resolve({ floors: [], units: [], occupiedUnitIds: [], openWorkOrderUnitIds: [] });
+
+  expect(await inventory.findByText('No floors configured.')).toBeVisible();
+  expect(inventory.queryByRole('alert')).not.toBeInTheDocument();
+  expect(inventory.queryByRole('table')).not.toBeInTheDocument();
+});
+
 test('resident floor map is read-only and excludes the property inventory and lease controls', async () => {
   const api = vi.fn().mockResolvedValue({
     floors: [{ id: 'floor', number: 1, name: 'First floor' }],
@@ -161,6 +222,50 @@ test('resident floor map is read-only and excludes the property inventory and le
   expect(screen.queryByRole('form')).not.toBeInTheDocument();
   expect(screen.queryByLabelText('View leases for unit')).not.toBeInTheDocument();
 });
+
+test('the standalone floor map retries a failed scoped read without leaving the view', async () => {
+  const retry = Promise.withResolvers<BuildingMap>();
+  const api = vi.fn()
+    .mockRejectedValueOnce(new ApiError(503, 'Floor map unavailable.'))
+    .mockReturnValue(retry.promise);
+  workspace(<BuildingMapPage />, api, 'Resident');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Floor map unavailable.');
+  expect(screen.queryByText('No floors configured.')).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Retry loading floor map' }));
+  expect(screen.getByRole('status')).toHaveTextContent('Loading floor map...');
+  expect(api.mock.calls).toEqual([['/buildings/building/map'], ['/buildings/building/map']]);
+  retry.resolve({ floors: [], units: [], occupiedUnitIds: null, openWorkOrderUnitIds: [] });
+  expect(await screen.findByText('No floors configured.')).toBeVisible();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+test('resident forms distinguish a completed empty lookup from a pending one', async () => {
+  const people = Promise.withResolvers<{ items: []; total: 0 }>();
+  const residents = Promise.withResolvers<{ items: []; total: 0 }>();
+  const api = vi.fn().mockImplementation(async (path: string) => {
+    if (path === '/buildings/building/people?page=1&pageSize=100') return people.promise;
+    if (path === '/buildings/building/residents?page=1&pageSize=100') return residents.promise;
+    if (path === '/buildings/building/map') return { floors: [], units: [], occupiedUnitIds: [], openWorkOrderUnitIds: [] };
+    return { items: [], total: 0 };
+  });
+  workspace(<ResidentsPage />, api, 'BuildingManager', { localAccountsEnabled: true });
+
+  const person = within(screen.getByLabelText('Person to update'));
+  const localResident = within(screen.getByLabelText('Resident for local login'));
+  expect(person.getByRole('option', { name: 'Choose a person' })).toBeVisible();
+  expect(localResident.getByRole('option', { name: 'Choose a resident' })).toBeVisible();
+
+  residents.resolve({ items: [], total: 0 });
+  expect(await localResident.findByRole('option', { name: 'No residents available' })).toBeVisible();
+  expect(person.queryByRole('option', { name: 'No people available' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText('Invite resident access (advanced Microsoft sign-in setup)'));
+  expect(within(screen.getByLabelText('Resident to invite')).getByRole('option', { name: 'No residents available' })).toBeVisible();
+
+  people.resolve({ items: [], total: 0 });
+  expect(await person.findByRole('option', { name: 'No people available' })).toBeVisible();
+});
+
 test('work-order actions distinguish triage, assigned execution, hold, and resident confirmation', () => {
   expect(availableTransitions({ ...work, status: 'Assigned' }, true, false, false)).toEqual(['Cancelled']);
   expect(availableTransitions({ ...work, status: 'InProgress' }, true, false, false)).toEqual([]);
@@ -261,13 +366,66 @@ test('manager configuration is read-only while administrator can manage catalogs
   expect(screen.queryByRole('form')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Disable water' })).not.toBeInTheDocument();
 });
+
+test.each([
+  {
+    path: '/settings/sla', otherPath: '/settings/catalog',
+    section: 'SLA policies (read only)', otherSection: 'Categories and utility types',
+    loading: 'Loading SLA policies...', otherLoading: 'Loading categories and utility types...',
+    retry: 'Retry SLA policies', empty: 'No SLA policies configured.',
+    otherData: [{ id: 'water', kind: 'UtilityType', name: 'water', enabled: true }],
+    otherText: 'UtilityType: water (Enabled)',
+  },
+  {
+    path: '/settings/catalog', otherPath: '/settings/sla',
+    section: 'Categories and utility types', otherSection: 'SLA policies (read only)',
+    loading: 'Loading categories and utility types...', otherLoading: 'Loading SLA policies...',
+    retry: 'Retry categories and utility types', empty: 'No categories or utility types configured.',
+    otherData: [{ priority: 'Normal', hours: 72, autoCloseHours: 72 }],
+    otherText: 'Normal: 72 hours; auto-close after 72 hours.',
+  },
+])('$section can retry independently without hiding the other Settings list', async ({
+  path, otherPath, section, otherSection, loading, otherLoading, retry, empty, otherData, otherText,
+}) => {
+  const first = Promise.withResolvers<never>();
+  const second = Promise.withResolvers<never[]>();
+  const other = Promise.withResolvers<typeof otherData>();
+  const load = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  const api = vi.fn((url: string) => url === path ? load() : other.promise);
+  workspace(<SettingsPage />, api, 'BuildingManager');
+
+  const list = within(screen.getByRole('region', { name: section }));
+  const sibling = within(screen.getByRole('region', { name: otherSection }));
+  expect(list.getByRole('status')).toHaveTextContent(loading);
+  expect(sibling.getByRole('status')).toHaveTextContent(otherLoading);
+  expect(list.queryByText(empty)).not.toBeInTheDocument();
+
+  other.resolve(otherData);
+  expect(await sibling.findByText(otherText)).toBeVisible();
+  first.reject(new Error('Settings request failed.'));
+  expect(await list.findByRole('alert')).toHaveTextContent('Settings request failed.');
+  expect(sibling.queryByRole('alert')).not.toBeInTheDocument();
+  expect(list.queryByText(empty)).not.toBeInTheDocument();
+
+  fireEvent.click(list.getByRole('button', { name: retry }));
+  expect(list.getByRole('status')).toHaveTextContent(loading);
+  expect(sibling.getByText(otherText)).toBeVisible();
+  second.resolve([]);
+
+  expect(await list.findByText(empty)).toBeVisible();
+  expect(list.queryByRole('alert')).not.toBeInTheDocument();
+  expect(sibling.getByText(otherText)).toBeVisible();
+  expect(api.mock.calls.filter(([url]) => url === path)).toHaveLength(2);
+  expect(api.mock.calls.filter(([url]) => url === otherPath)).toHaveLength(1);
+});
+
 test('resident directory renders without manager mutation forms', async () => {
   const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/map') ? { units: [], floors: [] }
     : { items: [{ id: 'person', displayName: 'Own person' }], total: 1 });
   workspace(<ResidentsPage />, api, 'Resident');
   expect((await screen.findAllByText('Own person')).length).toBeGreaterThan(0);
   expect(screen.queryByRole('form')).not.toBeInTheDocument();
-  expect(screen.getByLabelText('View leases for unit')).toBeInTheDocument();
+  expect(screen.getByLabelText('View history for unit')).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'Existing leases' })).not.toBeInTheDocument();
   expect(api.mock.calls.some(([path]) => path.startsWith('/buildings/building/leases'))).toBe(false);
 });
@@ -324,9 +482,11 @@ test('manager can edit floor and unit layouts through the scoped API', async () 
   await screen.findByLabelText('Updated floor name');
   fireEvent.change(screen.getByLabelText('Unit to edit'), { target: { value: 'unit' } });
   fireEvent.change(await screen.findByLabelText('Updated map x'), { target: { value: '20' } });
+  fireEvent.change(screen.getByLabelText('Updated unit type'), { target: { value: 'Apartment' } });
+  fireEvent.change(screen.getByLabelText('Updated room count'), { target: { value: '2' } });
   fireEvent.submit(screen.getByRole('form', { name: 'Edit unit and layout' }));
   await waitFor(() => expect(api).toHaveBeenCalledWith('/buildings/building/units/unit', 'PUT', {
-    floorId: 'floor', number: '101', area: 70, x: 20, y: 0, width: 90, height: 90, isCommonSpace: false,
+    floorId: 'floor', number: '101', type: 'Apartment', rooms: 2, area: 70, x: 20, y: 0, width: 90, height: 90, isCommonSpace: false,
   }));
   expect(screen.queryByRole('form', { name: 'Create building' })).not.toBeInTheDocument();
 });
@@ -489,4 +649,20 @@ test('administrator can create and disable configuration without changing a cata
   await waitFor(() => expect(api).toHaveBeenCalledWith('/settings/catalog', 'POST', {
     kind: 'Category', name: 'plumbing', enabled: true,
   }));
+});
+
+test('Settings focuses the SLA auto-close field when the API rejects it', async () => {
+  const api = vi.fn(async (path: string, method?: string) => {
+    if (method === 'PUT') throw new ApiError(400, 'Validation failed.', undefined, {
+      AutoCloseHours: ['Enter a valid auto-close interval.'],
+    });
+    return path === '/settings/sla' ? [{ priority: 'Normal', hours: 72, autoCloseHours: 72 }] : [];
+  });
+  workspace(<SettingsPage />, api, 'Administrator');
+  const form = within(await screen.findByRole('form', { name: 'Normal priority' }));
+  const autoClose = form.getByRole('spinbutton', { name: 'Auto-close after resolution (hours)' });
+  fireEvent.click(form.getByRole('button', { name: 'Save' }));
+
+  await waitFor(() => expect(autoClose).toHaveFocus());
+  expect(autoClose).toHaveAccessibleDescription('Enter a valid auto-close interval.');
 });

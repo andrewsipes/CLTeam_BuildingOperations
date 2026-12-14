@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using BuildingOperations.Shared;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -49,6 +50,16 @@ public sealed partial class ApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/live")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/ready")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/openapi/v1.json")).StatusCode);
+    }
+
+    [Fact]
+    public async Task HttpRequestsAreAcceptedBehindTlsOffload()
+    {
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        { BaseAddress = new Uri("http://localhost") });
+
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/live")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/buildings")).StatusCode);
     }
 
     [Fact]
@@ -116,7 +127,7 @@ public sealed partial class ApiTests : IAsyncLifetime
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
 
         using var initial = await client.PostAsJsonAsync(path, new { date = today.AddDays(-2), value = 10 });
-        Assert.Equal(HttpStatusCode.OK, initial.StatusCode);
+        await ReadCreatedAsync(initial, path);
         using var future = await client.PostAsJsonAsync(path, new { date = today.AddDays(2), value = 12 });
         Assert.Equal("future_reading", (await ReadProblemAsync(future, HttpStatusCode.UnprocessableEntity)).GetProperty("title").GetString());
         using var decreasing = await client.PostAsJsonAsync(path, new { date = today.AddDays(-1), value = 8 });
@@ -386,8 +397,11 @@ public sealed partial class ApiTests : IAsyncLifetime
         await using (var scope = factory.Services.CreateAsyncScope())
             Assert.Empty(await scope.ServiceProvider.GetRequiredService<OperationsDbContext>().Statements.ToListAsync());
         var issued = await manager.PostAsJsonAsync("/api/v1/billing-runs", body);
-        Assert.Equal(HttpStatusCode.Created, issued.StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await manager.PostAsJsonAsync("/api/v1/billing-runs", body)).StatusCode);
+        var issuedRun = (await ReadCreatedAsync(issued, "/api/v1/billing-runs")).GetProperty("id").GetGuid();
+        using var issueReplay = await manager.PostAsJsonAsync("/api/v1/billing-runs", body);
+        Assert.Equal(HttpStatusCode.OK, issueReplay.StatusCode);
+        Assert.Null(issueReplay.Headers.Location);
+        Assert.Equal(issuedRun, (await issueReplay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
         var statements = await resident.GetFromJsonAsync<JsonElement>("/api/v1/statements");
         var statement = statements.GetProperty("items")[0];
         var id = statement.GetProperty("id").GetGuid();
@@ -395,7 +409,13 @@ public sealed partial class ApiTests : IAsyncLifetime
         var payment = new { idempotencyKey = Guid.NewGuid(), amount = total };
         var results = await Task.WhenAll(resident.PostAsJsonAsync($"/api/v1/statements/{id}/simulated-payments", payment),
             resident.PostAsJsonAsync($"/api/v1/statements/{id}/simulated-payments", payment));
-        Assert.All(results, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+        using var created = Assert.Single(results, r => r.StatusCode == HttpStatusCode.Created);
+        using var replayed = Assert.Single(results, r => r.StatusCode == HttpStatusCode.OK);
+        var paymentId = (await ReadCreatedAsync(created, $"/api/v1/statements/{id}/simulated-payments")).GetProperty("id").GetGuid();
+        Assert.Null(replayed.Headers.Location);
+        var replay = await replayed.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(replay.GetProperty("replayed").GetBoolean());
+        Assert.Equal(paymentId, replay.GetProperty("id").GetGuid());
         Assert.Equal(HttpStatusCode.Conflict, (await resident.PostAsJsonAsync($"/api/v1/statements/{id}/simulated-payments",
             new { idempotencyKey = Guid.NewGuid(), amount = 0.01m })).StatusCode);
         await using var checkScope = factory.Services.CreateAsyncScope();
@@ -524,9 +544,8 @@ public sealed partial class ApiTests : IAsyncLifetime
 
         using var readingResponse = await manager.PostAsJsonAsync($"/api/v1/meters/{meter!.Id}/readings",
             new { date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1), value = 10 });
-        Assert.Equal(HttpStatusCode.OK, readingResponse.StatusCode);
-        var reading = await readingResponse.Content.ReadFromJsonAsync<MeterReading>(Json);
-        Assert.NotNull(reading);
+        var reading = await ReadCreatedAsync(readingResponse, $"/api/v1/meters/{meter.Id}/readings");
+        var readingId = reading.GetProperty("id").GetGuid();
 
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
@@ -534,11 +553,11 @@ public sealed partial class ApiTests : IAsyncLifetime
                 a.ObjectId == ApiFactory.ManagerOid || a.ObjectId == ApiFactory.OutsiderOid)
             .ToDictionaryAsync(a => a.ObjectId, a => a.Id);
         var notifications = await db.Outbox.Where(o => o.Kind == "meter.reading_recorded" &&
-            o.ResourceId == reading.Id).ToListAsync();
+            o.ResourceId == readingId).ToListAsync();
         Assert.Collection(notifications, notification =>
         {
             Assert.Equal(recipients[ApiFactory.AdminOid], notification.RecipientId);
-            Assert.Equal(reading.Id, notification.ResourceId);
+            Assert.Equal(readingId, notification.ResourceId);
         });
         Assert.DoesNotContain(notifications, n => n.RecipientId == recipients[ApiFactory.ManagerOid]);
         Assert.DoesNotContain(notifications, n => n.RecipientId == recipients[ApiFactory.OutsiderOid]);
@@ -547,28 +566,79 @@ public sealed partial class ApiTests : IAsyncLifetime
     [Fact]
     public async Task MapCacheIsInvalidatedAfterUnitCreation()
     {
+        var logs = CaptureCacheLogs();
         using var client = factory.Client(ApiFactory.ManagerOid);
-        var first = await client.GetFromJsonAsync<JsonElement>($"/api/v1/buildings/{factory.BuildingId}/map");
+        using var outsider = factory.Client(ApiFactory.OutsiderOid);
+        var path = $"/api/v1/buildings/{factory.BuildingId}/map";
+        var first = await ReadCacheAsync(client, path, logs, "MapGeometry", "miss");
+        await ReadCacheAsync(client, path, logs, "MapGeometry", "hit");
+        using var denied = await outsider.GetAsync(path);
+        Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+        var deniedId = Assert.Single(denied.Headers.GetValues("X-Correlation-ID"));
+        Assert.DoesNotContain(logs.Entries, entry => entry.State.Contains(new("CorrelationId", deniedId))
+            && entry.State.Contains(new("CacheTarget", "MapGeometry")));
         var added = await client.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/units",
             new { floorId = factory.FloorId, number = "199", area = 70, x = 10, y = 10, width = 90, height = 80 });
         added.EnsureSuccessStatusCode();
-        var second = await client.GetFromJsonAsync<JsonElement>($"/api/v1/buildings/{factory.BuildingId}/map");
+        var second = await ReadCacheAsync(client, path, logs, "MapGeometry", "miss");
         Assert.Equal(first.GetProperty("units").GetArrayLength() + 1, second.GetProperty("units").GetArrayLength());
     }
 
     [Fact]
     public async Task DashboardCacheInvalidatesAndStaysScopedToTheCaller()
     {
+        var logs = CaptureCacheLogs();
         using var manager = factory.Client(ApiFactory.ManagerOid);
         using var resident = factory.Client(ApiFactory.ResidentOid);
         using var outsider = factory.Client(ApiFactory.OutsiderOid);
-        var before = await manager.GetFromJsonAsync<JsonElement>("/api/v1/dashboard");
+        const string path = "/api/v1/dashboard";
+        var before = await ReadCacheAsync(manager, path, logs, "LegacyDashboard", "miss");
+        await ReadCacheAsync(manager, path, logs, "LegacyDashboard", "hit");
+        var other = await ReadCacheAsync(outsider, path, logs, "LegacyDashboard", "miss");
+        Assert.Equal(0, other.GetProperty("openWorkOrders").GetInt32());
         (await resident.PostAsJsonAsync("/api/v1/work-orders", new
         { unitId = factory.UnitId, title = "Synthetic second issue", description = "Synthetic report" })).EnsureSuccessStatusCode();
-        var after = await manager.GetFromJsonAsync<JsonElement>("/api/v1/dashboard");
+        var after = await ReadCacheAsync(manager, path, logs, "LegacyDashboard", "miss");
         Assert.Equal(before.GetProperty("openWorkOrders").GetInt32() + 1, after.GetProperty("openWorkOrders").GetInt32());
-        var other = await outsider.GetFromJsonAsync<JsonElement>("/api/v1/dashboard");
-        Assert.Equal(0, other.GetProperty("openWorkOrders").GetInt32());
+        Assert.All(logs.Entries.Where(entry => entry.Level == LogLevel.Debug), entry =>
+        {
+            Assert.DoesNotContain(factory.BuildingId.ToString(), entry.Message);
+            Assert.DoesNotContain("Synthetic report", entry.Message);
+        });
+    }
+
+    [Fact]
+    public async Task CacheInvalidatesAfterCommitButNotOnSaveOrRollback()
+    {
+        var cache = factory.Services.GetRequiredService<ReadCache>();
+        Task<string> ReadGeometry(Func<Task<string>> load) => cache.GetAsync(ReadCacheTarget.MapGeometry, "transaction-test", load);
+        Task<string> UnneededLoad() => throw new InvalidOperationException("The warm entry should still be available.");
+        Assert.Equal("original", await ReadGeometry(() => Task.FromResult("original")));
+
+        foreach (var commit in new[] { false, true })
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+            var changes = scope.ServiceProvider.GetRequiredService<Changes>();
+            var floor = await db.Floors.SingleAsync(f => f.Id == factory.FloorId);
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            floor.Name = "Synthetic renamed floor";
+            await changes.SaveAsync(default);
+            Assert.Equal("original", await ReadGeometry(UnneededLoad));
+
+            if (commit)
+            {
+                await changes.CommitAsync(transaction, default);
+                using var readScope = factory.Services.CreateScope();
+                var readDb = readScope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+                Assert.Equal(floor.Name, await ReadGeometry(() => readDb.Floors.Where(f => f.Id == floor.Id).Select(f => f.Name).SingleAsync()));
+            }
+            else
+            {
+                await transaction.RollbackAsync();
+                Assert.Equal("original", await ReadGeometry(UnneededLoad));
+            }
+        }
     }
 
     [Fact]
@@ -705,6 +775,71 @@ public sealed partial class ApiTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task WorkOrderListFiltersBeforePagingAndUsesStableDateSort()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var existing = await db.WorkOrders.SingleAsync(w => w.Id == factory.WorkOrderId);
+        const string search = "BE-C02 list example";
+        existing.Title = search;
+        var matching = new WorkOrder
+        {
+            BuildingId = existing.BuildingId, UnitId = existing.UnitId, ReportedBy = existing.ReportedBy,
+            Title = search, Status = existing.Status, CreatedAt = existing.CreatedAt.AddDays(1), DueAt = existing.DueAt
+        };
+        var nonMatching = new WorkOrder
+        {
+            BuildingId = existing.BuildingId, UnitId = existing.UnitId, ReportedBy = existing.ReportedBy,
+            Title = "Outside the search", Status = existing.Status, CreatedAt = existing.CreatedAt.AddDays(-1), DueAt = existing.DueAt
+        };
+        db.WorkOrders.AddRange(matching, nonMatching);
+        await db.SaveChangesAsync();
+
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var url = $"/api/v1/work-orders?buildingId={factory.BuildingId}&search={Uri.EscapeDataString(search)}&pageSize=1";
+        var oldest = await manager.GetFromJsonAsync<Page<WorkOrder>>($"{url}&sort=oldest", Json);
+        Assert.NotNull(oldest);
+        Assert.Equal(2, oldest.Total);
+        Assert.Equal(1, oldest.PageSize);
+        Assert.Equal(existing.Id, Assert.Single(oldest.Items).Id);
+        var next = await manager.GetFromJsonAsync<Page<WorkOrder>>($"{url}&sort=oldest&page=2", Json);
+        Assert.NotNull(next);
+        Assert.Equal(2, next.PageNumber);
+        Assert.Equal(matching.Id, Assert.Single(next.Items).Id);
+        var newest = await manager.GetFromJsonAsync<Page<WorkOrder>>(url, Json);
+        Assert.NotNull(newest);
+        Assert.Equal(matching.Id, Assert.Single(newest.Items).Id);
+
+        using var badPage = await manager.GetAsync($"{url}&page=0");
+        var problem = await ReadProblemAsync(badPage, HttpStatusCode.BadRequest);
+        Assert.Equal("urn:building-operations:problem:invalid_pagination", problem.GetProperty("type").GetString());
+        using var badSort = await manager.GetAsync($"{url}&sort=unknown");
+        problem = await ReadProblemAsync(badSort, HttpStatusCode.BadRequest);
+        Assert.Equal("urn:building-operations:problem:invalid_sort", problem.GetProperty("type").GetString());
+    }
+
+    [Fact]
+    public async Task BuildingCreateLocationIdentifiesTheReadableBuilding()
+    {
+        using var admin = factory.Client(ApiFactory.AdminOid);
+        using var response = await admin.PostAsJsonAsync("/api/v1/buildings",
+            new { name = "Synthetic contract building", address = "Example" });
+        var id = (await ReadCreatedAsync(response, "/api/v1/buildings")).GetProperty("id").GetGuid();
+        var building = await admin.GetFromJsonAsync<Building>(response.Headers.Location, Json);
+        Assert.NotNull(building);
+        Assert.Equal(id, building.Id);
+    }
+
+    private static async Task<JsonElement> ReadCreatedAsync(HttpResponseMessage response, string collection)
+    {
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var id = result.GetProperty("id").GetGuid();
+        Assert.Equal($"{collection}/{id}", response.Headers.Location?.OriginalString);
+        return result;
+    }
+
     private static async Task<JsonElement> ReadProblemAsync(HttpResponseMessage response, HttpStatusCode status)
     {
         Assert.Equal(status, response.StatusCode);
@@ -715,11 +850,33 @@ public sealed partial class ApiTests : IAsyncLifetime
         return problem;
     }
 
-    private sealed class FailureLogCapture : ILoggerProvider, ILogger
+    private FailureLogCapture CaptureCacheLogs()
+    {
+        var logs = new FailureLogCapture(LogLevel.Debug);
+        factory.Services.GetRequiredService<ILoggerFactory>().AddProvider(logs);
+        return logs;
+    }
+
+    private static async Task<JsonElement> ReadCacheAsync(HttpClient client, string path, FailureLogCapture logs,
+        string target, string outcome)
+    {
+        using var response = await client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var id = Assert.Single(response.Headers.GetValues("X-Correlation-ID"));
+        var entry = Assert.Single(logs.Entries, entry => entry.State.Contains(new("CorrelationId", id))
+            && entry.State.Contains(new("CacheTarget", target)));
+        Assert.Equal(LogLevel.Debug, entry.Level);
+        Assert.Contains(new KeyValuePair<string, object?>("CacheOutcome", outcome), entry.State);
+        Assert.Equal(new[] { "CacheTarget", "CacheOutcome", "CorrelationId", "{OriginalFormat}" },
+            entry.State.Select(field => field.Key));
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private sealed class FailureLogCapture(LogLevel minimum = LogLevel.Warning) : ILoggerProvider, ILogger
     {
         public ConcurrentQueue<(LogLevel Level, string Message, bool HasException, KeyValuePair<string, object?>[] State)> Entries { get; } = new();
         public ILogger CreateLogger(string categoryName) => this;
-        public bool IsEnabled(LogLevel level) => level >= LogLevel.Warning;
+        public bool IsEnabled(LogLevel level) => level >= minimum;
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public void Dispose() { }
 
