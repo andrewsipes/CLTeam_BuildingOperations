@@ -20,8 +20,10 @@ public sealed partial class ApiTests
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
         var migrator = db.GetService<IMigrator>();
+        var auditMigration = db.Database.GetMigrations()
+            .Single(m => m.EndsWith("_StructuredAuditRecords", StringComparison.Ordinal));
         var previous = db.Database.GetMigrations()
-            .TakeWhile(m => !m.EndsWith("_StructuredAuditRecords", StringComparison.Ordinal)).Last();
+            .TakeWhile(m => m != auditMigration).Last();
         await migrator.MigrateAsync(previous);
         Assert.Equal(0, await db.Database.SqlQueryRaw<int>(
             "SELECT COUNT(*) AS [Value] FROM sys.triggers WHERE [name] LIKE N'TR%[_]AuditCapture'").SingleAsync());
@@ -32,7 +34,14 @@ public sealed partial class ApiTests
             INSERT INTO [Audit] ([Id], [ActorId], [BuildingId], [ResourceId], [Action], [At], [CorrelationId])
             VALUES ({id}, NULL, NULL, {resource}, N'legacy.synthetic', {at}, N'legacy-correlation')
             """);
-        await migrator.MigrateAsync();
+        await migrator.MigrateAsync(auditMigration);
+        Assert.Equal(auditMigration, (await db.Database.GetAppliedMigrationsAsync()).Last());
+        Assert.Equal(0, await db.Database.SqlQueryRaw<int>(
+            "SELECT COUNT(*) AS [Value] FROM sys.triggers WHERE [name] LIKE N'TR%[_]AuditCapture'").SingleAsync());
+        var hybridMigration = db.Database.GetMigrations()
+            .Single(m => m.EndsWith("_HybridAuditCapture", StringComparison.Ordinal));
+        await migrator.MigrateAsync(hybridMigration);
+        Assert.Equal(hybridMigration, (await db.Database.GetAppliedMigrationsAsync()).Last());
         Assert.Equal(11, await db.Database.SqlQueryRaw<int>(
             "SELECT COUNT(*) AS [Value] FROM sys.triggers WHERE [name] LIKE N'TR%[_]AuditCapture'").SingleAsync());
         var row = await db.Audit.AsNoTracking().SingleAsync(a => a.Id == id);

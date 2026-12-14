@@ -16,6 +16,16 @@ EF's `__EFMigrationsHistory` is infrastructure bookkeeping, not a domain entity.
 DB-C02 introduced documentation only. The DB-C03 constraint migration retains
 the same 33 tables and 223 columns; it does not deploy or repair existing data.
 
+**M2-01 extension (2026-12-13):** `PropertyInventory` adds `Buildings.Contact`,
+`Buildings.Status`, `Units.Type` and `Units.Rooms`: **33 tables, 227 columns**.
+The inventory remains relational; common areas reuse Units. The existing FK
+graph and deliberate scope denormalization are unchanged. New SQL checks bound
+type/rooms; the subsequent `BuildingStatusOptions` migration restricts building
+status to Active/Inactive strings and defaults new rows to Active. Status is
+not duplicated occupancy/repair state. Existing records keep unknown unit
+attributes null. See the [dated M2 spec](../specs/m2-properties-and-floor-maps.md#m2-01-inventory-extension-2026-12-13)
+and updated dictionary for migration/API defaults and application-only rules.
+
 Authoritative sources:
 
 - [Entities](../../backend/Shared/Entities.cs): business fields and enums.
@@ -74,7 +84,7 @@ claims that every predicate has a covering index or measured performance.
 | Module | Stored model | Principal access patterns and existing support |
 |---|---|---|
 | M1 identity/access | People, Accounts, LocalCredentials, Sessions, Roles; DashboardPreferences also serves M7 | Resolve unique `ObjectId` or normalized local username; join account/person; load additive building grants; look up session by PK and account/revocation index; load one caller-owned layout by account PK. |
-| M2 properties/maps | Buildings, Floors, Units | List authorized buildings, floors by building/number and units by building/number; composite floor/unit relationship preserves building identity. Read geometry and derive occupancy/repair markers rather than persist duplicate map state. |
+| M2 properties/maps | Buildings, Floors, Units | List authorized buildings with contact and Active/Inactive status, floors by building/level and units/common areas by building/number with type, m² area and rooms; composite floor/unit relationship preserves building identity. Read geometry and derive occupancy/repair markers rather than persist duplicate map state. |
 | M3 occupancy | Households, Members, Ownerships, Leases, Occupancies; shared People/Units | Join person-to-household membership and unit-to-lease intervals; retrieve owners/history. Lease index starts with `UnitId, From, Until`; FK indexes support memberships and ownerships. Unit-row locking, not the date index alone, prevents lease overlap. |
 | M4 maintenance | SlaPolicies, ConfigurationEntries, WorkOrders, History, Comments, Notes, Attachments | Building/status/time queue uses the composite index; technician and reporter have separate FK indexes. Load order children by `WorkOrderId`; enforce private-note/attachment access at the API. Scheduler scans due/auto-close state; no dedicated due-date index is claimed. |
 | M5 utilities/finance | Meters, Readings, ReadingCorrections, Tariffs, BillingRuns, Statements, StatementLines, Payments | Unique serial; unique meter/date and reading/sequence; latest correction per reading; tariff by building/utility/effective date. Building-period and run-unit unique keys support retry-safe issuance. Household history scopes statement reads; payments by statement and actor/idempotency key. |
@@ -126,6 +136,8 @@ erDiagram
     Leases ||--o| Occupancies : LeaseId
     Buildings {
         uuid Id PK
+        string Contact
+        string Status "Active or Inactive"
     }
     People {
         uuid Id PK
@@ -159,11 +171,16 @@ erDiagram
         uuid Id PK
         uuid BuildingId FK
         int Number
+        string Name "level label"
     }
     Units {
         uuid Id PK
         uuid FloorId FK
         uuid BuildingId FK
+        int Type "nullable UnitType"
+        int Rooms "nullable"
+        decimal Area "square metres"
+        bool IsCommonSpace
     }
     Households {
         uuid Id PK

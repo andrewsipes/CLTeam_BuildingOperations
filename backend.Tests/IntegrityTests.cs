@@ -179,8 +179,7 @@ public sealed partial class ApiTests
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
         var migrator = db.GetService<IMigrator>();
         var migrations = db.Database.GetMigrations().ToArray();
-        var latest = migrations[^1];
-        var integrity = migrations.Single(m => m.EndsWith("_IntegrityConstraints", StringComparison.Ordinal));
+        var integrity = Assert.Single(migrations, m => m.EndsWith("_IntegrityConstraints", StringComparison.Ordinal));
         await migrator.MigrateAsync(migrations.TakeWhile(m => m != integrity).Last());
         if (invalidExistingRow)
         {
@@ -199,8 +198,8 @@ public sealed partial class ApiTests
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"UPDATE WorkOrders SET BuildingId = {factory.BuildingId} WHERE Id = {factory.WorkOrderId}");
         }
-        await migrator.MigrateAsync(latest);
-        Assert.Contains(latest, await db.Database.GetAppliedMigrationsAsync());
+        await migrator.MigrateAsync(integrity);
+        Assert.Equal(integrity, (await db.Database.GetAppliedMigrationsAsync()).Last());
         Assert.Equal(factory.BuildingId,
             await db.WorkOrders.Where(w => w.Id == factory.WorkOrderId).Select(w => w.BuildingId).SingleAsync());
     }

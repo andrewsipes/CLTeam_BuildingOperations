@@ -482,9 +482,11 @@ test('manager can edit floor and unit layouts through the scoped API', async () 
   await screen.findByLabelText('Updated floor name');
   fireEvent.change(screen.getByLabelText('Unit to edit'), { target: { value: 'unit' } });
   fireEvent.change(await screen.findByLabelText('Updated map x'), { target: { value: '20' } });
+  fireEvent.change(screen.getByLabelText('Updated unit type'), { target: { value: 'Apartment' } });
+  fireEvent.change(screen.getByLabelText('Updated room count'), { target: { value: '2' } });
   fireEvent.submit(screen.getByRole('form', { name: 'Edit unit and layout' }));
   await waitFor(() => expect(api).toHaveBeenCalledWith('/buildings/building/units/unit', 'PUT', {
-    floorId: 'floor', number: '101', area: 70, x: 20, y: 0, width: 90, height: 90, isCommonSpace: false,
+    floorId: 'floor', number: '101', type: 'Apartment', rooms: 2, area: 70, x: 20, y: 0, width: 90, height: 90, isCommonSpace: false,
   }));
   expect(screen.queryByRole('form', { name: 'Create building' })).not.toBeInTheDocument();
 });
