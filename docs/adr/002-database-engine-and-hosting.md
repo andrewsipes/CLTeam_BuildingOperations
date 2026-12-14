@@ -26,6 +26,13 @@ cost of a distributed, partitioned financial system.
 
 ## Decision
 
+**M3-02 update (2026-12-14):** retain the existing normalized Ownerships
+unit/person/date relation and SQL date-order constraint. Do not introduce an
+optional share field or a new store. Effective ownership now participates in
+resident-unit access alongside existing household/lease relationships, with the
+same building-scoped Resident role. This is an application authorization-query
+change, not a migration or a change to the Proposed status of this ADR.
+
 **DB-C04 update (2026-12-10):** initialization and runtime credentials are now
 separate. The Compose `migrate` service applies EF migrations and provisions a
 limited SQL login before API startup; the API no longer runs migrations as `sa`.

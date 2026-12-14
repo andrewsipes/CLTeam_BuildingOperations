@@ -57,3 +57,40 @@ for this same invariant, without expanding the product lifecycle.
 [PermissionTests](../../backend.Tests/PermissionTests.cs) cover
 cross-building denial. Verify complete lifecycle and recipient behavior
 before claiming M3 completion.
+
+## M3-02 implementation update (2026-12-14)
+
+Issue [M3-02 (#26)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/26)
+is a bounded ownership slice, not completion of the wider M3 lease lifecycle.
+Baseline: preview `cf30ad8dbf26c56dbfa3315411032a28a6826b6e`; main checked at
+`aab77de6d2835ee912275f60838b47f1be38e484`. Reuse preview's resource policies,
+versioned edits, structured audit capture, API conventions, and reproducible seed.
+The open M2-01 inventory PR is not a dependency and is not merged into this work.
+
+- Managers record each unit/person relationship separately, including co-owners,
+  owners without accounts, historical intervals, and future intervals.
+- A request must supply the owner and start date. Starts are inclusive; ends
+  are optional and exclusive, and must be later than the start. Missing required
+  JSON fields return 400; invalid date ordering/default dates return 422
+  `invalid_dates`. Existing SQL foreign keys and `CK_Owner_Dates` remain in force.
+- Creation returns a resolvable record `Location`. List/detail reads expose all
+  ownerships to property readers, but only the caller's ownerships to residents
+  with the building role. Other callers cannot read a record by guessing its ID.
+  Existing mutation policy stays manager-only, including no administrator-only
+  override. Updates require the row version; stale writes return 409
+  `concurrent_change`. Records are ended by updating dates, not hard-deleted.
+- Current owner relationships also qualify for existing resident-unit access,
+  without requiring a lease; the Resident role and building scope remain required.
+  Ended/future ownership does not grant current access. Shared map geometry
+  remains deliberately building-wide; it does not authorize personal records.
+- Ownership history is available for shared units as well as residential units.
+  Shared-unit history does not request unsupported shared-unit leases/occupancy.
+- Ownership share is optional in the requirement and is **not implemented**.
+  No new uniqueness, same-owner overlap, or aggregate-share rule is invented;
+  concurrent ownership by different people is explicitly supported.
+
+No schema, service boundary, cache design, or deployment change is introduced.
+The [model](../architecture/data-model.md), [dictionary](../architecture/data-dictionary.md),
+and [Proposed ADR 002](../adr/002-database-engine-and-hosting.md) describe the
+existing dated relationship and the effective-access extension. Test and manual
+acceptance cases: [M3-02 verification](../testing/m3-02-unit-ownership.md).

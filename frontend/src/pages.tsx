@@ -161,13 +161,17 @@ function LeaseHistory() {
   const [unit, setUnit] = useState('');
   const map = useMap();
   const safeUnit = map.data?.units.some(u => u.id === unit) ? unit : '';
-  return <section className="card"><h2>Lease and occupancy history</h2>
-    <Field label="View leases for unit"><select value={safeUnit} onChange={e => setUnit(e.target.value)}><UnitOptions includeShared={false} /></select></Field>
-    {safeUnit && <Collection api={api} revision={revision} path={`/units/${safeUnit}/leases`} columns={['Household', 'From', 'Until (exclusive)', 'Monthly rent', 'State']}>
+  const residential = map.data?.units.some(u => u.id === safeUnit && !u.isCommonSpace);
+  return <section className="card"><h2>Ownership, lease and occupancy history</h2>
+    <Field label="View history for unit"><select value={safeUnit} onChange={e => setUnit(e.target.value)}><UnitOptions /></select></Field>
+    {safeUnit && residential && <h3>Leases</h3>}
+    {safeUnit && residential && <Collection api={api} revision={revision} path={`/units/${safeUnit}/leases`} columns={['Household', 'From', 'Until (exclusive)', 'Monthly rent', 'State']}>
       {l => <><td>{l.householdName}</td><td>{l.from}</td><td>{l.until}</td><td>{amount(l.monthlyRent)}</td>
         <td>{l.cancelled ? 'Cancelled' : 'Recorded'}
           {permits(profile, 'BuildingManager', buildingId) && <details><summary>Change lease</summary><LeaseEditor lease={l} /></details>}</td></>}
     </Collection>}
+    {safeUnit && <h3>Ownership records</h3>}
+    {safeUnit && <p>Each owner has a separate dated record. Multiple owners may hold the same unit at the same time. End dates are exclusive; a blank end is open-ended.</p>}
     {safeUnit && <Collection api={api} revision={revision}
       path={`/units/${safeUnit}/owners`} columns={['Owner', 'From', 'Until (exclusive)']}>
       {o => <><td>{o.personName}</td><td>{o.from}</td><td>{o.until || 'Open-ended'}
@@ -175,7 +179,7 @@ function LeaseHistory() {
           <PeriodEditor title={`Ownership for ${o.personName}`} path={`/units/${safeUnit}/owners/${o.id}`} period={o} />
         </details>}</td></>}
     </Collection>}
-    {safeUnit && readsBuilding(profile, buildingId) && <Collection api={api} revision={revision}
+    {safeUnit && residential && readsBuilding(profile, buildingId) && <Collection api={api} revision={revision}
       path={`/units/${safeUnit}/occupancy`} columns={['Household', 'Occupied from', 'Until (exclusive)']}>
       {o => <><td>{o.householdName}</td><td>{o.from}</td><td>{o.until || 'Open-ended'}
         {permits(profile, 'BuildingManager', buildingId) && <details><summary>Change occupancy dates</summary>

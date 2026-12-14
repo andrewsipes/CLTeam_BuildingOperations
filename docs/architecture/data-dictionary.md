@@ -230,6 +230,14 @@ No unique person/household/date or SQL overlap exclusion is declared.
 
 ### Ownerships (UnitOwnership)
 
+M3-02 (2026-12-14): one row per dated unit/person relationship; multiple
+co-owners are supported, and ownership shares are not modeled. Required JSON
+owner/start fields and rejection of the default start date are API rules, not
+new SQL checks. `CK_Owner_Dates` enforces a null end or an end after the start.
+Current resident-unit access uses `From <= today` and `Until > today` (or null),
+alongside the building-scoped Resident role. The existing rowversion protects
+date amendments; ownership records are retained rather than hard-deleted.
+
 | Column | SQL type | Null | Meaning / reference |
 |---|---|---|---|
 | `UnitId` | `uniqueidentifier` | No | FK -> Units.Id. |
