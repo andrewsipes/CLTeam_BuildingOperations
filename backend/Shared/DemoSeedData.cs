@@ -34,12 +34,14 @@ public static class DemoSeedData
             : DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
         var month = new DateOnly(reference.Year, reference.Month, 1);
         var now = new DateTimeOffset(reference.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-        var markerText = $"{{\"version\":1,\"seed\":{seed},\"referenceDate\":\"{reference:yyyy-MM-dd}\"}}";
+        var markerText = $"{{\"version\":2,\"seed\":{seed},\"referenceDate\":\"{reference:yyyy-MM-dd}\"}}";
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         var marker = await db.Audit.SingleOrDefaultAsync(a => a.ResourceId == AuroraId && a.Action == "demo.seeded");
         if (marker is not null)
         {
             using var json = System.Text.Json.JsonDocument.Parse(marker.ChangesJson);
+            if (json.RootElement.GetProperty("version").GetInt32() != 2)
+                throw new InvalidOperationException("The demo fixture predates M2-01 inventory. Use a new disposable database; existing demo progress is never reset.");
             if (json.RootElement.GetProperty("seed").GetInt32() != seed ||
                 (config["Demo:ReferenceDate"] is { Length: > 0 } &&
                  json.RootElement.GetProperty("referenceDate").GetString() != reference.ToString("yyyy-MM-dd")))
@@ -86,7 +88,9 @@ public static class DemoSeedData
             var buildingId = Id(1 + buildingIndex);
             db.Buildings.Add(new Building { Id = buildingId,
                 Name = buildingIndex == 0 ? "Aurora Residence" : "Cedar Residence",
-                Address = $"{buildingIndex + 1} Synthetic Demo Lane" });
+                Address = $"{buildingIndex + 1} Synthetic Demo Lane",
+                Contact = $"Synthetic management office - office{buildingIndex + 1}@example.invalid",
+                Status = buildingIndex == 0 ? BuildingStatus.Active : BuildingStatus.Inactive });
             db.Tariffs.Add(new Tariff { Id = NextId(), BuildingId = buildingId,
                 Utility = "water", EffectiveFrom = month.AddMonths(-14), Rate = 2 });
             for (var floor = 1; floor <= 6; floor++)
@@ -98,6 +102,8 @@ public static class DemoSeedData
                 var floor = index / 5 + 1;
                 var unit = new Unit { Id = Id(1000 + global), BuildingId = buildingId,
                     FloorId = Id(10 + buildingIndex * 6 + floor), Number = $"{floor}{(char)('A' + index % 5)}",
+                    Type = index switch { 27 => UnitType.Commercial, 28 => UnitType.Storage, 29 => UnitType.Parking, _ => UnitType.Apartment },
+                    Rooms = index switch { 28 or 29 => 0, 27 => 1, _ => 1 + index % 4 },
                     Area = 60 + random.Next(0, 41), X = index % 5 * 100, Y = 0, Width = 90, Height = 80 };
                 var household = new Household { Id = Id(3000 + global), BuildingId = buildingId,
                     Name = global == 16 ? "Ana's synthetic household" : $"Synthetic household {global + 1:00}" };
@@ -140,6 +146,22 @@ public static class DemoSeedData
                     db.Readings.Add(new MeterReading { Id = NextId(), MeterId = meter.Id,
                         Date = month.AddMonths(boundary), Value = 1000 + (boundary + 13) * usage });
             }
+            var basement = new Floor { Id = Id(30 + buildingIndex * 2), BuildingId = buildingId, Number = -1, Name = "Basement" };
+            var roof = new Floor { Id = Id(31 + buildingIndex * 2), BuildingId = buildingId, Number = 7, Name = "Roof" };
+            db.Floors.AddRange(basement, roof);
+            foreach (var (index, label, floorId, area) in new (int, string, Guid, decimal)[]
+            {
+                (0, "Stairwell", Id(11 + buildingIndex * 6), 25),
+                (1, "Basement", basement.Id, 80),
+                (2, "Elevator", Id(11 + buildingIndex * 6), 8),
+                (3, "Roof", roof.Id, 120)
+            })
+                db.Units.Add(new Unit
+                {
+                    Id = Id(1100 + buildingIndex * 4 + index), BuildingId = buildingId, FloorId = floorId,
+                    Number = label, Area = area, IsCommonSpace = true,
+                    X = index * 100, Y = 100, Width = 90, Height = 80
+                });
         }
         // Leave the most recent completed month unissued for the month-end replay.
         foreach (var buildingId in new[] { AuroraId, Id(2) })
@@ -184,7 +206,7 @@ public static class DemoSeedData
         }
         db.Audit.Add(new AuditEntry { Id = NextId(), ActorId = AccountId(Role.Administrator), BuildingId = AuroraId,
             ResourceId = AuroraId, Action = "demo.seeded", EntityType = nameof(Building), At = now,
-            CorrelationId = "demo-seed-v1", ChangesJson = markerText });
+            CorrelationId = "demo-seed-v2", ChangesJson = markerText });
         await db.SaveChangesAsync();
         await tx.CommitAsync();
         return true;

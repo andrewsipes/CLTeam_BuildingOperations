@@ -6,6 +6,11 @@ Reviewed 2026-12-09 at preview `1ad9bb440b74dcd7bd2741458db3f35855b49a1f`.
 Constraint definitions below include the subsequent
 [DB-C03 migration and integrity evidence](data-integrity.md).
 
+**M2-01 update (2026-12-13):** the `PropertyInventory` migration extends the
+same 33 tables from 223 to 227 columns. Added fields, checks and legacy-null
+semantics are recorded in the M2 section below; relationships/indexes remain
+unchanged.
+
 ## Reading the dictionary
 
 The 33 headings below use physical table names, with the C# entity in parentheses.
@@ -54,6 +59,7 @@ No column is a computed column in this model.
 | `WorkStatus` | int: 0 Submitted, 1 Triaged, 2 Assigned, 3 InProgress, 4 Resolved, 5 Closed, 6 Cancelled, 7 OnHold. Rejection uses Cancelled; reopen uses InProgress, not extra stored values. |
 | `Priority` | int: 0 Low, 1 Normal, 2 High, 3 Urgent. |
 | `AllocationMethod` | int: 0 Equal, 1 FloorArea. |
+| `UnitType` | nullable int: 0 Apartment, 1 Commercial, 2 Storage, 3 Parking. Null denotes a common area or an unrecorded legacy type. JSON uses enum names, not ordinals. |
 | `ConfigurationKind` | int: 0 Category, 1 UtilityType. |
 | Audit classification | Strings: actor kind Account/System/Anonymous/Unknown and outcome Success/Failure/Unknown. EntityType uses application entity names or explicit operation-attempt context. These are not SQL enums/CHECK lists. |
 | `Audit.ChangesJson` | JSON object. Successful entity changes normally have `changes[]` with `entityType`, `entityId`, `operation`, `before`, `after`; operation/failure records use explicit structured context instead. Fields are allowlisted; free text is redacted. Legacy rows may contain `{}`. No SQL JSON validity CHECK. |
@@ -170,15 +176,24 @@ never authorize access to underlying data.
 |---|---|---|---|
 | `Name` | `nvarchar(120)` | No | Display label. |
 | `Address` | `nvarchar(300)` | No | Whole display address; no structured postcode/street columns. |
+| `Contact` | `nvarchar(200)` | No | Management contact text; legacy backfill empty means not recorded. UI requires a contact; API permits empty for compatibility. Redacted in audit snapshots. |
+| `Status` | `nvarchar(40)` | No | `BuildingStatus` enum converted to exact Active/Inactive strings, not unit occupancy/repair state. New-row application/SQL default Active. Redacted in audit snapshots. |
 
-No secondary indexes or unique-name constraint.
+No secondary indexes or unique-name constraint. `CK_Building_Status` uses binary
+comparison and exact byte lengths to permit only Active/Inactive, including for
+direct SQL writes. API enum validation rejects unknown statuses; an omitted API
+update preserves contact/status. The additive `BuildingStatusOptions` migration
+requires explicit classification of unrecognized historical values, including
+the earlier `Not recorded` backfill, rather than inventing their business state.
+Only the reserved Cedar fixture with a matching v2 seed marker is changed from
+its original synthetic value to Inactive.
 
 ### Floors (Floor)
 
 | Column | SQL type | Null | Meaning / reference |
 |---|---|---|---|
 | `BuildingId` | `uniqueidentifier` | No | FK -> Buildings.Id. |
-| `Number` | `int` | No | Floor number, unique within a building. |
+| `Number` | `int` | No | Floor level, unique within a building; negative basement levels are permitted. |
 | `Name` | `nvarchar(100)` | No | Human-readable floor label. |
 
 Unique index `(BuildingId, Number)`; alternate key `(Id, BuildingId)` is the
@@ -191,17 +206,26 @@ principal key for Units' composite FK.
 | `BuildingId` | `uniqueidentifier` | No | Part of composite FK -> Floors(Id, BuildingId); repeated building scope, not an independent Buildings FK. |
 | `FloorId` | `uniqueidentifier` | No | With BuildingId, FK -> Floors(Id, BuildingId). |
 | `Number` | `nvarchar(30)` | No | Unit/common-space label, unique within building. |
-| `Area` | `decimal(18,4)` | No | Positive floor area used for weighted allocation. |
+| `Area` | `decimal(18,4)` | No | Positive floor area in square metres, used for weighted allocation. |
+| `Type` | `int` | Yes | UnitType ordinal above; null for common areas or unknown legacy inventory. |
+| `Rooms` | `int` | Yes | Recorded room count, integer 0-1000; zero valid for parking/storage. Null for common areas or unknown legacy inventory. |
 | `X` | `decimal(18,4)` | No | Floor-map rectangle origin x. |
 | `Y` | `decimal(18,4)` | No | Floor-map rectangle origin y. |
 | `Width` | `decimal(18,4)` | No | Positive rectangle width; application initializer 1. |
 | `Height` | `decimal(18,4)` | No | Positive rectangle height; application initializer 1. |
-| `IsCommonSpace` | `bit` | No | Common-space versus residential inventory. |
+| `IsCommonSpace` | `bit` | No | Common area versus individually managed unit of any UnitType. Common-area labels include stairwell, basement, elevator and roof; no closed label enum. |
 
 Unique index `(BuildingId, Number)`; nonunique `(FloorId, BuildingId)`.
 Alternate key `(Id, BuildingId)` targets the composite work-order and meter FKs.
 `CK_Unit_Area`: `Area > 0 AND Width > 0 AND Height > 0`.
 No SQL bound on X/Y or map overlap. Occupied/open-repair indicators are derived.
+`CK_Unit_Type`: Type is null or between 0 and 3. `CK_Unit_Rooms`: Rooms
+is null or between 0 and 1000. API writes clear Type/Rooms for common areas;
+that cross-field rule is application-only, not a SQL CHECK. Older non-common
+create requests default to Apartment/0; omitted update fields preserve recorded
+values. Common areas are excluded from billing by their flag, not by nullability.
+The application blocks changing common-area classification after ownership,
+lease, meter, work-order or statement references exist. No new FK/index.
 
 ## M3: households, ownership, leases and occupancy
 

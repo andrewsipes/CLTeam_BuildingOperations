@@ -3,8 +3,9 @@
 Requirement: [#26](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/26).
 Implementation branch: `m3-02-unit-ownership`; saved separately on
 `m3-02-unit-ownership-saved` at the engineer's subsequent request.
-No PR, deployed change, database reset, issue closure, or Done transition is
-part of this work.
+The initial implementation did not include a PR, deployment, database reset,
+issue closure, or Done transition. See the integration/deployment update below
+for subsequent verification.
 
 ## Automated cases
 
@@ -51,7 +52,7 @@ optional end controls, co-owner/history rendering, versioned open-ended updates,
 shared-unit history, loading/error/empty distinctions, and resident read-only UI.
 Mock UI tests do not replace real-SQL authorization tests or a live-browser check.
 
-## Verified results (2026-12-14)
+## Initial verified results (2026-12-14)
 
 - `.\scripts\Test-Backend.ps1 -KeepResults`: 283/284 passed. The only failure
   was the OpenAPI snapshot copied into the test output before regeneration.
@@ -115,3 +116,44 @@ provisioning, occupancy-history reporting, and the full lease state machine
 remain separate requirements. Automated results and any actual browser
 verification must be recorded with the task milestone; the cases above are not
 a claim that unperformed manual steps passed.
+
+## Integration and deployment update (2026-12-14)
+
+The saved branch now integrates preview
+`0694ed2efeef912a2f62ef2511043dae8092b17c`, including the already-merged M2-01
+property inventory work from PR #330. Main was rechecked at
+`aab77de6d2835ee912275f60838b47f1be38e484`. The only preview merge conflict was
+ADR 002; both the ownership and property-inventory updates were retained.
+
+Fresh pre-PR checks against that integrated application code:
+
+- `.\scripts\Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~Ownership|FullyQualifiedName~PropertyInventory|FullyQualifiedName~MigrationSeedTests|FullyQualifiedName~ApiContractTests'`:
+  passed 51/51 SQL-backed tests using a disposable database.
+- From `frontend`: `npm run api:check`, `npm run lint`,
+  `npm run format:check`, `npm run typecheck`, and `npm run build`: passed.
+  `npm test`: passed 164/164; `npm run test:server`: passed 5/5.
+  These commands used the existing cached Linux dependencies, not a new install.
+- `node --test scripts/api-conventions.test.mjs`: passed 36/36.
+- `node scripts/check-api-conventions.mjs --base origin/preview --report artifacts/m3-02-pr-api-conventions.md`:
+  passed; 49 existing success-metadata gaps remain explicitly unresolved.
+- `.\scripts\Test-MigrationPolicy.ps1 -BaseRef origin/preview`: passed;
+  13 versioned migrations, with integrated history unchanged.
+
+At the engineer's request, the integrated application was rebuilt and deployed
+locally with
+`.\scripts\Deploy-Rancher.ps1 -ProjectName clteam-building-operations`.
+The website at `http://localhost:8090` serves the ownership UI; frontend,
+backend, and SQL containers are healthy. Independent requests to
+`/health/ready`, `/sign-in`, and `/config.json` returned 200, and served
+JavaScript contains the new multi-owner history explanation.
+
+The existing SQL volume and login configuration were retained. Deployment did
+not bootstrap, reseed, or reset the database: before/after counts remained
+60 ownerships, 68 units, and 5 local login records. Consequently, the fresh-only
+63-record ownership fixture above is not a prerequisite for checking this
+retained database; create a second owner through the manager form instead.
+
+The engineer subsequently authorized a commit and PR into preview. This update
+does not claim authenticated browser acceptance, screenshots, full-backend-suite
+execution on the latest tree, issue closure, or a Done transition. The manual
+acceptance steps above remain pending engineer review.

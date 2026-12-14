@@ -148,7 +148,24 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Building"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Building"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Building"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -194,7 +211,24 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Building"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Building"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Building"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -446,7 +480,24 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOfUnit"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOfUnit"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOfUnit"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -474,7 +525,24 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/PropertyMap"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PropertyMap"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PropertyMap"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -531,7 +599,24 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Floor"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Floor"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Floor"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -645,7 +730,24 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unit"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unit"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unit"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6189,6 +6291,8 @@
           {
             "name": "Example Apartments",
             "address": "100 Sample Street",
+            "contact": "Office - office@example.invalid",
+            "status": "Active",
             "id": "10000000-0000-0000-0000-000000000001",
             "version": "AAAAAAAAAAE="
           }
@@ -6196,6 +6300,8 @@
         "required": [
           "name",
           "address",
+          "contact",
+          "status",
           "id",
           "version"
         ],
@@ -6208,6 +6314,13 @@
           "address": {
             "maxLength": 300,
             "type": "string"
+          },
+          "contact": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/BuildingStatus"
           },
           "id": {
             "type": "string",
@@ -6223,7 +6336,9 @@
         "examples": [
           {
             "name": "Example Apartments",
-            "address": "100 Sample Street"
+            "address": "100 Sample Street",
+            "contact": "Office - office@example.invalid",
+            "status": "Active"
           }
         ],
         "required": [
@@ -6237,6 +6352,22 @@
           },
           "address": {
             "type": "string"
+          },
+          "contact": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BuildingStatus"
+              }
+            ]
           }
         }
       },
@@ -6282,6 +6413,13 @@
             "format": "int32"
           }
         }
+      },
+      "BuildingStatus": {
+        "enum": [
+          "Active",
+          "Inactive"
+        ],
+        "type": "string"
       },
       "CatalogRequest": {
         "required": [
@@ -6532,6 +6670,13 @@
         }
       },
       "Floor": {
+        "required": [
+          "buildingId",
+          "number",
+          "name",
+          "id",
+          "version"
+        ],
         "type": "object",
         "properties": {
           "buildingId": {
@@ -7598,6 +7743,8 @@
               {
                 "name": "Example Apartments",
                 "address": "100 Sample Street",
+                "contact": "Office - office@example.invalid",
+                "status": "Active",
                 "id": "10000000-0000-0000-0000-000000000001",
                 "version": "AAAAAAAAAAE="
               }
@@ -7783,6 +7930,47 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ReadingView"
+            }
+          },
+          "pageNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "PageOfUnit": {
+        "required": [
+          "items",
+          "pageNumber",
+          "pageSize",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Unit"
             }
           },
           "pageNumber": {
@@ -8027,6 +8215,46 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "PropertyMap": {
+        "required": [
+          "floors",
+          "units",
+          "occupiedUnitIds",
+          "openWorkOrderUnitIds"
+        ],
+        "type": "object",
+        "properties": {
+          "floors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Floor"
+            }
+          },
+          "units": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Unit"
+            }
+          },
+          "occupiedUnitIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "openWorkOrderUnitIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         }
       },
@@ -8603,6 +8831,21 @@
         }
       },
       "Unit": {
+        "required": [
+          "buildingId",
+          "floorId",
+          "number",
+          "area",
+          "type",
+          "rooms",
+          "x",
+          "y",
+          "width",
+          "height",
+          "isCommonSpace",
+          "id",
+          "version"
+        ],
         "type": "object",
         "properties": {
           "buildingId": {
@@ -8624,6 +8867,25 @@
               "string"
             ],
             "format": "double"
+          },
+          "type": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UnitType"
+              }
+            ]
+          },
+          "rooms": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           },
           "x": {
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
@@ -8764,8 +9026,40 @@
           "isCommonSpace": {
             "type": "boolean",
             "default": false
+          },
+          "type": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UnitType"
+              }
+            ]
+          },
+          "rooms": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
+      },
+      "UnitType": {
+        "enum": [
+          "Apartment",
+          "Commercial",
+          "Storage",
+          "Parking",
+          null
+        ],
+        "type": [
+          "null",
+          "string"
+        ]
       },
       "UnreadNotificationCountResponse": {
         "required": [

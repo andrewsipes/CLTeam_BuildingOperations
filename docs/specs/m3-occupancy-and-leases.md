@@ -94,3 +94,16 @@ The [model](../architecture/data-model.md), [dictionary](../architecture/data-di
 and [Proposed ADR 002](../adr/002-database-engine-and-hosting.md) describe the
 existing dated relationship and the effective-access extension. Test and manual
 acceptance cases: [M3-02 verification](../testing/m3-02-unit-ownership.md).
+
+### Subsequent preview integration (2026-12-14)
+
+The baseline above records the initial implementation. PR #330 has since merged
+M2-01 into preview, and this branch now integrates preview
+`0694ed2efeef912a2f62ef2511043dae8092b17c`; main remains
+`aab77de6d2835ee912275f60838b47f1be38e484`. This retains property inventory,
+its migrations, and the ownership slice together without adding new ownership
+requirements. Both updates to ADR 002 were preserved. Fresh SQL/API/property
+regressions, frontend checks, and local deployment evidence are recorded in the
+[verification update](../testing/m3-02-unit-ownership.md#integration-and-deployment-update-2026-12-14).
+Manual browser acceptance and human approval remain outstanding; neither the
+broader M3 workflow nor issue closure is claimed.

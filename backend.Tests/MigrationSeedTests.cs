@@ -54,7 +54,31 @@ public sealed class MigrationSeedTests : IAsyncLifetime
         Assert.Empty(await db.Buildings.ToListAsync());
         Assert.True(await DemoSeedData.SeedAsync(db, Config(), Development, TimeProvider.System));
         Assert.Equal(2, await db.Buildings.CountAsync());
-        Assert.Equal(60, await db.Units.CountAsync());
+        Assert.Equal(60, await db.Units.CountAsync(u => !u.IsCommonSpace));
+        Assert.Equal(8, await db.Units.CountAsync(u => u.IsCommonSpace));
+        Assert.All(await db.Buildings.ToListAsync(), b =>
+        {
+            Assert.EndsWith("@example.invalid", b.Contact);
+            Assert.True(Enum.IsDefined(b.Status));
+        });
+        Assert.Equal(BuildingStatus.Active, (await db.Buildings.SingleAsync(b => b.Id == DemoSeedData.AuroraId)).Status);
+        Assert.Equal(BuildingStatus.Inactive, (await db.Buildings.SingleAsync(b => b.Id == DemoSeedData.Id(2))).Status);
+        Assert.Equal(Enum.GetValues<UnitType>().Order(),
+            (await db.Units.Where(u => !u.IsCommonSpace).Select(u => u.Type!.Value).Distinct().ToListAsync()).Order());
+        Assert.All(await db.Units.Where(u => !u.IsCommonSpace).ToListAsync(), u =>
+        {
+            Assert.NotNull(u.Type);
+            Assert.NotNull(u.Rooms);
+            Assert.InRange(u.Rooms.Value, 0, 1000);
+        });
+        foreach (var building in await db.Buildings.Select(b => b.Id).ToListAsync())
+            Assert.Equal(new[] { "Basement", "Elevator", "Roof", "Stairwell" },
+                await db.Units.Where(u => u.BuildingId == building && u.IsCommonSpace).OrderBy(u => u.Number).Select(u => u.Number).ToArrayAsync());
+        Assert.All(await db.Units.Where(u => u.IsCommonSpace).ToListAsync(), u =>
+        {
+            Assert.Null(u.Type);
+            Assert.Null(u.Rooms);
+        });
         Assert.True(await db.People.CountAsync() >= 100);
         Assert.Equal(300, await db.WorkOrders.CountAsync());
         Assert.Equal(Enum.GetValues<WorkStatus>().Order(), (await db.WorkOrders.Select(w => w.Status).Distinct().ToListAsync()).Order());
@@ -71,6 +95,7 @@ public sealed class MigrationSeedTests : IAsyncLifetime
         Assert.All(await db.Statements.GroupBy(s => s.UnitId).Select(g => g.Count()).ToListAsync(), n => Assert.Equal(12, n));
         var unit = await db.Units.SingleAsync(u => u.Id == DemoSeedData.ApartmentId);
         Assert.Equal("4B", unit.Number);
+        Assert.Equal(UnitType.Apartment, unit.Type);
         Assert.Equal(4, (await db.Floors.SingleAsync(f => f.Id == unit.FloorId)).Number);
         Assert.Equal("Aurora Residence", (await db.Buildings.SingleAsync(b => b.Id == unit.BuildingId)).Name);
         var owners = await db.Ownerships.Where(o => o.UnitId == unit.Id).ToListAsync();
@@ -110,6 +135,60 @@ public sealed class MigrationSeedTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task EarlierDemoFixtureIsRejectedWithoutReplacingExistingInventory()
+    {
+        await db.Database.MigrateAsync();
+        db.Buildings.Add(new Building { Id = DemoSeedData.AuroraId, Name = "Retained demo progress",
+            Address = "Synthetic", Contact = "Retained office", Status = BuildingStatus.Active });
+        db.Audit.Add(new AuditEntry { Action = "demo.seeded", ResourceId = DemoSeedData.AuroraId,
+            At = DateTimeOffset.UtcNow, CorrelationId = "demo-seed-v1",
+            ChangesJson = """{"version":1,"seed":42,"referenceDate":"2026-12-10"}""" });
+        await db.SaveChangesAsync();
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            DemoSeedData.SeedAsync(db, Config(), Development, TimeProvider.System));
+        Assert.Contains("new disposable database", error.Message);
+        Assert.Equal("Retained demo progress", (await db.Buildings.SingleAsync()).Name);
+        Assert.Empty(await db.Units.ToListAsync());
+        Assert.Empty(await db.LocalCredentials.ToListAsync());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BuildingStatusUpgradeUpdatesOnlyTheKnownVersionTwoDemoValue(bool hasMarker)
+    {
+        await db.GetService<IMigrator>().MigrateAsync("20261213172625_PropertyInventory");
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO [Buildings] ([Id], [Name], [Address], [Contact], [Status])
+            VALUES ({DemoSeedData.AuroraId}, N'Aurora Residence', N'Synthetic', N'Office', N'Active'),
+                ({DemoSeedData.Id(2)}, N'Cedar Residence', N'Synthetic', N'Office', N'Under refurbishment')
+            """);
+        if (hasMarker)
+        {
+            db.Audit.Add(new AuditEntry { Action = "demo.seeded", ResourceId = DemoSeedData.AuroraId,
+                At = DateTimeOffset.UtcNow, CorrelationId = "demo-seed-v2",
+                ChangesJson = """{"version":2,"seed":42,"referenceDate":"2026-12-10"}""" });
+            await db.SaveChangesAsync();
+        }
+        else
+        {
+            var failure = await Assert.ThrowsAsync<SqlException>(() => db.Database.MigrateAsync());
+            Assert.Contains("Classify existing building statuses", failure.Message);
+            Assert.Equal("Under refurbishment", await db.Database.SqlQueryRaw<string>(
+                "SELECT [Status] AS [Value] FROM [Buildings] WHERE [Name] = N'Cedar Residence'").SingleAsync());
+            return;
+        }
+        await db.Database.MigrateAsync();
+        db.ChangeTracker.Clear();
+        Assert.Equal(BuildingStatus.Active, (await db.Buildings.SingleAsync(b => b.Id == DemoSeedData.AuroraId)).Status);
+        Assert.Equal(BuildingStatus.Inactive, (await db.Buildings.SingleAsync(b => b.Id == DemoSeedData.Id(2))).Status);
+        Assert.Equal(2, await db.Buildings.CountAsync());
+        Assert.Equal("demo-seed-v2", (await db.Audit.SingleAsync()).CorrelationId);
+        Assert.Empty(await db.LocalCredentials.ToListAsync());
+    }
+
+    [Fact]
     public async Task SeedIsReproducibleAcrossFreshDatabasesAndRejectsUnsafeModes()
     {
         await db.Database.MigrateAsync();
@@ -135,7 +214,9 @@ public sealed class MigrationSeedTests : IAsyncLifetime
     {
         var data = new
         {
-            Units = await context.Units.OrderBy(u => u.Id).Select(u => new { u.Id, u.Area, u.Number }).ToListAsync(),
+            Buildings = await context.Buildings.OrderBy(b => b.Id).Select(b => new { b.Id, b.Contact, b.Status }).ToListAsync(),
+            Floors = await context.Floors.OrderBy(f => f.Id).Select(f => new { f.Id, f.Number, f.Name }).ToListAsync(),
+            Units = await context.Units.OrderBy(u => u.Id).Select(u => new { u.Id, u.Area, u.Number, u.Type, u.Rooms, u.IsCommonSpace, u.FloorId }).ToListAsync(),
             People = await context.People.OrderBy(p => p.Id).Select(p => new { p.Id, p.DisplayName }).ToListAsync(),
             Ownerships = await context.Ownerships.OrderBy(o => o.Id)
                 .Select(o => new { o.Id, o.UnitId, o.PersonId, o.From, o.Until }).ToListAsync(),
@@ -211,12 +292,22 @@ public sealed class MigrationSeedTests : IAsyncLifetime
             INSERT INTO [StatementLines] ([Id], [StatementId], [Description], [Amount])
                 VALUES ({lineId}, {statementId}, N'Retained rent', 1234.56);
             """);
+        await db.GetService<IMigrator>().MigrateAsync("20261213172625_PropertyInventory");
+        var classification = await Assert.ThrowsAsync<SqlException>(() => db.Database.MigrateAsync());
+        Assert.Contains("Classify existing building statuses", classification.Message);
+        Assert.Equal("Not recorded", await db.Database.SqlQueryRaw<string>(
+            "SELECT [Status] AS [Value] FROM [Buildings]").SingleAsync());
+        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [Buildings] SET [Status] = N'Inactive' WHERE [Id] = {id}");
         await db.Database.MigrateAsync();
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         var sentinel = await db.Buildings.SingleAsync();
         Assert.Equal(id, sentinel.Id);
         Assert.Equal("Upgrade sentinel", sentinel.Name);
         Assert.Equal("Synthetic retained address", sentinel.Address);
+        Assert.Equal("", sentinel.Contact);
+        Assert.Equal(BuildingStatus.Inactive, sentinel.Status);
+        Assert.Null((await db.Units.SingleAsync()).Type);
+        Assert.Null((await db.Units.SingleAsync()).Rooms);
         Assert.Equal(floorId, (await db.Units.SingleAsync()).FloorId);
         var lease = await db.Leases.SingleAsync();
         Assert.Equal(leaseId, lease.Id);

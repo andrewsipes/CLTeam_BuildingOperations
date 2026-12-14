@@ -73,6 +73,13 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         b.Entity<Unit>().HasAlternateKey(x => new { x.Id, x.BuildingId });
         b.Entity<Unit>().HasIndex(x => new { x.BuildingId, x.Number }).IsUnique();
         b.Entity<Unit>().ToTable(t => t.HasCheckConstraint("CK_Unit_Area", "[Area] > 0 AND [Width] > 0 AND [Height] > 0"));
+        b.Entity<Unit>().ToTable(t => t.HasCheckConstraint("CK_Unit_Type", "[Type] IS NULL OR [Type] BETWEEN 0 AND 3"));
+        b.Entity<Unit>().ToTable(t => t.HasCheckConstraint("CK_Unit_Rooms", "[Rooms] IS NULL OR [Rooms] BETWEEN 0 AND 1000"));
+        b.Entity<Building>().Property(x => x.Status).HasConversion<string>().HasMaxLength(40)
+            .HasDefaultValue(BuildingStatus.Active);
+        b.Entity<Building>().ToTable(t => t.HasCheckConstraint("CK_Building_Status",
+            "([Status] COLLATE Latin1_General_100_BIN2 = N'Active' AND DATALENGTH([Status]) = 12) OR " +
+            "([Status] COLLATE Latin1_General_100_BIN2 = N'Inactive' AND DATALENGTH([Status]) = 16)"));
         b.Entity<Household>().HasOne<Building>().WithMany().HasForeignKey(x => x.BuildingId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<HouseholdMember>().HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<HouseholdMember>().HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);

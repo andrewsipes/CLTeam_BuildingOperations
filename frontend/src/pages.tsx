@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { all, permits, readsBuilding, useApplication } from './context';
 import { workOrdersHref } from './work-order-navigation';
 import { workspaceUrl } from './workspace-navigation';
-import { Account, Announcement, BuildingMap, CatalogEntry, Household, Lease, Person, Role, RoleGrant } from './types';
+import { Account, Announcement, BuildingMap, BuildingStatus, CatalogEntry, Household, Lease, Person, Role, RoleGrant, Unit } from './types';
 import { ActionForm, amount, Collection, date, ErrorMessage, Field, number, optional, text, today, useLoad, VersionedRemoval } from './ui';
 
 export function useMap() {
@@ -56,8 +56,13 @@ export function FloorMap({ map, inventory = false, embedded = false }: { map: Bu
         </g>)}
       </svg></div>;
     })}
-    {inventory && map.units.length > 0 && <div className="table-scroll"><table><thead><tr><th>Unit</th><th>Area</th><th>Type</th></tr></thead>
-      <tbody>{map.units.map(u => <tr key={u.id}><td>{u.number}</td><td>{u.area}</td><td>{u.isCommonSpace ? 'Shared space' : 'Residential'}</td></tr>)}</tbody></table></div>}
+    {inventory && map.units.length > 0 && <div className="table-scroll"><table><thead><tr>
+      <th>Unit or common area</th><th>Area (m²)</th><th>Type</th><th>Rooms</th><th>Floor</th>
+    </tr></thead>
+      <tbody>{map.units.map(u => <tr key={u.id}><td>{u.number}</td><td>{u.area}</td>
+        <td>{u.isCommonSpace ? 'Common area' : u.type || 'Not recorded'}</td>
+        <td>{u.isCommonSpace ? 'Not applicable' : u.rooms ?? 'Not recorded'}</td>
+        <td>{map.floors.find(f => f.id === u.floorId)?.name || 'Not recorded'}</td></tr>)}</tbody></table></div>}
   </section>;
 }
 
@@ -67,6 +72,8 @@ function PropertyManagementPage() {
   const manager = readsBuilding(profile, buildingId);
   const selected = buildings.find(b => b.id === buildingId);
   return <><h1>Properties</h1>{selected && <p>{selected.name} · {selected.address}</p>}
+    {selected && <dl><dt>Building contact</dt><dd>{selected.contact || 'Not recorded'}</dd>
+      <dt>Building status</dt><dd>{selected.status || 'Not recorded'}</dd></dl>}
     <section aria-label="Property inventory">
       {!buildingId && <p>Select a building to view its inventory.</p>}
       {buildingId && map.loading && <p role="status">Loading property inventory...</p>}
@@ -79,18 +86,22 @@ function PropertyManagementPage() {
     {manager && <LeaseHistory />}
     <div className="form-grid">
       {permits(profile, 'Administrator') && <ActionForm title="Create building" onSuccess={refresh} onSubmit={f =>
-        post(api, '/buildings', { name: text(f, 'name'), address: text(f, 'address') })}>
+        post(api, '/buildings', { name: text(f, 'name'), address: text(f, 'address'),
+          ...buildingAttributes(f) })}>
         <Field label="Building name"><input name="name" required maxLength={120} /></Field>
         <Field label="Address"><input name="address" required maxLength={300} /></Field>
+        <BuildingAttributes />
       </ActionForm>}
       {permits(profile, 'Administrator') && selected && <VersionedRemoval api={api} path={`/buildings/${selected.id}`}
         version={selected.version} title={`Delete unused building ${selected.name}`} onSuccess={refresh}
         explanation="Only unused buildings can be deleted. Remove empty floors and role assignments first. Operational and financial history cannot be deleted here." />}
       {manager && buildingId && <>
         <ActionForm key={`edit-${buildingId}`} title="Edit building" onSuccess={refresh} onSubmit={f =>
-          put(api, `/buildings/${buildingId}`, { name: text(f, 'name'), address: text(f, 'address') })}>
+          put(api, `/buildings/${buildingId}`, { name: text(f, 'name'), address: text(f, 'address'),
+            ...buildingAttributes(f) })}>
           <Field label="Name"><input name="name" defaultValue={selected?.name} required maxLength={120} /></Field>
           <Field label="Address"><input name="address" defaultValue={selected?.address} required maxLength={300} /></Field>
+          <BuildingAttributes contact={selected?.contact} status={selected?.status} />
         </ActionForm>
         <ActionForm title="Add floor" onSuccess={refresh} onSubmit={f =>
           post(api, `/buildings/${buildingId}/floors`, { name: text(f, 'name'), number: number(f, 'number') })}>
@@ -101,19 +112,63 @@ function PropertyManagementPage() {
           post(api, `/buildings/${buildingId}/units`, {
             floorId: text(f, 'floorId'), number: text(f, 'number'), area: number(f, 'area'),
             x: number(f, 'x'), y: number(f, 'y'), width: number(f, 'width'), height: number(f, 'height'),
-            isCommonSpace: f.get('shared') === 'on',
+            ...unitAttributes(f),
           })}>
           <Field label="Floor"><select name="floorId" required><option value="">Select a floor</option>
             {map.data?.floors.map(f => <option value={f.id} key={f.id}>{f.name}</option>)}</select></Field>
-          <Field label="Unit number"><input name="number" required maxLength={30} /></Field>
-          <Field label="Area"><input name="area" type="number" min="0.0001" step="0.0001" max="1000000" required /></Field>
+          <Field label="Unit number or common-area label" errorKey="number"><input name="number" required maxLength={30} /></Field>
+          <UnitAttributes />
+          <Field label="Area (m²)" errorKey="area"><input name="area" type="number" min="0.0001" step="0.0001" max="1000000" required /></Field>
           <div className="inline-fields">{['x', 'y', 'width', 'height'].map((key, index) =>
             <Field label={`Map ${key}`} key={key}><input name={key} type="number" min={index < 2 ? 0 : '0.0001'} step="0.0001" max="1000000" defaultValue={index < 2 ? 0 : 90} required /></Field>)}</div>
-          <Field label="Shared space"><input name="shared" type="checkbox" /></Field>
         </ActionForm>
         <LayoutEditor />
       </>}
     </div></>;
+}
+
+const buildingStatuses = ['Active', 'Inactive'] as const;
+function buildingAttributes(form: FormData) {
+  const status = buildingStatuses.find(value => value === text(form, 'status'));
+  if (!status) throw new Error('Select Active or Inactive.');
+  return { contact: text(form, 'contact'), status };
+}
+
+function BuildingAttributes({ contact = '', status = 'Active' }: { contact?: string; status?: BuildingStatus }) {
+  return <>
+    <Field label="Contact"><input name="contact" defaultValue={contact} required maxLength={200} /></Field>
+    <Field label="Status"><select name="status" defaultValue={status} required>
+      {buildingStatuses.map(value => <option key={value}>{value}</option>)}
+    </select></Field>
+    <p>Building status does not set a unit&apos;s occupancy or repair state.</p>
+  </>;
+}
+
+const unitTypes = ['Apartment', 'Commercial', 'Storage', 'Parking'] as const;
+function unitAttributes(form: FormData) {
+  if (form.get('shared') === 'on') return { isCommonSpace: true, type: null, rooms: null };
+  const type = unitTypes.find(value => value === text(form, 'type'));
+  if (!type) throw new Error('Select a unit type.');
+  return { isCommonSpace: false, type, rooms: number(form, 'rooms') };
+}
+
+function UnitAttributes({ unit }: { unit?: Unit }) {
+  const [shared, setShared] = useState(unit?.isCommonSpace ?? false);
+  return <>
+    <Field label={unit ? 'Updated shared space' : 'Shared space'} errorKey="isCommonSpace">
+      <input name="shared" type="checkbox" checked={shared} onChange={event => setShared(event.target.checked)} />
+    </Field>
+    {shared ? <p>Enter a common-area label such as Stairwell, Basement, Elevator or Roof. Type and rooms do not apply.</p> : <>
+      <Field label={unit ? 'Updated unit type' : 'Unit type'} errorKey="type">
+        <select name="type" defaultValue={unit ? unit.type || '' : 'Apartment'} required>
+          <option value="">Select a unit type</option>{unitTypes.map(type => <option key={type}>{type}</option>)}
+        </select>
+      </Field>
+      <Field label={unit ? 'Updated room count' : 'Room count'} errorKey="rooms">
+        <input name="rooms" type="number" defaultValue={unit ? unit.rooms ?? '' : 0} min="0" max="1000" step="1" required />
+      </Field>
+    </>}
+  </>;
 }
 
 function LayoutEditor() {
@@ -139,16 +194,16 @@ function LayoutEditor() {
     {unit && <ActionForm key={unit.id} title="Edit unit and layout" onSuccess={refresh} onSubmit={f =>
       put(api, `/buildings/${buildingId}/units/${unit.id}`, {
         floorId: text(f, 'floor'), number: text(f, 'number'), area: number(f, 'area'), x: number(f, 'x'), y: number(f, 'y'),
-        width: number(f, 'width'), height: number(f, 'height'), isCommonSpace: f.get('shared') === 'on',
+        width: number(f, 'width'), height: number(f, 'height'), ...unitAttributes(f),
       })}>
       <Field label="Updated unit floor" errorKey="floorId"><select name="floor" defaultValue={unit.floorId} required>
         {map.data?.floors.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></Field>
       <Field label="Updated unit number"><input name="number" defaultValue={unit.number} required maxLength={30} /></Field>
-      <Field label="Updated unit area"><input name="area" type="number" defaultValue={unit.area} min="0.0001" step="0.0001" max="1000000" required /></Field>
+      <UnitAttributes unit={unit} />
+      <Field label="Updated unit area (m²)" errorKey="area"><input name="area" type="number" defaultValue={unit.area} min="0.0001" step="0.0001" max="1000000" required /></Field>
       {(['x', 'y', 'width', 'height'] as const).map((key, index) =>
         <Field label={`Updated map ${key}`} key={key}><input name={key} type="number" defaultValue={unit[key]}
           min={index < 2 ? 0 : '0.0001'} step="0.0001" max="1000000" required /></Field>)}
-      <Field label="Updated shared space"><input name="shared" type="checkbox" defaultChecked={unit.isCommonSpace} /></Field>
     </ActionForm>}
     {unit && <VersionedRemoval key={`delete-${unit.id}`} api={api} path={`/buildings/${buildingId}/units/${unit.id}`}
       version={unit.version} title={`Delete unused unit ${unit.number}`} onSuccess={refresh}

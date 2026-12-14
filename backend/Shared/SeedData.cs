@@ -76,13 +76,19 @@ public static class SeedData
         {
             for (var b = 1; b <= 2; b++)
             {
-                var building = new Building { Name = $"Example Building {b}", Address = $"{b} Example Lane" };
+                var building = new Building
+                {
+                    Name = $"Example Building {b}", Address = $"{b} Example Lane",
+                    Contact = $"Building {b} office - office{b}@example.invalid", Status = BuildingStatus.Active
+                };
                 var floor = new Floor { BuildingId = building.Id, Number = 1, Name = "First floor" };
                 db.Buildings.Add(building);
                 db.Floors.Add(floor);
                 for (var i = 1; i <= 3; i++)
                 {
-                    var unit = new Unit { BuildingId = building.Id, FloorId = floor.Id, Number = $"1{i:00}", Area = 60 + i * 10, X = (i - 1) * 100, Y = 0, Width = 90, Height = 80 };
+                    var unit = new Unit { BuildingId = building.Id, FloorId = floor.Id, Number = $"1{i:00}",
+                        Type = UnitType.Apartment, Rooms = i, Area = 60 + i * 10,
+                        X = (i - 1) * 100, Y = 0, Width = 90, Height = 80 };
                     var household = new Household { Name = $"Synthetic household {b}-{i}" };
                     var person = new Person { DisplayName = $"Synthetic resident {b}-{i}" };
                     var today = DateOnly.FromDateTime(DateTime.UtcNow);
