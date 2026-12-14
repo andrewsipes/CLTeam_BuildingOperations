@@ -197,6 +197,8 @@ erDiagram
         uuid Id PK
         uuid UnitId FK
         uuid PersonId FK
+        date From
+        date Until "nullable"
     }
     Leases {
         uuid Id PK
@@ -218,6 +220,16 @@ independent FKs. The principal composite alternate key is also established
 by the snapshot's `HasPrincipalKey` relationship. `Units.BuildingId` has no
 separate direct Buildings FK. Person/household nullable building scope supports
 existing global/legacy records; null does not authorize global access.
+
+**M3-02 update (2026-12-14):** ownership remains a normalized unit/person/date
+relationship, not a single owner embedded on Units. Multiple owners and
+historical/future rows are allowed; no ownership-share column is introduced.
+Current resident-unit access now unions effective ownerships with effective
+household/lease membership, still requiring the caller's building-scoped Resident
+role. Historical ownership reads expose only that resident's rows, not their
+co-owners. Manager writes, rowversion concurrency, and audit remain unchanged.
+Shared map geometry stays building-wide and contains no ownership names. This
+access-pattern update does not add tables, columns, indexes, or SQL constraints.
 
 ### M4: maintenance and configuration
 

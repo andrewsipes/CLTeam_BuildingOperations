@@ -129,6 +129,16 @@ public static class DemoSeedData
                 db.Occupancies.Add(new Occupancy { Id = NextId(), LeaseId = lease.Id, From = lease.From });
                 db.Ownerships.Add(new UnitOwnership { Id = NextId(), UnitId = unit.Id,
                     PersonId = Id(2000 + global * 2), From = lease.From });
+                if (global == 16)
+                {
+                    db.Ownerships.Add(new UnitOwnership { Id = Id(7001), UnitId = unit.Id,
+                        PersonId = Id(2000 + global * 2 + 1), From = month.AddMonths(-6) });
+                    db.Ownerships.Add(new UnitOwnership { Id = Id(7002), UnitId = unit.Id,
+                        PersonId = Id(2000 + global * 2 + 1), From = month.AddYears(-3), Until = month.AddYears(-2) });
+                }
+                if (global == 17)
+                    db.Ownerships.Add(new UnitOwnership { Id = Id(7003), UnitId = unit.Id,
+                        PersonId = Id(2000 + global * 2 + 1), From = month.AddMonths(1), Until = month.AddYears(1) });
                 var meter = new Meter { Id = Id(4000 + global), BuildingId = buildingId,
                     UnitId = unit.Id, Utility = "water", SerialNumber = $"DEMO-{buildingIndex + 1}-{unit.Number}-WATER" };
                 db.Meters.Add(meter);

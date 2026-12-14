@@ -19,7 +19,6 @@ type UndocumentedPages = {
   '/tariffs': Model.Tariff;
   '/units/{id}/leases': Model.Lease;
   '/units/{id}/occupancy': Model.Occupancy;
-  '/units/{id}/owners': Model.Ownership;
   '/work-orders': Model.WorkOrder;
   '/work-orders/{id}/internal-notes': Model.TextEntry;
 };

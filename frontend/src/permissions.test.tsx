@@ -66,7 +66,7 @@ function workspace(children: React.ReactNode, api: import('vitest').Mock, role: 
       : path.includes('/units/unit/leases?') ? { items: [lease], total: 1 } : { items: [], total: 0 });
     workspace(<PropertiesPage />, api, 'BuildingManager');
     await screen.findAllByRole('option', { name: '101' });
-    fireEvent.change(screen.getByLabelText('View leases for unit'), { target: { value: 'unit' } });
+    fireEvent.change(screen.getByLabelText('View history for unit'), { target: { value: 'unit' } });
     fireEvent.click(await screen.findByText('Change lease'));
     const form = await screen.findByRole('form', { name: 'Edit lease for Household' });
     fireEvent.change(within(form).getByLabelText('Updated lease end (exclusive)'), { target: { value: '2026-12-15' } });
@@ -425,7 +425,7 @@ test('resident directory renders without manager mutation forms', async () => {
   workspace(<ResidentsPage />, api, 'Resident');
   expect((await screen.findAllByText('Own person')).length).toBeGreaterThan(0);
   expect(screen.queryByRole('form')).not.toBeInTheDocument();
-  expect(screen.getByLabelText('View leases for unit')).toBeInTheDocument();
+  expect(screen.getByLabelText('View history for unit')).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'Existing leases' })).not.toBeInTheDocument();
   expect(api.mock.calls.some(([path]) => path.startsWith('/buildings/building/leases'))).toBe(false);
 });

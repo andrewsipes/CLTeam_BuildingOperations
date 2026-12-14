@@ -98,6 +98,12 @@ public sealed class MigrationSeedTests : IAsyncLifetime
         Assert.Equal(UnitType.Apartment, unit.Type);
         Assert.Equal(4, (await db.Floors.SingleAsync(f => f.Id == unit.FloorId)).Number);
         Assert.Equal("Aurora Residence", (await db.Buildings.SingleAsync(b => b.Id == unit.BuildingId)).Name);
+        var owners = await db.Ownerships.Where(o => o.UnitId == unit.Id).ToListAsync();
+        Assert.Equal(3, owners.Count);
+        Assert.Equal(2, owners.Count(o => o.From <= new DateOnly(2026, 12, 10) && o.Until == null));
+        Assert.Contains(owners, o => o.Until == new DateOnly(2024, 12, 1));
+        Assert.True(await db.Ownerships.AnyAsync(o => o.From == new DateOnly(2027, 1, 1) &&
+            o.Until == new DateOnly(2027, 12, 1)));
         var runDates = await db.BillingRuns.Where(r => r.BuildingId == unit.BuildingId).OrderBy(r => r.From)
             .Select(r => r.From).ToListAsync();
         Assert.Equal(Enumerable.Range(0, 12).Select(i => new DateOnly(2025, 11, 1).AddMonths(i)), runDates);
@@ -123,6 +129,7 @@ public sealed class MigrationSeedTests : IAsyncLifetime
         Assert.Equal(WorkStatus.Triaged, (await db.WorkOrders.SingleAsync(w => w.Id == leak.Id)).Status);
         Assert.Equal(hash, (await db.LocalCredentials.FirstAsync()).PasswordHash);
         Assert.Equal(300, await db.WorkOrders.CountAsync());
+        Assert.Equal(63, await db.Ownerships.CountAsync());
         await Assert.ThrowsAsync<InvalidOperationException>(() => DemoSeedData.SeedAsync(db, Config(seed: "43"), Development, TimeProvider.System));
         await Assert.ThrowsAsync<InvalidOperationException>(() => DemoSeedData.SeedAsync(db, Config("2027-01-01"), Development, TimeProvider.System));
     }
@@ -211,6 +218,8 @@ public sealed class MigrationSeedTests : IAsyncLifetime
             Floors = await context.Floors.OrderBy(f => f.Id).Select(f => new { f.Id, f.Number, f.Name }).ToListAsync(),
             Units = await context.Units.OrderBy(u => u.Id).Select(u => new { u.Id, u.Area, u.Number, u.Type, u.Rooms, u.IsCommonSpace, u.FloorId }).ToListAsync(),
             People = await context.People.OrderBy(p => p.Id).Select(p => new { p.Id, p.DisplayName }).ToListAsync(),
+            Ownerships = await context.Ownerships.OrderBy(o => o.Id)
+                .Select(o => new { o.Id, o.UnitId, o.PersonId, o.From, o.Until }).ToListAsync(),
             Readings = await context.Readings.OrderBy(r => r.Id).Select(r => new { r.Id, r.Date, r.Value }).ToListAsync(),
             Statements = await context.Statements.OrderBy(s => s.Id).Select(s => new { s.Id, s.UnitId, s.Total }).ToListAsync(),
             Work = await context.WorkOrders.OrderBy(w => w.Id).Select(w => new { w.Id, w.Status, w.CreatedAt, w.UnitId }).ToListAsync()
