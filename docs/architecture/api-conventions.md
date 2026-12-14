@@ -157,6 +157,34 @@ The checker conservatively flags declared compatibility risks, including
 referenced schemas; it cannot prove all semantic compatibility or runtime
 behavior. Existing generator/client drift and SQL tests remain necessary.
 
+### Week 2 release transition (2026-12-14)
+
+The [Week 2 promotion PR](https://github.com/andrewsipes/CLTeam_BuildingOperations/pull/335)
+compares the `v0.1.0` Main commit `aab77de` with the contract at Preview
+`7e038d5`. That is not a backward-compatible OpenAPI transition. The report
+lists 24 removed documented `200` responses, 32 enum-domain differences,
+and 32 schema type/nullability differences. The enum and type counts
+overlap: the same field can appear under multiple media types.
+
+- [BE-C02 #324](https://github.com/andrewsipes/CLTeam_BuildingOperations/pull/324)
+  standardized first-time creates on `201 Created` with a `Location` header.
+  Some old `200` entries were inaccurate (floors already returned `201`);
+  other operations, such as granting a role, now return `201` instead of `200`.
+  Existing successful replays that return `200` are unchanged.
+- Logout now documents the existing bodyless `204` response. The updated
+  contract specifies string enums for fields such as work-order status,
+  priority, role, and billing allocation. Consumers should regenerate types
+  and verify their request inputs and success handling against the new
+  contract rather than assuming the old declarations still apply.
+
+The checker recognizes only this pair: the full Week 1 commit SHA and SHA-256
+fingerprints of the exact parsed Preview OpenAPI document and sorted
+compatibility diagnostics (both serialized with `JSON.stringify`). It
+retains all 88 diagnostics under a separate report heading. Policy failures,
+new metadata gaps and missing documentation still block. Any other base,
+contract or diagnostics are checked normally. Do not refresh the pins to clear
+an unrelated failure; the promotion still requires independent review.
+
 For every repository change assess API impact. When affected, update this
 reference, applicable specs, backend metadata, OpenAPI/client generation,
 and focused tests in the same change. Do not touch unrelated documentation

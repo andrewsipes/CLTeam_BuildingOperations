@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { dirname, resolve as resolvePath } from 'node:path';
@@ -6,6 +7,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const rootDirectory = fileURLToPath(new URL('../', import.meta.url));
 const contractPath = 'docs/openapi/v1.json';
+const weekTwoTransition = {
+  baseline: 'aab77de6d2835ee912275f60838b47f1be38e484',
+  contractSha256: '4f840269453aafe9544c9ba0a4554545b78b29f54b2fed4d7f78eb32c0ee8eca',
+  diagnosticsSha256: '0ceb22c2862d9bc11331c6a3e7c4f9697d530bcb7f7d8b73585f515eb50e17bb',
+};
 const conventionsPath = 'docs/architecture/api-conventions.md';
 const methods = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace']);
 const topics = [
@@ -285,16 +291,28 @@ export function compatibilityErrors(before, after) {
   return errors;
 }
 
-export function inspectContract(document, baseline) {
+export function matchesReviewedTransition(review, revision, document, diagnostics) {
+  const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  return revision === review.baseline &&
+    hash(document) === review.contractSha256 &&
+    hash([...diagnostics].sort()) === review.diagnosticsSha256;
+}
+
+export function inspectContract(document, baseline, revision) {
   const entries = operations(document);
   const gaps = contentGaps(document, entries);
   const oldGaps = new Set(baseline ? contentGaps(baseline, operations(baseline)) : []);
   const errors = policyErrors(document, entries);
+  let reviewedCompatibility = [];
   if (baseline) {
     errors.push(...gaps.filter(gap => !oldGaps.has(gap)).map(gap => `${gap}: new success-response metadata gap.`));
-    errors.push(...compatibilityErrors(baseline, document));
+    const diagnostics = compatibilityErrors(baseline, document);
+    if (matchesReviewedTransition(weekTwoTransition, revision, document, diagnostics))
+      reviewedCompatibility = diagnostics;
+    else
+      errors.push(...diagnostics);
   }
-  return { operationCount: entries.length, gaps, errors };
+  return { operationCount: entries.length, gaps, errors, reviewedCompatibility };
 }
 
 export function documentationNeedsUpdate(before, after, changedPaths) {
@@ -312,7 +330,7 @@ export async function checkRepository({ root = rootDirectory, base, report } = {
     baseline = JSON.parse(execFileSync('git', ['show', `${revision}:${contractPath}`],
       { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }));
   }
-  const result = inspectContract(document, baseline);
+  const result = inspectContract(document, baseline, revision);
   if (baseline) {
     const changedPaths = [
       execFileSync('git', ['diff', '--name-only', revision, '--', conventionsPath, 'docs/specs'],
@@ -347,6 +365,11 @@ export async function checkRepository({ root = rootDirectory, base, report } = {
     ...(result.gaps.length ? [] : ['None.']), '', `## Check failures (${result.errors.length})`, '',
     ...result.errors.map(error => `- ${escape(error)}`),
     ...(result.errors.length ? [] : ['None.']), '',
+    ...(result.reviewedCompatibility.length ? [
+      `## Week 2 compatibility transition (${result.reviewedCompatibility.length} diagnostics)`, '',
+      'These differences match the v0.1.0 to v0.2.0 transition documented in docs/architecture/api-conventions.md. This is not a backward-compatible contract.', '',
+      ...result.reviewedCompatibility.map(error => `- ${escape(error)}`), '',
+    ] : []),
   ];
   if (report) {
     const destination = resolvePath(root, report);
@@ -368,6 +391,8 @@ export async function main(args) {
   const result = await checkRepository(options);
   console.log(`ARC-08: ${result.operationCount} operations; ${result.gaps.length} existing/unresolved success metadata gaps.`);
   console.log(`Compatibility: ${result.baseline ?? 'NOT checked (no --base supplied)'}. Runtime test execution is not inferred.`);
+  if (result.reviewedCompatibility.length)
+    console.log(`Week 2 compatibility transition: ${result.reviewedCompatibility.length} known differences; see the report for details.`);
   for (const error of result.errors) console.error(error);
   if (result.errors.length) process.exitCode = 1;
 }

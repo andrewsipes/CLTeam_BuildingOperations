@@ -80,6 +80,14 @@ Legacy gaps remain tracked in the generated report; do not copy them into an
 opaque suppression list. A newly documented legacy response is progress, not
 an API break merely because its old schema was unknown.
 
+**2026-12-14, Week 2 release:** The exact `v0.1.0` to Week 2 declared contract
+transition is recorded in the [conventions](../architecture/api-conventions.md#week-2-release-transition-2026-12-14).
+Only the pinned baseline, contract document, and diagnostic set qualify;
+the report shows the differences rather than claiming backward compatibility.
+Policy, metadata, documentation, and all other compatibility checks still
+block on failure. This does not change application behavior or waive release
+review.
+
 ## Test plan
 
 Use Node's existing built-in test runner, with synthetic contracts and actual
