@@ -905,7 +905,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["PageOfOwnershipResponse"];
+                        "application/json": components["schemas"]["PageOfOwnershipResponse"];
+                        "text/json": components["schemas"]["PageOfOwnershipResponse"];
+                    };
                 };
             };
         };
@@ -921,9 +925,9 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["MemberRequest"];
-                    "text/json": components["schemas"]["MemberRequest"];
-                    "application/*+json": components["schemas"]["MemberRequest"];
+                    "application/json": components["schemas"]["OwnershipRequest"];
+                    "text/json": components["schemas"]["OwnershipRequest"];
+                    "application/*+json": components["schemas"]["OwnershipRequest"];
                 };
             };
             responses: {
@@ -1011,6 +1015,76 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/units/{unitId}/owners/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    unitId: string;
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["OwnershipResponse"];
+                        "application/json": components["schemas"]["OwnershipResponse"];
+                        "text/json": components["schemas"]["OwnershipResponse"];
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    unitId: string;
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["OwnershipUpdateRequest"];
+                    "text/json": components["schemas"]["OwnershipUpdateRequest"];
+                    "application/*+json": components["schemas"]["OwnershipUpdateRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["UnitOwnership"];
+                        "application/json": components["schemas"]["UnitOwnership"];
+                        "text/json": components["schemas"]["UnitOwnership"];
+                    };
+                };
+            };
+        };
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1166,48 +1240,6 @@ export interface paths {
                     "application/json": components["schemas"]["LeaseUpdateRequest"];
                     "text/json": components["schemas"]["LeaseUpdateRequest"];
                     "application/*+json": components["schemas"]["LeaseUpdateRequest"];
-                };
-            };
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/units/{unitId}/owners/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    unitId: string;
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["PeriodUpdateRequest"];
-                    "text/json": components["schemas"]["PeriodUpdateRequest"];
-                    "application/*+json": components["schemas"]["PeriodUpdateRequest"];
                 };
             };
             responses: {
@@ -4484,6 +4516,37 @@ export interface components {
             /** Format: date */
             until: null | string;
         };
+        OwnershipRequest: {
+            /** Format: uuid */
+            personId: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            until: null | string;
+        };
+        OwnershipResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            unitId: string;
+            /** Format: uuid */
+            personId: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            until: null | string;
+            /** Format: byte */
+            version: string;
+            personName: string;
+        };
+        OwnershipUpdateRequest: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            until: null | string;
+            /** Format: byte */
+            version: string;
+        };
         PageOfAuditView: {
             items: components["schemas"]["AuditView"][];
             /** Format: int32 */
@@ -4530,6 +4593,15 @@ export interface components {
         };
         PageOfNotification: {
             items: components["schemas"]["Notification"][];
+            /** Format: int32 */
+            pageNumber: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
+        PageOfOwnershipResponse: {
+            items: components["schemas"]["OwnershipResponse"][];
             /** Format: int32 */
             pageNumber: number | string;
             /** Format: int32 */

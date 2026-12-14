@@ -106,7 +106,9 @@ public sealed class Access(OperationsDbContext db, IHttpContextAccessor http, Ti
             (m.Until == null || m.Until > today)).Select(m => m.HouseholdId);
         var unitIds = db.Leases.Where(l => !l.Cancelled && l.From <= today && l.Until > today &&
             households.Contains(l.HouseholdId)).Select(l => l.UnitId);
-        return db.Units.Where(u => unitIds.Contains(u.Id) &&
+        var ownedUnitIds = db.Ownerships.Where(o => o.PersonId == user.PersonId && o.From <= today &&
+            (o.Until == null || o.Until > today)).Select(o => o.UnitId);
+        return db.Units.Where(u => (unitIds.Contains(u.Id) || ownedUnitIds.Contains(u.Id)) &&
             db.Roles.Any(r => r.UserAccountId == user.Id && r.Role == Role.Resident && r.BuildingId == u.BuildingId));
     }
 
