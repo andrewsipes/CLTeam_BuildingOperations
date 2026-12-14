@@ -21,6 +21,10 @@ foundation. Its documented plan preceded the integration PR, not the earlier
 prototype. The [OpenAPI document](../openapi/v1.json) is contract evidence, not
 a substitute for a feature spec or end-to-end verification.
 
+[ARC-08: API conventions and checks](arc-08-api-conventions.md) documents the
+existing contract and its ongoing maintenance gates, without introducing new
+ETag/idempotency-header behavior or claiming legacy metadata is complete.
+
 For new major features, use the [template](feature-spec-template.md), version
 the spec before starting AI-assisted implementation, and link it from the
 implementation PR. For [AI-03](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/148),
