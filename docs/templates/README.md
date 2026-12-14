@@ -11,6 +11,11 @@ architecture-review, verification, and issue-closure safeguards.
 | D.3 | [Architecture decision](../adr/adr-template.md) | Copy to `docs/adr/NNN-short-title.md` and obtain approval before changing Proposed to Accepted. |
 | D.4 | [Feature spec](../specs/feature-spec-template.md) | Copy to `docs/specs/<feature>.md` and version before major AI-assisted implementation. |
 
+For OPS-C08, use the [release checklist and local notes generator](../releases/README.md)
+and [per-version record template](../releases/release-record.template.md)
+alongside the weekly PR template. The [v0.1.0 sample](../releases/v0.1.0.md)
+preserves its pending image-publication evidence rather than claiming rollout.
+
 Use the [repository instructions](../../AGENTS.md) alongside these templates.
 Their presence does not establish that a feature, release, or decision is
 complete. Existing ADRs and historical specs are not retroactively rewritten

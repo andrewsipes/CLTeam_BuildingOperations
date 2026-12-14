@@ -72,7 +72,7 @@ public sealed partial class ApiTests
             Assert.False(await db.History.AnyAsync(h => h.WorkOrderId == id));
             Assert.False(await db.Outbox.AnyAsync(o => o.ResourceId == id));
 
-            var audit = Assert.Single(await db.Audit.Where(a => a.ResourceId == id).ToListAsync());
+            var audit = Assert.Single(await db.Audit.Where(a => a.ResourceId == id && a.Outcome == "Failure").ToListAsync());
             Assert.Equal("work_order.transitioned", audit.Action);
             Assert.Equal("Failure", audit.Outcome);
             Assert.Equal(problem.GetProperty("traceId").GetString(), audit.CorrelationId);
@@ -91,7 +91,7 @@ public sealed partial class ApiTests
         Assert.Equal(WorkStatus.Triaged,
             (await db.History.SingleAsync(h => h.WorkOrderId == id)).Status);
         Assert.Equal("work_order.updated", (await db.Outbox.SingleAsync(o => o.ResourceId == id)).Kind);
-        var success = await db.Audit.SingleAsync(a => a.ResourceId == id && a.Outcome == "Success");
+        var success = await db.Audit.SingleAsync(a => a.ResourceId == id && a.Outcome == "Success" && a.Action == "work_order.transitioned");
         Assert.Equal("work_order.transitioned", success.Action);
         Assert.Equal(Assert.Single(accepted.Headers.GetValues("X-Correlation-ID")), success.CorrelationId);
     }

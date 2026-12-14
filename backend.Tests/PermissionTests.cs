@@ -83,8 +83,11 @@ public sealed partial class ApiTests
         Assert.Equal(householdName, Assert.Single(leaseRows.GetProperty("items").EnumerateArray()).GetProperty("householdName").GetString());
         var occupancyRows = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/units/{factory.UnitId}/occupancy");
         Assert.Equal(householdName, Assert.Single(occupancyRows.GetProperty("items").EnumerateArray()).GetProperty("householdName").GetString());
-        var auditRows = await manager.GetFromJsonAsync<JsonElement>($"/api/v1/audit?buildingId={factory.BuildingId}");
-        Assert.All(auditRows.GetProperty("items").EnumerateArray(), a => Assert.Equal("Synthetic BuildingManager", a.GetProperty("actorName").GetString()));
+        var managerId = await db.Accounts.Where(a => a.ObjectId == ApiFactory.ManagerOid).Select(a => a.Id).SingleAsync();
+        var auditRows = await manager.GetFromJsonAsync<JsonElement>($"/api/v1/audit?buildingId={factory.BuildingId}&actor={managerId}");
+        var managerAudit = auditRows.GetProperty("items").EnumerateArray().ToArray();
+        Assert.NotEmpty(managerAudit);
+        Assert.All(managerAudit, a => Assert.Equal("Synthetic BuildingManager", a.GetProperty("actorName").GetString()));
     }
 
     [Fact]

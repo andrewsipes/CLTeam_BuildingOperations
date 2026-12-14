@@ -485,6 +485,26 @@ financial summary, billing preview/fingerprint, or resident-name list is added.
 Those are derived queries/projections; in-memory caches are not new tables.
 See [ADR 005](../adr/005-local-read-cache.md) for existing bounded read caches.
 
+### BE-C09 complementary trigger extension (2026-12-13)
+
+The hybrid audit migration keeps all 33 tables, 223 columns, keys, indexes and
+relationships unchanged; the ERDs above therefore do not gain any FK lines.
+Roles, Leases, WorkOrders, History, Readings, ReadingCorrections, BillingRuns,
+Statements, StatementLines, Payments and Announcements gain AFTER capture
+triggers. These append row-level `database.*` records to the existing Audit
+aggregate alongside semantic application events. This is deliberate duplicate
+storage of evidence at two different levels, not a duplicated business event.
+
+Audit remains a heterogeneous JSON snapshot with soft references. Database
+triggers own row snapshot allowlists, redaction, persisted-ancestor visibility
+and transactional persistence; application hooks retain semantic actions,
+authentication/rejection outcomes and request/job attribution. A cross-building
+update records global/admin-only scope. Unknown external writers are not
+attributed to an invented application account. No credential/session tables or
+audit-to-audit trigger is added, and immutable-history guards remain authoritative.
+See the [capture architecture](audit-capture.md) for context cleanup, correlation
+limits and the updated write/read access pattern.
+
 ### Transactions and immutable history
 
 Use the [ADR 002 invariant table](../adr/002-database-engine-and-hosting.md#how-the-current-implementation-enforces-correctness)

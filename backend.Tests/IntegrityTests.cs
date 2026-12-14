@@ -179,15 +179,15 @@ public sealed partial class ApiTests
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
         var migrator = db.GetService<IMigrator>();
         var migrations = db.Database.GetMigrations().ToArray();
-        var latest = Assert.Single(migrations, m => m.EndsWith("_IntegrityConstraints", StringComparison.Ordinal));
-        await migrator.MigrateAsync(migrations[Array.IndexOf(migrations, latest) - 1]);
+        var integrity = Assert.Single(migrations, m => m.EndsWith("_IntegrityConstraints", StringComparison.Ordinal));
+        await migrator.MigrateAsync(migrations.TakeWhile(m => m != integrity).Last());
         if (invalidExistingRow)
         {
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"UPDATE WorkOrders SET BuildingId = {factory.OtherBuildingId} WHERE Id = {factory.WorkOrderId}");
-            var failure = await Assert.ThrowsAsync<SqlException>(() => migrator.MigrateAsync(latest));
+            var failure = await Assert.ThrowsAsync<SqlException>(() => migrator.MigrateAsync(integrity));
             Assert.Equal(547, failure.Number);
-            Assert.DoesNotContain(latest, await db.Database.GetAppliedMigrationsAsync());
+            Assert.DoesNotContain(integrity, await db.Database.GetAppliedMigrationsAsync());
             Assert.Equal(0, await db.Database.SqlQuery<int>($"""
                 SELECT COUNT(*) AS [Value] FROM sys.objects
                 WHERE name IN ('AK_Units_Id_BuildingId', 'CK_WorkOrder_Enums', 'CK_Sla_Priority',
@@ -198,8 +198,8 @@ public sealed partial class ApiTests
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"UPDATE WorkOrders SET BuildingId = {factory.BuildingId} WHERE Id = {factory.WorkOrderId}");
         }
-        await migrator.MigrateAsync(latest);
-        Assert.Contains(latest, await db.Database.GetAppliedMigrationsAsync());
+        await migrator.MigrateAsync(integrity);
+        Assert.Equal(integrity, (await db.Database.GetAppliedMigrationsAsync()).Last());
         Assert.Equal(factory.BuildingId,
             await db.WorkOrders.Where(w => w.Id == factory.WorkOrderId).Select(w => w.BuildingId).SingleAsync());
     }

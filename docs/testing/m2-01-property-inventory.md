@@ -151,3 +151,41 @@ Verification against separately named disposable SQL databases:
   exception before the fix.
 - `.\scripts\Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~AuditMigrationPreservesLegacyRecordsWithoutInventingHistoricalFields|FullyQualifiedName~MigrationSeedTests'`
   passed all 8 tests after the fix.
+
+## Preview conflict resolution (2026-12-14)
+
+PR 330 incorporates preview `cf30ad8dbf26c56dbfa3315411032a28a6826b6e`
+without rewriting the feature branch. Main was rechecked at
+`aab77de6d2835ee912275f60838b47f1be38e484`. The separate M3-02 ownership
+implementation is not included.
+
+The two conflicts were migration-boundary tests. The legacy audit test now
+checks the exact StructuredAuditRecords boundary, then the exact
+HybridAuditCapture boundary: zero capture triggers before the hybrid migration,
+11 afterward, with the original audit row and unknown historical fields
+preserved. The integrity test checks both valid and rejected upgrades at the
+exact IntegrityConstraints boundary, including rollback on failure. Neither
+test applies unrelated later inventory/status migrations to deliberately
+unclassified historical fixtures.
+
+No production migration, status option, UI behavior, schema, API contract,
+authorization rule, or architecture decision is changed by the conflict
+resolution. The merged model retains both inventory metadata and hybrid-audit
+configuration. Full retained-data upgrades remain covered by MigrationSeedTests.
+
+Verification of the combined branch:
+
+| Check | Result |
+|---|---|
+| `.\scripts\Test-Backend.ps1 -KeepResults` | PASS, 303/303 against isolated SQL, including both resolved migration tests, hybrid audit, inventory, status upgrades and seed preservation |
+| `npm test`, `npm run test:server` | PASS, 160/160 UI tests and 5/5 server/proxy tests |
+| `npm run api:check`, `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm run build` | PASS on pinned Node 24 using the resolved Git tree with Linux line endings and cached locked dependencies |
+| `node --test scripts/api-conventions.test.mjs` | PASS, 36/36 |
+| `node scripts/check-api-conventions.mjs --base origin/preview --report artifacts/pr330-api-conventions.md` | PASS; 51 existing success-metadata gaps retained, not claimed fixed |
+| `.\scripts\Test-MigrationPolicy.ps1 -BaseRef origin/preview` | PASS, 13 migrations; integrated migration files unchanged |
+
+The initial container frontend build followed an existing Windows dependency
+junction outside the worktree. The final validation used an isolated Linux copy
+without changing that shared junction or installing dependencies. No visible UI
+change, new screenshot, database reset, or redeployment is part of this repair.
+Logs and retained SQL TRX evidence remain under local `artifacts/`.
