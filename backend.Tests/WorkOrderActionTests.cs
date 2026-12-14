@@ -117,6 +117,7 @@ public sealed partial class ApiTests
         work.Status = WorkStatus.Triaged;
         work.TechnicianId = factory.TechnicianId;
         await db.SaveChangesAsync();
+        var priorSuccessCount = await db.Audit.CountAsync(a => a.ResourceId == work.Id && a.Outcome == "Success");
         using var manager = factory.Client(ApiFactory.ManagerOid);
         using var resident = factory.Client(ApiFactory.ResidentOid);
         using var technician = factory.Client(ApiFactory.TechnicianOid);
@@ -134,7 +135,7 @@ public sealed partial class ApiTests
         Assert.Equal(WorkStatus.Triaged, work.Status);
         Assert.Equal(factory.TechnicianId, work.TechnicianId);
         Assert.False(await db.History.AnyAsync(h => h.WorkOrderId == work.Id));
-        Assert.False(await db.Audit.AnyAsync(a => a.ResourceId == work.Id && a.Outcome == "Success"));
+        Assert.Equal(priorSuccessCount, await db.Audit.CountAsync(a => a.ResourceId == work.Id && a.Outcome == "Success"));
         Assert.False(await db.Outbox.AnyAsync(o => o.ResourceId == work.Id));
     }
     [Theory]

@@ -341,7 +341,7 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, (await newSession.GetAsync("/api/v1/me")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await technician.GetAsync("/api/v1/me")).StatusCode);
         Assert.Equal(roles, await admin.GetStringAsync($"/api/v1/accounts/{target}/roles"));
-        var audit = await admin.GetFromJsonAsync<JsonElement>("/api/v1/audit");
+        var audit = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/audit?entityId={target}");
         var actions = audit.GetProperty("items").EnumerateArray()
             .Where(a => a.GetProperty("resourceId").GetGuid() == target)
             .Select(a => a.GetProperty("action").GetString()).ToArray();
