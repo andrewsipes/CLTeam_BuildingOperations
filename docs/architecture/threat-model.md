@@ -311,6 +311,10 @@ non-shallow history scan reported no leaks. See the
 for exact image identities and limits. These are local results, not a hosted run
 of this PR. Native Windows DPAPI execution was blocked by local signature
 policy and was not bypassed; fresh hosted execution must be checked separately.
+Publication hardening also rejects scalar/null scanner result and findings-list
+shapes, rather than counting malformed valid JSON as clean; the focused gate
+suite now has 15 passing cases. This is fail-closed validation, not a new threat
+or acceptance of a residual risk.
 
 ## 7. Required review, residual-risk ownership and maintenance
 

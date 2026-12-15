@@ -51,6 +51,10 @@ foreach ($severity in @('UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL')) {
 foreach ($case in @(
     @{ Report = "invalid-json-$privateMarker"; Exit = 0 },
     @{ Report = '{"SchemaVersion":2,"ArtifactName":"synthetic-image"}'; Exit = 0 },
+    @{ Report = '{"SchemaVersion":2,"ArtifactName":"synthetic-image","Results":"invalid"}'; Exit = 0 },
+    @{ Report = '{"SchemaVersion":2,"ArtifactName":"synthetic-image","Results":[null]}'; Exit = 0 },
+    @{ Report = '{"SchemaVersion":2,"ArtifactName":"synthetic-image","Results":[{"Secrets":null}]}'; Exit = 0 },
+    @{ Report = '{"SchemaVersion":2,"ArtifactName":"synthetic-image","Results":[{"Secrets":{}}]}'; Exit = 0 },
     @{ Report = '{"SchemaVersion":2,"ArtifactName":"synthetic-image","Results":[]}'; Exit = 1 },
     @{ Report = ''; Exit = 2 }
 )) {

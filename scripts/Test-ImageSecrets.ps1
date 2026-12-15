@@ -13,12 +13,19 @@ foreach ($target in $Image) {
     if ($scanExit -notin @(0, 1)) { throw "Image secret scanner failed with exit code $scanExit." }
     try { $report = $json | ConvertFrom-Json -ErrorAction Stop }
     catch [ArgumentException] { throw 'Image secret scanner returned invalid JSON; no clean result is available.' }
-    if ($null -eq $report -or $report.SchemaVersion -ne 2 -or !$report.ArtifactName -or
-        $null -eq $report.Results) {
+    if ($report -isnot [pscustomobject] -or $report.SchemaVersion -ne 2 -or
+        $report.ArtifactName -isnot [string] -or [string]::IsNullOrWhiteSpace($report.ArtifactName) -or
+        $report.Results -isnot [array]) {
         throw 'Image secret scanner returned an incomplete report; no clean result is available.'
     }
     $count = 0
-    foreach ($result in $report.Results) { $count += @($result.Secrets | Where-Object { $null -ne $_ }).Count }
+    foreach ($result in $report.Results) {
+        if ($result -isnot [pscustomobject]) { throw 'Image secret scanner returned an invalid result entry.' }
+        if ($result.PSObject.Properties.Name -contains 'Secrets') {
+            if ($result.Secrets -isnot [array]) { throw 'Image secret scanner returned an invalid findings list.' }
+            $count += $result.Secrets.Count
+        }
+    }
     Write-Host "Image $imageId secret findings (all severities): $count"
     if ($count -gt 0) {
         throw 'Image contains a possible secret. Block delivery and use the exposure-response runbook; matched values are not printed.'
