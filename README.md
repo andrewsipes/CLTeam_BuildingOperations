@@ -784,6 +784,12 @@ this is not a released-image SBOM.
 | Node.js and frontend images | Node.js [`24.22.3`](https://github.com/nodejs/node/blob/v24.22.3/LICENSE) build image and Node.js 24 on Debian 13 Distroless for runtime; both digests in the [frontend Dockerfile](frontend/Dockerfile) | Node.js: MIT plus bundled notices. [Distroless project: Apache-2.0](https://github.com/GoogleContainerTools/distroless/blob/main/LICENSE); the image is a collection of components with separate terms. |
 | Rancher Desktop and Docker Compose | Local tooling; installed versions are not pinned in the repository | [Rancher Desktop](https://github.com/rancher-sandbox/rancher-desktop/blob/main/LICENSE) and [Docker Compose](https://github.com/docker/compose/blob/main/LICENSE) projects: Apache-2.0. Check the installed builds and their bundled notices separately. |
 
+**CI scanner tooling (SEC-08, 2026-12-15).** Trivy `0.70.0` and direct
+`aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514`
+(v0.2.6) use Apache-2.0 at their exact source revisions. See the
+[artifact/maintenance evidence and review-stage approval](docs/dependency-vetting.md#sec-08-direct-ci-installer-review-stage-approval).
+These are CI tools, not additions to the application package counts below.
+
 **Frontend.** The published archives for the [direct npm dependencies](frontend/package.json)
 matched the registry and [lockfile](frontend/package-lock.json) digests.
 Licenses below are the exact artifact's declarations; the ESLint Next
