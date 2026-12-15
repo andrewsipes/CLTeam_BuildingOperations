@@ -55,6 +55,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Verify secret files cannot enter app build contexts
+        shell: pwsh
+        run: ./scripts/Test-SecretBuildContexts.ps1
       - name: Build app images from the checked-out commit
         id: build-images
         run: |
@@ -62,6 +65,9 @@ jobs:
             --tag "building-operations-frontend:$TAG" frontend
           docker build --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
             --tag "building-operations-backend:$TAG" backend
+      - name: Require zero image secrets at every severity
+        shell: pwsh
+        run: ./scripts/Test-ImageSecrets.ps1 -Image @("building-operations-frontend:$env:TAG", "building-operations-backend:$env:TAG")
       - name: Scan frontend image
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         env:

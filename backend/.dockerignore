@@ -452,3 +452,13 @@ $RECYCLE.BIN/
 !.vscode/tasks.json
 !.vscode/launch.json
 !.vscode/extensions.json
+
+# Local configuration and credential material must never enter build layers.
+**/.git
+**/.env*
+**/.npmrc
+**/*.pem
+**/*.key
+**/*.pfx
+**/*.p12
+**/*.dpapi.json

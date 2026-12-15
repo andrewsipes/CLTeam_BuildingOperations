@@ -17,6 +17,16 @@ and [SEC-09 (#213)](https://github.com/andrewsipes/CLTeam_BuildingOperations/iss
   not include raw secret findings. A successful run records the verified
   ACR digests in its summary. Link the run and record those digests as
   evidence for the exact images tested.
+- Both workflows additionally run the
+  [all-severity image-secret gate](../../scripts/Test-ImageSecrets.ps1).
+  It requires zero detected secrets, uses existing local images only, and prints
+  image IDs and finding counts rather than matched values. Secret findings
+  cannot be excused by the High/Critical vulnerability threshold or vulnerability
+  suppression files. Invalid/incomplete scanner output fails, not passes.
+  The [build-context regression](../../scripts/Test-SecretBuildContexts.ps1)
+  also verifies root/nested secret-file exclusions with synthetic scratch builds.
+  Use the [exposure-response/rotation runbook](secret-rotation.md) for a finding;
+  scanners do not revoke leaked credentials.
 - Release publication applies that gate to the exact pair built from the
   `main` tag and also requires the dependency scans and static checks in PR
   CI to pass on that tagged commit. Retain the scan results and image digests

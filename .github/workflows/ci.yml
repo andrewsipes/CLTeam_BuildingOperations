@@ -188,6 +188,11 @@ jobs:
               expected = "{}-{}:{}".format(os.environ["RELEASE_IMAGE_PREFIX"], "backend" if name == "migrate" else name, os.environ["RELEASE_TAG"])
               assert service["image"] == expected and "build" not in service, name
           '
+      - name: Verify secret files cannot enter app build contexts
+        shell: pwsh
+        run: |
+          ./scripts/Test-ImageSecrets.Tests.ps1
+          ./scripts/Test-SecretBuildContexts.ps1
       - name: Build and start the Compose stack
         id: compose-up
         run: docker compose up --build --wait --wait-timeout 180
@@ -234,6 +239,10 @@ jobs:
           curl --fail --silent --show-error --max-time 5 http://localhost:8090/config.json |
             python -c 'import json,sys; c=json.load(sys.stdin); assert c == {"mode": "Local"}'
           test "$(curl --silent --show-error --max-time 5 --output /dev/null --write-out '%{http_code}' http://localhost:8090/api/v1/me)" = "401"
+      - name: Require zero image secrets at every severity
+        if: ${{ !cancelled() && steps.compose-up.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/Test-ImageSecrets.ps1 -Image @('building-operations-ci-frontend', 'building-operations-ci-backend')
       - name: Scan frontend image with Trivy
         if: ${{ !cancelled() && steps.compose-up.outcome == 'success' }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
