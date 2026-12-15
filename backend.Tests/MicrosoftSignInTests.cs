@@ -100,6 +100,18 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
         using var client = Client();
         var result = await SignInAsync(client);
         Assert.Equal(HttpStatusCode.Unauthorized, result.StatusCode);
+        Assert.Equal("application/problem+json", result.Content.Headers.ContentType?.MediaType);
+        Assert.True(result.Headers.CacheControl?.NoStore);
+        var problem = await result.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(401, problem.GetProperty("status").GetInt32());
+        Assert.Equal("microsoft_sign_in_failed", problem.GetProperty("title").GetString());
+        Assert.Equal("urn:building-operations:problem:microsoft_sign_in_failed", problem.GetProperty("type").GetString());
+        Assert.Equal("Sign in again or ask an administrator to verify your enabled account and sign-in configuration.",
+            problem.GetProperty("detail").GetString());
+        Assert.Equal(result.Headers.GetValues("X-Correlation-ID").Single(), problem.GetProperty("traceId").GetString());
+        Assert.DoesNotContain("synthetic-", problem.GetRawText());
+        Assert.DoesNotContain("Exception", problem.GetRawText());
+        Assert.DoesNotContain("stack", problem.GetRawText(), StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(result.Headers.TryGetValues("Set-Cookie", out var cookies) ? cookies : [],
             cookie => cookie.StartsWith(SessionAuthentication.CookieName + "=", StringComparison.Ordinal));
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/me")).StatusCode);
@@ -112,6 +124,21 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
         Assert.Null(failure.ActorId);
         Assert.Equal(result.Headers.GetValues("X-Correlation-ID").Single(), failure.CorrelationId);
         Assert.DoesNotContain("synthetic-authorization-code", failure.ChangesJson);
+    }
+
+    [Theory]
+    [InlineData("bad-signature")]
+    [InlineData("unknown-account")]
+    public async Task SignInFailurePreservesUnauthorizedWhenProblemDetailsAreNotAccepted(string defect)
+    {
+        factory.Defect = defect;
+        using var client = Client();
+        client.DefaultRequestHeaders.Accept.ParseAdd("text/plain");
+        using var result = await SignInAsync(client);
+        Assert.Equal(HttpStatusCode.Unauthorized, result.StatusCode);
+        Assert.Empty(await result.Content.ReadAsStringAsync());
+        Assert.False(string.IsNullOrWhiteSpace(result.Headers.GetValues("X-Correlation-ID").Single()));
+        Assert.True(result.Headers.CacheControl?.NoStore);
     }
 
     [Fact]

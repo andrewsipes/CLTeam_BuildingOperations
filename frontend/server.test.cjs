@@ -80,15 +80,65 @@ test('public configuration contains only the supported authentication mode', () 
   assert.deepEqual(environmentConfig({}), { mode: 'Entra' });
   assert.throws(() => createServer({ root: '.', backend: 'file:///local', config: {} }), /HTTP/);
 });
-test('an unreachable backend returns an explicit 502 rather than the SPA page', async t => {
+for (const nextProxy of [false, true]) test(`an unreachable ${nextProxy ? 'Next.js' : 'backend'} returns a safe correlated 502`, async t => {
   const unavailable = http.createServer();
   const url = await listen(unavailable); await close(unavailable);
-  const server = createServer({ root: '.', backend: url, config: {} });
+  const server = createServer({ root: '.', backend: url, config: {}, nextOrigin: nextProxy ? url : undefined });
   const origin = await listen(server);
   t.after(() => close(server));
-  const result = await fetch(`${origin}/api/v1/me`);
-  assert.equal(result.status, 502);
-  assert.match(await result.text(), /backend is unavailable/);
+  const log = t.mock.method(console, 'error', () => {});
+  const references = [];
+  for (const method of ['GET', 'HEAD']) {
+    const result = await fetch(`${origin}/api/v1/me`, {
+      method, headers: { 'X-Correlation-ID': 'untrusted-client-reference' },
+    });
+    assert.equal(result.status, 502);
+    assert.equal(result.headers.get('content-type'), 'application/problem+json');
+    assert.equal(result.headers.get('cache-control'), 'no-store');
+    const traceId = result.headers.get('x-correlation-id');
+    assert.ok(traceId);
+    assert.notEqual(traceId, 'untrusted-client-reference');
+    references.push(traceId);
+    if (method === 'HEAD') assert.equal(await result.text(), '');
+    else assert.deepEqual(await result.json(), {
+      type: 'about:blank', title: 'Bad Gateway', status: 502, traceId,
+      detail: nextProxy ? 'The frontend is starting. Retry shortly.' : 'The backend is unavailable. Check backend health and retry.',
+    });
+    assert.deepEqual(log.mock.calls.at(-1).arguments, ['Frontend request failed', {
+      boundary: nextProxy ? 'frontend' : 'api', traceId, errorType: 'Error', code: 'ECONNREFUSED',
+    }]);
+  }
+  assert.notEqual(references[0], references[1]);
+  assert.equal(log.mock.callCount(), 2);
+});
+for (const nextProxy of [false, true]) test(`an interrupted ${nextProxy ? 'Next.js' : 'backend'} stream retains upstream correlation in safe logs`, { timeout: 5000 }, async t => {
+  let upstreamResponse;
+  const upstream = http.createServer((request, response) => {
+    upstreamResponse = response;
+    response.writeHead(200, { 'Content-Type': 'text/plain', 'X-Correlation-ID': 'synthetic-stream-reference' });
+    response.write('partial response');
+  });
+  const url = await listen(upstream);
+  const server = createServer({ backend: url, nextOrigin: nextProxy ? url : undefined });
+  const origin = await listen(server);
+  t.after(async () => { await close(server); await close(upstream); });
+  let recordFailure;
+  const failure = new Promise(resolve => { recordFailure = resolve; });
+  t.mock.method(console, 'error', (...args) => recordFailure(args));
+  const interrupted = new Promise((resolve, reject) => {
+    http.get(`${origin}/api/v1/test`, response => {
+      assert.equal(response.statusCode, 200);
+      assert.equal(response.headers['x-correlation-id'], 'synthetic-stream-reference');
+      response.on('data', () => upstreamResponse.destroy());
+      response.on('aborted', resolve);
+      response.on('error', () => {});
+    }).on('error', reject);
+  });
+  const [, logged] = await Promise.all([interrupted, failure]);
+  assert.equal(logged[0], 'Frontend request failed');
+  assert.equal(logged[1].boundary, nextProxy ? 'frontend' : 'api');
+  assert.equal(logged[1].traceId, 'synthetic-stream-reference');
+  assert.equal(logged[1].errorType, 'Error');
 });
 test('the production front door streams Next routes and preserves its nonce policy and cookies', async t => {
   const next = http.createServer((request, response) => {

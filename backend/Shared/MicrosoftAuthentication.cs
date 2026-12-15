@@ -1,5 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 
@@ -85,7 +87,21 @@ public static class MicrosoftAuthentication
             401, "microsoft_sign_in_failed");
         response.StatusCode = 401;
         response.Headers.CacheControl = "no-store";
-        await response.WriteAsJsonAsync(new { title = "Microsoft sign-in failed.",
-            detail = "Sign in again or ask an administrator to verify your enabled account and sign-in configuration." });
+        var context = response.HttpContext;
+        if (context.Features.Get<IStatusCodePagesFeature>() is { } statusPages)
+            statusPages.Enabled = false;
+        context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(MicrosoftAuthentication))
+            .LogWarning("Microsoft sign-in failed ({CorrelationId})", context.TraceIdentifier);
+        await context.RequestServices.GetRequiredService<IProblemDetailsService>().TryWriteAsync(new ProblemDetailsContext
+        {
+            HttpContext = context,
+            ProblemDetails = new ProblemDetails
+            {
+                Status = 401,
+                Title = "microsoft_sign_in_failed",
+                Type = "urn:building-operations:problem:microsoft_sign_in_failed",
+                Detail = "Sign in again or ask an administrator to verify your enabled account and sign-in configuration."
+            }
+        });
     }
 }

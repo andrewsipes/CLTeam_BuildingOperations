@@ -44,7 +44,7 @@ ENV NODE_ENV=production \
 COPY --from=build --chown=65532:65532 /app/.next/standalone ./
 COPY --from=build --chown=65532:65532 /app/.next/static ./.next/static
 COPY --from=build --chown=65532:65532 /app/public ./public
-COPY --from=build --chown=65532:65532 /app/server.cjs /app/runtime-config.cjs ./
+COPY --from=build --chown=65532:65532 /app/server.cjs /app/runtime-config.cjs /app/http-errors.cjs ./
 
 EXPOSE 8090
 CMD ["server.cjs"]

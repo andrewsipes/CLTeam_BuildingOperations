@@ -51,6 +51,18 @@ and assignment. The same access rules and HTTP error contracts apply in local
 cookie and Entra modes. This does not change identity/session configuration,
 the role model, or the database schema.
 
+**SEC-11 boundary update (2026-12-14):** Microsoft callback rejections now use
+generic 401 `microsoft_sign_in_failed` ProblemDetails with the request `traceId`
+matching `X-Correlation-ID` and the existing failure audit. Sign-in recovery
+guidance and `no-store` remain; provider diagnostics and tokens are not included.
+If the client cannot accept ProblemDetails, retain the bodyless 401 and header,
+matching central API content negotiation. Both invalid provider tokens and
+unprovisioned/disabled accounts retain their existing rejection/session behavior.
+This changes only error serialization and sanitized failure logging, not the
+identity provider, session or authorization architecture, schema, or SQL access
+patterns. The existing model, dictionary and ADRs remain applicable.
+See [API error conventions](../architecture/api-conventions.md#authentication-and-frontend-boundaries-sec-11-2026-12-14).
+
 ## Data changes
 
 Preview adds role and building scope records and a
