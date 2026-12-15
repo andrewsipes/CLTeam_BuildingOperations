@@ -19,3 +19,13 @@ Each run verifies a fresh pull and records the resulting digests. This does
 not provision hosted environments or change application/database architecture.
 See the [delivery flow](../architecture/image-delivery.md) and
 [Rancher runbook](../rancher-startup.md#published-tags-and-registry-access).
+
+## Hosted SQL verification (2026-12-15)
+
+Keep hosted SQL verification opt-in and separate from publishing. A
+successful publish can trigger a read-only probe under the same GitHub
+environment but a distinct, server-scoped identity. Release retains its
+approval and tag gates. The probe temporarily allows only the runner's IPv4
+and cannot apply migrations or seed data. Reusing the environment ties
+federation to the environment, not to one workflow. See the
+[setup and cleanup guidance](../operations/secrets-and-identity.md#hosted-sql-connectivity-check).

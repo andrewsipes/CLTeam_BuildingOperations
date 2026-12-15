@@ -80,6 +80,15 @@ async function signIn(
   });
   await page.goto("/sign-in");
   await expect(page).toHaveURL(`${settings.origin}/sign-in`);
+  page.on("response", (response) => {
+    if (response.status() !== 429) return;
+    const url = new URL(response.url());
+    if (url.origin === settings.origin && url.pathname.startsWith("/api/v1/")) {
+      console.warn(
+        `Signature scenario: ${response.request().method()} ${url.pathname} returned 429.`,
+      );
+    }
+  });
   const form = page.getByRole("form", { name: "Sign in" });
   await form.getByLabel("Username").fill(name);
   await form.getByLabel("Password").fill(settings.password);
@@ -192,6 +201,7 @@ async function expectNotifications(
       },
       {
         timeout: 90_000,
+        intervals: [2_000],
         message: "Expected scoped background notifications were not delivered",
       },
     )

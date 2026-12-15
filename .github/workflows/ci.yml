@@ -280,6 +280,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Test hosted SQL probe isolation and cleanup
+        run: bash scripts/hosted-sql-probe.test.sh
       - name: Resolve previous release schema
         id: baseline
         shell: pwsh
