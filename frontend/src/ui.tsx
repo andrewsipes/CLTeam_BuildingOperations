@@ -117,11 +117,14 @@ export function Collection<P extends PagedPath>({ api, path, revision, children,
   columns?: string[]; pageSize?: number;
 }) {
   const [pagination, setPagination] = useState({ path, pageSize, page: 1 });
+  const [readAttempt, setReadAttempt] = useState(0);
   const page = pagination.path === path && pagination.pageSize === pageSize ? pagination.page : 1;
   if (pagination.path !== path || pagination.pageSize !== pageSize) setPagination({ path, pageSize, page });
-  const { data, error, loading } = useLoad(() => readPage(api, path, page, pageSize), [api, path, page, pageSize, revision]);
+  const { data, error, loading } = useLoad(() => readPage(api, path, page, pageSize),
+    [api, path, page, pageSize, revision, readAttempt]);
   return <section className="collection">
     <ErrorMessage error={error} />
+    {!!error && <button type="button" onClick={() => setReadAttempt(attempt => attempt + 1)}>Retry loading records</button>}
     {loading && <p role="status">Loading...</p>}
     {data && <>
       {data.items.length === 0 ? <p className="empty">No records found.</p> :
