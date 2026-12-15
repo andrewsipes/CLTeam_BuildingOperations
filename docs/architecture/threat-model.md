@@ -268,7 +268,7 @@ the application transaction are not covered.
   checks the policy without putting fixtures in real app contexts.
   [Image-secret gating](../../scripts/Test-ImageSecrets.ps1) uses the declared
   Trivy version pinned by digest, scans immutable local target IDs, blocks
-  findings at every severity and prints counts rather than matches. Both PR
+  filesystem/configuration findings at every severity and prints counts rather than matches. Both PR
   and publication workflows run these gates; the vulnerability gates remain.
   The [rotation runbook](../operations/secret-rotation.md) documents issuer
   revocation, source/consumer cutover, verification and recovery without
@@ -313,7 +313,10 @@ of this PR. Native Windows DPAPI execution was blocked by local signature
 policy and was not bypassed; fresh hosted execution must be checked separately.
 Publication hardening also rejects scalar/null scanner result and findings-list
 shapes, rather than counting malformed valid JSON as clean; the focused gate
-suite now has 15 passing cases. This is fail-closed validation, not a new threat
+suite now covers 17 cases, including image-bound clean reports without an
+optional results array. A real configuration-only synthetic fixture must also
+be rejected; subsequent vulnerability-only scans must not emit secret context.
+This is fail-closed validation, not a new threat
 or acceptance of a residual risk.
 
 ## 7. Required review, residual-risk ownership and maintenance

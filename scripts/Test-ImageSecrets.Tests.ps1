@@ -4,7 +4,8 @@ $privateMarker = 'synthetic-sensitive-marker'
 $report = ''
 $scanExit = 0
 $missingImage = $false
-$scanCalls = 0
+$dockerState = @{ ScanCalls = 0 }
+$expectedImageId = 'sha256:synthetic-image'
 $passed = 0
 
 function docker {
@@ -14,26 +15,30 @@ function docker {
     }
     if ($args[0] -eq 'image') {
         $global:LASTEXITCODE = if ($missingImage) { 1 } else { 0 }
-        if (!$missingImage) { return 'sha256:synthetic-image' }
+        if (!$missingImage) { return $expectedImageId }
         return
     }
     if ($args[0] -ne 'run' -or $args -notcontains 'secret' -or
         $args -contains '--severity' -or $args -contains '--ignorefile' -or
-        $args -notcontains '--image-src' -or $args -notcontains 'docker') {
-        throw 'Secret scan must use local images without severity filters or suppression files.'
+        $args -notcontains '--image-src' -or $args -notcontains 'docker' -or
+        $args -notcontains '--image-config-scanners' -or $args[-1] -cne $expectedImageId) {
+        throw 'Secret scan must cover files/configuration on the local image ID without severity filters or suppressions.'
     }
-    $script:scanCalls++
+    $dockerState.ScanCalls++
     $global:LASTEXITCODE = $scanExit
     return $report
 }
 
-$report = @{ SchemaVersion = 2; ArtifactName = 'synthetic-image'; Results = @() } | ConvertTo-Json
+$report = @{ SchemaVersion = 2; ArtifactName = $expectedImageId; Results = @() } | ConvertTo-Json
+& $scanner -Image 'synthetic-image' 6>&1 | Out-Null
+$passed++
+$report = @{ SchemaVersion = 2; ArtifactName = $expectedImageId } | ConvertTo-Json
 & $scanner -Image 'synthetic-image' 6>&1 | Out-Null
 $passed++
 
 foreach ($severity in @('UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL')) {
     $report = @{
-        SchemaVersion = 2; ArtifactName = 'synthetic-image'
+        SchemaVersion = 2; ArtifactName = $expectedImageId
         Results = @(@{ Secrets = @(@{ Severity = $severity; Match = $privateMarker }) })
     } | ConvertTo-Json -Depth 6
     $scanExit = 1
@@ -50,7 +55,8 @@ foreach ($severity in @('UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL')) {
 
 foreach ($case in @(
     @{ Report = "invalid-json-$privateMarker"; Exit = 0 },
-    @{ Report = '{"SchemaVersion":2,"ArtifactName":"synthetic-image"}'; Exit = 0 },
+    @{ Report = '{"SchemaVersion":2,"ArtifactName":"different-image"}'; Exit = 0 },
+    @{ Report = '{"SchemaVersion":2,"ArtifactName":"synthetic-image"}'; Exit = 1 },
     @{ Report = '{"SchemaVersion":2,"ArtifactName":"synthetic-image","Results":"invalid"}'; Exit = 0 },
     @{ Report = '{"SchemaVersion":2,"ArtifactName":"synthetic-image","Results":[null]}'; Exit = 0 },
     @{ Report = '{"SchemaVersion":2,"ArtifactName":"synthetic-image","Results":[{"Secrets":null}]}'; Exit = 0 },
@@ -58,7 +64,7 @@ foreach ($case in @(
     @{ Report = '{"SchemaVersion":2,"ArtifactName":"synthetic-image","Results":[]}'; Exit = 1 },
     @{ Report = ''; Exit = 2 }
 )) {
-    $report = $case.Report
+    $report = $case.Report.Replace('synthetic-image', $expectedImageId)
     $scanExit = $case.Exit
     $message = ''
     try { & $scanner -Image 'synthetic-image' 6>&1 | Out-Null }
@@ -67,11 +73,11 @@ foreach ($case in @(
     $passed++
 }
 $missingImage = $true
-$before = $scanCalls
+$before = $dockerState.ScanCalls
 $message = ''
 try { & $scanner -Image 'missing-image' 6>&1 | Out-Null }
 catch { $message = $_.Exception.Message }
-if ($message -ne 'The secret scan requires an existing local image.' -or $scanCalls -ne $before) {
+if ($message -ne 'The secret scan requires an existing local image.' -or $dockerState.ScanCalls -ne $before) {
     throw 'Missing local image must stop before invoking the scanner.'
 }
 $passed++

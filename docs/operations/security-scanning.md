@@ -23,6 +23,9 @@ and [SEC-09 (#213)](https://github.com/andrewsipes/CLTeam_BuildingOperations/iss
   image IDs and finding counts rather than matched values. Secret findings
   cannot be excused by the High/Critical vulnerability threshold or vulnerability
   suppression files. Invalid/incomplete scanner output fails, not passes.
+  Filesystem and image-configuration secret detection are both enabled. The
+  subsequent Trivy steps are vulnerability-only, so a failed secret gate cannot
+  be followed by a duplicate table/JSON secret report leaking matched context.
   The [build-context regression](../../scripts/Test-SecretBuildContexts.ps1)
   also verifies root/nested secret-file exclusions with synthetic scratch builds.
   Use the [exposure-response/rotation runbook](secret-rotation.md) for a finding;
@@ -73,6 +76,7 @@ With Trivy 0.70.0 and both built or pulled images available locally, run from
 the repository root (PowerShell examples; replace the image names if needed):
 
 ```powershell
-trivy image --scanners vuln,secret --pkg-types os,library --severity HIGH,CRITICAL --ignore-unfixed=false --exit-code 1 --show-suppressed --ignorefile .github/trivyignore-frontend-image.yaml building-operations-ci-frontend
-trivy image --scanners vuln,secret --pkg-types os,library --severity HIGH,CRITICAL --ignore-unfixed=false --exit-code 1 --show-suppressed --ignorefile .github/trivyignore-backend-image.yaml building-operations-ci-backend
+.\scripts\Test-ImageSecrets.ps1 -Image @('building-operations-ci-frontend', 'building-operations-ci-backend')
+trivy image --scanners vuln --pkg-types os,library --severity HIGH,CRITICAL --ignore-unfixed=false --exit-code 1 --show-suppressed --ignorefile .github/trivyignore-frontend-image.yaml building-operations-ci-frontend
+trivy image --scanners vuln --pkg-types os,library --severity HIGH,CRITICAL --ignore-unfixed=false --exit-code 1 --show-suppressed --ignorefile .github/trivyignore-backend-image.yaml building-operations-ci-backend
 ```

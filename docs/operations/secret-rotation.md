@@ -92,14 +92,33 @@ Initialization verifies encrypted round-trip and prints only the path, not
 the four values. It **does not change** SQL/account passwords. Complete the
 issuer-side change before restarting consumers with the candidate:
 
+Use the already approved image pair and Compose mode; changing an environment-
+backed secret alone does not reliably cause Compose to recreate an unchanged
+container. From the repository root, run a fresh initializer and **explicitly
+recreate** the backend inside the candidate-store scope. If the login was
+disabled during containment, the database owner must first re-enable it as
+described in section 4, after replacing the compromised password.
+
 ```powershell
-.\scripts\Deploy-Rancher.ps1 -ProjectName $project `
-    -SecretStorePath $candidateStore -RequireLocalSecrets
+$composeFiles = @('-f', 'docker-compose.yaml')
+# For an existing published-image installation, also use its approved override
+# and retain its existing RELEASE_IMAGE_PREFIX and RELEASE_TAG:
+# $composeFiles += @('-f', 'docker-compose.release.yaml')
+Invoke-WithLocalSecretStore -Path $candidateStore -ProjectName $project -Required -Operation {
+    & docker compose --project-name $project @composeFiles run --rm --no-deps --pull never migrate
+    if ($LASTEXITCODE -ne 0) { throw 'Rotation initializer verification failed; keep consumers quiesced.' }
+    & docker compose --project-name $project @composeFiles up --detach --force-recreate `
+        --no-deps --no-build --pull never --wait --wait-timeout 180 backend
+    if ($LASTEXITCODE -ne 0) { throw 'Rotated backend did not become ready; do not report rotation success.' }
+}
 ```
 
-Run this only in the approved maintenance window; it can recreate services and
-run the normal initializer. Do not add `-Seed`, `-Bootstrap` or
-`-EnsureLocalAdmin` as rotation steps. After verification, update the operator's
+Run this only in the approved maintenance window with the intended images
+already available locally; it does not select a new version, build, seed or
+bootstrap a database. `run --rm` creates a fresh one-shot initializer using
+the replacement input rather than reusing a previously completed container.
+No volumes are removed. A SQL-administrator rotation additionally requires the
+SQL health-check consumer recreation below. After verification, update the operator's
 approved launch configuration to require the new path for **all future launches**.
 The default canonical store is still the old one; do not silently fall back to
 it. Retire the obsolete encrypted store through approved cleanup once recovery
@@ -129,10 +148,14 @@ input, escape it correctly and suppress value/command logging.
    target instance/database and change `buildingops_app` at the SQL authority.
    Do not call provisioning as a password-reset API. Do not grant `sysadmin`,
    `db_owner` or schema permissions to get around a failed change.
-3. Update the mounted application-password source/DPAPI candidate and recreate
-   affected consumers so they read the new material and discard old pools.
-   A restart/redeploy is an approved consumer action, not an automatic side effect
-   of this documentation.
+3. Update the mounted application-password source/DPAPI candidate. If the login
+   was disabled for containment, the database owner must authorize
+   `ALTER LOGIN [buildingops_app] ENABLE` **after** the password/source replacement
+   and before new connection checks or consumer startup. The old password must
+   remain invalid, and terminated old sessions must not be resumed. Then run the
+   fresh initializer and force-recreate the backend using section 3, so it reads
+   new material and discards old pools. These are approved operator actions, not
+   automatic effects of this documentation.
 4. Open a new connection using the replacement, with pooling disabled for the
    credential check. Confirm the intended database/login, normal authorized
    application reads/writes, and unchanged denial of DDL/migration-history edits.
@@ -153,6 +176,22 @@ volume, changing `MSSQL_SA_PASSWORD` in Compose is **not** the password change.
 Verify new/old fresh connections separately, readiness, initialization access
 and unchanged runtime least privilege. Never delete a SQL volume to "apply" a
 new password.
+
+After the authority/source change, use the same approved `$composeFiles` and
+candidate-store scope from section 3 to recreate SQL with the new health-check
+input, then run that section's fresh initializer and backend recreation:
+
+```powershell
+Invoke-WithLocalSecretStore -Path $candidateStore -ProjectName $project -Required -Operation {
+    & docker compose --project-name $project @composeFiles up --detach --force-recreate `
+        --no-deps --no-build --pull never --wait --wait-timeout 180 sql
+    if ($LASTEXITCODE -ne 0) { throw 'SQL health verification failed after administrator rotation.' }
+}
+```
+
+If the exact administrator login was disabled, its independently authorized
+recovery administrator must explicitly re-enable it after replacement and
+before the health-check consumer authenticates. Do not re-enable the old value.
 
 **Failure/rollback:** keep consumers quiesced if the sources and authority disagree.
 Use the independent administrator to restore a consistent approved configuration
@@ -221,8 +260,11 @@ After issuer revocation and replacement:
 
    Replace the names with the approved existing local images. The gate rejects
    any detected secret severity, scanner errors and incomplete results; it prints
-   IDs/counts only, never matched values. It does not apply vulnerability
-   suppression files. The
+   IDs/counts only, never matched values. Filesystem **and image configuration**
+   (including built-in environment values) are scanned. A valid clean report may
+   omit its results array, but only a successful report bound to the inspected
+   immutable image ID is accepted; malformed present arrays are rejected.
+   The gate does not apply vulnerability suppression files. The
    `.gitignore` and both `.dockerignore` files exclude common local credential
    shapes; they do not detect arbitrary names/contents and are not scan substitutes.
    Build inputs are filtered **before** `COPY . .`, including intermediate layers.

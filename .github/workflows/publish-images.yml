@@ -75,7 +75,7 @@ jobs:
           TRIVY_SHOW_SUPPRESSED: 'true'
         with:
           version: 'v0.70.0'
-          scanners: 'vuln,secret'
+          scanners: 'vuln'
           image-ref: building-operations-frontend:${{ env.TAG }}
           severity: 'CRITICAL,HIGH'
           vuln-type: 'os,library'
@@ -91,7 +91,7 @@ jobs:
           TRIVY_SHOW_SUPPRESSED: 'true'
         with:
           version: 'v0.70.0'
-          scanners: 'vuln,secret'
+          scanners: 'vuln'
           image-ref: building-operations-backend:${{ env.TAG }}
           severity: 'CRITICAL,HIGH'
           vuln-type: 'os,library'

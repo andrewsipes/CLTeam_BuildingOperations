@@ -6,6 +6,7 @@ $root = Split-Path $PSScriptRoot -Parent
 $scratch = [IO.Directory]::CreateTempSubdirectory('buildingops-secret-context-').FullName
 $blocked = @('.env', '.env.local', '.env.production', '.npmrc', 'private.pem',
     'private.key', 'private.pfx', 'private.p12', 'credentials.dpapi.json', '.git/config')
+$fixtureImages = [Collections.Generic.List[string]]::new()
 
 try {
     foreach ($prefix in @('', 'nested/')) {
@@ -44,7 +45,45 @@ try {
         }
         Write-Host "PASS: $service excludes root and nested secret-shaped files; public build input remains."
     }
+    $fixtureContext = [IO.Directory]::CreateDirectory((Join-Path $scratch 'image-fixtures')).FullName
+    # Invalid key-shaped test text, never an actual key or application build input.
+    $begin = '-----BEGIN ' + 'RSA PRIVATE KEY-----'
+    $end = '-----END ' + 'RSA PRIVATE KEY-----'
+    $marker = @($begin, 'SyntheticMarkerNotAValidPrivateKeyOrCredential', $end) -join "`n"
+    [IO.File]::WriteAllText((Join-Path $fixtureContext 'marker.txt'), $marker)
+    foreach ($kind in @('clean', 'filesystem', 'configuration')) {
+        $tag = "buildingops-secret-fixture-$([Guid]::NewGuid().ToString('N'))"
+        $instruction = switch ($kind) {
+            'clean' { 'LABEL validation=synthetic' }
+            'filesystem' { 'COPY marker.txt /marker.txt' }
+            'configuration' { 'ENV VALIDATION_ONLY="' + $marker.Replace("`n", '\n') + '"' }
+        }
+        [IO.File]::WriteAllText((Join-Path $fixtureContext 'Dockerfile'), "FROM scratch`n$instruction`n")
+        & docker build --quiet --tag $tag $fixtureContext | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "$kind scanner fixture did not build." }
+        $fixtureImages.Add($tag)
+        $diagnostics = [Collections.Generic.List[object]]::new()
+        $failure = ''
+        try {
+            & (Join-Path $PSScriptRoot 'Test-ImageSecrets.ps1') -Image $tag 6>&1 |
+                ForEach-Object { $diagnostics.Add($_) }
+        }
+        catch { $failure = $_.Exception.Message }
+        if ($kind -eq 'clean') {
+            if ($failure) { throw 'Real scanner rejected a valid clean scratch image.' }
+        } elseif ($failure -notlike 'Image contains a possible secret.*') {
+            throw "Real scanner did not reject the $kind-only synthetic marker."
+        }
+        if (($diagnostics -join "`n").Contains($begin)) { throw 'Scanner gate printed a matched marker.' }
+        Write-Host "PASS: real scanner $kind fixture is handled without match disclosure."
+    }
 }
 finally {
+    $cleanupFailed = $false
+    foreach ($tag in $fixtureImages) {
+        & docker image rm $tag | Out-Null
+        if ($LASTEXITCODE -ne 0) { $cleanupFailed = $true }
+    }
     Remove-Item -LiteralPath $scratch -Recurse -Force
+    if ($cleanupFailed) { throw 'Could not remove a task-created synthetic scanner fixture image.' }
 }

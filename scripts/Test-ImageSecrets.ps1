@@ -8,22 +8,24 @@ foreach ($target in $Image) {
     $json = & docker run --rm --volume /var/run/docker.sock:/var/run/docker.sock:ro `
         aquasec/trivy:0.70.0@sha256:be1190afcb28352bfddc4ddeb71470835d16462af68d310f9f4bca710961a41e `
         image --skip-version-check --image-src docker `
-        --scanners secret --format json --exit-code 1 $imageId
+        --scanners secret --image-config-scanners secret --format json --exit-code 1 $imageId
     $scanExit = $LASTEXITCODE
     if ($scanExit -notin @(0, 1)) { throw "Image secret scanner failed with exit code $scanExit." }
     try { $report = $json | ConvertFrom-Json -ErrorAction Stop }
     catch [ArgumentException] { throw 'Image secret scanner returned invalid JSON; no clean result is available.' }
     if ($report -isnot [pscustomobject] -or $report.SchemaVersion -ne 2 -or
-        $report.ArtifactName -isnot [string] -or [string]::IsNullOrWhiteSpace($report.ArtifactName) -or
-        $report.Results -isnot [array]) {
+        $report.ArtifactName -isnot [string] -or $report.ArtifactName -cne $imageId) {
         throw 'Image secret scanner returned an incomplete report; no clean result is available.'
     }
     $count = 0
-    foreach ($result in $report.Results) {
-        if ($result -isnot [pscustomobject]) { throw 'Image secret scanner returned an invalid result entry.' }
-        if ($result.PSObject.Properties.Name -contains 'Secrets') {
-            if ($result.Secrets -isnot [array]) { throw 'Image secret scanner returned an invalid findings list.' }
-            $count += $result.Secrets.Count
+    if ($report.PSObject.Properties.Name -contains 'Results') {
+        if ($report.Results -isnot [array]) { throw 'Image secret scanner returned an invalid results list.' }
+        foreach ($result in $report.Results) {
+            if ($result -isnot [pscustomobject]) { throw 'Image secret scanner returned an invalid result entry.' }
+            if ($result.PSObject.Properties.Name -contains 'Secrets') {
+                if ($result.Secrets -isnot [array]) { throw 'Image secret scanner returned an invalid findings list.' }
+                $count += $result.Secrets.Count
+            }
         }
     }
     Write-Host "Image $imageId secret findings (all severities): $count"
