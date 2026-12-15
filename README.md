@@ -23,12 +23,17 @@ SQL schema, access patterns, and deliberate normalization exceptions (DB-C02).
 The [DB-C03 integrity evidence](docs/architecture/data-integrity.md) covers SQL
 constraints, lease concurrency, migration safety, and focused/full test commands.
 
+The [SEC-01 threat model](docs/architecture/threat-model.md) records data flows,
+trust boundaries, STRIDE threats, existing mitigations and residual risks.
+Its version and review status distinguish source/test evidence from deployment
+verification; it is not blanket security or production acceptance.
+
 The local deployment has three long-running containers and a one-shot database initializer:
 
 ```text
 Browser: http://localhost:8090
     -> HTTP Next.js web app + same-origin API proxy (loopback only)
-    -> HTTPS ASP.NET Core API
+    -> HTTP ASP.NET Core API (private Compose network; loopback host binding)
     -> SQL Server (persistent named volume, no published database port)
 ```
 

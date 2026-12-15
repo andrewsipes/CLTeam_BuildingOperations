@@ -106,6 +106,17 @@
   persistence, authentication, caching, messaging, or deployment architecture
   must add or update the relevant ADR and architecture docs in the same PR.
   Do not mark a proposed decision accepted without approval.
+- Assess the [SEC-01 threat model](docs/architecture/threat-model.md) on every
+  PR, even after SEC-01 is Done. Changes to identity, authorization, data flows,
+  personal data, uploads/exports, ingress, secrets/keys, storage, workers/caches
+  or delivery authority must update affected threats, mitigations, evidence and
+  residual-risk ownership in the same PR; otherwise explain why it is unaffected.
+  Preserve stable threat IDs and distinguish verified controls from assumptions.
+  Before the final capstone hand-in, include or link the exact final reviewed
+  model revision in the actual submission index/README, or its canonical release
+  record if that is the submission vehicle. This does not require a separate
+  submission document or a new weekly release for every PR; model maintenance
+  continues after the reviewed baseline work item is Done.
 - For every design or architecture change, review
   `docs/architecture/data-model.md` and `docs/architecture/data-dictionary.md`.
   Update affected ERDs, module/access-pattern coverage, columns and types,
