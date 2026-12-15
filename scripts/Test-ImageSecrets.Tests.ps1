@@ -6,6 +6,7 @@ $scanExit = 0
 $missingImage = $false
 $dockerState = @{ ScanCalls = 0 }
 $expectedImageId = 'sha256:synthetic-image'
+$expectedScanner = 'aquasec/trivy:0.70.0@sha256:be1190afcb28352bfddc4ddeb71470835d16462af68d310f9f4bca710961a41e'
 $passed = 0
 
 function docker {
@@ -21,7 +22,8 @@ function docker {
     if ($args[0] -ne 'run' -or $args -notcontains 'secret' -or
         $args -contains '--severity' -or $args -contains '--ignorefile' -or
         $args -notcontains '--image-src' -or $args -notcontains 'docker' -or
-        $args -notcontains '--image-config-scanners' -or $args[-1] -cne $expectedImageId) {
+        $args -notcontains '--image-config-scanners' -or $args -notcontains $expectedScanner -or
+        $args[-1] -cne $expectedImageId) {
         throw 'Secret scan must cover files/configuration on the local image ID without severity filters or suppressions.'
     }
     $dockerState.ScanCalls++
@@ -39,7 +41,7 @@ $passed++
 foreach ($severity in @('UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL')) {
     $report = @{
         SchemaVersion = 2; ArtifactName = $expectedImageId
-        Results = @(@{ Secrets = @(@{ Severity = $severity; Match = $privateMarker }) })
+        Results = @(@{ Target = 'synthetic-target'; Secrets = @(@{ Severity = $severity; Match = $privateMarker }) })
     } | ConvertTo-Json -Depth 6
     $scanExit = 1
     $output = [Collections.Generic.List[object]]::new()
@@ -54,13 +56,18 @@ foreach ($severity in @('UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL')) {
 }
 
 foreach ($case in @(
+    @{ Report = '{"synthetic-sensitive-marker":1,"SYNTHETIC-SENSITIVE-MARKER":2}'; Exit = 0 },
+    @{ Report = ''; Exit = 0 },
+    @{ Report = ' '; Exit = 0 },
+    @{ Report = '{"SchemaVersion":2,"ArtifactName":"synthetic-image","Results":[{}]}'; Exit = 0 },
+    @{ Report = '{"SchemaVersion":2,"ArtifactName":"synthetic-image","Results":[{"Target":""}]}'; Exit = 0 },
     @{ Report = "invalid-json-$privateMarker"; Exit = 0 },
     @{ Report = '{"SchemaVersion":2,"ArtifactName":"different-image"}'; Exit = 0 },
     @{ Report = '{"SchemaVersion":2,"ArtifactName":"synthetic-image"}'; Exit = 1 },
     @{ Report = '{"SchemaVersion":2,"ArtifactName":"synthetic-image","Results":"invalid"}'; Exit = 0 },
     @{ Report = '{"SchemaVersion":2,"ArtifactName":"synthetic-image","Results":[null]}'; Exit = 0 },
-    @{ Report = '{"SchemaVersion":2,"ArtifactName":"synthetic-image","Results":[{"Secrets":null}]}'; Exit = 0 },
-    @{ Report = '{"SchemaVersion":2,"ArtifactName":"synthetic-image","Results":[{"Secrets":{}}]}'; Exit = 0 },
+    @{ Report = '{"SchemaVersion":2,"ArtifactName":"synthetic-image","Results":[{"Target":"synthetic-target","Secrets":null}]}'; Exit = 0 },
+    @{ Report = '{"SchemaVersion":2,"ArtifactName":"synthetic-image","Results":[{"Target":"synthetic-target","Secrets":{}}]}'; Exit = 0 },
     @{ Report = '{"SchemaVersion":2,"ArtifactName":"synthetic-image","Results":[]}'; Exit = 1 },
     @{ Report = ''; Exit = 2 }
 )) {

@@ -11,8 +11,13 @@ foreach ($target in $Image) {
         --scanners secret --image-config-scanners secret --format json --exit-code 1 $imageId
     $scanExit = $LASTEXITCODE
     if ($scanExit -notin @(0, 1)) { throw "Image secret scanner failed with exit code $scanExit." }
+    if ([string]::IsNullOrWhiteSpace(($json -join "`n"))) {
+        throw 'Image secret scanner returned empty output; no clean result is available.'
+    }
     try { $report = $json | ConvertFrom-Json -ErrorAction Stop }
-    catch [ArgumentException] { throw 'Image secret scanner returned invalid JSON; no clean result is available.' }
+    catch [ArgumentException], [InvalidOperationException] {
+        throw 'Image secret scanner returned invalid JSON; no clean result is available.'
+    }
     if ($report -isnot [pscustomobject] -or $report.SchemaVersion -ne 2 -or
         $report.ArtifactName -isnot [string] -or $report.ArtifactName -cne $imageId) {
         throw 'Image secret scanner returned an incomplete report; no clean result is available.'
@@ -21,7 +26,10 @@ foreach ($target in $Image) {
     if ($report.PSObject.Properties.Name -contains 'Results') {
         if ($report.Results -isnot [array]) { throw 'Image secret scanner returned an invalid results list.' }
         foreach ($result in $report.Results) {
-            if ($result -isnot [pscustomobject]) { throw 'Image secret scanner returned an invalid result entry.' }
+            if ($result -isnot [pscustomobject] -or $result.Target -isnot [string] -or
+                [string]::IsNullOrWhiteSpace($result.Target)) {
+                throw 'Image secret scanner returned an invalid result entry.'
+            }
             if ($result.PSObject.Properties.Name -contains 'Secrets') {
                 if ($result.Secrets -isnot [array]) { throw 'Image secret scanner returned an invalid findings list.' }
                 $count += $result.Secrets.Count

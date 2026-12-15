@@ -313,9 +313,11 @@ of this PR. Native Windows DPAPI execution was blocked by local signature
 policy and was not bypassed; fresh hosted execution must be checked separately.
 Publication hardening also rejects scalar/null scanner result and findings-list
 shapes, rather than counting malformed valid JSON as clean; the focused gate
-suite now covers 17 cases, including image-bound clean reports without an
+suite now covers 22 cases, including image-bound clean reports without an
 optional results array. A real configuration-only synthetic fixture must also
 be rejected; subsequent vulnerability-only scans must not emit secret context.
+Empty/case-distinct-key JSON conversion failures use fixed diagnostics, and
+present result objects require target metadata before they can be counted clean.
 This is fail-closed validation, not a new threat
 or acceptance of a residual risk.
 
