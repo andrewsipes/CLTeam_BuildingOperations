@@ -38,9 +38,13 @@ application boundary. These are not falsely described as SQL CHECKs.
 
 ## Lease non-overlap boundary
 
-Every availability-changing API writer uses
-[LeaseRules.RequireAvailableAsync](../../backend/Modules/Occupancy/LeaseRules.cs):
-lease creation, resident move-in, amendment and reactivation.
+Every API writer adding or changing a reservation uses the lock and
+half-open predicate in [LeaseRules](../../backend/Modules/Occupancy/LeaseRules.cs):
+lease creation, resident move-in, amendment, reactivation and draft activation.
+Creating a draft does not reserve dates. Activation takes the unit lock before
+re-reading the draft, then applies the same overlap check before promoting it
+to a lease and deleting the draft in the same transaction. A conflict leaves
+the draft intact.
 
 1. Begin an explicit SQL transaction. The helper now throws
    `InvalidOperationException` if this precondition is missing or isolation is

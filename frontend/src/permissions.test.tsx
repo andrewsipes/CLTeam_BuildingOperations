@@ -427,7 +427,56 @@ test('resident directory renders without manager mutation forms', async () => {
   expect(screen.queryByRole('form')).not.toBeInTheDocument();
   expect(screen.getByLabelText('View history for unit')).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'Existing leases' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Lease drafts' })).not.toBeInTheDocument();
   expect(api.mock.calls.some(([path]) => path.startsWith('/buildings/building/leases'))).toBe(false);
+  expect(api.mock.calls.some(([path]) => path.startsWith('/buildings/building/lease-drafts'))).toBe(false);
+});
+test('manager saves a lease draft and can retry after an activation conflict', async () => {
+  const root = '/buildings/building/lease-drafts';
+  const draft = { id: 'draft', unitId: 'unit', unitNumber: '101', householdId: 'household',
+    householdName: 'Synthetic household', from: '2035-01-01', until: '2035-02-01', monthlyRent: 825 };
+  let saved = false;
+  let attempts = 0;
+  const api = vi.fn().mockImplementation(async (path: string, method?: string) => {
+    if (path === root && method === 'POST') {
+      saved = true;
+      return draft;
+    }
+    if (path === `${root}/draft/activate` && method === 'POST') {
+      if (++attempts === 1) throw new ApiError(409, 'The requested lease overlaps an existing lease.');
+      saved = false;
+      return draft;
+    }
+    if (path.startsWith(`${root}?`)) return { items: saved ? [draft] : [], total: saved ? 1 : 0 };
+    if (path.startsWith('/buildings/building/households?')) return {
+      items: [{ id: 'household', name: 'Synthetic household' }], total: 1,
+    };
+    if (path.endsWith('/map')) return { floors: [], units: [{ id: 'unit', number: '101', isCommonSpace: false }] };
+    return { items: [], total: 0 };
+  });
+  workspace(<ResidentsPage />, api, 'BuildingManager');
+  const form = screen.getByRole('form', { name: 'Draft a lease for an existing household' });
+  await within(form).findByRole('option', { name: '101' });
+  await within(form).findByRole('option', { name: 'Synthetic household' });
+  fireEvent.change(within(form).getByLabelText('Residential unit'), { target: { value: 'unit' } });
+  fireEvent.change(within(form).getByLabelText('Household to lease to'), { target: { value: 'household' } });
+  fireEvent.change(within(form).getByLabelText('Lease start'), { target: { value: draft.from } });
+  fireEvent.change(within(form).getByLabelText('Lease end (exclusive)'), { target: { value: draft.until } });
+  fireEvent.change(within(form).getByLabelText('Monthly rent'), { target: { value: '825' } });
+  fireEvent.submit(form);
+  const section = screen.getByRole('region', { name: 'Lease drafts' });
+  fireEvent.click(await within(section).findByText('Review draft for unit 101'));
+  expect(api).toHaveBeenCalledWith(root, 'POST', {
+    unitId: draft.unitId, householdId: draft.householdId, from: draft.from, until: draft.until, monthlyRent: draft.monthlyRent,
+  });
+  const activate = within(section).getByRole('button', { name: 'Activate lease' });
+  fireEvent.click(activate);
+  expect(await within(section).findByText('The requested lease overlaps an existing lease.')).toBeVisible();
+  expect(within(section).getByText('Review draft for unit 101')).toBeInTheDocument();
+  fireEvent.click(activate);
+  await waitFor(() => expect(within(section).queryByText('Review draft for unit 101')).not.toBeInTheDocument());
+  expect(within(section).getByText('Lease activated for unit 101.')).toBeVisible();
+  expect(api).toHaveBeenCalledWith(`${root}/draft/activate`, 'POST');
 });
 test.each(['Administrator', 'BuildingManager'] as const)('%s sees existing leases beside resident names with scoped edit controls', async role => {
   const leases = [

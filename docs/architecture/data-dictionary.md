@@ -13,7 +13,7 @@ unchanged.
 
 ## Reading the dictionary
 
-The 33 headings below use physical table names, with the C# entity in parentheses.
+The 34 table headings below use physical table names, with the C# entity in parentheses.
 SQL types/nullability come from the
 [EF snapshot](../../backend/Migrations/OperationsDbContextModelSnapshot.cs);
 business meanings come from [entities](../../backend/Shared/Entities.cs) and
@@ -272,6 +272,23 @@ date amendments; ownership records are retained rather than hard-deleted.
 Nonunique indexes `(UnitId)`, `(PersonId)`.
 `CK_Owner_Dates`: `Until IS NULL OR Until > From`.
 No ownership-share percentage or unique-owner rule exists.
+
+### LeaseDrafts (LeaseDraft)
+
+| Column | SQL type | Null | Meaning |
+|---|---|---|---|
+| `UnitId` | `uniqueidentifier` | No | FK -> Units.Id; the unit determines manager scope. |
+| `HouseholdId` | `uniqueidentifier` | No | FK -> Households.Id; same-building scope is checked by the API. |
+| `From` | `date` | No | Inclusive proposed start. |
+| `Until` | `date` | No | Exclusive proposed end. |
+| `MonthlyRent` | `decimal(18,4)` | No | Proposed monthly rent. |
+
+Separate indexes support `UnitId` and `HouseholdId`. `CK_LeaseDraft_Dates`
+requires `Until > From AND MonthlyRent >= 0`. Drafts may overlap and do not
+participate in effective-lease queries. Activation moves the terms and ID to
+`Leases` in one transaction under the unit lock. The migration does not backfill
+drafts; rolling it back drops unactivated drafts. A unit referenced by a draft
+cannot be deleted or converted to common space while that draft exists.
 
 ### Leases (Lease)
 

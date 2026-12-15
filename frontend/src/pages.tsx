@@ -270,12 +270,13 @@ function PeriodEditor({ title, path, period }: { title: string; path: PeriodUpda
 export function ResidentsPage() {
   const { api, profile, buildingId, revision, refresh } = useApplication();
   const [created, setCreated] = useState<{ personId: string; householdId: string; leaseId: string }>();
+  const [activatedLease, setActivatedLease] = useState<{ buildingId: string; unitNumber: string }>();
   const [existingHousehold, setExistingHousehold] = useState('');
   const [createdHousehold, setCreatedHousehold] = useState<Household>();
   const [householdBuilding, setHouseholdBuilding] = useState(buildingId);
   if (householdBuilding !== buildingId) {
     setHouseholdBuilding(buildingId);
-    setCreated(undefined); setCreatedHousehold(undefined); setExistingHousehold('');
+    setCreated(undefined); setActivatedLease(undefined); setCreatedHousehold(undefined); setExistingHousehold('');
   }
   const manager = permits(profile, 'BuildingManager', buildingId);
   const people = useLoad(() => buildingId && manager ? all(api, `/buildings/${buildingId}/people`) : Promise.resolve([]),
@@ -314,6 +315,28 @@ export function ResidentsPage() {
           <td>{l.householdName}</td><td>{l.unitNumber}</td><td>{l.from}</td><td>{l.until}</td><td>{amount(l.monthlyRent)}</td>
           <td>{l.cancelled ? 'Cancelled' : l.from > today() ? 'Upcoming' : l.until <= today() ? 'Ended' : 'Current'}
             {manager && <details><summary>Change lease</summary><LeaseEditor lease={l} /></details>}</td></>}
+      </Collection>
+    </section>}
+    {manager && <section className="card" aria-labelledby="lease-drafts-title">
+      <h2 id="lease-drafts-title">Lease drafts</h2>
+      <p>Drafts do not reserve a unit. Activate a draft to record the lease for the selected dates.</p>
+      {activatedLease?.buildingId === buildingId && <p className="notice success" role="status">
+        Lease activated for unit {activatedLease.unitNumber}.
+      </p>}
+      <Collection key={buildingId} api={api} revision={revision} path={`/buildings/${buildingId}/lease-drafts`}
+        columns={['Household', 'Unit', 'From', 'Until (exclusive)', 'Monthly rent', 'Actions']}>
+        {draft => <><td>{draft.householdName}</td><td>{draft.unitNumber}</td><td>{draft.from}</td>
+          <td>{draft.until}</td><td>{amount(draft.monthlyRent)}</td>
+          <td><details><summary>Review draft for unit {draft.unitNumber}</summary>
+            <ActionForm title={`Activate lease for ${draft.householdName}`} submit="Activate lease"
+              onSuccess={() => { setActivatedLease({ buildingId, unitNumber: draft.unitNumber }); refresh(); }}
+              onSubmit={() => {
+                setActivatedLease(undefined);
+                return post(api, `/buildings/${buildingId}/lease-drafts/${draft.id}/activate`);
+              }}>
+              <p>This will record a lease for unit {draft.unitNumber} from {draft.from} until {draft.until} (exclusive).</p>
+            </ActionForm>
+          </details></td></>}
       </Collection>
     </section>}
     <Collection api={api} revision={revision} path={`/buildings/${buildingId}/people`} columns={['Person']}>
@@ -387,12 +410,16 @@ export function ResidentsPage() {
         setCreated(value);
         return value;
       }}>
+        <p>Move-in records the lease immediately.</p>
         <Field label="Resident name"><input name="displayName" required maxLength={120} /></Field>
         <Field label="Household name"><input name="householdName" required maxLength={120} /></Field>
         <LeaseFields />
       </ActionForm>
-      <ActionForm title="Lease to an existing household" onSuccess={refresh} onSubmit={f =>
-        post(api, `/units/${text(f, 'unitId')}/leases`, { householdId: text(f, 'householdId'), from: text(f, 'from'), until: text(f, 'until'), monthlyRent: number(f, 'rent') })}>
+      <ActionForm title="Draft a lease for an existing household" submit="Save draft" onSuccess={refresh} onSubmit={f =>
+        post(api, `/buildings/${buildingId}/lease-drafts`, {
+          unitId: text(f, 'unitId'), householdId: text(f, 'householdId'),
+          from: text(f, 'from'), until: text(f, 'until'), monthlyRent: number(f, 'rent'),
+        })}>
         <Field label="Household to lease to"><select name="householdId" required value={existingHousehold} onChange={e => setExistingHousehold(e.target.value)}>{householdOptions}</select></Field>
         <LeaseFields />
       </ActionForm>

@@ -1,6 +1,7 @@
 using System.Data;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using BuildingOperations.Modules.Occupancy;
 using BuildingOperations.Shared;
 using Microsoft.EntityFrameworkCore;
@@ -193,6 +194,8 @@ public sealed partial class ApiTests
     [InlineData("amend", "amend")]
     [InlineData("create", "reactivate")]
     [InlineData("reactivate", "reactivate")]
+    [InlineData("activate", "activate")]
+    [InlineData("create", "activate")]
     public async Task LeaseIntegrityAllApiWritersShareTheSameBoundary(string firstWriter, string secondWriter)
     {
         var unit = await IntegrityUnitAsync();
@@ -215,6 +218,10 @@ public sealed partial class ApiTests
             Assert.Equal("lease_overlap",
                 (await ReadProblemAsync(conflict, HttpStatusCode.Conflict)).GetProperty("title").GetString());
             Assert.Equal(1, await db.Leases.CountAsync(l => l.UnitId == unit.Id && !l.Cancelled && l.From < until && l.Until > from));
+            var writers = new[] { firstWriter, secondWriter };
+            var inactiveDraftCount = results.Zip(writers).Count(pair =>
+                pair.Second == "activate" && pair.First.StatusCode == HttpStatusCode.Conflict);
+            Assert.Equal(inactiveDraftCount, await db.LeaseDrafts.CountAsync(d => d.UnitId == unit.Id));
             var moveInWinner = results.Select((r, i) => (Response: r, Writer: i == 0 ? firstWriter : secondWriter))
                 .Count(x => x.Response.IsSuccessStatusCode && x.Writer == "move-in");
             Assert.Equal(peopleBefore + moveInWinner, await db.People.CountAsync());
@@ -235,6 +242,11 @@ public sealed partial class ApiTests
             if (writer == "move-in")
                 return () => client.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/residents",
                     new { unitId = unit.Id, displayName = "Integrity resident", householdName = "Integrity household", from, until, monthlyRent = 0 });
+            if (writer == "activate")
+            {
+                var draft = await CreateLeaseDraftAsync(client, unit.Id, from, until);
+                return () => client.PostAsync($"{LeaseDraftsPath}/{draft.Id}/activate", null);
+            }
             var lease = new Lease { UnitId = unit.Id, HouseholdId = factory.HouseholdId,
                 From = from.AddDays(ordinal * 30), Until = until.AddDays(ordinal * 30), Cancelled = writer == "reactivate" };
             db.Leases.Add(lease);
@@ -242,6 +254,85 @@ public sealed partial class ApiTests
             return () => client.PutAsJsonAsync($"/api/v1/leases/{lease.Id}",
                 new { from, until, monthlyRent = 0, cancelled = false, version = Convert.ToBase64String(lease.Version) });
         }
+    }
+
+    [Fact]
+    public async Task LeaseDraftDoesNotGrantResidentAccessUntilActivation()
+    {
+        var unit = await IntegrityUnitAsync();
+        var from = DateOnly.FromDateTime(DateTime.UtcNow);
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        using var resident = factory.Client(ApiFactory.ResidentOid);
+        var draft = await CreateLeaseDraftAsync(manager, unit.Id, from, from.AddDays(5));
+        using var draftResponse = await manager.GetAsync($"{LeaseDraftsPath}/{draft.Id}");
+        Assert.Equal(HttpStatusCode.OK, draftResponse.StatusCode);
+        var listed = await manager.GetFromJsonAsync<Page<LeaseDraftResponse>>(LeaseDraftsPath);
+        Assert.Contains(listed!.Items, item => item.Id == draft.Id);
+        var leasePath = $"/api/v1/units/{unit.Id}/leases";
+        var leasesBefore = await resident.GetFromJsonAsync<Page<Lease>>(leasePath);
+        Assert.Empty(leasesBefore!.Items);
+        var before = await manager.GetFromJsonAsync<JsonElement>(
+            $"/api/v1/buildings/{factory.BuildingId}/map");
+        Assert.DoesNotContain(before.GetProperty("occupiedUnitIds").EnumerateArray(), id => id.GetGuid() == unit.Id);
+
+        using var activation = await manager.PostAsync($"{LeaseDraftsPath}/{draft.Id}/activate", null);
+        Assert.Equal(HttpStatusCode.Created, activation.StatusCode);
+        Assert.Equal($"/api/v1/leases/{draft.Id}", activation.Headers.Location?.OriginalString);
+        var leasesAfter = await resident.GetFromJsonAsync<Page<Lease>>(leasePath);
+        Assert.Equal(draft.Id, Assert.Single(leasesAfter!.Items).Id);
+        var after = await manager.GetFromJsonAsync<JsonElement>(
+            $"/api/v1/buildings/{factory.BuildingId}/map");
+        Assert.Contains(after.GetProperty("occupiedUnitIds").EnumerateArray(), id => id.GetGuid() == unit.Id);
+        using var repeat = await manager.PostAsync($"{LeaseDraftsPath}/{draft.Id}/activate", null);
+        Assert.Equal(HttpStatusCode.NotFound, repeat.StatusCode);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        Assert.False(await db.LeaseDrafts.AnyAsync(d => d.Id == draft.Id));
+        var lease = await db.Leases.SingleAsync(l => l.Id == draft.Id);
+        Assert.Equal((unit.Id, factory.HouseholdId, draft.From, draft.Until, 825m),
+            (lease.UnitId, lease.HouseholdId, lease.From, lease.Until, lease.MonthlyRent));
+        Assert.Equal(1, await db.Audit.CountAsync(a => a.BuildingId == factory.BuildingId && a.ResourceId == draft.Id &&
+            a.Action == "lease.activated" && a.ActorType == "Account" && a.Outcome == "Success"));
+    }
+
+    [Fact]
+    public async Task LeaseDraftsAreScopedToTheManagingBuilding()
+    {
+        var unit = await IntegrityUnitAsync();
+        var from = new DateOnly(2035, 1, 1);
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var draft = await CreateLeaseDraftAsync(manager, unit.Id, from, from.AddDays(5));
+        var item = $"{LeaseDraftsPath}/{draft.Id}";
+        foreach (var oid in new[] { ApiFactory.OutsiderOid, ApiFactory.ResidentOid, ApiFactory.TechnicianOid })
+        {
+            using var client = factory.Client(oid);
+            using var list = await client.GetAsync(LeaseDraftsPath);
+            using var detail = await client.GetAsync(item);
+            using var creation = await client.PostAsJsonAsync(LeaseDraftsPath,
+                new LeaseDraftRequest(unit.Id, factory.HouseholdId, draft.From, draft.Until, 825));
+            using var activation = await client.PostAsync($"{item}/activate", null);
+            Assert.Equal(HttpStatusCode.Forbidden, list.StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, detail.StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, creation.StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, activation.StatusCode);
+        }
+        using var outsider = factory.Client(ApiFactory.OutsiderOid);
+        using var crossBuilding = await outsider.PostAsync(
+            $"/api/v1/buildings/{factory.OtherBuildingId}/lease-drafts/{draft.Id}/activate", null);
+        Assert.Equal(HttpStatusCode.NotFound, crossBuilding.StatusCode);
+    }
+
+    private string LeaseDraftsPath => $"/api/v1/buildings/{factory.BuildingId}/lease-drafts";
+
+    private async Task<LeaseDraftResponse> CreateLeaseDraftAsync(HttpClient client, Guid unitId, DateOnly from, DateOnly until)
+    {
+        using var response = await client.PostAsJsonAsync(LeaseDraftsPath,
+            new LeaseDraftRequest(unitId, factory.HouseholdId, from, until, 825));
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var draft = Assert.IsType<LeaseDraftResponse>(await response.Content.ReadFromJsonAsync<LeaseDraftResponse>());
+        Assert.Equal($"{LeaseDraftsPath}/{draft.Id}", response.Headers.Location?.OriginalString);
+        return draft;
     }
 
     private async Task<Unit> IntegrityUnitAsync()

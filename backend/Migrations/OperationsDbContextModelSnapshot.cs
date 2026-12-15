@@ -532,6 +532,46 @@ namespace backend.Migrations
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
+            modelBuilder.Entity("BuildingOperations.Shared.LeaseDraft", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("From")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("HouseholdId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("MonthlyRent")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<Guid>("UnitId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("Until")
+                        .HasColumnType("date");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HouseholdId");
+
+                    b.HasIndex("UnitId");
+
+                    b.ToTable("LeaseDrafts", t =>
+                        {
+                            t.HasCheckConstraint("CK_LeaseDraft_Dates", "[Until] > [From] AND [MonthlyRent] >= 0");
+                        });
+                });
+
             modelBuilder.Entity("BuildingOperations.Shared.LocalCredential", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1507,6 +1547,21 @@ namespace backend.Migrations
                 });
 
             modelBuilder.Entity("BuildingOperations.Shared.Lease", b =>
+                {
+                    b.HasOne("BuildingOperations.Shared.Household", null)
+                        .WithMany()
+                        .HasForeignKey("HouseholdId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("BuildingOperations.Shared.Unit", null)
+                        .WithMany()
+                        .HasForeignKey("UnitId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("BuildingOperations.Shared.LeaseDraft", b =>
                 {
                     b.HasOne("BuildingOperations.Shared.Household", null)
                         .WithMany()

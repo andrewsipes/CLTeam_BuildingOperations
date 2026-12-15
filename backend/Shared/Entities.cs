@@ -110,6 +110,14 @@ public sealed class Lease : Entity
     public decimal MonthlyRent { get; set; }
     public bool Cancelled { get; set; }
 }
+public sealed class LeaseDraft : Entity
+{
+    public Guid UnitId { get; set; }
+    public Guid HouseholdId { get; set; }
+    public DateOnly From { get; set; }
+    public DateOnly Until { get; set; }
+    public decimal MonthlyRent { get; set; }
+}
 public sealed class Occupancy : Entity
 {
     public Guid LeaseId { get; set; }

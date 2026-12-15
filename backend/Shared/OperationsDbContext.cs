@@ -17,6 +17,7 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
     public DbSet<HouseholdMember> Members => Set<HouseholdMember>();
     public DbSet<UnitOwnership> Ownerships => Set<UnitOwnership>();
     public DbSet<Lease> Leases => Set<Lease>();
+    public DbSet<LeaseDraft> LeaseDrafts => Set<LeaseDraft>();
     public DbSet<Occupancy> Occupancies => Set<Occupancy>();
     public DbSet<SlaPolicy> SlaPolicies => Set<SlaPolicy>();
     public DbSet<ConfigurationEntry> ConfigurationEntries => Set<ConfigurationEntry>();
@@ -91,6 +92,9 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         b.Entity<Lease>().HasOne<Unit>().WithMany().HasForeignKey(x => x.UnitId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Lease>().HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Lease>().ToTable(t => t.HasCheckConstraint("CK_Lease_Dates", "[Until] > [From] AND [MonthlyRent] >= 0"));
+        b.Entity<LeaseDraft>().HasOne<Unit>().WithMany().HasForeignKey(x => x.UnitId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<LeaseDraft>().HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<LeaseDraft>().ToTable(t => t.HasCheckConstraint("CK_LeaseDraft_Dates", "[Until] > [From] AND [MonthlyRent] >= 0"));
         b.Entity<Occupancy>().HasOne<Lease>().WithMany().HasForeignKey(x => x.LeaseId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Occupancy>().HasIndex(x => x.LeaseId).IsUnique();
         b.Entity<Occupancy>().ToTable(t => t.HasCheckConstraint("CK_Occupancy_Dates", "[Until] IS NULL OR [Until] > [From]"));

@@ -115,12 +115,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         var unit = await db.Units.FindAsync([id], ct) ?? throw DomainException.NotFound();
         await access.RequireManagerAsync(unit.BuildingId, ct);
         LeaseRules.RequireValidRequest(unit, request.From, request.Until);
-        if (!await db.Households.AnyAsync(h => h.Id == request.HouseholdId, ct)) throw DomainException.NotFound();
-        if (!await db.Households.AnyAsync(h => h.Id == request.HouseholdId &&
-            (h.BuildingId == unit.BuildingId || h.BuildingId == null && db.Leases.Any(l => l.HouseholdId == h.Id &&
-                db.Units.Any(u => u.Id == l.UnitId && u.BuildingId == unit.BuildingId))) &&
-            !db.Leases.Any(l => l.HouseholdId == h.Id && db.Units.Any(u => u.Id == l.UnitId && u.BuildingId != unit.BuildingId)), ct))
-            throw DomainException.Forbidden();
+        await LeaseRules.RequireHouseholdInBuildingAsync(db, request.HouseholdId, unit.BuildingId, ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await LeaseRules.RequireAvailableAsync(db, id, request.From, request.Until, ct);
         var lease = new Lease
