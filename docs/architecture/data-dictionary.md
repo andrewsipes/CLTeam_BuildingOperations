@@ -11,8 +11,6 @@ same 33 tables from 223 to 227 columns. Added fields, checks and legacy-null
 semantics are recorded in the M2 section below; relationships/indexes remain
 unchanged.
 
-## Reading the dictionary
-
 **M1-03 update (2026-12-14):** `PersonContacts` extends the same 33 tables
 to 229 columns. The two required person-contact columns below do not change
 account cardinality or role scope.
@@ -20,7 +18,9 @@ account cardinality or role scope.
 **M1-03 deletion follow-up (2026-12-15):** `PersonDeletion` adds nullable
 `People.DeletedAt`: 33 tables, 230 columns. Existing rows remain active (null).
 
-The 33 headings below use physical table names, with the C# entity in parentheses.
+## Reading the dictionary
+
+The 34 table headings below use physical table names, with the C# entity in parentheses.
 SQL types/nullability come from the
 [EF snapshot](../../backend/Migrations/OperationsDbContextModelSnapshot.cs);
 business meanings come from [entities](../../backend/Shared/Entities.cs) and
@@ -247,8 +247,9 @@ is null or between 0 and 1000. API writes clear Type/Rooms for common areas;
 that cross-field rule is application-only, not a SQL CHECK. Older non-common
 create requests default to Apartment/0; omitted update fields preserve recorded
 values. Common areas are excluded from billing by their flag, not by nullability.
-The application blocks changing common-area classification after ownership,
-lease, meter, work-order or statement references exist. No new FK/index.
+The application blocks changing common-area classification after draft, ownership,
+lease, meter, work-order or statement references exist. Draft creation, lease
+writes and unit classification use the same unit-row lock.
 
 ## M3: households, ownership, leases and occupancy
 
@@ -295,6 +296,23 @@ date amendments; ownership records are retained rather than hard-deleted.
 Nonunique indexes `(UnitId)`, `(PersonId)`.
 `CK_Owner_Dates`: `Until IS NULL OR Until > From`.
 No ownership-share percentage or unique-owner rule exists.
+
+### LeaseDrafts (LeaseDraft)
+
+| Column | SQL type | Null | Meaning |
+|---|---|---|---|
+| `UnitId` | `uniqueidentifier` | No | FK -> Units.Id; the unit determines manager scope. |
+| `HouseholdId` | `uniqueidentifier` | No | FK -> Households.Id; same-building scope is checked by the API. |
+| `From` | `date` | No | Inclusive proposed start. |
+| `Until` | `date` | No | Exclusive proposed end. |
+| `MonthlyRent` | `decimal(18,4)` | No | Proposed monthly rent. |
+
+Separate indexes support `UnitId` and `HouseholdId`. `CK_LeaseDraft_Dates`
+requires `Until > From AND MonthlyRent >= 0`. Drafts may overlap and do not
+participate in effective-lease queries. Activation moves the terms and ID to
+`Leases` in one transaction under the unit lock. The migration does not backfill
+drafts; rolling it back drops unactivated drafts. A unit referenced by a draft
+cannot be deleted or converted to common space while that draft exists.
 
 ### Leases (Lease)
 

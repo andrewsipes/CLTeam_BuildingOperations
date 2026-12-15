@@ -489,3 +489,125 @@ test("Scenario B: Aurora month-end statements and simulated payment", async ({
     await Promise.all([manager, resident].map(({ page }) => page.close()));
   }
 });
+
+test("M3: a manager activates one of two overlapping lease drafts", async ({
+  browser,
+}, evidence) => {
+  const settings = fixture();
+  const manager = await signIn(browser, settings, "mihai", "BuildingManager");
+  const resident = await signIn(browser, settings, "ana", "Resident");
+  try {
+    const { page } = manager;
+    await openBuildingPage(page, "/residents");
+    const form = page.getByRole("form", {
+      name: "Draft a lease for an existing household",
+    });
+    const leases = await readJson<{
+      items: { unitId: string; householdId: string; householdName: string }[];
+    }>(page, `buildings/${building}/leases?pageSize=100`);
+    const seed = leases.items.find((lease) => lease.unitId === unit);
+    if (!seed) throw new Error("Aurora 4B is missing its seeded lease.");
+    const { householdId, householdName } = seed;
+
+    const from = new Date(settings.reference);
+    from.setUTCFullYear(from.getUTCFullYear() + 3);
+    const until = new Date(from);
+    until.setUTCMonth(until.getUTCMonth() + 1);
+    const start = from.toISOString().slice(0, 10);
+    const end = until.toISOString().slice(0, 10);
+    const root = `buildings/${building}/lease-drafts`;
+    const drafts = page.getByRole("region", { name: "Lease drafts" });
+    const existing = page.getByRole("region", { name: "Existing leases" });
+    const effective = existing.getByRole("row").filter({ hasText: start });
+
+    async function saveDraft(rent: string) {
+      await form.getByLabel("Residential unit").selectOption(unit);
+      await form.getByLabel("Household to lease to").selectOption(householdId);
+      await form.getByLabel("Lease start").fill(start);
+      await form.getByLabel("Lease end (exclusive)").fill(end);
+      await form.getByLabel("Monthly rent").fill(rent);
+      const response = await write(
+        page,
+        "POST",
+        root,
+        submit(form, "Save draft"),
+        201,
+      );
+      const draft: { id: string } = await response.json();
+      return {
+        id: draft.id,
+        rent,
+        row: drafts.getByRole("row").filter({ hasText: rent }),
+      };
+    }
+
+    const first = await saveDraft("731.0049");
+    const second = await saveDraft("742.1235");
+    await expect(first.row).toBeVisible();
+    await expect(second.row).toBeVisible();
+    await expect(effective).toHaveCount(0);
+    await page.reload();
+    await expect(first.row).toBeVisible();
+    await expect(second.row).toBeVisible();
+    await drafts.screenshot({
+      path: evidence.outputPath("m3-drafts-saved.png"),
+    });
+
+    async function activate(draft: typeof first, status: number) {
+      await draft.row.getByText("Review draft for unit 4B").press("Enter");
+      const review = draft.row.getByRole("form", {
+        name: `Activate lease for ${householdName}, unit 4B, ${start} to ${end}, monthly rent ${draft.rent}`,
+      });
+      return write(
+        page,
+        "POST",
+        `${root}/${draft.id}/activate`,
+        submit(review, "Activate lease"),
+        status,
+      );
+    }
+
+    const activation = await activate(first, 201);
+    expect(activation.headers().location).toBe(`/api/v1/leases/${first.id}`);
+    await expect(
+      drafts
+        .getByRole("status")
+        .filter({ hasText: "Lease activated for unit 4B." }),
+    ).toBeVisible();
+    await expect(
+      drafts.getByRole("group", {
+        name: `Activation result for ${householdName}, unit 4B, ${start} to ${end}, monthly rent ${first.rent}`,
+      }),
+    ).toBeFocused();
+    await expect(first.row).toHaveCount(0);
+    await expect(effective).toHaveCount(1);
+    await expect(effective).toContainText("731.00");
+
+    const conflict = await activate(second, 409);
+    expect(await conflict.json()).toMatchObject({ title: "lease_overlap" });
+    await expect(
+      drafts.getByText("The requested lease overlaps an existing lease."),
+    ).toBeVisible();
+    await expect(drafts.getByText("Lease activated for unit 4B.")).toHaveCount(
+      0,
+    );
+    await expect(effective).toHaveCount(1);
+    await drafts.screenshot({
+      path: evidence.outputPath("m3-activation-conflict.png"),
+    });
+    await page.reload();
+    await expect(second.row).toBeVisible();
+    await expect(first.row).toHaveCount(0);
+    await expect(effective).toHaveCount(1);
+
+    await openBuildingPage(resident.page, "/residents");
+    await expect(
+      resident.page.getByRole("heading", { name: "Residents & leases" }),
+    ).toBeVisible();
+    await expect(
+      resident.page.getByRole("region", { name: "Lease drafts" }),
+    ).toHaveCount(0);
+  } finally {
+    await Promise.all([manager, resident].map(({ page }) => page.close()));
+  }
+});

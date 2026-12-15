@@ -20,8 +20,27 @@ public static class LeaseRules
         DateOnly from, DateOnly until, CancellationToken ct, Guid? excludingLeaseId = null)
     {
         await LockUnitAsync(db, unitId, ct);
+        await RequireNoOverlapUnderUnitLockAsync(db, unitId, from, until, ct, excludingLeaseId);
+    }
+
+    internal static async Task RequireNoOverlapUnderUnitLockAsync(OperationsDbContext db, Guid unitId,
+        DateOnly from, DateOnly until, CancellationToken ct, Guid? excludingLeaseId = null)
+    {
         if (await db.Leases.AnyAsync(ConflictsWithReservation(unitId, from, until, excludingLeaseId), ct))
             throw DomainException.Conflict("lease_overlap", "The requested lease overlaps an existing lease.");
+    }
+
+    internal static async Task<Household> RequireHouseholdInBuildingAsync(OperationsDbContext db, Guid householdId,
+        Guid buildingId, CancellationToken ct)
+    {
+        var household = await db.Households.AsNoTracking().SingleOrDefaultAsync(h => h.Id == householdId, ct)
+            ?? throw DomainException.NotFound();
+        var buildings = db.Leases.Where(l => l.HouseholdId == householdId)
+            .Join(db.Units, lease => lease.UnitId, unit => unit.Id, (_, unit) => unit.BuildingId);
+        if ((household.BuildingId is { } scope ? scope != buildingId : !await buildings.AnyAsync(id => id == buildingId, ct))
+            || await buildings.AnyAsync(id => id != buildingId, ct))
+            throw DomainException.Forbidden();
+        return household;
     }
 
     public static Expression<Func<Lease, bool>> ConflictsWithReservation(Guid unitId,

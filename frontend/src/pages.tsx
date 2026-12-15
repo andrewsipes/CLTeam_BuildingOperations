@@ -318,6 +318,7 @@ export function ResidentsPage() {
             {manager && <details><summary>Change lease</summary><LeaseEditor lease={l} /></details>}</td></>}
       </Collection>
     </section>}
+    {manager && <LeaseDrafts key={buildingId} buildingId={buildingId} />}
     <Collection api={api} revision={revision} path={`/buildings/${buildingId}/people`} columns={['Person', 'Email', 'Phone']}>
       {p => <><td>{p.displayName}</td><td>{p.email}</td><td>{p.phone}</td></>}
     </Collection>
@@ -393,15 +394,19 @@ export function ResidentsPage() {
         setCreated(value);
         return value;
       }}>
+        <p>Move-in records the lease immediately.</p>
         <Field label="Resident name"><input name="displayName" required maxLength={120} /></Field>
         <PersonContactFields />
         <Field label="Household name"><input name="householdName" required maxLength={120} /></Field>
         <LeaseFields />
       </ActionForm>
-      <ActionForm title="Lease to an existing household" onSuccess={refresh} onSubmit={f =>
-        post(api, `/units/${text(f, 'unitId')}/leases`, { householdId: text(f, 'householdId'), from: text(f, 'from'), until: text(f, 'until'), monthlyRent: number(f, 'rent') })}>
+      <ActionForm title="Draft a lease for an existing household" submit="Save draft" onSuccess={refresh} onSubmit={f =>
+        post(api, `/buildings/${buildingId}/lease-drafts`, {
+          unitId: text(f, 'unitId'), householdId: text(f, 'householdId'),
+          from: text(f, 'from'), until: text(f, 'until'), monthlyRent: number(f, 'rent'),
+        })}>
         <Field label="Household to lease to"><select name="householdId" required value={existingHousehold} onChange={e => setExistingHousehold(e.target.value)}>{householdOptions}</select></Field>
-        <LeaseFields />
+        <LeaseFields rentStep="0.0001" />
       </ActionForm>
       <ActionForm title="Record unit ownership" onSuccess={refresh} onSubmit={f => post(api, `/units/${text(f, 'unitId')}/owners`, {
         personId: text(f, 'personId'), from: text(f, 'from'), until: optional(f, 'until'),
@@ -425,11 +430,74 @@ export function ResidentsPage() {
     {created && <button onClick={() => setExistingHousehold(created.householdId)}>Use new household for another lease</button>}
   </>;
 }
-function LeaseFields() {
+type LeaseDraft = ReadResult<`/buildings/${string}/lease-drafts`>['items'][number];
+const draftRent = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+
+function LeaseDrafts({ buildingId }: { buildingId: string }) {
+  const { api, revision, refresh } = useApplication();
+  const path = `/buildings/${buildingId}/lease-drafts` as const;
+  const inFlight = useRef(new Set<string>());
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
+  const [result, setResult] = useState<{ unitNumber: string; terms: string; outcome: 'success' } |
+    { terms: string; outcome: 'error'; error: unknown }>();
+  const feedback = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (result) feedback.current?.focus(); }, [result]);
+
+  async function activate(draft: LeaseDraft, terms: string) {
+    if (inFlight.current.has(draft.id)) return;
+    inFlight.current.add(draft.id);
+    setPending(new Set(inFlight.current));
+    setResult(undefined);
+    try {
+      await post(api, `${path}/${draft.id}/activate`);
+      setResult({ unitNumber: draft.unitNumber, terms, outcome: 'success' });
+      refresh();
+    } catch (error) {
+      setResult({ terms, outcome: 'error', error });
+    } finally {
+      inFlight.current.delete(draft.id);
+      setPending(new Set(inFlight.current));
+    }
+  }
+
+  return <section className="card" aria-labelledby="lease-drafts-title">
+    <h2 id="lease-drafts-title">Lease drafts</h2>
+    <p>Drafts do not reserve a unit. Activate a draft to record the lease for the selected dates.</p>
+    {result && <div ref={feedback} tabIndex={-1} role="group" aria-label={`Activation result for ${result.terms}`}>
+      {result.outcome === 'success' ? <p className="notice success" role="status">
+        Lease activated for unit {result.unitNumber}.
+      </p> : <><p>Could not activate {result.terms}.</p><ErrorMessage error={result.error} /></>}
+    </div>}
+    <Collection api={api} revision={revision} path={path}
+      columns={['Household', 'Unit', 'From', 'Until (exclusive)', 'Monthly rent', 'Actions']}>
+      {draft => {
+        const rent = draftRent.format(draft.monthlyRent);
+        const terms = `${draft.householdName}, unit ${draft.unitNumber}, ${draft.from} to ${draft.until}, monthly rent ${rent}`;
+        const title = `Activate lease for ${terms}`;
+        return <><td>{draft.householdName}</td><td>{draft.unitNumber}</td><td>{draft.from}</td>
+          <td>{draft.until}</td><td>{rent}</td>
+          <td><details><summary>Review draft for unit {draft.unitNumber}</summary>
+            <section className="card"><h3>{title}</h3>
+              <form aria-label={title} aria-busy={pending.has(draft.id)} onSubmit={event => {
+                event.preventDefault();
+                void activate(draft, terms);
+              }}>
+                <p>The end date is exclusive.</p>
+                <button type="submit" className="primary" disabled={pending.has(draft.id)}>
+                  {pending.has(draft.id) ? 'Working...' : 'Activate lease'}</button>
+              </form>
+            </section>
+          </details></td></>;
+      }}
+    </Collection>
+  </section>;
+}
+
+function LeaseFields({ rentStep = '0.01' }: { rentStep?: string }) {
   return <><Field label="Residential unit"><select name="unitId" required><UnitOptions includeShared={false} /></select></Field>
     <Field label="Lease start"><input name="from" type="date" defaultValue={today()} required /></Field>
     <Field label="Lease end (exclusive)"><input name="until" type="date" required /></Field>
-    <Field label="Monthly rent" errorKey="monthlyRent"><input name="rent" type="number" min="0" max="100000000" step="0.01" required /></Field></>;
+    <Field label="Monthly rent" errorKey="monthlyRent"><input name="rent" type="number" min="0" max="100000000" step={rentStep} required /></Field></>;
 }
 
 export function AnnouncementsPage() {

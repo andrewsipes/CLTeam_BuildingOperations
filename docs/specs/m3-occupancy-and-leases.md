@@ -119,3 +119,88 @@ regressions, frontend checks, and local deployment evidence are recorded in the
 [verification update](../testing/m3-02-unit-ownership.md#integration-and-deployment-update-2026-12-14).
 Manual browser acceptance and human approval remain outstanding; neither the
 broader M3 workflow nor issue closure is claimed.
+
+## M3-03 / M3-04: draft activation (2026-12-15)
+
+[M3-03 (#27)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/27)
+adds an explicit Draft-to-Active path for a manager leasing a residential unit
+to an existing household in the same building. Drafts can overlap each other
+and effective leases. They use an independent `LeaseDrafts` table, so saving a
+draft does not reserve the unit or affect occupancy, resident access, billing,
+or scheduled reminders. Dates remain half-open: `[From, Until)`.
+
+The Residents & leases page saves drafts and shows them in a building-scoped
+list. The manager reviews the unit and dates before activating. Activation
+preserves the draft ID, inserts an effective lease, removes the draft, records
+the audit event, and commits under the unit lock. A conflicting activation
+returns `409 lease_overlap` and retains the draft. A consumed draft is not
+available for activation again (`404`). Cross-building and non-manager access
+is denied by the same scoped manager policy used for other lease writes.
+
+The existing v1 immediate lease creation and move-in requests keep their
+published semantics. Existing leases are not backfilled; their date-based
+reads and issued billing history are unchanged. This slice does not add draft
+cancellation, early termination, renewal, currency, deposit, notes, or
+scheduled transition to Ended. Lease expiry and tenant reminders remain
+separate [M3-06 (#30)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/30)
+and [BE-C08 (#104)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/104) work.
+
+For [M3-04 (#28)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/28),
+the [SQL integration tests](../../backend.Tests/LeaseIntegrityTests.cs) race
+two overlapping draft activations and also race activation against immediate
+creation. Each race expects one effective lease, one overlap conflict and
+retention of any losing draft. The tests also check that resident lease
+visibility and the map do not reflect a draft before activation.
+
+### Related requirements and regression checks
+
+| Requirement | Impact and evidence |
+| --- | --- |
+| [DB-C03 (#110)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/110) | The existing transaction boundary and half-open non-overlap predicate are retained. The [integrity](../architecture/data-integrity.md) and [transaction](../architecture/sql-transactions-and-pooling.md) specs now include draft activation alongside the legacy writers. |
+| [M3-02 (#26)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/26) | The shared Residents & leases page gains a draft section; the ownership form, dated records and owner-based access rules are unchanged. Preserve the [M3-02 regression checks](../testing/m3-02-unit-ownership.md). |
+| [FE-C11 (#96)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/96) | The same [Playwright suite](../../frontend/e2e/signature-scenarios.spec.ts) gains a supplemental manager draft test. The existing repair and month-end scenarios remain unchanged. |
+| [ARC-08 (#208)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/208) | [API conventions](../architecture/api-conventions.md), [OpenAPI](../openapi/v1.json), and the [generated client](../../frontend/src/generated/openapi.ts) describe the additive routes. Legacy request and response contracts stay in place. |
+
+Local verification based on Preview `1598640e81ad795a824719251175946ed148a1aa`:
+10 focused tests passed on isolated SQL Server, including both activation
+races, building scope, and the draft-to-effective-lease transition. The full
+backend regression run passed 313/313 before the OpenAPI metadata-only
+follow-up. With the final metadata, all 19 API contract tests passed, including
+snapshot freshness and the documented `201` lease and `409` ProblemDetails
+responses for activation. All 170 frontend tests and eight proxy tests passed;
+the production build, generated-client check, and ARC-08 comparison against
+that Preview revision also passed.
+
+The [Playwright suite](../../frontend/e2e/signature-scenarios.spec.ts)
+passed 3/3 on a disposable Rancher Compose stack with real SQL Server and
+synthetic PX-08 data. In Chromium, the manager saved and reloaded two drafts,
+activated one, saw a conflict for the other, and reloaded again to confirm
+the resulting lease and retained draft. The resident did not see the draft
+section. The original repair and month-end scenarios also passed. The run
+retained `m3-drafts-saved.png` and `m3-activation-conflict.png` under local
+`artifacts/playwright/`; it does not verify any deployed Release.
+
+### Review follow-up (2026-12-15)
+
+The draft response, audit, and SQL row use identical rent normalized to four
+fractional digits. The review UI shows all significant stored digits and
+names the activation control with the household, unit, dates, and rent.
+Activation results survive list reloads and receive keyboard focus, so a
+delayed conflict remains visible even if another activation succeeds first.
+
+Draft creation, activation, and unit classification share the same unit
+guard through commit. The SQL suite observes the blocked request before a
+simulated activation commits or a unit becomes common space, then verifies
+that the waiting request rejects the now-invalid change. Direct lease
+creation and move-in also check classification under the guard.
+
+Preview `a63bfe8` incorporates M1-03 contact fields and FE-C10 retry
+behavior; both remain intact. The existing `LeaseDrafts` migration ID is
+retained because it has already run on a local stack. It is additive and
+independent of Preview's person-contact and person-deletion migrations.
+
+On the integrated branch, 15 focused SQL/contract cases, all 19 API contract
+tests, 72 frontend tests, and all three Chromium scenarios passed. Chromium
+verified full-precision review and focus after activation; the component
+test verifies a delayed conflict after another draft refreshes the list.
+The generated client and ARC-08 compatibility against Preview also passed.

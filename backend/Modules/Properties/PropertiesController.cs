@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using BuildingOperations.Modules.Occupancy;
 using BuildingOperations.Shared;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -142,13 +143,18 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
     public async Task<IActionResult> UpdateUnit(Guid id, Guid unitId, UnitRequest request, CancellationToken ct)
     {
         await access.RequirePropertyEditorAsync(id, ct);
+        if (!await db.Units.AnyAsync(u => u.Id == unitId && u.BuildingId == id, ct))
+            throw DomainException.NotFound();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LeaseRules.LockUnitAsync(db, unitId, ct);
         var unit = await db.Units.SingleOrDefaultAsync(u => u.Id == unitId && u.BuildingId == id, ct) ?? throw DomainException.NotFound();
         if (!await db.Floors.AnyAsync(f => f.Id == request.FloorId && f.BuildingId == id, ct)) throw DomainException.NotFound();
         if (unit.IsCommonSpace != request.IsCommonSpace &&
-            (await db.Leases.AnyAsync(l => l.UnitId == unitId, ct) || await db.Meters.AnyAsync(m => m.UnitId == unitId, ct) ||
+            (await db.Leases.AnyAsync(l => l.UnitId == unitId, ct) || await db.LeaseDrafts.AnyAsync(l => l.UnitId == unitId, ct) ||
+             await db.Meters.AnyAsync(m => m.UnitId == unitId, ct) ||
              await db.WorkOrders.AnyAsync(w => w.UnitId == unitId, ct) || await db.Ownerships.AnyAsync(o => o.UnitId == unitId, ct) ||
              await db.Statements.AnyAsync(s => s.UnitId == unitId, ct)))
-            throw DomainException.Conflict("unit_in_use", "Cannot change unit/common-area classification after ownership, lease, meter, repair, or billing history references the unit.");
+            throw DomainException.Conflict("unit_in_use", "Cannot change unit/common-area classification while a draft lease exists or after ownership, lease, meter, repair, or billing history references the unit.");
         unit.FloorId = request.FloorId;
         unit.Number = request.Number.Trim();
         unit.Area = request.Area;
@@ -161,6 +167,7 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
         unit.IsCommonSpace = request.IsCommonSpace;
         await changes.RecordAsync("unit.updated", unit.Id, id, ct);
         await changes.SaveAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Ok(unit);
     }
 
@@ -222,10 +229,11 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
     {
         await access.RequirePropertyEditorAsync(id, ct);
         var unit = await db.Units.SingleOrDefaultAsync(u => u.Id == unitId && u.BuildingId == id, ct) ?? throw DomainException.NotFound();
-        if (await db.Leases.AnyAsync(l => l.UnitId == unitId, ct) || await db.Ownerships.AnyAsync(o => o.UnitId == unitId, ct) ||
+        if (await db.Leases.AnyAsync(l => l.UnitId == unitId, ct) || await db.LeaseDrafts.AnyAsync(l => l.UnitId == unitId, ct) ||
+            await db.Ownerships.AnyAsync(o => o.UnitId == unitId, ct) ||
             await db.Meters.AnyAsync(m => m.UnitId == unitId, ct) || await db.WorkOrders.AnyAsync(w => w.UnitId == unitId, ct) ||
             await db.Statements.AnyAsync(s => s.UnitId == unitId, ct))
-            throw DomainException.Conflict("unit_in_use", "Only a unit without occupancy, ownership, meter, repair, or billing history can be deleted.");
+            throw DomainException.Conflict("unit_in_use", "Only a unit without draft leases or occupancy, ownership, meter, repair, or billing history can be deleted.");
         db.Entry(unit).Property(u => u.Version).OriginalValue = request.Version;
         db.Units.Remove(unit);
         await changes.RecordAsync("unit.deleted", unitId, id, ct);

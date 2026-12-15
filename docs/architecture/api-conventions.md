@@ -22,6 +22,19 @@ documented replays return 200 without Location. Bodyless success uses 204.
 Preserve v1 compatibility; incompatible redesign requires an explicitly
 reviewed version/migration plan, not silently regenerating the snapshot.
 
+M3 draft leases use a separate building-scoped collection
+(`/buildings/{buildingId}/lease-drafts`). The list supports `page` and
+`pageSize`. Creation returns `201` with the draft detail URI in `Location`.
+`POST /buildings/{buildingId}/lease-drafts/{id}/activate` returns `201` with
+the effective lease and the canonical lease URI in `Location`. A conflicting
+interval returns `409 lease_overlap`; repeating a successful activation
+returns `404` for the consumed draft. The existing v1 lease-create and move-in
+operations still create effective leases immediately.
+Draft creation normalizes monthly rent to the SQL scale of four fractional
+digits, rounding midpoint values away from zero before recording or returning
+the amount. Activation uses that stored amount unchanged. This does not change
+the money contract of the legacy creation or billing APIs.
+
 Evidence: [controllers](../../backend/Modules/Properties/PropertiesController.cs),
 [OpenAPI configuration](../../backend/Shared/ApiContract.cs), and
 [contract tests](../../backend.Tests/ApiContractTests.cs).

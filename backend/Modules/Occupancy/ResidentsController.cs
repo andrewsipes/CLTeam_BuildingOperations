@@ -53,11 +53,14 @@ public sealed class ResidentsController(OperationsDbContext db, Access access, C
     public async Task<IActionResult> MoveIn(Guid buildingId, MoveInRequest request, CancellationToken ct)
     {
         await access.RequireManagerAsync(buildingId, ct);
+        if (!await db.Units.AnyAsync(u => u.Id == request.UnitId && u.BuildingId == buildingId, ct))
+            throw DomainException.NotFound();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LeaseRules.LockUnitAsync(db, request.UnitId, ct);
         var unit = await db.Units.SingleOrDefaultAsync(u => u.Id == request.UnitId && u.BuildingId == buildingId, ct)
             ?? throw DomainException.NotFound();
         LeaseRules.RequireValidRequest(unit, request.From, request.Until);
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LeaseRules.RequireAvailableAsync(db, unit.Id, request.From, request.Until, ct);
+        await LeaseRules.RequireNoOverlapUnderUnitLockAsync(db, unit.Id, request.From, request.Until, ct);
         var person = new Person { DisplayName = request.DisplayName.Trim(), BuildingId = buildingId,
             Email = request.Email.Trim(), Phone = request.Phone.Trim() };
         var household = new Household { Name = request.HouseholdName.Trim(), BuildingId = buildingId };

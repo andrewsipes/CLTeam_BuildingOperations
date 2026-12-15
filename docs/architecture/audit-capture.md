@@ -13,6 +13,11 @@ created as side effects, such as a resident invitation's role assignment.
 Structured changes identify each changed entity, operation and safe before/after
 fields. Changes and success records share one transaction.
 
+Lease draft creation records `lease.draft_created`. `lease.activated`
+captures the draft removal and effective lease insertion under the same
+resource ID. The hybrid SQL capture on `Leases` still observes the effective
+lease insertion; draft storage uses application capture only.
+
 `SessionService` records successful local and Microsoft sign-ins with session
 creation, without storing session identifiers or tokens in audit. Request
 metadata identifies important operations for failure capture, including

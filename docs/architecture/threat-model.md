@@ -172,6 +172,14 @@ remediate it; linking an existing task does not complete or reassign that task.
 
 ### Tampering
 
+Lease drafts are building-scoped and separate from effective leases. For T2,
+draft creation, activation, and unit reclassification share a unit lock.
+The [lease integrity tests](../../backend.Tests/LeaseIntegrityTests.cs)
+check both classification interleavings on SQL Server and verify that the
+rent shown to the manager matches the persisted and audited terms. The
+backend/domain owner maintains this invariant; direct SQL writers outside
+the application transaction are not covered.
+
 | ID / priority / target | Abuse and current controls | Residual risk / disposition and proposed owner |
 | --- | --- | --- |
 | T1 / High / A2-A4, F1/F5 | Malformed/injected fields alter queries, execute markup or change unintended fields. MVC annotations and constrained request models validate input; EF LINQ and parameterized SQL handle stored/query values. Representative repair/announcement text is rendered as React text, not rich HTML. Nonce CSP and output headers provide defense in depth. E1/E3; [input/output sources](#5-cross-cutting-controls-and-known-limits). | This review is not an exhaustive SQL/XSS/CSV audit; do not infer rich-text sanitization from plain-text rendering. New raw SQL, rich text or export columns require explicit review/tests. Backend + frontend owners; [SEC-04 #135](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/135). |

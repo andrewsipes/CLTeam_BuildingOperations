@@ -210,6 +210,19 @@ public sealed class ApiContractTests
         Assert.Contains("kind", schemas["Notification"]!["required"]!.AsArray().Select(value => (string?)value));
     }
 
+    [Fact]
+    public async Task OpenApiDescribesLeaseDraftActivationAndOverlap()
+    {
+        using var factory = new ContractFactory();
+        using var client = Client(factory);
+        Authenticate(client);
+        var document = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"))!;
+        var responses = document["paths"]!["/api/v1/buildings/{buildingId}/lease-drafts/{id}/activate"]!["post"]!["responses"]!;
+        Assert.Equal(true, (bool?)responses["201"]!["headers"]!["Location"]!["required"]);
+        Assert.Equal("#/components/schemas/Lease", (string?)responses["201"]!["content"]!["application/json"]!["schema"]!["$ref"]);
+        Assert.Equal("#/components/schemas/ProblemDetails", (string?)responses["409"]!["content"]!["application/problem+json"]!["schema"]!["$ref"]);
+    }
+
     private static HttpClient Client(ContractFactory factory) => factory.CreateClient(
         new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
 

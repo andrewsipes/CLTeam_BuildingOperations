@@ -10,7 +10,7 @@ see [integrity evidence and validation](data-integrity.md).
 ## Scope and sources
 
 This is the implemented SQL Server model, not a proposed NoSQL design or a
-claim that every M1-M7 feature has release acceptance. The 33 application
+claim that every M1-M7 feature has release acceptance. The 34 application
 tables are covered below and in the [column-level data dictionary](data-dictionary.md).
 EF's `__EFMigrationsHistory` is infrastructure bookkeeping, not a domain entity.
 DB-C02 introduced documentation only. The DB-C03 constraint migration retains
@@ -56,6 +56,11 @@ joins must still resolve retained people. Existing rows default to active null;
 repeat seeds preserve deletion and account status. ADR 002's relational boundary
 and ADR 006's API-owned authorization remain unchanged; neither is newly accepted.
 
+**M3-03 extension (2026-12-15):** `LeaseDrafts` adds a table with seven
+columns (34 tables, 237 columns). Drafts are isolated from effective-lease
+queries. During activation the transaction replaces a draft with a lease
+using the same ID. The migration adds no values to existing leases.
+
 Authoritative sources:
 
 - [Entities](../../backend/Shared/Entities.cs): business fields and enums.
@@ -100,7 +105,7 @@ that the full PDF was independently retrieved.
 | Conceptual responsibility | Implemented representation and reason |
 |---|---|
 | Identity and role | `People`, `Accounts`, `LocalCredentials`, `Sessions`, `Roles`: separate a person and contact data from login identity, credential lifecycle, revocation and additive building-scoped grants. |
-| Property and occupancy | `Buildings`, `Floors`, `Units`, `Households`, `Members`, `Ownerships`, `Leases`, `Occupancies`: distinguish inventory, dated associations, contractual dates and actual occupancy. |
+| Property and occupancy | `Buildings`, `Floors`, `Units`, `Households`, `Members`, `Ownerships`, `LeaseDrafts`, `Leases`, `Occupancies`: distinguish inventory, draft terms, dated associations, contractual dates and actual occupancy. |
 | Maintenance request and history | `WorkOrders`, `SlaPolicies`, `ConfigurationEntries`, `History`, `Comments`, `Notes`, `Attachments`: isolate policy/configuration, repeated child records and private versus public content. |
 | Utilities and financial history | `Meters`, `Readings`, `ReadingCorrections`, `Tariffs`, `BillingRuns`, `Statements`, `StatementLines`, `Payments`: preserve original measurements, correction history and issued charges without mutable balance copies. |
 | Communication and reporting | `Announcements`, `Outbox`, `Notifications`, `Audit`, `DashboardPreferences`: distinguish publication, retry-safe delivery, recipient state, immutable evidence and account-owned layout. Reports remain authorized projections. |
@@ -115,7 +120,7 @@ claims that every predicate has a covering index or measured performance.
 |---|---|---|
 | M1 identity/access | People, Accounts, LocalCredentials, Sessions, Roles; DashboardPreferences also serves M7 | Resolve unique `ObjectId` or normalized local username; join account/person; load additive building grants; look up session by PK and account/revocation index; load one caller-owned layout by account PK. |
 | M2 properties/maps | Buildings, Floors, Units | List authorized buildings with contact and Active/Inactive status, floors by building/level and units/common areas by building/number with type, m² area and rooms; composite floor/unit relationship preserves building identity. Read geometry and derive occupancy/repair markers rather than persist duplicate map state. |
-| M3 occupancy | Households, Members, Ownerships, Leases, Occupancies; shared People/Units | Join person-to-household membership and unit-to-lease intervals; retrieve owners/history. Lease index starts with `UnitId, From, Until`; FK indexes support memberships and ownerships. Unit-row locking, not the date index alone, prevents lease overlap. |
+| M3 occupancy | Households, Members, Ownerships, LeaseDrafts, Leases, Occupancies; shared People/Units | Join person-to-household membership and unit-to-lease intervals; retrieve owners/history. Managers list drafts by the unit's building and target activation by draft ID. Lease index starts with `UnitId, From, Until`; FK indexes support drafts, memberships and ownerships. Unit-row locking, not the date index alone, prevents lease overlap. |
 | M4 maintenance | SlaPolicies, ConfigurationEntries, WorkOrders, History, Comments, Notes, Attachments | Building/status/time queue uses the composite index; technician and reporter have separate FK indexes. Load order children by `WorkOrderId`; enforce private-note/attachment access at the API. Scheduler scans due/auto-close state; no dedicated due-date index is claimed. |
 | M5 utilities/finance | Meters, Readings, ReadingCorrections, Tariffs, BillingRuns, Statements, StatementLines, Payments | Unique serial; unique meter/date and reading/sequence; latest correction per reading; tariff by building/utility/effective date. Building-period and run-unit unique keys support retry-safe issuance. Household history scopes statement reads; payments by statement and actor/idempotency key. |
 | M6 communications | Announcements, Outbox, Notifications | Filter announcements by building/time/audience; worker selects undelivered outbox rows and writes recipient inbox records; unique outbox key deduplicates events. Inbox/unread counts filter account; read state is recipient-owned. |
@@ -163,6 +168,8 @@ erDiagram
     Units ||--o{ Ownerships : UnitId
     Units ||--o{ Leases : UnitId
     Households ||--o{ Leases : HouseholdId
+    Units ||--o{ LeaseDrafts : UnitId
+    Households ||--o{ LeaseDrafts : HouseholdId
     Leases ||--o| Occupancies : LeaseId
     Buildings {
         uuid Id PK
@@ -233,6 +240,13 @@ erDiagram
         uuid PersonId FK
         date From
         date Until "nullable"
+    }
+    LeaseDrafts {
+        uuid Id PK
+        uuid UnitId FK
+        uuid HouseholdId FK
+        date From
+        date Until
     }
     Leases {
         uuid Id PK
@@ -622,7 +636,7 @@ publish a diagram.
 
 | Acceptance point | Evidence |
 |---|---|
-| SQL ERD covering M1-M7 | Three ERDs above, all 33 application tables, plus module/access matrix and explicit application-only references. |
+| SQL ERD covering M1-M7 | Three ERDs above, all 34 application tables, plus module/access matrix and explicit application-only references. |
 | Data dictionary | [Dictionary](data-dictionary.md): every persisted column, SQL type/nullability, keys, relationships, checks, enum values, concurrency and history rules. |
 | Normalize to 3NF where appropriate | 3NF baseline and association/entity boundaries above. |
 | Explain deliberate denormalization/embedding | Decision-by-decision table above, including current limitations and consistency owners. |
