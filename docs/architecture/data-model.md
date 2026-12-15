@@ -26,6 +26,36 @@ not duplicated occupancy/repair state. Existing records keep unknown unit
 attributes null. See the [dated M2 spec](../specs/m2-properties-and-floor-maps.md#m2-01-inventory-extension-2026-12-13)
 and updated dictionary for migration/API defaults and application-only rules.
 
+**M1-03 extension (2026-12-14):** `PersonContacts` adds required bounded
+`People.Email` and `People.Phone`: **33 tables, 229 columns**. Contact data
+belongs to the person, not their optional account or role assignments.
+Shared names, email addresses and phone numbers are allowed; they are not login
+keys. Existing account uniqueness and role scope remain unchanged. SQL rejects
+null/space-only contacts; MVC additionally validates required input, lengths
+and email/phone format. Contact edits use the person's rowversion, including
+unchanged submissions, and redact contact values from audit changes.
+The migration backfills this synthetic demonstration project's old rows with
+deterministic `example.invalid` addresses and reserved fictional phone numbers,
+not inferred real contact details. See [migration/seed rules](migrations-and-seed.md#m1-03-required-person-contacts-2026-12-14).
+
+The selected-contact directory derives overlapping Management/Residents groups
+from existing account roles, recorded `UnitOwnership` and `HouseholdMember`
+rows. Directory flags and the optional account summary are read projections,
+not columns, roles or current-occupancy assertions. See the [directory contract](../specs/m1-identity-and-sessions.md#m1-03-selected-contact-administration-2026-12-15).
+
+**M1-03 deletion follow-up (2026-12-15):** `PersonDeletion` adds nullable
+`People.DeletedAt`: **33 tables, 230 columns**. This row-owned lifecycle marker
+removes the contact from active selectors without deleting its FK graph or
+duplicating history. Deletion disables the optional account and revokes sessions
+in the same application transaction; person/account rowversions prevent stale
+writes. Deletion and account provisioning/invitation serialize on the same
+contact-row update lock through commit. Self-deletion, new relationship/provisioning attempts and reactivation
+are blocked by application rules, not new SQL constraints. No global query
+filter is installed: historical ownership, household, repair and financial
+joins must still resolve retained people. Existing rows default to active null;
+repeat seeds preserve deletion and account status. ADR 002's relational boundary
+and ADR 006's API-owned authorization remain unchanged; neither is newly accepted.
+
 Authoritative sources:
 
 - [Entities](../../backend/Shared/Entities.cs): business fields and enums.
@@ -69,7 +99,7 @@ that the full PDF was independently retrieved.
 
 | Conceptual responsibility | Implemented representation and reason |
 |---|---|
-| Identity and role | `People`, `Accounts`, `LocalCredentials`, `Sessions`, `Roles`: separate a person from login identity, credential lifecycle, revocation and additive building-scoped grants. |
+| Identity and role | `People`, `Accounts`, `LocalCredentials`, `Sessions`, `Roles`: separate a person and contact data from login identity, credential lifecycle, revocation and additive building-scoped grants. |
 | Property and occupancy | `Buildings`, `Floors`, `Units`, `Households`, `Members`, `Ownerships`, `Leases`, `Occupancies`: distinguish inventory, dated associations, contractual dates and actual occupancy. |
 | Maintenance request and history | `WorkOrders`, `SlaPolicies`, `ConfigurationEntries`, `History`, `Comments`, `Notes`, `Attachments`: isolate policy/configuration, repeated child records and private versus public content. |
 | Utilities and financial history | `Meters`, `Readings`, `ReadingCorrections`, `Tariffs`, `BillingRuns`, `Statements`, `StatementLines`, `Payments`: preserve original measurements, correction history and issued charges without mutable balance copies. |
@@ -142,6 +172,10 @@ erDiagram
     People {
         uuid Id PK
         uuid BuildingId FK "nullable"
+        string DisplayName
+        string Email "required, not unique"
+        string Phone "required, not unique"
+        datetimeoffset DeletedAt "nullable, logical deletion"
     }
     Accounts {
         uuid Id PK

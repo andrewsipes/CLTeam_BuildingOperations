@@ -288,6 +288,7 @@ public sealed partial class ApiTests : IAsyncLifetime
             ($"/api/v1/buildings/{factory.BuildingId}/residents", new
             {
                 unitId = factory.UnitId, displayName = "Synthetic resident", householdName = "Synthetic household",
+                email = "resident@example.invalid", phone = SyntheticContacts.Phone,
                 from, until, monthlyRent = 1000
             }, "invalid_lease")
         ];
@@ -339,7 +340,8 @@ public sealed partial class ApiTests : IAsyncLifetime
         using var lease = await client.PostAsJsonAsync($"/api/v1/units/{unit.Id}/leases",
             new { householdId = factory.HouseholdId, from, until, monthlyRent = 1000 });
         using var moveIn = await client.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/residents",
-            new { unitId = unit.Id, displayName = "Synthetic resident", householdName = "Synthetic household", from, until, monthlyRent = 1000 });
+            new { unitId = unit.Id, displayName = "Synthetic resident", householdName = "Synthetic household",
+                email = "resident@example.invalid", phone = SyntheticContacts.Phone, from, until, monthlyRent = 1000 });
         foreach (var response in new[] { lease, moveIn })
         {
             var problem = await ReadProblemAsync(response, HttpStatusCode.Conflict);
@@ -654,6 +656,7 @@ public sealed partial class ApiTests : IAsyncLifetime
         {
             unitId = unit.GetProperty("id").GetGuid(),
             displayName = "Synthetic moved-in resident",
+            email = "moved-in@example.invalid", phone = SyntheticContacts.Phone,
             householdName = "Synthetic moved-in household",
             from = today,
             until = today.AddMonths(3),
@@ -683,6 +686,7 @@ public sealed partial class ApiTests : IAsyncLifetime
         {
             unitId = factory.UnitId,
             displayName = "Synthetic new resident",
+            email = "new-resident@example.invalid", phone = SyntheticContacts.Phone,
             householdName = "Synthetic new household",
             from = today,
             until = today.AddMonths(3),

@@ -41,7 +41,8 @@ public static class RoleTestData
             if (credential is not null || await db.Accounts.AnyAsync(a => a.Id == accountId || a.ObjectId == Id(100 + (int)role)))
                 throw new InvalidOperationException($"The reserved role-test identity {userName} is already in use.");
             var person = new Person { Id = Id(10 + (int)role), BuildingId = role == Role.Resident ? BuildingId : null,
-                DisplayName = $"Test {role}" };
+                DisplayName = $"Test {role}", Email = SyntheticContacts.Email(Id(10 + (int)role)),
+                Phone = SyntheticContacts.Phone };
             db.People.Add(person);
             db.Accounts.Add(new UserAccount { Id = accountId, PersonId = person.Id, ObjectId = Id(100 + (int)role) });
             credential = new LocalCredential { UserAccountId = accountId, UserName = userName, NormalizedUserName = userName.ToUpperInvariant() };
@@ -72,6 +73,8 @@ public static class RoleTestData
         };
         db.Units.AddRange(units);
         var otherPerson = new Person { DisplayName = "Test resident awaiting invitation", BuildingId = BuildingId };
+        otherPerson.Email = SyntheticContacts.Email(otherPerson.Id);
+        otherPerson.Phone = SyntheticContacts.Phone;
         db.People.Add(otherPerson);
         var households = new List<Household>();
         for (var index = 0; index < 2; index++)

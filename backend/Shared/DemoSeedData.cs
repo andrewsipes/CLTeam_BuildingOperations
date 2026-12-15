@@ -68,7 +68,8 @@ public static class DemoSeedData
         {
             var personId = role == Role.Resident ? Id(2032) : Id(200 + (int)role);
             if (role != Role.Resident)
-                db.People.Add(new Person { Id = personId, DisplayName = UserName(role) switch
+                db.People.Add(new Person { Id = personId, Email = SyntheticContacts.Email(personId),
+                    Phone = SyntheticContacts.Phone, DisplayName = UserName(role) switch
                 { "mihai" => "Mihai", "ioana" => "Ioana", _ => "Radu" } });
             db.Accounts.Add(new UserAccount { Id = AccountId(role), ObjectId = AccountId(role), PersonId = personId });
             var credential = new LocalCredential { Id = NextId(), UserAccountId = AccountId(role),
@@ -119,6 +120,7 @@ public static class DemoSeedData
                 {
                     var personId = Id(2000 + global * 2 + member);
                     db.People.Add(new Person { Id = personId, BuildingId = buildingId,
+                        Email = SyntheticContacts.Email(personId), Phone = SyntheticContacts.Phone,
                         DisplayName = personId == Id(2032) ? "Ana" : $"Synthetic resident {global * 2 + member + 1:000}" });
                     db.Members.Add(new HouseholdMember { Id = NextId(), HouseholdId = household.Id,
                         PersonId = personId, From = month.AddYears(-2) });

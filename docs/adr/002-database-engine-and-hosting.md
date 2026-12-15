@@ -7,6 +7,19 @@
 
 ## Context
 
+### M1-03 model extension (2026-12-14; proposed status unchanged)
+
+Required email/phone live only on People, preserving the existing optional
+one-to-one account and separate additive role relations. Contact values are
+not unique login identifiers: households may share them. SQL enforces NOT NULL,
+length and non-space checks; MVC validates email/phone syntax. Person edits
+use their own rowversion and redact contact values from audit changes.
+The additive `PersonContacts` migration backfills this demonstration project's
+synthetic old rows without changing IDs or access grants. No new service,
+storage engine, authentication flow or embedding strategy is introduced.
+See the [updated model](../architecture/data-model.md), [dictionary](../architecture/data-dictionary.md)
+and [migration/seed boundary](../architecture/migrations-and-seed.md#m1-03-required-person-contacts-2026-12-14).
+
 Building Operations stores related buildings, units, people, household
 memberships, leases, meters, readings, tariffs, billing runs, statements, and
 payments. A statement must remain attributable to the household that was billed,

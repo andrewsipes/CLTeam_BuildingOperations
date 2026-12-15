@@ -563,7 +563,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["PageOfPersonCreatedResponse"];
+                        "application/json": components["schemas"]["PageOfPersonCreatedResponse"];
+                        "text/json": components["schemas"]["PageOfPersonCreatedResponse"];
+                    };
                 };
             };
         };
@@ -626,9 +630,9 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["PersonRequest"];
-                    "text/json": components["schemas"]["PersonRequest"];
-                    "application/*+json": components["schemas"]["PersonRequest"];
+                    "application/json": components["schemas"]["UpdatePersonRequest"];
+                    "text/json": components["schemas"]["UpdatePersonRequest"];
+                    "application/*+json": components["schemas"]["UpdatePersonRequest"];
                 };
             };
             responses: {
@@ -637,7 +641,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["PersonCreatedResponse"];
+                        "application/json": components["schemas"]["PersonCreatedResponse"];
+                        "text/json": components["schemas"]["PersonCreatedResponse"];
+                    };
                 };
             };
         };
@@ -2043,6 +2051,8 @@ export interface paths {
                 query?: {
                     page?: number | string;
                     pageSize?: number | string;
+                    group?: string;
+                    q?: string;
                 };
                 header?: never;
                 path?: never;
@@ -2055,7 +2065,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["PageOfPersonDirectoryResponse"];
+                        "application/json": components["schemas"]["PageOfPersonDirectoryResponse"];
+                        "text/json": components["schemas"]["PageOfPersonDirectoryResponse"];
+                    };
                 };
             };
         };
@@ -2091,6 +2105,99 @@ export interface paths {
             };
         };
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/people/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PersonDirectoryResponse"];
+                        "application/json": components["schemas"]["PersonDirectoryResponse"];
+                        "text/json": components["schemas"]["PersonDirectoryResponse"];
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["UpdatePersonRequest"];
+                    "text/json": components["schemas"]["UpdatePersonRequest"];
+                    "application/*+json": components["schemas"]["UpdatePersonRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PersonCreatedResponse"];
+                        "application/json": components["schemas"]["PersonCreatedResponse"];
+                        "text/json": components["schemas"]["PersonCreatedResponse"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["VersionRequest"];
+                    "text/json": components["schemas"]["VersionRequest"];
+                    "application/*+json": components["schemas"]["VersionRequest"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -4217,6 +4324,14 @@ export interface components {
             width: string;
             height: string;
         };
+        DirectoryAccountResponse: {
+            /** Format: uuid */
+            id: string;
+            enabled: boolean;
+            /** Format: byte */
+            version: string;
+            userName: null | string;
+        };
         FinanceSnapshot: {
             /** Format: double */
             outstandingBalance: number | string;
@@ -4475,6 +4590,8 @@ export interface components {
             until: string;
             /** Format: double */
             monthlyRent: number | string;
+            email: string;
+            phone: string;
         };
         MoveInResponse: {
             /** Format: uuid */
@@ -4609,6 +4726,24 @@ export interface components {
             /** Format: int32 */
             total: number | string;
         };
+        PageOfPersonCreatedResponse: {
+            items: components["schemas"]["PersonCreatedResponse"][];
+            /** Format: int32 */
+            pageNumber: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
+        PageOfPersonDirectoryResponse: {
+            items: components["schemas"]["PersonDirectoryResponse"][];
+            /** Format: int32 */
+            pageNumber: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
         PageOfReadingView: {
             items: components["schemas"]["ReadingView"][];
             /** Format: int32 */
@@ -4645,9 +4780,27 @@ export interface components {
             /** Format: uuid */
             id: string;
             displayName: string;
+            email: string;
+            phone: string;
+            /** Format: byte */
+            version: string;
+        };
+        PersonDirectoryResponse: {
+            /** Format: uuid */
+            id: string;
+            displayName: string;
+            email: string;
+            phone: string;
+            /** Format: byte */
+            version: string;
+            isOwner: boolean;
+            isResident: boolean;
+            account: null | components["schemas"]["DirectoryAccountResponse"];
         };
         PersonRequest: {
             displayName: string;
+            email: string;
+            phone: string;
         };
         PlatformDashboard: {
             /** Format: int32 */
@@ -4911,6 +5064,13 @@ export interface components {
         UnreadNotificationCountResponse: {
             /** Format: int32 */
             count: number | string;
+        };
+        UpdatePersonRequest: {
+            displayName: string;
+            email: string;
+            phone: string;
+            /** Format: byte */
+            version: string;
         };
         UpdateRoleRequest: {
             role: components["schemas"]["Role"];

@@ -17,8 +17,11 @@ public abstract class Entity
 
 public sealed class Person : Entity
 {
+    public DateTimeOffset? DeletedAt { get; set; }
     public Guid? BuildingId { get; set; }
     [MaxLength(120)] public string DisplayName { get; set; } = "";
+    [MaxLength(254)] public string Email { get; set; } = "";
+    [MaxLength(50)] public string Phone { get; set; } = "";
 }
 public sealed class UserAccount : Entity
 {

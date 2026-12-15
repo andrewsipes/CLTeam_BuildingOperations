@@ -74,7 +74,7 @@ public sealed class SessionService(OperationsDbContext db, TimeProvider time, Se
             ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct) : null;
         if (!await db.Accounts.FromSqlInterpolated(
                 $"SELECT * FROM [Accounts] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {account.Id} AND [Enabled] = 1")
-            .AsNoTracking().AnyAsync(ct))
+            .AsNoTracking().AnyAsync(a => db.People.Any(p => p.Id == a.PersonId && p.DeletedAt == null), ct))
             throw new DomainException(401, "account_disabled", "An enabled account is required to sign in.");
         await RevokeAsync(context.User, ct);
         var now = time.GetUtcNow();
@@ -114,7 +114,8 @@ public sealed class SessionService(OperationsDbContext db, TimeProvider time, Se
         var now = time.GetUtcNow();
         var cutoff = now - policy.IdleTimeout;
         var query = db.Sessions.Where(s => s.Id == id && s.UserAccountId == accountId && s.RevokedAt == null &&
-            s.ExpiresAt > now && s.LastSeenAt > cutoff && db.Accounts.Any(a => a.Id == accountId && a.Enabled));
+            s.ExpiresAt > now && s.LastSeenAt > cutoff && db.Accounts.Any(a => a.Id == accountId && a.Enabled &&
+                db.People.Any(p => p.Id == a.PersonId && p.DeletedAt == null)));
         var session = await query.AsNoTracking().SingleOrDefaultAsync(ct);
         if (session is null) return false;
         if (await query.ExecuteUpdateAsync(update => update.SetProperty(s => s.LastSeenAt,

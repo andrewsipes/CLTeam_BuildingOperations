@@ -17,7 +17,7 @@ public sealed class LocalAccountsController(OperationsDbContext db, Access acces
     {
         await access.RequireAdminAsync(ct);
         RequireLocal();
-        if (!await db.People.AnyAsync(p => p.Id == request.PersonId, ct)) throw DomainException.NotFound();
+        if (!await db.People.AnyAsync(p => p.Id == request.PersonId && p.DeletedAt == null, ct)) throw DomainException.NotFound();
         return await ProvisionAsync(request, null, ct);
     }
 
@@ -43,6 +43,7 @@ public sealed class LocalAccountsController(OperationsDbContext db, Access acces
         if (await db.LocalCredentials.AnyAsync(c => c.NormalizedUserName == normalized, ct))
             throw DomainException.Conflict("username_in_use", "Choose a different local username.");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await access.LockActivePersonAsync(request.PersonId, ct);
         var account = await db.Accounts.SingleOrDefaultAsync(a => a.PersonId == request.PersonId, ct);
         if (account is not null && (residentBuilding != null || !account.Enabled ||
             await db.LocalCredentials.AnyAsync(c => c.UserAccountId == account.Id, ct)))

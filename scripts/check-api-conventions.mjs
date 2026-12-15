@@ -8,9 +8,18 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const rootDirectory = fileURLToPath(new URL('../', import.meta.url));
 const contractPath = 'docs/openapi/v1.json';
 const weekTwoTransition = {
+  title: 'Week 2 compatibility transition',
+  description: 'These differences match the v0.1.0 to v0.2.0 transition documented in docs/architecture/api-conventions.md. This is not a backward-compatible contract.',
   baseline: 'aab77de6d2835ee912275f60838b47f1be38e484',
   contractSha256: '4f840269453aafe9544c9ba0a4554545b78b29f54b2fed4d7f78eb32c0ee8eca',
   diagnosticsSha256: '0ceb22c2862d9bc11331c6a3e7c4f9697d530bcb7f7d8b73585f515eb50e17bb',
+};
+const personContactsTransition = {
+  title: 'M1-03 required-contact compatibility transition',
+  description: 'These 27 differences are the engineer-requested required email/phone and person-edit version inputs documented in docs/specs/m1-identity-and-sessions.md and docs/architecture/api-conventions.md. This is not a backward-compatible contract; migrate consumers and data before rollout.',
+  baseline: '1598640e81ad795a824719251175946ed148a1aa',
+  contractSha256: '29ebd49cd9c61e71420eab1775e775d4daf144533f1e3f23b43b536590ded17d',
+  diagnosticsSha256: 'a05ead23556f76edee3dbe76a7f00934bcaf03c1157f49c04bc16c004f3400a3',
 };
 const conventionsPath = 'docs/architecture/api-conventions.md';
 const methods = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace']);
@@ -304,15 +313,18 @@ export function inspectContract(document, baseline, revision) {
   const oldGaps = new Set(baseline ? contentGaps(baseline, operations(baseline)) : []);
   const errors = policyErrors(document, entries);
   let reviewedCompatibility = [];
+  let reviewedTransition;
   if (baseline) {
     errors.push(...gaps.filter(gap => !oldGaps.has(gap)).map(gap => `${gap}: new success-response metadata gap.`));
     const diagnostics = compatibilityErrors(baseline, document);
-    if (matchesReviewedTransition(weekTwoTransition, revision, document, diagnostics))
+    reviewedTransition = [weekTwoTransition, personContactsTransition].find(review =>
+      matchesReviewedTransition(review, revision, document, diagnostics));
+    if (reviewedTransition)
       reviewedCompatibility = diagnostics;
     else
       errors.push(...diagnostics);
   }
-  return { operationCount: entries.length, gaps, errors, reviewedCompatibility };
+  return { operationCount: entries.length, gaps, errors, reviewedCompatibility, reviewedTransition };
 }
 
 export function documentationNeedsUpdate(before, after, changedPaths) {
@@ -366,8 +378,8 @@ export async function checkRepository({ root = rootDirectory, base, report } = {
     ...result.errors.map(error => `- ${escape(error)}`),
     ...(result.errors.length ? [] : ['None.']), '',
     ...(result.reviewedCompatibility.length ? [
-      `## Week 2 compatibility transition (${result.reviewedCompatibility.length} diagnostics)`, '',
-      'These differences match the v0.1.0 to v0.2.0 transition documented in docs/architecture/api-conventions.md. This is not a backward-compatible contract.', '',
+      `## ${result.reviewedTransition.title} (${result.reviewedCompatibility.length} diagnostics)`, '',
+      result.reviewedTransition.description, '',
       ...result.reviewedCompatibility.map(error => `- ${escape(error)}`), '',
     ] : []),
   ];
@@ -392,7 +404,7 @@ export async function main(args) {
   console.log(`ARC-08: ${result.operationCount} operations; ${result.gaps.length} existing/unresolved success metadata gaps.`);
   console.log(`Compatibility: ${result.baseline ?? 'NOT checked (no --base supplied)'}. Runtime test execution is not inferred.`);
   if (result.reviewedCompatibility.length)
-    console.log(`Week 2 compatibility transition: ${result.reviewedCompatibility.length} known differences; see the report for details.`);
+    console.log(`${result.reviewedTransition.title}: ${result.reviewedCompatibility.length} known differences; see the report for details.`);
   for (const error of result.errors) console.error(error);
   if (result.errors.length) process.exitCode = 1;
 }
