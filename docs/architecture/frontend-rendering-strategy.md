@@ -57,6 +57,29 @@ or widget. A prerendered shell contains no account, session, or deployment data.
 
 ## Implementation and verification
 
+### FE-C10: Recover from frontend and API failures
+
+[FE-C10 (#95)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/95)
+reuses the existing route error boundary. Its retry clears workspace reads
+before refetching the route so a cached response cannot repeat the same
+render failure. This does not change the cache's normal scope or lifetime.
+If runtime configuration or the initial session check fails, retry the
+connection in place before showing sign-in. A paginated collection can retry its failed
+read without changing the route, building, filters, or page. A failed
+read remains distinct from an empty result, and retry never resubmits a
+write. The inbox uses the API and scheduled delivery; there is no realtime
+browser connection to reconnect. Use the existing inbox refresh to fetch
+new notifications, and add reconnect and fallback evidence if a realtime
+channel is introduced later.
+
+Synthetic Playwright evidence from the production frontend:
+sign-in [outage](../testing/evidence/fe-c10/sign-in-failed.png) and
+[recovery](../testing/evidence/fe-c10/sign-in-recovered.png);
+inbox [outage](../testing/evidence/fe-c10/inbox-failed.png) and
+[recovery](../testing/evidence/fe-c10/inbox-recovered.png);
+floor-map [route fallback](../testing/evidence/fe-c10/route-failed.png) and
+[recovery](../testing/evidence/fe-c10/route-recovered.png).
+
 ### FE-C06: Optimistic interactions
 
 [FE-C06 (#92)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/92)

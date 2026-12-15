@@ -22,6 +22,8 @@ function App({ signInPage = false, workspacePath = '/', sessionExpired = false, 
   workOrderId?: string; initialBuildingId?: string;
 }) {
   const [auth, setAuth] = useState<Auth>();
+  const [startupError, setStartupError] = useState<unknown>();
+  const [startupAttempt, setStartupAttempt] = useState(0);
   const [expiredSession, setExpiredSession] = useState(sessionExpired);
   const [error, setError] = useState<unknown>(() => sessionExpired ? new Error('Your session expired. Sign in again.') : undefined);
   const clearSessionData = useContext(WorkspaceLayoutContext)?.clearSessionData;
@@ -47,9 +49,9 @@ function App({ signInPage = false, workspacePath = '/', sessionExpired = false, 
         setAuth(value);
       }
     }
-    initialize().catch(reason => { if (active) setError(reason); });
+    initialize().catch(reason => { if (active) setStartupError(reason); });
     return () => { active = false; };
-  }, [clearSessionData]);
+  }, [clearSessionData, startupAttempt]);
   const redirect = auth && auth.signedIn === signInPage;
   useEffect(() => {
     if (!redirect) return;
@@ -75,7 +77,12 @@ function App({ signInPage = false, workspacePath = '/', sessionExpired = false, 
     <div className="mx-auto mb-6 grid size-16 place-items-center rounded-2xl bg-[var(--accent)] text-[1.4rem] font-extrabold text-white">BO</div><h1>Building Operations</h1>
     <p>One place for your buildings, repairs, residents, and statements.</p>
     <ErrorMessage error={error} />
-    {(!auth || redirect) && !error && <p role="status">Connecting...</p>}
+    <ErrorMessage error={startupError} />
+    {!!startupError && <button type="button" onClick={() => {
+      setStartupError(undefined);
+      setStartupAttempt(attempt => attempt + 1);
+    }}>Retry connection</button>}
+    {(!auth || redirect) && !startupError && <p role="status">Connecting...</p>}
     {signInPage && auth && !auth.signedIn && (auth.mode === 'Local' ? <ActionForm title="Sign in" submit="Sign in" onSubmit={async form => {
       const session = await auth.signIn(String(form.get('userName')), String(form.get('password')));
       setAuth({ ...auth, signedIn: true, name: session?.name || auth.name }); setError(undefined);
