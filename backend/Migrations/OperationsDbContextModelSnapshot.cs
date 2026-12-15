@@ -1231,6 +1231,10 @@ namespace backend.Migrations
                     b.Property<int?>("Type")
                         .HasColumnType("int");
 
+                    b.Property<string>("UnavailableReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<byte[]>("Version")
                         .IsConcurrencyToken()
                         .IsRequired()
@@ -1263,6 +1267,8 @@ namespace backend.Migrations
                             t.HasCheckConstraint("CK_Unit_Rooms", "[Rooms] IS NULL OR [Rooms] BETWEEN 0 AND 1000");
 
                             t.HasCheckConstraint("CK_Unit_Type", "[Type] IS NULL OR [Type] BETWEEN 0 AND 3");
+
+                            t.HasCheckConstraint("CK_Unit_UnavailableReason", "[UnavailableReason] IS NULL OR LEN(LTRIM(RTRIM([UnavailableReason]))) > 0");
                         });
                 });
 

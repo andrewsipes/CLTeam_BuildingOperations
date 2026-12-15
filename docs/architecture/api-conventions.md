@@ -39,6 +39,44 @@ Evidence: [controllers](../../backend/Modules/Properties/PropertiesController.cs
 [OpenAPI configuration](../../backend/Shared/ApiContract.cs), and
 [contract tests](../../backend.Tests/ApiContractTests.cs).
 
+## M2-02 availability and map projection (2026-12-15)
+
+The named singleton `/api/v1/buildings/{id}/units/{unitId}/availability`
+uses GET for a staff read and PUT for a scoped BuildingManager update.
+Both return 200 `UnitAvailability` with unitId, isUnavailable, private reason
+and base64 version. PUT requires an eight-byte decoded version even for no-op
+updates; stale writes return 409 `stale_version`. Binding/length failures are
+400; blank/mismatched reason-state combinations are 422 `invalid_availability`.
+Nested unit IDs must belong to the requested building; denied roles return 403
+and an unknown/mismatched unit returns 404 after authorization.
+JSON rowversion is not ETag/If-Match or an idempotency-key contract.
+
+Map responses add `unitStatuses`: unitId, nullable Occupied/Vacant occupancy
+and Normal/OpenIssue/UnderMaintenance/Unavailable operationalState.
+Common-area and nonstaff occupancy are null. Existing legacy ID arrays remain;
+their values now follow actual occupancy and exclude inactive Resolved work.
+Statuses remain uncached, caller-scoped reads. Availability reasons never
+appear in map geometry or ordinary unit-list responses.
+
+## Repair-management amendment (2026-12-15)
+
+`POST /work-orders/{id}/transitions` and `PUT /work-orders/{id}/priority`
+declare 200 `WorkOrder` responses and require explicit, non-null, defined
+status/priority plus an eight-byte decoded version. Missing/null/invalid
+fields are 400; same-status and stale updates are 409. Authorization and
+visibility remain server-side.
+
+Only an exact building-scoped BuildingManager may bypass transition ordering
+and the reporter reopen window, or edit terminal priority. Administrator-only
+rights do not imply this override. Assigned requires an enabled, same-building
+technician. Other actors keep the existing lifecycle.
+
+Status updates atomically append history, semantic audit and a reporter
+notification. Entering Resolved sets resolution/deadline; leaving it clears the
+deadline and, except for Closed, resolution. Priority does not change status;
+a resolved deadline remains relative to the existing resolution instant.
+No database migration or idempotency-key contract is added.
+
 ## Pagination
 
 Paginated collections accept one-based `page=1` and `pageSize=25` by default;

@@ -107,8 +107,13 @@ export function useTechnicianModules(enabled: boolean) {
       {map.loading && <p role="status">Loading floor map...</p>}
       {map.data && work.loading && <p role="status">Loading assignments for the floor map...</p>}
       {map.data && work.data && <FloorMap embedded map={{ ...map.data, occupiedUnitIds: null,
-        openWorkOrderUnitIds: pending.map(w => w.unitId) }} />}
-      <p className="muted">Orange highlights your open assignments, regardless of queue filters. Read-only; no occupancy data shown.</p>
+        openWorkOrderUnitIds: pending.map(w => w.unitId),
+        unitStatuses: map.data.unitStatuses.map(status => ({ ...status, occupancy: null,
+          operationalState: status.operationalState === 'Unavailable' ? 'Unavailable' :
+            pending.some(w => w.unitId === status.unitId && w.status === 'InProgress') ? 'UnderMaintenance' :
+              pending.some(w => w.unitId === status.unitId) ? 'OpenIssue' : 'Normal' })) }} />}
+      <p className="muted">Open issue and Under maintenance highlight your open assignments, regardless of queue filters.
+        Unavailable takes priority. Read-only; no occupancy data shown.</p>
       {work.error ? <p>Assigned locations cannot be highlighted until the queue is available.</p> : null}
       <Link href={workspaceUrl('/map', buildingId)}>Open floor map</Link>
     </Widget>

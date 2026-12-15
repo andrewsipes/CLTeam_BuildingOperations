@@ -24,6 +24,18 @@ populate the active generation. Entries from older generations expire
 normally. Opt-in Debug logs report the read target, hit or miss, and request
 correlation ID, without keys or cached values.
 
+**M2-02 extension (2026-12-15):** cache an explicit geometry/inventory
+projection, never the private UnavailableReason. Occupancy, caller-visible
+repair severity and the public Unavailable marker are queried live outside
+that cache. Availability writes use the existing post-commit invalidation
+path; warm-cache tests verify role isolation and subsequent status changes.
+No new cache service, polling or multi-instance coordination is introduced.
+The separate manager availability read bypasses the in-memory workspace
+read cache so conflict recovery sees another session's committed version;
+it is never stored in browser storage. The production browser test exercises
+this recovery rather than relying solely on a mocked transport.
+This ADR remains Proposed.
+
 ## Alternatives and consequences
 
 Output caching would store entire responses rather than just the authorized

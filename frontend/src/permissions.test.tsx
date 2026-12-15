@@ -578,7 +578,8 @@ describe('selected-contact directory', () => {
     const lease = { id: 'lease', householdId: 'household', householdName: 'Household', unitId: 'unit',
       from: '2026-01-01', until: '2027-01-01', monthlyRent: 1000, version: 'lease-version', cancelled: false };
     const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/map')
-      ? { floors: [], units: [{ id: 'unit', number: '101' }], occupiedUnitIds: [], openWorkOrderUnitIds: [] }
+      ? { floors: [], units: [{ id: 'unit', number: '101' }], occupiedUnitIds: [], openWorkOrderUnitIds: [],
+        unitStatuses: [{ unitId: 'unit', occupancy: 'Vacant', operationalState: 'Normal' }] }
       : path.includes('/units/unit/leases?') ? { items: [lease], total: 1 } : { items: [], total: 0 });
     workspace(<PropertiesPage />, api, 'BuildingManager');
     await screen.findAllByRole('option', { name: '101' });
@@ -698,7 +699,7 @@ test('Properties announces inventory loading before rendering the scoped floor m
     floors: [{ id: 'floor', name: 'First floor', number: 1, version: 'v1' }],
     units: [{ id: 'unit', buildingId: 'building', floorId: 'floor', number: '101', area: 70,
       x: 0, y: 0, width: 90, height: 90, isCommonSpace: false, version: 'v1' }],
-    occupiedUnitIds: [], openWorkOrderUnitIds: [],
+    occupiedUnitIds: [], openWorkOrderUnitIds: [], unitStatuses: [],
   });
   expect(await inventory.findByRole('img', { name: 'First floor unit layout' })).toBeVisible();
   expect(inventory.getByRole('cell', { name: '101' })).toBeVisible();
@@ -718,7 +719,7 @@ test('Properties distinguishes an inventory error from an empty result after ret
   api.mockReturnValue(retry.promise);
   fireEvent.click(inventory.getByRole('button', { name: 'Retry property inventory' }));
   expect(inventory.getByRole('status')).toHaveTextContent('Loading property inventory...');
-  retry.resolve({ floors: [], units: [], occupiedUnitIds: [], openWorkOrderUnitIds: [] });
+  retry.resolve({ floors: [], units: [], occupiedUnitIds: [], openWorkOrderUnitIds: [], unitStatuses: [] });
 
   expect(await inventory.findByText('No floors configured.')).toBeVisible();
   expect(inventory.queryByRole('alert')).not.toBeInTheDocument();
@@ -730,6 +731,7 @@ test('resident floor map is read-only and excludes the property inventory and le
     floors: [{ id: 'floor', number: 1, name: 'First floor' }],
     units: [{ id: 'unit', floorId: 'floor', number: '101', area: 70, x: 0, y: 0, width: 90, height: 90 }],
     occupiedUnitIds: null, openWorkOrderUnitIds: ['unit'],
+    unitStatuses: [{ unitId: 'unit', occupancy: null, operationalState: 'OpenIssue' }],
   });
   workspace(<BuildingMapPage />, api, 'Resident');
   expect(await screen.findByRole('img', { name: 'First floor unit layout' })).toBeInTheDocument();
@@ -751,7 +753,7 @@ test('the standalone floor map retries a failed scoped read without leaving the 
   fireEvent.click(screen.getByRole('button', { name: 'Retry loading floor map' }));
   expect(screen.getByRole('status')).toHaveTextContent('Loading floor map...');
   expect(api.mock.calls).toEqual([['/buildings/building/map'], ['/buildings/building/map']]);
-  retry.resolve({ floors: [], units: [], occupiedUnitIds: null, openWorkOrderUnitIds: [] });
+  retry.resolve({ floors: [], units: [], occupiedUnitIds: null, openWorkOrderUnitIds: [], unitStatuses: [] });
   expect(await screen.findByText('No floors configured.')).toBeVisible();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
@@ -1074,6 +1076,7 @@ test('manager can edit floor and unit layouts through the scoped API', async () 
     floors: [{ id: 'floor', number: 1, name: 'First floor' }],
     units: [{ id: 'unit', floorId: 'floor', number: '101', area: 70, x: 0, y: 0, width: 90, height: 90, isCommonSpace: false }],
     occupiedUnitIds: [], openWorkOrderUnitIds: [],
+    unitStatuses: [{ unitId: 'unit', occupancy: 'Vacant', operationalState: 'Normal' }],
   });
   workspace(<PropertiesPage />, api, 'BuildingManager');
   await screen.findByRole('img', { name: 'First floor unit layout' });

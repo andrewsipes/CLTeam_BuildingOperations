@@ -192,7 +192,7 @@ test.each([
 ] as const)('uses the role rules for direct navigation as %s to /%s', async (role, route, label, permitted) => {
   const buildingMap: BuildingMap = {
     floors: [{ id: 'floor', name: 'First floor', number: 1, version: 'v1' }],
-    units: [], occupiedUnitIds: [], openWorkOrderUnitIds: [],
+    units: [], occupiedUnitIds: [], openWorkOrderUnitIds: [], unitStatuses: [],
   };
   fetchMock.mockImplementation(async (url: string) => Response.json(url.endsWith('/me') ?
     { id: 'account', personId: 'person', roles: [{ role, buildingId: 'one' }] } :
@@ -446,7 +446,7 @@ test('keeps entered page state during a workspace refresh and clears it when bui
       id: 'manager', personId: 'person', roles: [{ role: 'BuildingManager', buildingId: 'one' }, { role: 'BuildingManager', buildingId: 'two' }],
     } : url.includes('/buildings?') ? { items: [{ id: 'one', name: 'One' }, { id: 'two', name: 'Two' }], total: 2, page: 1, pageSize: 100 } :
       url.endsWith('/maintenance-categories') ? [] :
-      url.includes('/map') ? { units: [], floors: [], openWorkOrderUnitIds: [], occupiedUnitIds: [] } :
+      url.includes('/map') ? { units: [], floors: [], openWorkOrderUnitIds: [], occupiedUnitIds: [], unitStatuses: [] } :
         { items: [], total: 0, page: 1, pageSize: 25 };
     return { ok: true, status: 200, json: async () => data };
   });

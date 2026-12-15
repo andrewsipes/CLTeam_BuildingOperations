@@ -331,10 +331,17 @@ test("Scenario A: Aurora 4B leak from resident report to closure", async ({
 
     const staff = manager.page;
     await openBuildingPage(staff, `/${detail}`);
-    await transition(staff, id, "Triage repair", "Triaged");
+    await staff.getByLabel("Repair status").selectOption("Triaged");
+    await transition(staff, id, "Update status", "Triaged");
     const priority = staff.getByRole("form", { name: "Change priority" });
     await priority.getByLabel("Priority").selectOption("High");
-    await write(staff, "PUT", `${detail}/priority`, submit(priority), 200);
+    await write(
+      staff,
+      "PUT",
+      `${detail}/priority`,
+      submit(priority, "Change priority"),
+      200,
+    );
     await expect(
       staff.getByText("High priority", { exact: true }),
     ).toBeVisible();

@@ -355,6 +355,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/buildings/{id}/units/{unitId}/availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    unitId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["UnitAvailability"];
+                        "application/json": components["schemas"]["UnitAvailability"];
+                        "text/json": components["schemas"]["UnitAvailability"];
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    unitId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["UnitAvailabilityRequest"];
+                    "text/json": components["schemas"]["UnitAvailabilityRequest"];
+                    "application/*+json": components["schemas"]["UnitAvailabilityRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["UnitAvailability"];
+                        "application/json": components["schemas"]["UnitAvailability"];
+                        "text/json": components["schemas"]["UnitAvailability"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/buildings/{id}/floors/{floorId}": {
         parameters: {
             query?: never;
@@ -1778,7 +1848,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["WorkOrder"];
+                        "application/json": components["schemas"]["WorkOrder"];
+                        "text/json": components["schemas"]["WorkOrder"];
+                    };
                 };
             };
         };
@@ -1859,7 +1933,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["WorkOrder"];
+                        "application/json": components["schemas"]["WorkOrder"];
+                        "text/json": components["schemas"]["WorkOrder"];
+                    };
                 };
             };
         };
@@ -5140,6 +5218,7 @@ export interface components {
             units: components["schemas"]["Unit"][];
             occupiedUnitIds: null | string[];
             openWorkOrderUnitIds: string[];
+            unitStatuses: components["schemas"]["UnitStatus"][];
         };
         PropertySnapshot: {
             name: string;
@@ -5325,6 +5404,24 @@ export interface components {
             /** Format: byte */
             version: string;
         };
+        UnitAvailability: {
+            /** Format: uuid */
+            unitId: string;
+            isUnavailable: boolean;
+            reason: null | string;
+            /** Format: byte */
+            version: string;
+        };
+        UnitAvailabilityRequest: {
+            isUnavailable: null | boolean;
+            reason: null | string;
+            /** Format: byte */
+            version: string;
+        };
+        /** @enum {null|string} */
+        UnitOccupancy: "Occupied" | "Vacant" | null;
+        /** @enum {string} */
+        UnitOperation: "Normal" | "OpenIssue" | "UnderMaintenance" | "Unavailable";
         UnitOwnership: {
             /** Format: uuid */
             unitId?: string;
@@ -5358,6 +5455,12 @@ export interface components {
             type?: null | components["schemas"]["UnitType"];
             /** Format: int32 */
             rooms?: null | number | string;
+        };
+        UnitStatus: {
+            /** Format: uuid */
+            unitId: string;
+            occupancy: null | components["schemas"]["UnitOccupancy"];
+            operationalState: components["schemas"]["UnitOperation"];
         };
         /** @enum {null|string} */
         UnitType: "Apartment" | "Commercial" | "Storage" | "Parking" | null;

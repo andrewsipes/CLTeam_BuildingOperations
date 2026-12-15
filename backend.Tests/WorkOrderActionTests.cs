@@ -166,7 +166,7 @@ public sealed partial class ApiTests
 
         work = await Move(staff, work, "Cancelled");
         Assert.Equal(WorkStatus.Cancelled, work.Status);
-        Assert.Equal(HttpStatusCode.Conflict,
+        Assert.Equal(administrator ? HttpStatusCode.Conflict : HttpStatusCode.OK,
             (await staff.PostAsJsonAsync(path, new { status = "Triaged", version = work.Version })).StatusCode);
         Assert.Single(await db.History.Where(h => h.WorkOrderId == work.Id && h.Status == WorkStatus.Cancelled).ToListAsync());
         Assert.Single(await db.Audit.Where(a => a.ResourceId == work.Id && a.Action == "work_order.rejected").ToListAsync());
@@ -235,6 +235,188 @@ public sealed partial class ApiTests
         Assert.Equal(WorkStatus.Closed, work.Status);
         Assert.Single(await db.History.Where(h => h.WorkOrderId == work.Id && h.Status == WorkStatus.Closed).ToListAsync());
         Assert.Single(await db.Outbox.Where(o => o.ResourceId == work.Id && o.Kind == "work_order.closed").ToListAsync());
+    }
+
+    [Fact]
+    public async Task BuildingManagerCanOverrideAllDistinctStatusPairsWithHistoryAuditAndReporterNotification()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var work = await db.WorkOrders.SingleAsync(w => w.Id == factory.WorkOrderId);
+        var managerId = await db.Accounts.Where(a => a.ObjectId == ApiFactory.ManagerOid).Select(a => a.Id).SingleAsync();
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        foreach (var from in Enum.GetValues<WorkStatus>())
+        foreach (var target in Enum.GetValues<WorkStatus>().Where(status => status != from))
+        {
+            await db.Entry(work).ReloadAsync();
+            work.Status = from;
+            work.TechnicianId = factory.TechnicianId;
+            work.ResolvedAt = from is WorkStatus.Resolved or WorkStatus.Closed ? DateTimeOffset.UtcNow.AddDays(-8) : null;
+            work.AutoCloseAt = from == WorkStatus.Resolved ? work.ResolvedAt!.Value.AddDays(7) : null;
+            await db.SaveChangesAsync();
+            var oldVersion = Convert.ToBase64String(work.Version);
+            var resolvedAt = work.ResolvedAt;
+            var historyCount = await db.History.CountAsync(h => h.WorkOrderId == work.Id);
+            var notificationCount = await db.Outbox.CountAsync(o => o.ResourceId == work.Id);
+            var auditCount = await db.Audit.CountAsync(a => a.ResourceId == work.Id && a.Outcome == "Success" &&
+                a.ActorId == managerId && a.Action.StartsWith("work_order."));
+            var before = DateTimeOffset.UtcNow;
+
+            var saved = await Move(manager, work, target.ToString());
+            Assert.Equal(target, saved.Status);
+            Assert.NotEqual(oldVersion, Convert.ToBase64String(saved.Version));
+            Assert.Equal(historyCount + 1, await db.History.CountAsync(h => h.WorkOrderId == work.Id));
+            var history = await db.History.Where(h => h.WorkOrderId == work.Id).OrderByDescending(h => h.At).FirstAsync();
+            Assert.Equal(target, history.Status);
+            Assert.Equal(managerId, history.ActorId);
+            Assert.Equal(notificationCount + 1, await db.Outbox.CountAsync(o => o.ResourceId == work.Id &&
+                o.RecipientId == factory.ResidentId && o.Kind == "work_order.updated"));
+            Assert.Equal(auditCount + 1, await db.Audit.CountAsync(a => a.ResourceId == work.Id &&
+                a.Outcome == "Success" && a.ActorId == managerId && a.Action.StartsWith("work_order.")));
+            var audit = await db.Audit.Where(a => a.ResourceId == work.Id && a.Outcome == "Success" &&
+                a.ActorId == managerId && a.Action.StartsWith("work_order.")).OrderByDescending(a => a.At).FirstAsync();
+            using var snapshot = JsonDocument.Parse(audit.ChangesJson);
+            var change = Assert.Single(snapshot.RootElement.GetProperty("changes").EnumerateArray(),
+                entry => entry.GetProperty("entityType").GetString() == nameof(WorkOrder));
+            Assert.Equal(from.ToString(), change.GetProperty("before").GetProperty("Status").GetString());
+            Assert.Equal(target.ToString(), change.GetProperty("after").GetProperty("Status").GetString());
+            if (target == WorkStatus.Resolved)
+            {
+                Assert.InRange(saved.ResolvedAt!.Value, before, DateTimeOffset.UtcNow);
+                Assert.Equal(saved.ResolvedAt.Value.AddDays(7), saved.AutoCloseAt);
+            }
+            else
+            {
+                Assert.Null(saved.AutoCloseAt);
+                Assert.Equal(target == WorkStatus.Closed ? resolvedAt : null, saved.ResolvedAt);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ManagerOverridesRejectInvalidInputInvalidAssignmentsDuplicateStatusAndStaleWritesAtomically()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var work = await db.WorkOrders.SingleAsync(w => w.Id == factory.WorkOrderId);
+        work.Status = WorkStatus.OnHold;
+        await db.SaveChangesAsync();
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var path = $"/api/v1/work-orders/{work.Id}";
+        foreach (var body in new object[] {
+            new { version = work.Version }, new { status = (string?)null, version = work.Version },
+            new { status = "NotAStatus", version = work.Version }, new { status = 99, version = work.Version },
+            new { status = "Closed", version = new byte[7] }, new { status = "Closed", version = new byte[9] },
+            new { status = "Closed" } })
+            await ReadProblemAsync(await manager.PostAsJsonAsync(path + "/transitions", body), HttpStatusCode.BadRequest);
+        foreach (var body in new object[] {
+            new { version = work.Version }, new { priority = (string?)null, version = work.Version },
+            new { priority = "Unknown", version = work.Version }, new { priority = -1, version = work.Version } })
+            await ReadProblemAsync(await manager.PutAsJsonAsync(path + "/priority", body), HttpStatusCode.BadRequest);
+        await ReadProblemAsync(await manager.PostAsJsonAsync(path + "/transitions",
+            new { status = "OnHold", version = work.Version }), HttpStatusCode.Conflict);
+        await ReadProblemAsync(await manager.PostAsJsonAsync(path + "/transitions",
+            new { status = "Closed", version = new byte[8] }), HttpStatusCode.Conflict);
+        await ReadProblemAsync(await manager.PostAsJsonAsync(path + "/transitions",
+            new { status = "Assigned", version = work.Version }), HttpStatusCode.Conflict);
+        work.TechnicianId = factory.ResidentId;
+        await db.SaveChangesAsync();
+        await ReadProblemAsync(await manager.PostAsJsonAsync(path + "/transitions",
+            new { status = "Assigned", version = work.Version }), HttpStatusCode.BadRequest);
+        work.TechnicianId = factory.TechnicianId;
+        var technician = await db.Accounts.SingleAsync(a => a.Id == factory.TechnicianId);
+        technician.Enabled = false;
+        await db.SaveChangesAsync();
+        await ReadProblemAsync(await manager.PostAsJsonAsync(path + "/transitions",
+            new { status = "Assigned", version = work.Version }), HttpStatusCode.BadRequest);
+        Assert.False(await db.History.AnyAsync(h => h.WorkOrderId == work.Id));
+        Assert.False(await db.Outbox.AnyAsync(o => o.ResourceId == work.Id));
+
+        technician.Enabled = true;
+        await db.SaveChangesAsync();
+        var staleVersion = work.Version;
+        var saved = await Move(manager, work, "Closed");
+        await ReadProblemAsync(await manager.PostAsJsonAsync(path + "/transitions",
+            new { status = "Triaged", version = staleVersion }), HttpStatusCode.Conflict);
+        await ReadProblemAsync(await manager.PutAsJsonAsync(path + "/priority",
+            new { priority = "Urgent", version = staleVersion }), HttpStatusCode.Conflict);
+        await db.Entry(work).ReloadAsync();
+        Assert.Equal(WorkStatus.Closed, work.Status);
+        Assert.Equal(Priority.Normal, work.Priority);
+        Assert.Equal(saved.Version, work.Version);
+        Assert.Single(await db.History.Where(h => h.WorkOrderId == work.Id).ToListAsync());
+        Assert.Single(await db.Outbox.Where(o => o.ResourceId == work.Id).ToListAsync());
+    }
+
+    [Theory]
+    [InlineData(WorkStatus.Resolved)]
+    [InlineData(WorkStatus.Closed)]
+    [InlineData(WorkStatus.Cancelled)]
+    public async Task OnlyTheScopedBuildingManagerCanChangeTerminalPriorityWithoutRestartingResolution(WorkStatus status)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var work = await db.WorkOrders.SingleAsync(w => w.Id == factory.WorkOrderId);
+        work.Status = status;
+        work.TechnicianId = factory.TechnicianId;
+        work.ResolvedAt = status == WorkStatus.Cancelled ? null : DateTimeOffset.UtcNow.AddDays(-2);
+        work.AutoCloseAt = status == WorkStatus.Resolved ? work.ResolvedAt!.Value.AddDays(7) : null;
+        await db.SaveChangesAsync();
+        var oldResolution = work.ResolvedAt;
+        var path = $"/api/v1/work-orders/{work.Id}/priority";
+        using var admin = factory.Client(ApiFactory.AdminOid);
+        using var outsider = factory.Client(ApiFactory.OutsiderOid);
+        using var technician = factory.Client(ApiFactory.TechnicianOid);
+        using var resident = factory.Client(ApiFactory.ResidentOid);
+        var body = new { priority = "Urgent", version = work.Version };
+        await ReadProblemAsync(await admin.PutAsJsonAsync(path, body), HttpStatusCode.Conflict);
+        await ReadProblemAsync(await outsider.PutAsJsonAsync(path, body), HttpStatusCode.NotFound);
+        foreach (var denied in new[] { technician, resident })
+            await ReadProblemAsync(await denied.PutAsJsonAsync(path, body), HttpStatusCode.Forbidden);
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var response = await manager.PutAsJsonAsync(path, body);
+        response.EnsureSuccessStatusCode();
+        var saved = (await response.Content.ReadFromJsonAsync<WorkOrder>(Json))!;
+        Assert.Equal(status, saved.Status);
+        Assert.Equal(Priority.Urgent, saved.Priority);
+        Assert.Equal(oldResolution, saved.ResolvedAt);
+        Assert.Equal(status == WorkStatus.Resolved ? oldResolution!.Value.AddDays(7) : (DateTimeOffset?)null, saved.AutoCloseAt);
+        Assert.NotEqual(Convert.ToBase64String(work.Version), Convert.ToBase64String(saved.Version));
+        Assert.False(await db.History.AnyAsync(h => h.WorkOrderId == work.Id));
+        await ReadProblemAsync(await manager.PutAsJsonAsync(path, body), HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task ManagerRoleInAnotherBuildingDoesNotGrantAdministratorTechnicianOrResidentAnOverride()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var work = await db.WorkOrders.SingleAsync(w => w.Id == factory.WorkOrderId);
+        work.Status = WorkStatus.Closed;
+        work.TechnicianId = factory.TechnicianId;
+        var adminId = await db.Accounts.Where(a => a.ObjectId == ApiFactory.AdminOid).Select(a => a.Id).SingleAsync();
+        db.Roles.Add(new RoleAssignment { UserAccountId = adminId, Role = Role.BuildingManager,
+            BuildingId = factory.OtherBuildingId });
+        await db.SaveChangesAsync();
+        using var admin = factory.Client(ApiFactory.AdminOid);
+        using var technician = factory.Client(ApiFactory.TechnicianOid);
+        using var resident = factory.Client(ApiFactory.ResidentOid);
+        using var outsider = factory.Client(ApiFactory.OutsiderOid);
+        foreach (var target in Enum.GetValues<WorkStatus>().Where(status => status != WorkStatus.Closed))
+        {
+            var body = new { status = target.ToString(), version = work.Version };
+            foreach (var denied in new[] { admin, technician, resident })
+            {
+                var response = await denied.PostAsJsonAsync($"/api/v1/work-orders/{work.Id}/transitions", body);
+                Assert.True(response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Conflict);
+            }
+            await ReadProblemAsync(await outsider.PostAsJsonAsync($"/api/v1/work-orders/{work.Id}/transitions", body),
+                HttpStatusCode.NotFound);
+        }
+        await db.Entry(work).ReloadAsync();
+        Assert.Equal(WorkStatus.Closed, work.Status);
+        Assert.False(await db.History.AnyAsync(h => h.WorkOrderId == work.Id));
+        Assert.False(await db.Outbox.AnyAsync(o => o.ResourceId == work.Id));
     }
 
     private sealed class WorkOrderClock(DateTimeOffset now) : TimeProvider

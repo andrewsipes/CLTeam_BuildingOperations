@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace BuildingOperations.Shared;
 
@@ -84,6 +85,7 @@ public sealed class Unit : Entity
     public decimal Width { get; set; } = 1;
     public decimal Height { get; set; } = 1;
     public bool IsCommonSpace { get; set; }
+    [JsonIgnore, MaxLength(500)] public string? UnavailableReason { get; set; }
 }
 public sealed class Household : Entity
 {

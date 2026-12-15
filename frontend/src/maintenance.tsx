@@ -1,7 +1,7 @@
 import { post, put, read } from './workspace-api';
 import React, { useOptimistic, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ApiError } from './api';
+import { ApiError, type FieldErrors } from './api';
 import { RouteStatus } from './route-status';
 import { all, permits, readsBuilding, useApplication } from './context';
 import { WorkOrder, WorkStatus } from './types';
@@ -68,13 +68,13 @@ export function MaintenancePage() {
   const categories = useLoad(() => canSubmit ? read(api, '/maintenance-categories') : Promise.resolve([]),
     [api, canSubmit, revision]);
   return <><h1>Maintenance</h1><p>Follow a repair from submission to resolution, with a recorded history.</p>
-    <div className="filters">
+    <section className="card" aria-label="Find a repair"><h2>Find a repair</h2><div className="filters">
       <Field label="Search repairs"><input value={search} onChange={e => setSearch(e.target.value)} /></Field>
       <Field label="Status"><select value={status} onChange={e => setStatus(e.target.value)}><option value="">All statuses</option>
         {(Object.keys(transitions) as WorkStatus[]).map(s => <option key={s} value={s}>{workStatusLabel(s)}</option>)}</select></Field>
       <Field label="Sort"><select value={sort} onChange={e => setSort(e.target.value)}><option value="newest">Newest first</option><option value="due">Due first</option></select></Field>
       <button onClick={refresh}>Refresh</button>
-    </div>
+    </div><p className="muted">Filter the list, then open a repair to manage it.</p></section>
     <Collection api={api} revision={revision} path={path} columns={['Repair', 'Status', 'Priority', 'Due']}>
       {w => <><td><Link href={workOrdersHref(buildingId, w.id)}>{w.title}</Link></td><td><span className="badge">{workStatusLabel(w.status)}</span></td><td>{w.priority}</td><td>{date(w.dueAt)}{w.slaBreached && ' · SLA breached'}</td></>}
     </Collection>
@@ -105,6 +105,86 @@ export function MaintenancePage() {
     </ActionForm>}</>;
 }
 
+function isWorkStatus(value: string): value is WorkStatus {
+  return Object.hasOwn(transitions, value);
+}
+
+function RepairManagement({ work, canReopen, commentPending }: {
+  work: WorkOrder; canReopen: boolean; commentPending: boolean;
+}) {
+  const { api, profile, revision, refresh } = useApplication();
+  const manager = permits(profile, 'BuildingManager', work.buildingId);
+  const triage = readsBuilding(profile, work.buildingId);
+  const technician = work.technicianId === profile.id && permits(profile, 'Technician', work.buildingId);
+  const own = work.reportedBy === profile.id && permits(profile, 'Resident', work.buildingId);
+  const allowed = availableTransitions(work, triage, technician, own, canReopen);
+  const technicians = useLoad(() => triage ? all(api, `/buildings/${work.buildingId}/technicians`) : Promise.resolve([]),
+    [api, triage, work.buildingId, revision]);
+  const inFlight = useRef(false);
+  const [pending, showPending] = useOptimistic(false, () => true);
+  async function save<T>(operation: () => Promise<T>) {
+    if (inFlight.current) throw new Error('Wait for the current repair update to finish.');
+    inFlight.current = true;
+    showPending(true);
+    try { return await operation(); }
+    finally { inFlight.current = false; }
+  }
+  return <section className="card" aria-label="Repair management"><h2>Repair management</h2>
+    <fieldset disabled={pending || commentPending}>
+      <button type="button" onClick={refresh}>Refresh repair</button>
+      {manager && <p className="muted">Building managers can set any repair status, including reopening closed or rejected repairs.
+        Assigned requires an eligible technician. Every status change is recorded and notifies the reporter.</p>}
+      <div className="form-grid">
+        {manager ? <ActionForm title="Update status" submit="Update status" onSuccess={refresh}
+          validate={(form): FieldErrors => text(form, 'status') === work.status ? { status: ['Choose a different repair status.'] } : {}}
+          onSubmit={form => save(() => {
+            const status = text(form, 'status');
+            if (!isWorkStatus(status)) throw new Error('Select a valid repair status.');
+            return post(api, `/work-orders/${work.id}/transitions`, { status, version: work.version });
+          })}>
+          <Field label="Repair status" errorKey="status"><select name="status" required defaultValue={work.status}>
+            {Object.keys(transitions).filter(isWorkStatus).map(status =>
+              <option key={status} value={status}>{workStatusLabel(status)}</option>)}
+          </select></Field>
+          {!work.technicianId && <p className="muted">To enter Assigned, first triage the repair and assign a technician below.</p>}
+        </ActionForm> : allowed.map(next => <ActionForm key={next} title={actionLabel(work, next)} submit={actionLabel(work, next)}
+          destructive={next === 'Cancelled'} onSuccess={refresh} onSubmit={() =>
+            save(() => post(api, `/work-orders/${work.id}/transitions`, { status: next, version: work.version }))}>
+          {next === 'Closed' && <p>Confirm that the repair is complete. Only a building manager can change a closed repair.</p>}
+          {next === 'InProgress' && work.status === 'Resolved' && <p>The issue remains unresolved. Return it to the assigned technician.</p>}
+          <p className="muted">If someone else updates this repair first, refresh before trying again.</p>
+        </ActionForm>)}
+        {triage && (manager || !['Resolved', 'Closed', 'Cancelled'].includes(work.status)) &&
+          <ActionForm title="Change priority" submit="Change priority" onSuccess={refresh}
+            onSubmit={form => save(() => {
+              const priority = text(form, 'priority');
+              if (priority !== 'Low' && priority !== 'Normal' && priority !== 'High' && priority !== 'Urgent')
+                throw new Error('Select a valid repair priority.');
+              return put(api, `/work-orders/${work.id}/priority`, { priority, version: work.version });
+            })}>
+            <Field label="Priority"><select name="priority" defaultValue={work.priority}>
+              {['Low', 'Normal', 'High', 'Urgent'].map(priority => <option key={priority}>{priority}</option>)}
+            </select></Field>
+          </ActionForm>}
+        {triage && ['Triaged', 'Assigned'].includes(work.status) &&
+          <ActionForm title="Assign technician" submit={work.status === 'Assigned' ? 'Save assignment' : 'Assign technician'}
+            onSuccess={refresh} onSubmit={form =>
+              save(() => put(api, `/work-orders/${work.id}/assignment`, { technicianId: text(form, 'technician'), version: work.version }))}>
+            <ErrorMessage error={technicians.error} />
+            {technicians.loading && <p role="status">Loading technician choices...</p>}
+            {!!technicians.error && <button type="button" onClick={refresh}>Retry loading technicians</button>}
+            {technicians.data?.length === 0 && <p>No technicians are available for this building.</p>}
+            <Field label="Building technician" errorKey="technicianId"><select name="technician" required defaultValue={work.technicianId || ''}>
+              <option value="">Choose technician</option>
+              {technicians.data?.map(technician => <option key={technician.id} value={technician.id}>{technician.displayName}</option>)}
+            </select></Field>
+            <p className="muted">Saving sets the technician and marks triaged work Assigned. The assigned technician can then start work.</p>
+          </ActionForm>}
+      </div>
+    </fieldset>
+  </section>;
+}
+
 export function WorkOrderPage({ id, dedicatedRoute = false }: { id: string; dedicatedRoute?: boolean }) {
   const { api, profile, buildingId, revision, refresh, download } = useApplication();
   const [failure, setFailure] = useState<unknown>();
@@ -114,10 +194,7 @@ export function WorkOrderPage({ id, dedicatedRoute = false }: { id: string; dedi
   const work = detail.data?.workOrder;
   const manager = !!work && permits(profile, 'BuildingManager', work.buildingId);
   const admin = permits(profile, 'Administrator');
-  const triage = !!work && readsBuilding(profile, work.buildingId);
   const technician = !!work && work.technicianId === profile.id && permits(profile, 'Technician', work.buildingId);
-  const technicians = useLoad(() => triage && work ? all(api, `/buildings/${work.buildingId}/technicians`) : Promise.resolve([]),
-    [api, triage, work?.buildingId, revision]);
   const canReadNotes = !!work && (admin || manager || technician);
   const notes = useLoad(() => canReadNotes ? read(api, `/work-orders/${id}/internal-notes?pageSize=100`) : Promise.resolve(null),
     [api, id, revision, canReadNotes]);
@@ -131,12 +208,13 @@ export function WorkOrderPage({ id, dedicatedRoute = false }: { id: string; dedi
     {!!detail.error && <button onClick={refresh}>Retry loading repair</button>}
   </>;
   const own = work.reportedBy === profile.id && permits(profile, 'Resident', work.buildingId);
-  const allowed = availableTransitions(work, triage, technician, own, detail.data!.canReopen === true);
   const writes = manager || technician || own;
   return <>{dedicatedRoute ? <Link href={workOrdersHref(buildingId)}>Back to maintenance</Link> :
     <a href="#work-orders">Back to maintenance</a>}
-    <button disabled={pendingComment !== null} onClick={refresh}>Refresh repair</button><h1>{work.title}</h1>
+    <h1>{work.title}</h1>
     <ErrorMessage error={failure} />
+    <RepairManagement key={`${work.id}-${work.version}`} work={work}
+      canReopen={detail.data!.canReopen === true} commentPending={pendingComment !== null} />
     <section className="card"><div className="section-heading"><span className="badge">Status: {workStatusLabel(work.status)}</span><strong>{work.priority} priority</strong></div>
       <p><strong>Assigned technician:</strong> {detail.data!.assignedTechnician?.displayName ||
         (work.technicianId ? 'Technician name unavailable' : 'Unassigned')}</p>
@@ -144,46 +222,18 @@ export function WorkOrderPage({ id, dedicatedRoute = false }: { id: string; dedi
       <p>Unit: {unit?.number || (buildingId && map.loading ? 'Loading unit name...' : 'Unit name unavailable')}</p>
       <ErrorMessage error={map.error} />
       <p>Deadline: {date(work.dueAt)}</p>
-      <p className="muted">Refresh repair after another person updates it. Administrators and building managers can reject repairs before work starts.
-        Only the reporting resident can confirm closure or reopen after a technician resolves the repair.</p>
+      <p className="muted">Refresh repair after another person updates it. Building managers can override the repair status.
+        Otherwise, staff reject before work starts, assigned technicians record progress, and the reporting resident confirms closure or reopens after resolution.</p>
       {work.status === 'Resolved' && <>
         {detail.data!.reopenUntil && <p>Reopen deadline: {date(detail.data!.reopenUntil)}</p>}
         {own && !detail.data!.canReopen && <p>The seven-day reopen window has ended. You can confirm closure or submit a new request.</p>}
       </>}
-      {work.status === 'Closed' && <p>This repair is closed. Submit a new request if further work is needed.</p>}
-      {work.status === 'Cancelled' && <p>This repair was rejected before work started.</p>}
-      {work.status === 'Triaged' && <p>{triage
+      {work.status === 'Closed' && <p>This repair is closed. A building manager can update its status if further work is needed.</p>}
+      {work.status === 'Cancelled' && <p>This repair was rejected.</p>}
+      {work.status === 'Triaged' && <p>{readsBuilding(profile, work.buildingId)
         ? 'Save Assign technician to set the assignee and move this repair to Assigned in one step.'
         : 'Waiting for a building manager or administrator to complete the technician assignment.'}</p>}
     </section>
-    <div className="form-grid">
-      {allowed.map(next => <ActionForm key={`${work.version}-${next}`} title={actionLabel(work, next)} submit={actionLabel(work, next)}
-        destructive={next === 'Cancelled'} onSuccess={refresh} onSubmit={() =>
-          post(api, `/work-orders/${id}/transitions`, { status: next, version: work.version })}>
-        {next === 'Closed' && <p>Confirm that the repair is complete. A closed repair cannot be reopened.</p>}
-        {next === 'InProgress' && work.status === 'Resolved' && <p>The issue remains unresolved. Return it to the assigned technician.</p>}
-        <p className="muted">If someone else updates this repair first, refresh before trying again.</p>
-      </ActionForm>)}
-      {triage && ['Triaged', 'Assigned'].includes(work.status) && <ActionForm key={`assignment-${work.version}`}
-        title="Assign technician" submit={work.status === 'Assigned' ? 'Save assignment' : 'Assign technician'} onSuccess={refresh}
-        onSubmit={f => put(api, `/work-orders/${id}/assignment`, { technicianId: text(f, 'technician'), version: work.version })}>
-        <ErrorMessage error={technicians.error} />
-        {technicians.loading && <p role="status">Loading technician choices...</p>}
-        {technicians.data?.length === 0 && <p>No technicians are available for this building.</p>}
-        <Field label="Building technician" errorKey="technicianId"><select name="technician" required defaultValue={work.technicianId || ''}><option value="">Choose technician</option>
-          {technicians.data?.map(t => <option key={t.id} value={t.id}>{t.displayName}</option>)}</select></Field>
-        <p className="muted">Saving sets the technician and marks triaged work Assigned. The assigned technician can then start work.</p>
-      </ActionForm>}
-      {triage && !['Resolved', 'Closed', 'Cancelled'].includes(work.status) && <ActionForm title="Change priority" onSuccess={refresh}
-        onSubmit={async f => {
-          const priority = text(f, 'priority');
-          if (priority !== 'Low' && priority !== 'Normal' && priority !== 'High' && priority !== 'Urgent')
-            throw new Error('Select a valid repair priority.');
-          return put(api, `/work-orders/${id}/priority`, { priority, version: work.version });
-        }}>
-        <Field label="Priority"><select name="priority" defaultValue={work.priority}>{['Low', 'Normal', 'High', 'Urgent'].map(p => <option key={p}>{p}</option>)}</select></Field>
-      </ActionForm>}
-    </div>
     <section className="card"><h2>Status history</h2>{detail.data!.history.length === 0 ? <p>No status history recorded.</p> :
       <ol className="timeline">{detail.data!.history.map((h, index) =>
       <li key={`${h.at}-${index}`}><strong>{workStatusLabel(h.status)}</strong><span>{date(h.at)}</span>

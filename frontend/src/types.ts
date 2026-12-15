@@ -15,6 +15,11 @@ export interface Unit extends Entity {
 }
 export interface BuildingMap {
   floors: Floor[]; units: Unit[]; occupiedUnitIds: string[] | null; openWorkOrderUnitIds: string[];
+  unitStatuses: UnitStatus[];
+}
+export interface UnitStatus {
+  unitId: string; occupancy: 'Occupied' | 'Vacant' | null;
+  operationalState: 'Normal' | 'OpenIssue' | 'UnderMaintenance' | 'Unavailable';
 }
 export interface WorkOrder extends Entity {
   buildingId: string; unitId: string; title: string; description: string;

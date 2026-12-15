@@ -39,6 +39,15 @@ cost of a distributed, partitioned financial system.
 
 ## Decision
 
+**M2-02 extension (2026-12-15):** keep derived occupancy and repair states
+as live relational projections. Persist only nullable, bounded
+`Units.UnavailableReason` for the manager-owned manual marker; null is
+available, avoiding a redundant boolean and inconsistent state combinations.
+The additive migration changes no FK/index or hosting boundary. SQL rejects
+space-only reasons; the API additionally rejects all whitespace, enforces
+manager scope and uses Unit rowversion. The field is audit-redacted and
+excluded from shared geometry. This ADR remains **Proposed**.
+
 **M3-02 update (2026-12-14):** retain the existing normalized Ownerships
 unit/person/date relation and SQL date-order constraint. Do not introduce an
 optional share field or a new store. Effective ownership now participates in

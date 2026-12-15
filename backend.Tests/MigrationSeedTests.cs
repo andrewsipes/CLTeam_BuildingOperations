@@ -153,6 +153,36 @@ public sealed class MigrationSeedTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task UnitAvailabilityUpgradePreservesInventoryAndRequiresNonblankBoundedReasons()
+    {
+        var migrations = db.Database.GetMigrations().ToArray();
+        var index = Array.FindIndex(migrations, m => m.EndsWith("_UnitAvailability", StringComparison.Ordinal));
+        Assert.True(index > 0);
+        await db.GetService<IMigrator>().MigrateAsync(migrations[index - 1]);
+        var building = Guid.NewGuid();
+        var floor = Guid.NewGuid();
+        var unit = Guid.NewGuid();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT Buildings (Id, Name, Address, Contact, Status) VALUES ({building}, N'Upgrade fixture', N'Synthetic', N'Office', N'Active')");
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT Floors (Id, BuildingId, Number, Name) VALUES ({floor}, {building}, 1, N'First floor')");
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT Units (Id, BuildingId, FloorId, Number, Area, X, Y, Width, Height, IsCommonSpace) VALUES ({unit}, {building}, {floor}, N'U1', 70, 0, 0, 90, 80, 0)");
+        var version = await db.Units.Where(u => u.Id == unit).Select(u => u.Version).SingleAsync();
+        await db.Database.MigrateAsync();
+        var saved = await db.Units.AsNoTracking().SingleAsync();
+        Assert.Equal(unit, saved.Id);
+        Assert.Equal(version, saved.Version);
+        Assert.Equal("U1", saved.Number);
+        Assert.Equal(70, saved.Area);
+        Assert.Null(saved.UnavailableReason);
+        foreach (var reason in new[] { "", "   ", new string('x', 501) })
+            await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE Units SET UnavailableReason = {reason} WHERE Id = {unit}"));
+        Assert.False(db.Database.HasPendingModelChanges());
+    }
+
+    [Fact]
     public async Task RequiredContactsUpgradePreservesExistingPeopleAccountsAndRoles()
     {
         var migrations = db.Database.GetMigrations().ToArray();

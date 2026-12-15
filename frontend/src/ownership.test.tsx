@@ -13,7 +13,7 @@ const map = {
     { id: 'unit', floorId: 'floor', number: '1A', area: 60, x: 0, y: 0, width: 90, height: 80, isCommonSpace: false, version: '' },
     { id: 'shared', floorId: 'floor', number: 'Storage', area: 20, x: 100, y: 0, width: 90, height: 80, isCommonSpace: true, version: '' },
   ],
-  occupiedUnitIds: [], openWorkOrderUnitIds: [],
+  occupiedUnitIds: [], openWorkOrderUnitIds: [], unitStatuses: [],
 };
 const owners = [
   { id: 'one', unitId: 'shared', personId: 'first', personName: 'Synthetic owner one', from: '2025-01-01', until: null, version: 'AAAAAAAAAAE=' },

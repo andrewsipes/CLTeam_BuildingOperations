@@ -114,15 +114,62 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
             Floors = await db.Floors.AsNoTracking().Where(f => f.BuildingId == id)
                 .OrderBy(f => f.Number).ToListAsync(ct),
             Units = await db.Units.AsNoTracking().Where(u => u.BuildingId == id)
-                .OrderBy(u => u.Number).ToListAsync(ct)
+                .OrderBy(u => u.Number).Select(u => new Unit
+                {
+                    Id = u.Id, Version = u.Version, BuildingId = u.BuildingId, FloorId = u.FloorId,
+                    Number = u.Number, Area = u.Area, Type = u.Type, Rooms = u.Rooms,
+                    X = u.X, Y = u.Y, Width = u.Width, Height = u.Height, IsCommonSpace = u.IsCommonSpace
+                }).ToListAsync(ct)
         });
-        var unitIds = await db.Units.Where(u => u.BuildingId == id).Select(u => u.Id).ToListAsync(ct);
+        var units = await db.Units.AsNoTracking().Where(u => u.BuildingId == id)
+            .Select(u => new { u.Id, u.IsCommonSpace, Unavailable = u.UnavailableReason != null }).ToListAsync(ct);
         var today = access.Today;
-        var occupied = staff ? await db.Leases.Where(l => !l.Cancelled && unitIds.Contains(l.UnitId) &&
-            l.From <= today && l.Until > today).Select(l => l.UnitId).Distinct().ToListAsync(ct) : [];
-        return Ok(new PropertyMap(geometry.Floors, geometry.Units, staff ? occupied : null,
-            await visibleWork.Where(w => w.BuildingId == id && w.Status != WorkStatus.Closed &&
-                w.Status != WorkStatus.Cancelled).Select(w => w.UnitId).Distinct().ToListAsync(ct)));
+        var occupied = staff ? await (from o in db.Occupancies
+                                     join l in db.Leases on o.LeaseId equals l.Id
+                                     join u in db.Units on l.UnitId equals u.Id
+                                     where u.BuildingId == id && !u.IsCommonSpace && !l.Cancelled &&
+                                         l.From <= today && l.Until > today && o.From <= today &&
+                                         (o.Until == null || o.Until > today)
+                                     select u.Id).Distinct().ToListAsync(ct) : [];
+        var work = await visibleWork.Where(w => w.BuildingId == id && w.Status != WorkStatus.Resolved &&
+            w.Status != WorkStatus.Closed && w.Status != WorkStatus.Cancelled)
+            .Select(w => new { w.UnitId, w.Status }).Distinct().ToListAsync(ct);
+        var open = work.Select(w => w.UnitId).ToHashSet();
+        var maintenance = work.Where(w => w.Status == WorkStatus.InProgress).Select(w => w.UnitId).ToHashSet();
+        var occupiedIds = occupied.ToHashSet();
+        var statuses = units.Select(u => new UnitStatus(u.Id,
+            staff && !u.IsCommonSpace ? occupiedIds.Contains(u.Id) ? UnitOccupancy.Occupied : UnitOccupancy.Vacant : null,
+            u.Unavailable ? UnitOperation.Unavailable : maintenance.Contains(u.Id) ? UnitOperation.UnderMaintenance :
+                open.Contains(u.Id) ? UnitOperation.OpenIssue : UnitOperation.Normal)).ToList();
+        return Ok(new PropertyMap(geometry.Floors, geometry.Units, staff ? occupied : null, open.ToList(), statuses));
+    }
+
+    [HttpGet("{id:guid}/units/{unitId:guid}/availability")]
+    [ProducesResponseType<UnitAvailability>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> Availability(Guid id, Guid unitId, CancellationToken ct)
+    {
+        await access.RequirePropertyEditorAsync(id, ct);
+        var unit = await db.Units.AsNoTracking().SingleOrDefaultAsync(u => u.Id == unitId && u.BuildingId == id, ct)
+            ?? throw DomainException.NotFound();
+        return Ok(new UnitAvailability(unit.Id, unit.UnavailableReason != null, unit.UnavailableReason, unit.Version));
+    }
+
+    [HttpPut("{id:guid}/units/{unitId:guid}/availability")]
+    [ProducesResponseType<UnitAvailability>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> UpdateAvailability(Guid id, Guid unitId, UnitAvailabilityRequest request, CancellationToken ct)
+    {
+        await access.RequireManagerAsync(id, ct);
+        var unit = await db.Units.SingleOrDefaultAsync(u => u.Id == unitId && u.BuildingId == id, ct)
+            ?? throw DomainException.NotFound();
+        if (request.IsUnavailable == true && string.IsNullOrWhiteSpace(request.Reason) ||
+            request.IsUnavailable == false && !string.IsNullOrEmpty(request.Reason))
+            throw DomainException.Unprocessable("invalid_availability", "Provide a reason when unavailable; clear the reason when restoring availability.");
+        db.Entry(unit).Property(u => u.Version).OriginalValue = request.Version;
+        unit.UnavailableReason = request.IsUnavailable == true ? request.Reason!.Trim() : null;
+        db.Entry(unit).Property(u => u.UnavailableReason).IsModified = true;
+        await changes.RecordAsync("unit.availability_updated", unit.Id, id, ct);
+        await changes.SaveAsync(ct);
+        return Ok(new UnitAvailability(unit.Id, unit.UnavailableReason != null, unit.UnavailableReason, unit.Version));
     }
 
     [HttpPut("{id:guid}/floors/{floorId:guid}")]
@@ -243,7 +290,14 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
 }
 
 public sealed record PropertyMap(IReadOnlyList<Floor> Floors, IReadOnlyList<Unit> Units,
-    IReadOnlyList<Guid>? OccupiedUnitIds, IReadOnlyList<Guid> OpenWorkOrderUnitIds);
+    IReadOnlyList<Guid>? OccupiedUnitIds, IReadOnlyList<Guid> OpenWorkOrderUnitIds,
+    IReadOnlyList<UnitStatus> UnitStatuses);
+public enum UnitOccupancy { Occupied, Vacant }
+public enum UnitOperation { Normal, OpenIssue, UnderMaintenance, Unavailable }
+public sealed record UnitStatus(Guid UnitId, UnitOccupancy? Occupancy, UnitOperation OperationalState);
+public sealed record UnitAvailability(Guid UnitId, bool IsUnavailable, string? Reason, byte[] Version);
+public sealed record UnitAvailabilityRequest([Required] bool? IsUnavailable, [StringLength(500)] string? Reason,
+    [Required, MinLength(8), MaxLength(8)] byte[] Version);
 public sealed record BuildingRequest([Required, StringLength(120, MinimumLength = 1)] string Name,
     [Required, StringLength(300, MinimumLength = 1)] string Address,
     [StringLength(200)] string? Contact = null, [EnumDataType(typeof(BuildingStatus))] BuildingStatus? Status = null);

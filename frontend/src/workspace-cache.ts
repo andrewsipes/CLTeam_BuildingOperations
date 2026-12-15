@@ -16,6 +16,9 @@ export function createWorkspaceCache() {
   function forScope(scope: string, transport: Api): Api {
     return async <T>(path: string, method = 'GET', body?: unknown): Promise<T> => {
       if (activeScope !== scope) return transport<T>(path, method, body);
+      // Conflict recovery must read the latest version, including another session's save.
+      if (method === 'GET' && /^\/buildings\/[^/]+\/units\/[^/]+\/availability$/.test(path))
+        return transport<T>(path);
       if (method !== 'GET') {
         const result = await transport<T>(path, method, body);
         if (activeScope === scope) clear();

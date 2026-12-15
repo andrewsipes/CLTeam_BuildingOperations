@@ -5,6 +5,18 @@ and [PX-08 (#198)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issu
 See the [spec](../specs/db-c04-migrations-and-seed.md) and
 [proposed initialization decision](../adr/009-controlled-database-initialization.md).
 
+## M2-02 manual availability (2026-12-15)
+
+`20261215191500_UnitAvailability` adds nullable nvarchar(500)
+`Units.UnavailableReason` and its non-space CHECK. No backfill, reset or reseed
+is required: existing units remain without a manual marker, and their IDs,
+layout, relationships and rowversions are retained. Current seed paths leave
+the reason null and repeat seeding preserves subsequent edits.
+Derived occupancy/repair states are not migration data or stored columns.
+Down removes the reason column and therefore loses manual marker/reason data;
+it is not a harmless rollback. See the retained-inventory upgrade and
+pending-model checks in MigrationSeedTests.
+
 ## M1-03 required person contacts (2026-12-14)
 
 Deletion follow-up (2026-12-15): `20261215153716_PersonDeletion` adds nullable

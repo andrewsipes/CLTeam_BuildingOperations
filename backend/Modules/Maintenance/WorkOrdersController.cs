@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using BuildingOperations.Shared;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -117,41 +118,49 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
 
     [HttpPost("{id:guid}/transitions")]
     [AuditOperation("work_order.transitioned", nameof(WorkOrder))]
+    [ProducesResponseType<WorkOrder>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Transition(Guid id, TransitionRequest request, CancellationToken ct)
     {
         var work = await VisibleAsync(id, ct);
         var user = await access.AccountAsync(ct);
+        var managementOverride = await access.IsManagerAsync(work.BuildingId, ct);
         var manager = await access.IsPropertyEditorAsync(work.BuildingId, ct);
         var staff = await access.IsStaffAsync(work, ct);
         var technician = staff && work.TechnicianId == user.Id &&
             await db.Roles.AnyAsync(r => r.UserAccountId == user.Id && r.BuildingId == work.BuildingId && r.Role == Role.Technician, ct);
-        var triaging = manager && request.Status is WorkStatus.Triaged or WorkStatus.Assigned or WorkStatus.Cancelled;
+        var target = request.Status;
+        if (!Enum.IsDefined(target))
+            throw new DomainException(400, "invalid_status", "Choose a valid repair status.");
+        var triaging = manager && target is WorkStatus.Triaged or WorkStatus.Assigned or WorkStatus.Cancelled;
         var executing = technician && work.Status != WorkStatus.Resolved &&
-            request.Status is WorkStatus.InProgress or WorkStatus.OnHold or WorkStatus.Resolved;
+            target is WorkStatus.InProgress or WorkStatus.OnHold or WorkStatus.Resolved;
         var confirming = await access.IsOwnRequestAsync(work, ct) && work.Status == WorkStatus.Resolved &&
-            request.Status is WorkStatus.Closed or WorkStatus.InProgress;
-        if (!triaging && !executing && !confirming)
+            target is WorkStatus.Closed or WorkStatus.InProgress;
+        if (!managementOverride && !triaging && !executing && !confirming)
             throw DomainException.Forbidden();
-        if (!WorkOrderRules.CanTransition(work.Status, request.Status))
-            throw DomainException.Conflict("invalid_transition", $"Cannot move from {work.Status} to {request.Status}.");
-        if (request.Status == WorkStatus.Assigned && work.TechnicianId == null)
+        if (work.Status == target || !managementOverride && !WorkOrderRules.CanTransition(work.Status, target))
+            throw DomainException.Conflict("invalid_transition", $"Cannot move from {work.Status} to {target}.");
+        if (target == WorkStatus.Assigned && work.TechnicianId == null)
             throw DomainException.Conflict("technician_required", "Assign a technician before entering Assigned.");
+        if (target == WorkStatus.Assigned && !await EligibleTechnicianAsync(work.TechnicianId, work.BuildingId, ct))
+            throw new DomainException(400, "invalid_technician", "Choose an enabled technician assigned to this building.");
         var now = time.GetUtcNow();
-        var reopening = work.Status == WorkStatus.Resolved && request.Status == WorkStatus.InProgress;
-        if (reopening && !WorkOrderRules.CanReopen(work, now))
+        var reopening = work.Status is WorkStatus.Resolved or WorkStatus.Closed or WorkStatus.Cancelled &&
+            target is not (WorkStatus.Resolved or WorkStatus.Closed or WorkStatus.Cancelled);
+        if (reopening && !managementOverride && !WorkOrderRules.CanReopen(work, now))
             throw DomainException.Conflict("reopen_window_expired", "Repairs can be reopened only within seven days of resolution. Submit a new request if the issue persists.");
         db.Entry(work).Property(w => w.Version).OriginalValue = request.Version;
-        var action = request.Status switch
+        var action = target switch
         {
             WorkStatus.Cancelled => "work_order.rejected",
             WorkStatus.Closed => "work_order.closed",
             _ when reopening => "work_order.reopened",
             _ => "work_order.transitioned"
         };
-        work.Status = request.Status;
-        if (request.Status != WorkStatus.Closed)
-            work.ResolvedAt = request.Status == WorkStatus.Resolved ? now : null;
-        work.AutoCloseAt = request.Status == WorkStatus.Resolved
+        work.Status = target;
+        if (target != WorkStatus.Closed)
+            work.ResolvedAt = target == WorkStatus.Resolved ? now : null;
+        work.AutoCloseAt = target == WorkStatus.Resolved
             ? now.AddHours(Math.Max((await db.SlaPolicies.SingleAsync(p => p.Priority == work.Priority, ct)).AutoCloseHours,
                 WorkOrderRules.ReopenWindow.TotalHours)) : null;
         db.History.Add(new StatusHistory { WorkOrderId = id, Status = work.Status, ActorId = user.Id, At = now });
@@ -169,9 +178,7 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
         await access.RequirePropertyEditorAsync(work.BuildingId, ct);
         if (work.Status is not (WorkStatus.Triaged or WorkStatus.Assigned))
             throw DomainException.Conflict("invalid_assignment", "Only triaged or assigned work orders can be assigned.");
-        if (!await db.Accounts.AnyAsync(a => a.Id == request.TechnicianId && a.Enabled, ct) ||
-            !await db.Roles.AnyAsync(r => r.UserAccountId == request.TechnicianId &&
-                r.BuildingId == work.BuildingId && r.Role == Role.Technician, ct))
+        if (!await EligibleTechnicianAsync(request.TechnicianId, work.BuildingId, ct))
             throw new DomainException(400, "invalid_technician", "Choose an enabled technician assigned to this building.");
         db.Entry(work).Property(w => w.Version).OriginalValue = request.Version;
         work.TechnicianId = request.TechnicianId;
@@ -195,18 +202,25 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
 
     [HttpPut("{id:guid}/priority")]
     [AuditOperation("work_order.priority_changed", nameof(WorkOrder))]
+    [ProducesResponseType<WorkOrder>(StatusCodes.Status200OK)]
     public async Task<IActionResult> SetPriority(Guid id, PriorityRequest request, CancellationToken ct)
     {
         var work = await VisibleAsync(id, ct);
         await access.RequirePropertyEditorAsync(work.BuildingId, ct);
-        if (!Enum.IsDefined(request.Priority)) throw new DomainException(400, "invalid_priority", "Unknown priority.");
-        if (work.Status is WorkStatus.Closed or WorkStatus.Cancelled or WorkStatus.Resolved)
+        var priority = request.Priority;
+        if (!Enum.IsDefined(priority))
+            throw new DomainException(400, "invalid_priority", "Unknown priority.");
+        if (work.Status is WorkStatus.Closed or WorkStatus.Cancelled or WorkStatus.Resolved &&
+            !await access.IsManagerAsync(work.BuildingId, ct))
             throw DomainException.Conflict("terminal_work_order", "Cannot change priority after resolution or cancellation.");
         db.Entry(work).Property(w => w.Version).OriginalValue = request.Version;
-        var policy = await db.SlaPolicies.SingleAsync(p => p.Priority == request.Priority, ct);
-        work.Priority = request.Priority;
+        var policy = await db.SlaPolicies.SingleAsync(p => p.Priority == priority, ct);
+        work.Priority = priority;
         work.DueAt = work.CreatedAt.AddHours(policy.Hours);
         work.SlaBreached = false;
+        if (work.Status == WorkStatus.Resolved && work.ResolvedAt is { } resolved)
+            work.AutoCloseAt = resolved.AddHours(Math.Max(policy.AutoCloseHours, WorkOrderRules.ReopenWindow.TotalHours));
+        db.Entry(work).Property(w => w.Priority).IsModified = true;
         await changes.RecordAsync("work_order.priority_changed", id, work.BuildingId, ct);
         await changes.SaveAsync(ct);
         return Ok(work);
@@ -301,13 +315,17 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
     private async Task<WorkOrder> VisibleAsync(Guid id, CancellationToken ct)
         => await (await access.WorkOrdersAsync(ct)).SingleOrDefaultAsync(w => w.Id == id, ct)
             ?? throw DomainException.NotFound();
+
+    private Task<bool> EligibleTechnicianAsync(Guid? accountId, Guid buildingId, CancellationToken ct)
+        => db.Accounts.AnyAsync(a => a.Id == accountId && a.Enabled &&
+            db.Roles.Any(r => r.UserAccountId == a.Id && r.Role == Role.Technician && r.BuildingId == buildingId), ct);
 }
 
 public sealed record CreateWorkOrder(Guid UnitId, [Required, StringLength(160)] string Title,
     [Required, StringLength(4000)] string Description, Guid? ReportedBy = null, Guid? CategoryId = null);
-public sealed record TransitionRequest(WorkStatus Status, [Required, MinLength(8), MaxLength(8)] byte[] Version);
+public sealed record TransitionRequest([property: JsonRequired] WorkStatus Status, [Required, MinLength(8), MaxLength(8)] byte[] Version);
 public sealed record AssignmentRequest(Guid TechnicianId, [Required, MinLength(8), MaxLength(8)] byte[] Version);
-public sealed record PriorityRequest(Priority Priority, [Required, MinLength(8), MaxLength(8)] byte[] Version);
+public sealed record PriorityRequest([property: JsonRequired] Priority Priority, [Required, MinLength(8), MaxLength(8)] byte[] Version);
 public sealed record TextCreatedResponse(Guid Id, string Text, DateTimeOffset At);
 public sealed record AttachmentCreatedResponse(Guid Id, string ContentType);
 public sealed record TextRequest([Required, StringLength(4000)] string Text);

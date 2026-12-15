@@ -5,6 +5,46 @@
 - Evidence: [property API](../../backend/Modules/Properties/PropertiesController.cs),
   [map and property UI](../../frontend/src/pages.tsx).
 
+## M2-02 derived status extension (2026-12-15)
+
+Part of [M2-02 (#17)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/17).
+Implemented from Preview `10717ae57089e59280012ea31f0b972081685723`;
+Main checked at `d6d2cd42d320769a2423d2a514f62be58f082e39`.
+This dated section supersedes earlier lease-derived occupancy, Resolved-as-open,
+and no-schema-change statements. It does not complete M2-03 through M2-09.
+
+| Dimension | Rule |
+|---|---|
+| Occupied / Vacant | Derived from an actual Occupancy whose interval and noncancelled parent lease both include the current UTC date, using inclusive From/exclusive Until. A lease without occupancy, a draft, future move-in, ended occupancy, cancelled lease or expired lease does not establish occupancy. |
+| Open issue | At least one caller-visible Submitted, Triaged, Assigned or OnHold work order. |
+| Under maintenance | At least one caller-visible InProgress work order. Resolved, Closed and Cancelled are inactive; reopening to InProgress restores maintenance. |
+| Unavailable | Scoped BuildingManager explicitly sets a trimmed, nonblank reason of at most 500 characters. Clearing removes the marker/reason. Administrator alone does not grant this write permission. |
+| Display priority | Unavailable > Under maintenance > Open issue > Normal. Occupancy remains independent and visible alongside operation for staff. |
+| Privacy | Common areas have no occupancy. Nonstaff occupancy is null, not Vacant. Repair states use existing caller-visible work scope. The technician dashboard additionally strips occupancy and narrows repairs to current assignments even for additive roles. Reasons are staff-only and excluded from map/unit-list JSON, shared geometry and audit text. |
+
+`GET /api/v1/buildings/{id}/map` adds `unitStatuses` while retaining the legacy
+ID arrays. `GET /api/v1/buildings/{id}/units/{unitId}/availability` returns
+the current marker, reason and base64 rowversion to authorized property readers.
+The same URI accepts manager-only PUT with `isUnavailable`, `reason`, `version`.
+Missing/badly shaped input returns 400, invalid reason/state combinations 422,
+and stale revisions 409, including unchanged replayed writes. There is no manual
+setter for occupancy or a derived repair state.
+
+The UI shows readable operational labels and severity colors in the map and
+staff inventory. The selected-unit editor loads availability separately, retains
+failed edits and offers an explicit discard-and-reload action. Missing data is
+reported as unavailable, never assumed Normal/Vacant. Status is recomputed on
+each map request; polling/focus refresh remains M2-08.
+
+Only nullable `Units.UnavailableReason` is persisted: null means no marker.
+This avoids contradictory boolean/reason columns and duplicated derived states.
+The additive migration preserves existing unit IDs, geometry, versions and
+history; no occupancy or reason is inferred or seeded. An availability update
+does not stop access, leases, occupancy, billing or work orders.
+See [model](../architecture/data-model.md), [dictionary](../architecture/data-dictionary.md),
+[API conventions](../architecture/api-conventions.md) and
+[focused SQL tests](../../backend.Tests/UnitStatusTests.cs).
+
 ## Problem and scope
 
 Staff need to maintain a building's inventory and floor layouts. Residents

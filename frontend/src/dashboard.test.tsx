@@ -36,6 +36,7 @@ function setup(roles: Profile['roles'], work: WorkOrder[] = [], responses: Recor
       units: ['unit', 'other-unit'].map((id, i) => ({ id, floorId: 'floor', number: `10${i + 1}`,
         x: i * 100, y: 0, width: 90, height: 80 })),
       openWorkOrderUnitIds: ['unit', 'other-unit'], occupiedUnitIds: ['other-unit'],
+      unitStatuses: ['unit', 'other-unit'].map(unitId => ({ unitId, occupancy: 'Occupied', operationalState: 'OpenIssue' })),
     };
     return { items: [], total: 0 };
   });

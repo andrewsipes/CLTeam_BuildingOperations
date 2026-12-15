@@ -61,6 +61,24 @@ columns (34 tables, 237 columns). Drafts are isolated from effective-lease
 queries. During activation the transaction replaces a draft with a lease
 using the same ID. The migration adds no values to existing leases.
 
+**M2-02 extension (2026-12-15):** `UnitAvailability` adds nullable
+`Units.UnavailableReason`: **34 application tables, 238 columns**. Null
+means available; a bounded nonblank reason is the single stored manual
+Unavailable marker. No boolean, derived occupancy, repair state or severity
+is duplicated in SQL. Existing relationships/indexes are unchanged.
+Map occupancy joins effective Occupancies and noncancelled effective Leases;
+repair state joins only caller-visible active WorkOrders. A scoped manager
+changes the marker with the unit's rowversion; text is private and audit-redacted.
+It is a display state, not an access/lease/billing switch.
+
+**M4-02 manager override (2026-12-15):** no SQL/model change. The exact
+building manager may choose any different defined WorkStatus and change
+terminal priority. Existing WorkOrders version, History, Audit and Outbox
+retain their relationships and atomic-write semantics. Assigned requires an
+eligible technician. Resolution/deadline fields reflect the current lifecycle;
+priority edits do not restart the original resolved window. This does not
+alter the derived-status rules above or lease/access/billing ownership.
+
 Authoritative sources:
 
 - [Entities](../../backend/Shared/Entities.cs): business fields and enums.
@@ -222,6 +240,7 @@ erDiagram
         int Rooms "nullable"
         decimal Area "square metres"
         bool IsCommonSpace
+        string UnavailableReason "nullable, private manual marker"
     }
     Households {
         uuid Id PK

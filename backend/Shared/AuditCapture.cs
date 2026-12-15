@@ -140,7 +140,7 @@ internal static class AuditCapture
         Person => ["DisplayName", "Email", "Phone"],
         Building => ["Name", "Address", "Contact", "Status"],
         Household or Floor or ConfigurationEntry => ["Name"],
-        Unit => ["Number"],
+        Unit => ["Number", "UnavailableReason"],
         Meter => ["SerialNumber"],
         WorkOrder => ["Title", "Description"],
         WorkComment or InternalNote => ["Text"],

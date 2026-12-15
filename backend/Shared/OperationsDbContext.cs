@@ -78,6 +78,8 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         b.Entity<Unit>().ToTable(t => t.HasCheckConstraint("CK_Unit_Area", "[Area] > 0 AND [Width] > 0 AND [Height] > 0"));
         b.Entity<Unit>().ToTable(t => t.HasCheckConstraint("CK_Unit_Type", "[Type] IS NULL OR [Type] BETWEEN 0 AND 3"));
         b.Entity<Unit>().ToTable(t => t.HasCheckConstraint("CK_Unit_Rooms", "[Rooms] IS NULL OR [Rooms] BETWEEN 0 AND 1000"));
+        b.Entity<Unit>().ToTable(t => t.HasCheckConstraint("CK_Unit_UnavailableReason",
+            "[UnavailableReason] IS NULL OR LEN(LTRIM(RTRIM([UnavailableReason]))) > 0"));
         b.Entity<Building>().Property(x => x.Status).HasConversion<string>().HasMaxLength(40)
             .HasDefaultValue(BuildingStatus.Active);
         b.Entity<Building>().ToTable(t => t.HasCheckConstraint("CK_Building_Status",
