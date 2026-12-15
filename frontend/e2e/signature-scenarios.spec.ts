@@ -11,6 +11,13 @@ import {
 
 const building = "53000000-0000-0000-0000-000000000001";
 const unit = "53000000-0000-0000-0000-0000000003f8";
+const phone = { width: 360, height: 800 };
+const tablet = { width: 768, height: 1024 };
+const desktop = { width: 1440, height: 900 };
+const staffViewports = [
+  ["tablet", tablet],
+  ["desktop", desktop],
+] as const;
 const photo = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6vVkAAAAASUVORK5CYII=",
   "base64",
@@ -64,7 +71,13 @@ async function signIn(
   name: string,
   role: string,
 ) {
-  const page = await browser.newPage({ baseURL: settings.origin });
+  const mobile = role === "Resident" || role === "Technician";
+  const page = await browser.newPage({
+    baseURL: settings.origin,
+    viewport: mobile ? phone : tablet,
+    isMobile: mobile,
+    hasTouch: mobile,
+  });
   await page.goto("/sign-in");
   await expect(page).toHaveURL(`${settings.origin}/sign-in`);
   const form = page.getByRole("form", { name: "Sign in" });
@@ -80,6 +93,21 @@ async function signIn(
   );
   expect(account.roles.map((grant) => grant.role)).toContain(role);
   return { page, id: account.id };
+}
+
+async function expectPageFits(page: Page, width: number, label: string) {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => ({
+          viewport: document.documentElement.clientWidth,
+          content: document.documentElement.scrollWidth,
+        })),
+      {
+        message: `${label} should fit within ${width} CSS pixels without page-level scrolling`,
+      },
+    )
+    .toEqual({ viewport: width, content: width });
 }
 
 async function openBuildingPage(page: Page, path: string) {
@@ -213,6 +241,33 @@ test("Scenario A: Aurora 4B leak from resident report to closure", async ({
     await expect(
       administrator.page.getByRole("region", { name: "Property inventory" }),
     ).toBeVisible();
+    const admin = administrator.page;
+    await openBuildingPage(admin, "/administration");
+    const addContact = admin.getByRole("button", { name: "Add a contact" });
+    const contact = admin.getByRole("dialog", { name: "Add a contact" });
+    for (const [device, viewport] of staffViewports) {
+      await admin.setViewportSize(viewport);
+      await expect(addContact).toBeVisible();
+      await expectPageFits(
+        admin,
+        viewport.width,
+        `Administrator directory on ${device}`,
+      );
+      await addContact.click();
+      await expect(
+        contact.getByRole("textbox", { name: "Display name" }),
+      ).toBeVisible();
+      await expect(
+        contact.getByRole("button", { name: "Create contact" }),
+      ).toBeInViewport({ ratio: 1 });
+      await admin.screenshot({
+        path: evidence.outputPath(`administrator-${device}.png`),
+      });
+      await contact
+        .getByRole("button", { name: "Cancel contact creation" })
+        .click();
+      await expect(addContact).toBeFocused();
+    }
     await openBuildingPage(page, "/work-orders");
     const form = page.getByRole("form", { name: "Report a repair" });
     await form.getByLabel("Unit or shared space").selectOption({ label: "4B" });
@@ -221,11 +276,12 @@ test("Scenario A: Aurora 4B leak from resident report to closure", async ({
     await form
       .getByLabel("What needs repair?")
       .fill("Synthetic kitchen pipe leak in Aurora 4B.");
+    await expectPageFits(page, phone.width, "Resident repair form");
     const created = await write(
       page,
       "POST",
       "work-orders",
-      submit(form, "Submit repair"),
+      () => form.getByRole("button", { name: "Submit repair" }).tap(),
       201,
     );
     const { id } = await created.json();
@@ -261,6 +317,7 @@ test("Scenario A: Aurora 4B leak from resident report to closure", async ({
       name: `${floor?.name} unit layout`,
     });
     await expect(floorImage.getByText("4B", { exact: true })).toBeVisible();
+    await expectPageFits(page, phone.width, "Resident floor map");
 
     const staff = manager.page;
     await openBuildingPage(staff, `/${detail}`);
@@ -287,8 +344,27 @@ test("Scenario A: Aurora 4B leak from resident report to closure", async ({
     ).toBeVisible();
 
     const tech = technician.page;
-    await openBuildingPage(tech, `/${detail}`);
-    await transition(tech, id, "Start work", "In progress");
+    await openBuildingPage(tech, "/dashboard");
+    const queue = tech.getByRole("region", {
+      name: "Assigned work",
+      exact: true,
+    });
+    await queue.getByRole("button", { name: /^Open \(/ }).tap();
+    await queue.getByLabel("Search my queue").fill(title);
+    const assigned = queue.getByRole("link", { name: title, exact: true });
+    await expect(assigned).toBeVisible();
+    await expectPageFits(tech, phone.width, "Technician queue");
+    const action = queue.getByRole("button", { name: "Start work" });
+    await action.scrollIntoViewIfNeeded();
+    await expect(action).toBeInViewport({ ratio: 1 });
+    await tech.screenshot({
+      path: evidence.outputPath("technician-phone.png"),
+    });
+    await write(tech, "POST", `${detail}/transitions`, () => action.tap(), 200);
+    await assigned.tap();
+    await expect(
+      tech.getByText("Status: In progress", { exact: true }),
+    ).toBeVisible();
     const note = tech.getByRole("form", { name: "Add private staff note" });
     await note
       .getByLabel("Private note")
@@ -320,6 +396,7 @@ test("Scenario A: Aurora 4B leak from resident report to closure", async ({
       ),
     ).toBe(403);
     await transition(page, id, "Confirm and close", "Closed");
+    await expectPageFits(page, phone.width, "Resident repair detail");
     const saved = await readJson<{
       history: unknown[];
       attachments: unknown[];
@@ -394,15 +471,28 @@ test("Scenario B: Aurora month-end statements and simulated payment", async ({
     await apartmentPreview.locator("..").screenshot({
       path: evidence.outputPath("scenario-b-preview.png"),
     });
+    const issue = page.getByRole("button", {
+      name: "Confirm and issue statements",
+    });
+    for (const [device, viewport] of staffViewports) {
+      await page.setViewportSize(viewport);
+      await expectPageFits(
+        page,
+        viewport.width,
+        `Manager billing on ${device}`,
+      );
+      await issue.scrollIntoViewIfNeeded();
+      await expect(issue).toBeInViewport({ ratio: 1 });
+      await page.screenshot({
+        path: evidence.outputPath(`manager-${device}.png`),
+      });
+    }
     page.once("dialog", (dialog) => dialog.accept());
     const issued = await write(
       page,
       "POST",
       "billing-runs",
-      () =>
-        page
-          .getByRole("button", { name: "Confirm and issue statements" })
-          .press("Enter"),
+      () => issue.press("Enter"),
       201,
     );
     await expect(
@@ -478,6 +568,7 @@ test("Scenario B: Aurora month-end statements and simulated payment", async ({
         .getByText("Outstanding", { exact: true })
         .locator("xpath=following-sibling::dd[1]"),
     ).toHaveText("0.00");
+    await expectPageFits(tenant, phone.width, "Resident paid statement");
     await details.screenshot({
       path: evidence.outputPath("scenario-b-paid.png"),
     });

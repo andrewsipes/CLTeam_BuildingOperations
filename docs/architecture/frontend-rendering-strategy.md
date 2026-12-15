@@ -85,6 +85,31 @@ or widget. A prerendered shell contains no account, session, or deployment data.
 
 ## Implementation and verification
 
+### FE-C09: Responsive role flows
+
+[FE-C09 (#94)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/94)
+reuses the signature browser suite for the viewport checks below. Each flow
+checks for page-level horizontal overflow. Wide tables can still scroll
+within their containers; the technician test reaches and taps the queue's
+action without widening the document.
+
+| Roles | Viewport (CSS px) | Representative browser evidence |
+|---|---|---|
+| Resident, technician | 360 × 800, touch enabled | Scoped floor map, repair report and closure, assigned-work queue action, simulated payment and zero balance |
+| Manager | 768 × 1024 and 1440 × 900 | Repair assignment at tablet width, billing preview and reachable issuance control at both widths |
+| Administrator | 768 × 1024 and 1440 × 900 | People directory and contact dialog; cancel returns focus to the opener |
+
+PR CI and published-image verification retain synthetic screenshots from the
+same suite. These checks cover representative Chromium flows at the stated
+widths, not a physical-device matrix or the separate FE-C08 accessibility audit.
+
+Local Playwright evidence: [resident repair closure](../testing/evidence/fe-c09/resident-phone.png)
+and [technician queue](../testing/evidence/fe-c09/technician-phone.png) on phone;
+manager billing on [tablet](../testing/evidence/fe-c09/manager-tablet.png) and
+[desktop](../testing/evidence/fe-c09/manager-desktop.png); administrator contact
+dialog on [tablet](../testing/evidence/fe-c09/administrator-tablet.png) and
+[desktop](../testing/evidence/fe-c09/administrator-desktop.png).
+
 ### FE-C10: Recover from frontend and API failures
 
 [FE-C10 (#95)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/95)
