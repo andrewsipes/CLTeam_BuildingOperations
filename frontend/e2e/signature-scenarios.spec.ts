@@ -65,6 +65,8 @@ async function signIn(
   role: string,
 ) {
   const page = await browser.newPage({ baseURL: settings.origin });
+  await page.goto("/sign-in");
+  await expect(page).toHaveURL(`${settings.origin}/sign-in`);
   page.on("response", (response) => {
     if (response.status() !== 429) return;
     const url = new URL(response.url());
@@ -74,8 +76,6 @@ async function signIn(
       );
     }
   });
-  await page.goto("/sign-in");
-  await expect(page).toHaveURL(`${settings.origin}/sign-in`);
   const form = page.getByRole("form", { name: "Sign in" });
   await form.getByLabel("Username").fill(name);
   await form.getByLabel("Password").fill(settings.password);
