@@ -92,6 +92,16 @@ Initialization verifies encrypted round-trip and prints only the path, not
 the four values. It **does not change** SQL/account passwords. Complete the
 issuer-side change before restarting consumers with the candidate:
 
+Before running `migrate` for rotation, have the database owner independently
+confirm the intended SQL instance, the existing `BuildingOperations` database,
+and that its applied EF migration history matches the approved initializer
+image with no pending migrations. Stop if the database is missing, a
+migration is pending, or the state cannot be verified; handle schema changes
+through the [separate migration procedure](../architecture/migrations-and-seed.md).
+The initializer runs `--migrate` before provisioning/checking the application
+login. It can create a missing database or apply schema changes; it is not a
+read-only credential probe.
+
 Use the already approved image pair and Compose mode; changing an environment-
 backed secret alone does not reliably cause Compose to recreate an unchanged
 container. From the repository root, run a fresh initializer and **explicitly
@@ -114,9 +124,9 @@ Invoke-WithLocalSecretStore -Path $candidateStore -ProjectName $project -Require
 ```
 
 Run this only in the approved maintenance window with the intended images
-already available locally; it does not select a new version, build, seed or
-bootstrap a database. `run --rm` creates a fresh one-shot initializer using
-the replacement input rather than reusing a previously completed container.
+already available locally; it does not select a new version, build images or
+seed demo data. `run --rm` creates a fresh one-shot initializer using the
+replacement input rather than reusing a previously completed container.
 No volumes are removed. A SQL-administrator rotation additionally requires the
 SQL health-check consumer recreation below. After verification, update the operator's
 approved launch configuration to require the new path for **all future launches**.
@@ -168,8 +178,15 @@ input, escape it correctly and suppress value/command logging.
 ### SQL administrator
 
 Use a second authorized administrator/recovery channel so losing the old
-administrator connection cannot lock out recovery. Change the exact SQL login
-at the authority, update the SQL health-check/initializer secret sources and
+administrator connection cannot lock out recovery. Before changing the login,
+validate the replacement against both SQL's password policy and the consumer
+configuration. Compose inserts `MSSQL_SA_PASSWORD` unquoted into the
+initializer's SQL connection string. Generate a long random replacement in
+the approved password manager using ASCII letters, digits and `!_@-` only,
+meeting the organization's complexity and length requirements. Do not use
+semicolons, quotes, whitespace or control characters in this Compose input.
+Change the exact SQL login at the authority, update the SQL
+health-check/initializer secret sources and
 recreate only the approved consumers. The normal API must still use the limited
 application login, not the rotated administrator credential. With a retained SQL
 volume, changing `MSSQL_SA_PASSWORD` in Compose is **not** the password change.
@@ -179,7 +196,10 @@ new password.
 
 After the authority/source change, use the same approved `$composeFiles` and
 candidate-store scope from section 3 to recreate SQL with the new health-check
-input, then run that section's fresh initializer and backend recreation:
+input, then run that section's fresh initializer and backend recreation.
+The SQL health check passes the administrator password via `SQLCMDPASSWORD`,
+not in the `sqlcmd` arguments. Use this checkout's Compose definition, not an
+older copy that uses `-P`:
 
 ```powershell
 Invoke-WithLocalSecretStore -Path $candidateStore -ProjectName $project -Required -Operation {
@@ -252,7 +272,9 @@ After issuer revocation and replacement:
 1. Remove the source of exposure from the current tree/build inputs. Coordinate
    any history rewrite with the repository owner and affected clones; do not
    force-push, erase audit evidence, or assume history deletion revokes a secret.
-2. Run the Gitleaks history gate and the all-severity image-secret gate:
+2. Run the Gitleaks history gate and the
+   [all-severity image-secret gate](security-scanning.md#run-the-image-gate-locally)
+   with the approved Trivy CLI on `PATH`:
 
    ```powershell
    .\scripts\Test-ImageSecrets.ps1 -Image @('approved-local-frontend', 'approved-local-backend')

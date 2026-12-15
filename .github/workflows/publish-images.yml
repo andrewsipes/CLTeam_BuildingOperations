@@ -55,6 +55,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install the existing Trivy CLI for image gates
+        uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514 # v0.2.6 (used by trivy-action)
+        with:
+          version: 'v0.70.0'
+          cache: 'true'
       - name: Verify secret files cannot enter app build contexts
         shell: pwsh
         run: ./scripts/Test-SecretBuildContexts.ps1
@@ -74,7 +79,7 @@ jobs:
           TRIVY_IGNOREFILE: '${{ github.workspace }}/.github/trivyignore-frontend-image.yaml'
           TRIVY_SHOW_SUPPRESSED: 'true'
         with:
-          version: 'v0.70.0'
+          skip-setup-trivy: 'true'
           scanners: 'vuln'
           image-ref: building-operations-frontend:${{ env.TAG }}
           severity: 'CRITICAL,HIGH'
@@ -90,7 +95,7 @@ jobs:
           TRIVY_IGNOREFILE: '${{ github.workspace }}/.github/trivyignore-backend-image.yaml'
           TRIVY_SHOW_SUPPRESSED: 'true'
         with:
-          version: 'v0.70.0'
+          skip-setup-trivy: 'true'
           scanners: 'vuln'
           image-ref: building-operations-backend:${{ env.TAG }}
           severity: 'CRITICAL,HIGH'

@@ -19,6 +19,8 @@ and [SEC-09 (#213)](https://github.com/andrewsipes/CLTeam_BuildingOperations/iss
   evidence for the exact images tested.
 - Both workflows additionally run the
   [all-severity image-secret gate](../../scripts/Test-ImageSecrets.ps1).
+  It reuses the same pinned `setup-trivy` installer and Trivy CLI version
+  as the vulnerability scans, without a scanner container or socket mount.
   It requires zero detected secrets, uses existing local images only, and prints
   image IDs and finding counts rather than matched values. Secret findings
   cannot be excused by the High/Critical vulnerability threshold or vulnerability

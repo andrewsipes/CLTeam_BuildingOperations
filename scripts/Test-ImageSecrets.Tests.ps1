@@ -4,9 +4,9 @@ $privateMarker = 'synthetic-sensitive-marker'
 $report = ''
 $scanExit = 0
 $missingImage = $false
-$dockerState = @{ ScanCalls = 0 }
+$scannerState = @{ ScanCalls = 0 }
 $expectedImageId = 'sha256:synthetic-image'
-$expectedScanner = 'aquasec/trivy:0.70.0@sha256:be1190afcb28352bfddc4ddeb71470835d16462af68d310f9f4bca710961a41e'
+$checkoutDirectory = $PWD.Path
 $passed = 0
 
 function docker {
@@ -14,19 +14,20 @@ function docker {
         $global:LASTEXITCODE = 0
         return 'Rancher Desktop|synthetic'
     }
-    if ($args[0] -eq 'image') {
+    if ($args[0] -eq 'image' -and $args[1] -eq 'inspect') {
         $global:LASTEXITCODE = if ($missingImage) { 1 } else { 0 }
         if (!$missingImage) { return $expectedImageId }
         return
     }
-    if ($args[0] -ne 'run' -or $args -notcontains 'secret' -or
-        $args -contains '--severity' -or $args -contains '--ignorefile' -or
-        $args -notcontains '--image-src' -or $args -notcontains 'docker' -or
-        $args -notcontains '--image-config-scanners' -or $args -notcontains $expectedScanner -or
-        $args[-1] -cne $expectedImageId) {
+    throw 'Only the local inspect operation is allowed.'
+}
+
+function trivy {
+    $expected = "image --skip-version-check --image-src docker --scanners secret --image-config-scanners secret --format json --exit-code 1 $expectedImageId"
+    if (($args -join ' ') -cne $expected -or $PWD.Path -eq $checkoutDirectory) {
         throw 'Secret scan must cover files/configuration on the local image ID without severity filters or suppressions.'
     }
-    $dockerState.ScanCalls++
+    $scannerState.ScanCalls++
     $global:LASTEXITCODE = $scanExit
     return $report
 }
@@ -80,11 +81,11 @@ foreach ($case in @(
     $passed++
 }
 $missingImage = $true
-$before = $dockerState.ScanCalls
+$before = $scannerState.ScanCalls
 $message = ''
 try { & $scanner -Image 'missing-image' 6>&1 | Out-Null }
 catch { $message = $_.Exception.Message }
-if ($message -ne 'The secret scan requires an existing local image.' -or $dockerState.ScanCalls -ne $before) {
+if ($message -ne 'The secret scan requires an existing local image.' -or $scannerState.ScanCalls -ne $before) {
     throw 'Missing local image must stop before invoking the scanner.'
 }
 $passed++

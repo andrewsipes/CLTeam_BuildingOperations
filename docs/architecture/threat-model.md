@@ -267,8 +267,9 @@ the application transaction are not covered.
   [Scratch-context regression](../../scripts/Test-SecretBuildContexts.ps1)
   checks the policy without putting fixtures in real app contexts.
   [Image-secret gating](../../scripts/Test-ImageSecrets.ps1) uses the declared
-  Trivy version pinned by digest, scans immutable local target IDs, blocks
-  filesystem/configuration findings at every severity and prints counts rather than matches. Both PR
+  Trivy release via the same commit-pinned installer as the vulnerability
+  gates. It scans immutable local target IDs, blocks filesystem/configuration
+  findings at every severity and prints counts rather than matches. Both PR
   and publication workflows run these gates; the vulnerability gates remain.
   The [rotation runbook](../operations/secret-rotation.md) documents issuer
   revocation, source/consumer cutover, verification and recovery without

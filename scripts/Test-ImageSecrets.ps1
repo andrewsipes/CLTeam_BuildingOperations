@@ -5,11 +5,18 @@ $ErrorActionPreference = 'Stop'
 foreach ($target in $Image) {
     $imageId = & docker image inspect --format '{{.Id}}' $target
     if ($LASTEXITCODE -ne 0) { throw 'The secret scan requires an existing local image.' }
-    $json = & docker run --rm --volume /var/run/docker.sock:/var/run/docker.sock:ro `
-        aquasec/trivy:0.70.0@sha256:be1190afcb28352bfddc4ddeb71470835d16462af68d310f9f4bca710961a41e `
-        image --skip-version-check --image-src docker `
-        --scanners secret --image-config-scanners secret --format json --exit-code 1 $imageId
-    $scanExit = $LASTEXITCODE
+    # Avoid loading the checkout's default Trivy configuration or suppressions.
+    $scanDirectory = [IO.Directory]::CreateTempSubdirectory('buildingops-image-scan-')
+    Push-Location $scanDirectory.FullName
+    try {
+        $json = & trivy image --skip-version-check --image-src docker `
+            --scanners secret --image-config-scanners secret --format json --exit-code 1 $imageId 2>$null
+        $scanExit = $LASTEXITCODE
+    }
+    finally {
+        Pop-Location
+        $scanDirectory.Delete()
+    }
     if ($scanExit -notin @(0, 1)) { throw "Image secret scanner failed with exit code $scanExit." }
     if ([string]::IsNullOrWhiteSpace(($json -join "`n"))) {
         throw 'Image secret scanner returned empty output; no clean result is available.'
