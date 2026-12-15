@@ -222,3 +222,47 @@ jobs:
               "$IMAGE_PREFIX-frontend:$TAG" "$IMAGE_PREFIX-backend:$TAG"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  hosted-sql-probe:
+    name: Verify hosted SQL connectivity
+    needs: publish
+    if: >-
+      ${{ !cancelled() && needs.publish.result == 'success' &&
+      ((github.ref == 'refs/heads/preview' && vars.ENABLE_PREVIEW_SQL_PROBE == 'true') ||
+      (github.ref_type == 'tag' && vars.ENABLE_PRODUCTION_SQL_PROBE == 'true')) }}
+    runs-on: ubuntu-latest
+    environment: ${{ github.ref == 'refs/heads/preview' && 'acr-preview' || 'acr-release' }}
+    timeout-minutes: 25
+    concurrency:
+      group: hosted-sql-connectivity-${{ github.ref_type == 'tag' && 'release' || 'preview' }}
+      queue: max
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SQL_PROBE_TARGET: ${{ github.ref_type == 'tag' && 'release' || 'preview' }}
+      SQL_RESOURCE_GROUP: ${{ vars.SQL_RESOURCE_GROUP }}
+      SQL_SERVER: ${{ vars.SQL_SERVER }}
+      SQL_DATABASE: ${{ vars.SQL_DATABASE }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate configuration and pull the SQL client before opening the firewall
+        run: bash scripts/hosted-sql-probe.sh prepare
+      - name: Sign in with the SQL probe identity
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+        id: azure-login
+        with:
+          client-id: ${{ vars.SQL_AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Allow this runner's IPv4 only
+        id: open-sql-firewall
+        run: bash scripts/hosted-sql-probe.sh open
+      - name: Verify encrypted Entra login and read EF migration history
+        timeout-minutes: 15
+        run: bash scripts/hosted-sql-probe.sh probe
+      - name: Remove this run's firewall rule
+        if: always() && steps.open-sql-firewall.outcome != 'skipped' && steps.open-sql-firewall.outcome != ''
+        run: bash scripts/hosted-sql-probe.sh cleanup

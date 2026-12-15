@@ -42,6 +42,12 @@ Playwright scenarios, including accessibility assertions and financial replay
 checks. Both workflows retain synthetic screenshots. This does not change
 the deployment target, image scan policy, or the database startup contract.
 
+**DB-C09 update (2026-12-15):** the publish workflow can run a read-only
+hosted SQL check after successful Preview or Release publication when enabled
+for that target. The check inherits the existing environment's gates, uses a
+separate SQL identity per target, and leaves disposable SQL checks unchanged.
+See the [setup guide](../operations/secrets-and-identity.md#hosted-sql-connectivity-check).
+
 No application API, auth, schema, or storage change. Reuse the tagged Compose
 contract, isolated smoke script, tests, and scan policy. Check valid and invalid
 tags, off-main and side-branch commits, the publish gate, and Preview
