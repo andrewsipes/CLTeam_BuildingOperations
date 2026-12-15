@@ -6,7 +6,7 @@ has no Azure permissions. It uploads the pair only after both image scans
 pass. Release also requires the [reused CI workflow](../../.github/workflows/ci.yml)
 to pass on the tagged commit.
 
-The publish job is the only job with OIDC permission. GitHub restricts it to
+The publish job uses OIDC for registry access. GitHub restricts it to
 the matching environment (`acr-preview` or `acr-release`), and only the
 Release environment requires separate approval. The registry identity is
 scoped to ACR. Preview and Release identities are separate, but registry
@@ -17,6 +17,12 @@ migrations and a seeded smoke test on disposable Compose SQL. It records the
 verified digests. This is publication and CI verification, not deployment
 to a hosted environment. See the [decision](../adr/008-acr-release-publishing.md),
 [runbook](../rancher-startup.md), and [scan policy](../operations/security-scanning.md).
+
+An opt-in SQL probe runs after a successful publish and smoke test. Preview
+and Production reuse `acr-preview` and `acr-release`, respectively, but each
+authenticates as a separate SQL-scoped identity. The probe checks hosted
+connectivity without applying migrations. See the
+[SQL probe setup](../operations/secrets-and-identity.md#hosted-sql-connectivity-check).
 
 ## DB-C04 update (2026-12-10)
 
