@@ -360,6 +360,14 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
         Assert.Equal(5, await db.LocalCredentials.CountAsync());
         Assert.Equal(6, await db.WorkOrders.CountAsync(w => w.BuildingId == RoleTestData.BuildingId));
         Assert.Equal(2, await db.Statements.CountAsync());
+        var person = await db.People.FirstAsync(p => p.BuildingId == RoleTestData.BuildingId);
+        person.Email = "edited-role@example.invalid";
+        person.Phone = "+1 202-555-0199";
+        await db.SaveChangesAsync();
+        await SeedRoleTestsAsync();
+        await db.Entry(person).ReloadAsync();
+        Assert.Equal("edited-role@example.invalid", person.Email);
+        Assert.Equal("+1 202-555-0199", person.Phone);
         var credential = await db.LocalCredentials.SingleAsync(c => c.UserAccountId == RoleTestData.AccountId(Role.Technician));
         credential.PasswordHash = new Microsoft.AspNetCore.Identity.PasswordHasher<LocalCredential>()
             .HashPassword(credential, Guid.NewGuid().ToString());
@@ -374,7 +382,8 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
         using var admin = Client();
         await LoginForProvisioning(admin, "admin", password);
         Assert.True((await admin.GetFromJsonAsync<JsonElement>("/api/v1/me")).GetProperty("localAccountsEnabled").GetBoolean());
-        var personResponse = await admin.PostAsJsonAsync("/api/v1/people", new { displayName = "Local login test" });
+        var personResponse = await admin.PostAsJsonAsync("/api/v1/people", new { displayName = "Local login test",
+            email = "local-login@example.invalid", phone = SyntheticContacts.Phone });
         personResponse.EnsureSuccessStatusCode();
         var personId = (await personResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var body = new { personId, userName = "newlocal", password = "password" };
@@ -400,6 +409,43 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync("/api/v1/accounts/local",
             new { personId, userName = "replacement", password = "password" })).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await user.GetAsync("/api/v1/me")).StatusCode);
+    }
+
+    [Fact]
+    public async Task DeletedContactsRejectExistingCookiesNewSignInsAndLocalProvisioning()
+    {
+        await BootstrapAsync();
+        using var admin = Client();
+        await LoginForProvisioning(admin, "admin", password);
+        Assert.True((await admin.GetFromJsonAsync<JsonElement>("/api/v1/me")).GetProperty("localAccountsEnabled").GetBoolean());
+        foreach (var withLogin in new[] { true, false })
+        {
+            using var created = await admin.PostAsJsonAsync("/api/v1/people", new { displayName = "Deleted local contact",
+                email = "deleted-local@example.invalid", phone = SyntheticContacts.Phone });
+            created.EnsureSuccessStatusCode();
+            var person = await created.Content.ReadFromJsonAsync<JsonElement>();
+            var personId = person.GetProperty("id").GetGuid();
+            using var user = Client();
+            if (withLogin)
+            {
+                (await admin.PostAsJsonAsync("/api/v1/accounts/local",
+                    new { personId, userName = "deletedlocal", password })).EnsureSuccessStatusCode();
+                await LoginForProvisioning(user, "deletedlocal", password);
+                (await user.GetAsync("/api/v1/me")).EnsureSuccessStatusCode();
+            }
+            using var deleted = await admin.SendAsync(new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/people/{personId}")
+            { Content = JsonContent.Create(new { version = person.GetProperty("version").GetString() }) });
+            Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsJsonAsync("/api/v1/accounts/local",
+                new { personId, userName = "replacementlocal", password })).StatusCode);
+            if (withLogin)
+            {
+                Assert.Equal(HttpStatusCode.Unauthorized, (await user.GetAsync("/api/v1/me")).StatusCode);
+                await CsrfAsync(user);
+                Assert.Equal(HttpStatusCode.Unauthorized, (await user.PostAsJsonAsync("/api/v1/auth/login",
+                    new { userName = "deletedlocal", password })).StatusCode);
+            }
+        }
     }
 
     [Fact]

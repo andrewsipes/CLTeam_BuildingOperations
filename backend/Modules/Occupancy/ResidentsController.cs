@@ -16,7 +16,7 @@ public sealed class ResidentsController(OperationsDbContext db, Access access, C
         var reader = await access.IsPropertyEditorAsync(buildingId, ct);
         var query =
             from person in db.People.AsNoTracking()
-            where (reader || person.Id == user.PersonId && db.Roles.Any(r => r.UserAccountId == user.Id &&
+            where person.DeletedAt == null && (reader || person.Id == user.PersonId && db.Roles.Any(r => r.UserAccountId == user.Id &&
                 r.Role == Role.Resident && r.BuildingId == buildingId)) && db.Members.Any(m => m.PersonId == person.Id &&
                 db.Leases.Any(l => l.HouseholdId == m.HouseholdId &&
                     db.Units.Any(u => u.Id == l.UnitId && u.BuildingId == buildingId)))
@@ -53,12 +53,16 @@ public sealed class ResidentsController(OperationsDbContext db, Access access, C
     public async Task<IActionResult> MoveIn(Guid buildingId, MoveInRequest request, CancellationToken ct)
     {
         await access.RequireManagerAsync(buildingId, ct);
+        if (!await db.Units.AnyAsync(u => u.Id == request.UnitId && u.BuildingId == buildingId, ct))
+            throw DomainException.NotFound();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LeaseRules.LockUnitAsync(db, request.UnitId, ct);
         var unit = await db.Units.SingleOrDefaultAsync(u => u.Id == request.UnitId && u.BuildingId == buildingId, ct)
             ?? throw DomainException.NotFound();
         LeaseRules.RequireValidRequest(unit, request.From, request.Until);
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LeaseRules.RequireAvailableAsync(db, unit.Id, request.From, request.Until, ct);
-        var person = new Person { DisplayName = request.DisplayName.Trim(), BuildingId = buildingId };
+        await LeaseRules.RequireNoOverlapUnderUnitLockAsync(db, unit.Id, request.From, request.Until, ct);
+        var person = new Person { DisplayName = request.DisplayName.Trim(), BuildingId = buildingId,
+            Email = request.Email.Trim(), Phone = request.Phone.Trim() };
         var household = new Household { Name = request.HouseholdName.Trim(), BuildingId = buildingId };
         var lease = new Lease
         {
@@ -84,4 +88,6 @@ public sealed class ResidentsController(OperationsDbContext db, Access access, C
 public sealed record MoveInResponse(Guid PersonId, Guid HouseholdId, Guid LeaseId);
 public sealed record MoveInRequest(Guid UnitId, [Required, StringLength(120)] string DisplayName,
     [Required, StringLength(120)] string HouseholdName, DateOnly From, DateOnly Until,
-    [Range(typeof(decimal), "0", "100000000")] decimal MonthlyRent);
+    [Range(typeof(decimal), "0", "100000000")] decimal MonthlyRent,
+    [Required, StringLength(254), EmailAddress] string Email,
+    [Required, StringLength(50), Phone] string Phone);

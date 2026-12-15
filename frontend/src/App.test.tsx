@@ -30,11 +30,27 @@ beforeEach(() => {
   vi.clearAllMocks(); window.location.hash = '';
   global.fetch = fetchMock;
 });
-test('displays a deployment error instead of offering a nonfunctional sign-in', async () => {
-  fetchMock.mockResolvedValue({ ok: false });
+test.each(['configuration', 'session'] as const)('retries a failed %s read before offering sign-in', async failedRead => {
+  const config = () => Response.json({ mode: 'Local' });
+  fetchMock.mockReset().mockImplementation(async () => config());
+  initialize.mockReset().mockResolvedValue({ mode: 'Local', signedIn: false, name: '', signIn: vi.fn(), signOut: vi.fn() });
+  if (failedRead === 'configuration') fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  else initialize.mockRejectedValueOnce(new Error('Cannot check the session.'));
   render(<App signInPage />);
-  expect(await screen.findByRole('alert')).toHaveTextContent('Cannot load application configuration');
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    failedRead === 'configuration' ? 'Cannot load application configuration' : 'Cannot check the session.',
+  );
   expect(screen.queryByRole('button', { name: /Sign in/ })).not.toBeInTheDocument();
+
+  const retryResponse = Promise.withResolvers<Response>();
+  fetchMock.mockReturnValueOnce(retryResponse.promise);
+  fireEvent.click(screen.getByRole('button', { name: 'Retry connection' }));
+  expect(screen.getByRole('status')).toHaveTextContent('Connecting...');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  retryResponse.resolve(config());
+  expect(await screen.findByRole('form', { name: 'Sign in' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Retry connection' })).not.toBeInTheDocument();
+  expect(initialize).toHaveBeenCalledTimes(failedRead === 'configuration' ? 1 : 2);
 });
 test('uses Microsoft sign-in and reports redirect failures', async () => {
   fetchMock.mockResolvedValue({ ok: true, json: async () => ({}) });

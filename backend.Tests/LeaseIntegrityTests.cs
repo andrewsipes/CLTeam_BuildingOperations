@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using BuildingOperations.Modules.Occupancy;
+using BuildingOperations.Modules.Properties;
 using BuildingOperations.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -241,7 +242,8 @@ public sealed partial class ApiTests
                     new { householdId = factory.HouseholdId, from, until, monthlyRent = 0 });
             if (writer == "move-in")
                 return () => client.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/residents",
-                    new { unitId = unit.Id, displayName = "Integrity resident", householdName = "Integrity household", from, until, monthlyRent = 0 });
+                    new { unitId = unit.Id, displayName = "Integrity resident", householdName = "Integrity household",
+                        email = "integrity@example.invalid", phone = SyntheticContacts.Phone, from, until, monthlyRent = 0 });
             if (writer == "activate")
             {
                 var draft = await CreateLeaseDraftAsync(client, unit.Id, from, until);
@@ -321,6 +323,93 @@ public sealed partial class ApiTests
         using var crossBuilding = await outsider.PostAsync(
             $"/api/v1/buildings/{factory.OtherBuildingId}/lease-drafts/{draft.Id}/activate", null);
         Assert.Equal(HttpStatusCode.NotFound, crossBuilding.StatusCode);
+    }
+
+    [Fact]
+    public async Task LeaseDraftRentMatchesStorageAndCreationAudit()
+    {
+        var unit = await IntegrityUnitAsync();
+        var from = new DateOnly(2035, 1, 1);
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        using var response = await manager.PostAsJsonAsync(LeaseDraftsPath,
+            new LeaseDraftRequest(unit.Id, factory.HouseholdId, from, from.AddDays(5), 825.12345m));
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var draft = Assert.IsType<LeaseDraftResponse>(await response.Content.ReadFromJsonAsync<LeaseDraftResponse>());
+        Assert.Equal(825.1235m, draft.MonthlyRent);
+        var persisted = await manager.GetFromJsonAsync<LeaseDraftResponse>(response.Headers.Location);
+        Assert.Equal(draft, persisted);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var audit = await db.Audit.SingleAsync(a => a.ResourceId == draft.Id && a.Action == "lease.draft_created");
+        using var json = JsonDocument.Parse(audit.ChangesJson);
+        var change = Assert.Single(json.RootElement.GetProperty("changes").EnumerateArray());
+        Assert.Equal(draft.MonthlyRent, change.GetProperty("after").GetProperty("MonthlyRent").GetDecimal());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LeaseDraftAndClassificationWaitOnTheSameUnitLock(bool activationCommitsFirst)
+    {
+        var unit = await IntegrityUnitAsync();
+        var from = new DateOnly(2035, 1, 1);
+        var until = from.AddDays(5);
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var draft = activationCommitsFirst ? await CreateLeaseDraftAsync(manager, unit.Id, from, until) : null;
+        await using var holderScope = factory.Services.CreateAsyncScope();
+        await using var observerScope = factory.Services.CreateAsyncScope();
+        var holderDb = holderScope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var observer = observerScope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        var ct = timeout.Token;
+        await using var tx = await holderDb.Database.BeginTransactionAsync(ct);
+        await LeaseRules.LockUnitAsync(holderDb, unit.Id, ct);
+        var holder = await holderDb.Database.SqlQuery<short>($"SELECT @@SPID AS [Value]").SingleAsync(ct);
+
+        var waiter = activationCommitsFirst
+            ? manager.PutAsJsonAsync($"/api/v1/buildings/{unit.BuildingId}/units/{unit.Id}",
+                new UnitRequest(unit.FloorId, unit.Number, unit.Area, unit.X, unit.Y, unit.Width, unit.Height, true), ct)
+            : manager.PostAsJsonAsync(LeaseDraftsPath,
+                new LeaseDraftRequest(unit.Id, factory.HouseholdId, from, until, 825m), ct);
+        try
+        {
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            wait.CancelAfter(TimeSpan.FromSeconds(10));
+            while (!waiter.IsCompleted && !wait.IsCancellationRequested)
+            {
+                var blocked = await observer.Database.SqlQuery<int>($"""
+                    SELECT COUNT(*) AS [Value] FROM sys.dm_exec_requests AS r
+                    CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) AS s
+                    WHERE r.blocking_session_id = {holder}
+                      AND s.text LIKE N'%UPDLOCK, HOLDLOCK, INDEX(%PK_Units%'
+                    """).SingleAsync(ct);
+                if (blocked == 1) break;
+                await Task.Delay(25, ct);
+            }
+            Assert.False(wait.IsCancellationRequested || waiter.IsCompleted,
+                "The API request must wait on the shared unit guard before writing or rejecting.");
+            if (draft is not null)
+            {
+                holderDb.Leases.Add(new Lease { Id = draft.Id, UnitId = unit.Id, HouseholdId = draft.HouseholdId,
+                    From = from, Until = until, MonthlyRent = draft.MonthlyRent });
+                holderDb.LeaseDrafts.Remove(await holderDb.LeaseDrafts.SingleAsync(d => d.Id == draft.Id, ct));
+            }
+            else
+                (await holderDb.Units.SingleAsync(u => u.Id == unit.Id, ct)).IsCommonSpace = true;
+            await holderDb.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        finally
+        {
+            await tx.DisposeAsync();
+        }
+
+        using var response = await waiter;
+        var problem = await ReadProblemAsync(response, HttpStatusCode.Conflict);
+        Assert.Equal(activationCommitsFirst ? "unit_in_use" : "invalid_lease", problem.GetProperty("title").GetString());
+        Assert.Equal(!activationCommitsFirst, await observer.Units.Where(u => u.Id == unit.Id).Select(u => u.IsCommonSpace).SingleAsync(ct));
+        Assert.Equal(activationCommitsFirst, await observer.Leases.AnyAsync(l => l.UnitId == unit.Id, ct));
+        Assert.False(await observer.LeaseDrafts.AnyAsync(d => d.UnitId == unit.Id, ct));
     }
 
     private string LeaseDraftsPath => $"/api/v1/buildings/{factory.BuildingId}/lease-drafts";

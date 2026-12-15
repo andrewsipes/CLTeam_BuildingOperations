@@ -1,10 +1,10 @@
-import { post, put, read, remove, withBuilding, type PeriodUpdatePath } from './workspace-api';
-import React, { useEffect, useOptimistic, useRef, useState, useTransition } from 'react';
+import { post, put, read, remove, withBuilding, type PeriodUpdatePath, type ReadResult } from './workspace-api';
+import React, { useEffect, useId, useOptimistic, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { all, permits, readsBuilding, useApplication } from './context';
 import { workOrdersHref } from './work-order-navigation';
 import { workspaceUrl } from './workspace-navigation';
-import { Account, Announcement, BuildingMap, BuildingStatus, CatalogEntry, Household, Lease, Person, Role, RoleGrant, Unit } from './types';
+import { Account, Announcement, BuildingMap, BuildingStatus, CatalogEntry, Household, Lease, Role, RoleGrant, Unit } from './types';
 import { ActionForm, amount, Collection, date, ErrorMessage, Field, number, optional, text, today, useLoad, VersionedRemoval } from './ui';
 
 export function useMap() {
@@ -270,13 +270,12 @@ function PeriodEditor({ title, path, period }: { title: string; path: PeriodUpda
 export function ResidentsPage() {
   const { api, profile, buildingId, revision, refresh } = useApplication();
   const [created, setCreated] = useState<{ personId: string; householdId: string; leaseId: string }>();
-  const [activatedLease, setActivatedLease] = useState<{ buildingId: string; unitNumber: string }>();
   const [existingHousehold, setExistingHousehold] = useState('');
   const [createdHousehold, setCreatedHousehold] = useState<Household>();
   const [householdBuilding, setHouseholdBuilding] = useState(buildingId);
   if (householdBuilding !== buildingId) {
     setHouseholdBuilding(buildingId);
-    setCreated(undefined); setActivatedLease(undefined); setCreatedHousehold(undefined); setExistingHousehold('');
+    setCreated(undefined); setCreatedHousehold(undefined); setExistingHousehold('');
   }
   const manager = permits(profile, 'BuildingManager', buildingId);
   const people = useLoad(() => buildingId && manager ? all(api, `/buildings/${buildingId}/people`) : Promise.resolve([]),
@@ -289,6 +288,8 @@ export function ResidentsPage() {
     [api, buildingId, manager, revision]);
   const householdChoices = [...(households.data || []), ...(createdHousehold && !households.data?.some(h => h.id === createdHousehold.id) ? [createdHousehold] : [])];
   const occupancyLeases = leases.data?.filter(l => !l.cancelled);
+  const [editingPersonId, setEditingPersonId] = useState('');
+  const editingPerson = people.data?.find(p => p.id === editingPersonId);
   const personOptions = <><option value="">{people.data?.length === 0 ? 'No people available' : 'Choose a person'}</option>
     {people.data?.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}</>;
   const residentOptions = <><option value="">{residents.data?.length === 0 ? 'No residents available' : 'Choose a resident'}</option>
@@ -317,30 +318,9 @@ export function ResidentsPage() {
             {manager && <details><summary>Change lease</summary><LeaseEditor lease={l} /></details>}</td></>}
       </Collection>
     </section>}
-    {manager && <section className="card" aria-labelledby="lease-drafts-title">
-      <h2 id="lease-drafts-title">Lease drafts</h2>
-      <p>Drafts do not reserve a unit. Activate a draft to record the lease for the selected dates.</p>
-      {activatedLease?.buildingId === buildingId && <p className="notice success" role="status">
-        Lease activated for unit {activatedLease.unitNumber}.
-      </p>}
-      <Collection key={buildingId} api={api} revision={revision} path={`/buildings/${buildingId}/lease-drafts`}
-        columns={['Household', 'Unit', 'From', 'Until (exclusive)', 'Monthly rent', 'Actions']}>
-        {draft => <><td>{draft.householdName}</td><td>{draft.unitNumber}</td><td>{draft.from}</td>
-          <td>{draft.until}</td><td>{amount(draft.monthlyRent)}</td>
-          <td><details><summary>Review draft for unit {draft.unitNumber}</summary>
-            <ActionForm title={`Activate lease for ${draft.householdName}`} submit="Activate lease"
-              onSuccess={() => { setActivatedLease({ buildingId, unitNumber: draft.unitNumber }); refresh(); }}
-              onSubmit={() => {
-                setActivatedLease(undefined);
-                return post(api, `/buildings/${buildingId}/lease-drafts/${draft.id}/activate`);
-              }}>
-              <p>This will record a lease for unit {draft.unitNumber} from {draft.from} until {draft.until} (exclusive).</p>
-            </ActionForm>
-          </details></td></>}
-      </Collection>
-    </section>}
-    <Collection api={api} revision={revision} path={`/buildings/${buildingId}/people`} columns={['Person']}>
-      {p => <td>{p.displayName}</td>}
+    {manager && <LeaseDrafts key={buildingId} buildingId={buildingId} />}
+    <Collection api={api} revision={revision} path={`/buildings/${buildingId}/people`} columns={['Person', 'Email', 'Phone']}>
+      {p => <><td>{p.displayName}</td><td>{p.email}</td><td>{p.phone}</td></>}
     </Collection>
     <Collection api={api} revision={revision} path={`/buildings/${buildingId}/residents`} columns={['Resident']}>
       {p => <td>{p.displayName}</td>}
@@ -349,8 +329,11 @@ export function ResidentsPage() {
     {created && <section className="notice success" role="status">Move-in recorded. Use Invite resident access below to create a login.</section>}
     {manager && <div className="form-grid">
       <ActionForm title="Create building person" onSuccess={refresh} onSubmit={f =>
-        post(api, `/buildings/${buildingId}/people`, { displayName: text(f, 'name') })}>
+        post(api, `/buildings/${buildingId}/people`, {
+          displayName: text(f, 'name'), email: text(f, 'email'), phone: text(f, 'phone'),
+        })}>
         <Field label="New person's display name" errorKey="displayName"><input name="name" required maxLength={120} /></Field>
+        <PersonContactFields />
       </ActionForm>
       {profile.localAccountsEnabled && <ActionForm title="Invite resident with local login" submit="Create resident login" onSuccess={refresh}
         onSubmit={f => post(api, `/buildings/${buildingId}/resident-invitations/local`, {
@@ -369,11 +352,11 @@ export function ResidentsPage() {
           {residentOptions}</select></Field>
         <Field label="Resident Entra object ID" errorKey="objectId"><input name="object" required /></Field>
       </ActionForm></details>
-      <ActionForm title="Update resident name" onSuccess={refresh} onSubmit={f =>
-        put(api, `/buildings/${buildingId}/people/${text(f, 'person')}`, { displayName: text(f, 'name') })}>
-        <Field label="Person to update"><select name="person" required>{personOptions}</select></Field>
-        <Field label="Updated display name" errorKey="displayName"><input name="name" required maxLength={120} /></Field>
-      </ActionForm>
+      <section className="card">
+        <Field label="Person to update"><select name="person" value={editingPerson?.id || ''}
+          onChange={event => setEditingPersonId(event.target.value)}>{personOptions}</select></Field>
+        {editingPerson && <PersonEditor person={editingPerson} path={`/buildings/${buildingId}/people/${editingPerson.id}`} />}
+      </section>
       {householdChoices.some(h => h.id === existingHousehold) && <section className="card"><h3>Household membership dates</h3>
         <ActionForm title="Rename selected household" onSuccess={refresh} onSubmit={f =>
           put(api, `/households/${existingHousehold}`, {
@@ -405,6 +388,7 @@ export function ResidentsPage() {
       <ActionForm title="Move in a new resident" onSuccess={refresh} onSubmit={async f => {
         const value = await post(api, `/buildings/${buildingId}/residents`, {
           unitId: text(f, 'unitId'), displayName: text(f, 'displayName'), householdName: text(f, 'householdName'),
+          email: text(f, 'email'), phone: text(f, 'phone'),
           from: text(f, 'from'), until: text(f, 'until'), monthlyRent: number(f, 'rent'),
         });
         setCreated(value);
@@ -412,6 +396,7 @@ export function ResidentsPage() {
       }}>
         <p>Move-in records the lease immediately.</p>
         <Field label="Resident name"><input name="displayName" required maxLength={120} /></Field>
+        <PersonContactFields />
         <Field label="Household name"><input name="householdName" required maxLength={120} /></Field>
         <LeaseFields />
       </ActionForm>
@@ -421,7 +406,7 @@ export function ResidentsPage() {
           from: text(f, 'from'), until: text(f, 'until'), monthlyRent: number(f, 'rent'),
         })}>
         <Field label="Household to lease to"><select name="householdId" required value={existingHousehold} onChange={e => setExistingHousehold(e.target.value)}>{householdOptions}</select></Field>
-        <LeaseFields />
+        <LeaseFields rentStep="0.0001" />
       </ActionForm>
       <ActionForm title="Record unit ownership" onSuccess={refresh} onSubmit={f => post(api, `/units/${text(f, 'unitId')}/owners`, {
         personId: text(f, 'personId'), from: text(f, 'from'), until: optional(f, 'until'),
@@ -445,11 +430,74 @@ export function ResidentsPage() {
     {created && <button onClick={() => setExistingHousehold(created.householdId)}>Use new household for another lease</button>}
   </>;
 }
-function LeaseFields() {
+type LeaseDraft = ReadResult<`/buildings/${string}/lease-drafts`>['items'][number];
+const draftRent = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+
+function LeaseDrafts({ buildingId }: { buildingId: string }) {
+  const { api, revision, refresh } = useApplication();
+  const path = `/buildings/${buildingId}/lease-drafts` as const;
+  const inFlight = useRef(new Set<string>());
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
+  const [result, setResult] = useState<{ unitNumber: string; terms: string; outcome: 'success' } |
+    { terms: string; outcome: 'error'; error: unknown }>();
+  const feedback = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (result) feedback.current?.focus(); }, [result]);
+
+  async function activate(draft: LeaseDraft, terms: string) {
+    if (inFlight.current.has(draft.id)) return;
+    inFlight.current.add(draft.id);
+    setPending(new Set(inFlight.current));
+    setResult(undefined);
+    try {
+      await post(api, `${path}/${draft.id}/activate`);
+      setResult({ unitNumber: draft.unitNumber, terms, outcome: 'success' });
+      refresh();
+    } catch (error) {
+      setResult({ terms, outcome: 'error', error });
+    } finally {
+      inFlight.current.delete(draft.id);
+      setPending(new Set(inFlight.current));
+    }
+  }
+
+  return <section className="card" aria-labelledby="lease-drafts-title">
+    <h2 id="lease-drafts-title">Lease drafts</h2>
+    <p>Drafts do not reserve a unit. Activate a draft to record the lease for the selected dates.</p>
+    {result && <div ref={feedback} tabIndex={-1} role="group" aria-label={`Activation result for ${result.terms}`}>
+      {result.outcome === 'success' ? <p className="notice success" role="status">
+        Lease activated for unit {result.unitNumber}.
+      </p> : <><p>Could not activate {result.terms}.</p><ErrorMessage error={result.error} /></>}
+    </div>}
+    <Collection api={api} revision={revision} path={path}
+      columns={['Household', 'Unit', 'From', 'Until (exclusive)', 'Monthly rent', 'Actions']}>
+      {draft => {
+        const rent = draftRent.format(draft.monthlyRent);
+        const terms = `${draft.householdName}, unit ${draft.unitNumber}, ${draft.from} to ${draft.until}, monthly rent ${rent}`;
+        const title = `Activate lease for ${terms}`;
+        return <><td>{draft.householdName}</td><td>{draft.unitNumber}</td><td>{draft.from}</td>
+          <td>{draft.until}</td><td>{rent}</td>
+          <td><details><summary>Review draft for unit {draft.unitNumber}</summary>
+            <section className="card"><h3>{title}</h3>
+              <form aria-label={title} aria-busy={pending.has(draft.id)} onSubmit={event => {
+                event.preventDefault();
+                void activate(draft, terms);
+              }}>
+                <p>The end date is exclusive.</p>
+                <button type="submit" className="primary" disabled={pending.has(draft.id)}>
+                  {pending.has(draft.id) ? 'Working...' : 'Activate lease'}</button>
+              </form>
+            </section>
+          </details></td></>;
+      }}
+    </Collection>
+  </section>;
+}
+
+function LeaseFields({ rentStep = '0.01' }: { rentStep?: string }) {
   return <><Field label="Residential unit"><select name="unitId" required><UnitOptions includeShared={false} /></select></Field>
     <Field label="Lease start"><input name="from" type="date" defaultValue={today()} required /></Field>
     <Field label="Lease end (exclusive)"><input name="until" type="date" required /></Field>
-    <Field label="Monthly rent" errorKey="monthlyRent"><input name="rent" type="number" min="0" max="100000000" step="0.01" required /></Field></>;
+    <Field label="Monthly rent" errorKey="monthlyRent"><input name="rent" type="number" min="0" max="100000000" step={rentStep} required /></Field></>;
 }
 
 export function AnnouncementsPage() {
@@ -579,72 +627,272 @@ export function NotificationsPage() {
 }
 
 export function AdministrationPage() {
+  const { profile } = useApplication();
+  const [selectedId, setSelectedId] = useState('');
+  const [mode, setMode] = useState<'view' | 'edit'>('view');
+  const [creating, setCreating] = useState(false);
+  const [creatingPending, setCreatingPending] = useOptimistic(false);
+  const addContact = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  if (!permits(profile, 'Administrator')) return <p>Administrator access is required.</p>;
+  function openContact(id: string, button: HTMLButtonElement, mode: 'view' | 'edit') {
+    opener.current = button;
+    setCreating(false);
+    setMode(mode);
+    setSelectedId(id);
+  }
+  return <><h1>People & access</h1>
+    <p>Find a contact, then open their details to manage contact information and access. People can belong to both groups.</p>
+    <button ref={addContact} className="primary" onClick={event => {
+      opener.current = event.currentTarget; setSelectedId(''); setCreating(true);
+    }}>Add a contact</button>
+    <div className="contact-directory">
+      <ContactGroup group="management" title="Management" onOpen={openContact} />
+      <ContactGroup group="residents" title="Residents" onOpen={openContact} />
+    </div>
+    {creating && <ContactDialog title="Add a contact" closeLabel="Cancel contact creation" opener={opener} fallback={addContact} busy={creatingPending}
+      onClose={() => setCreating(false)}>
+      <ContactCreation onPendingChange={setCreatingPending} onCreated={id => { setCreating(false); setMode('view'); setSelectedId(id); }} />
+    </ContactDialog>}
+    {selectedId && <ContactDetails key={selectedId} id={selectedId} initialMode={mode} opener={opener} fallback={addContact}
+      onClose={() => setSelectedId('')} />}
+  </>;
+}
+
+function ContactDialog({ title, closeLabel, opener, fallback, onClose, children, busy = false }: {
+  title: string; closeLabel: string; opener: React.RefObject<HTMLButtonElement | null>;
+  fallback: React.RefObject<HTMLButtonElement | null>; onClose: () => void; children: React.ReactNode; busy?: boolean;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const titleId = useId();
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    const overflow = document.body.style.overflow;
+    const trigger = opener.current;
+    const fallbackTrigger = fallback.current;
+    element.showModal(); heading.current?.focus();
+    document.body.style.overflow = 'hidden';
+    return () => {
+      element.close();
+      document.body.style.overflow = overflow;
+      (trigger?.isConnected && !trigger.disabled ? trigger : fallbackTrigger)?.focus();
+    };
+  }, [opener, fallback]);
+  return <dialog ref={dialog} className="contact-dialog" aria-labelledby={titleId}
+    onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}
+    onKeyDown={event => {
+      if (event.key !== 'Tab') return;
+      const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+        'button, input, select, textarea, a[href], summary, [tabindex]',
+      )).filter(control => control.tabIndex >= 0 && !control.matches(':disabled') && control.getClientRects().length > 0);
+      const first = controls[0]; const last = controls.at(-1);
+      if (!first) { event.preventDefault(); heading.current?.focus(); }
+      else if (event.shiftKey && (document.activeElement === first || document.activeElement === heading.current)) {
+        event.preventDefault(); last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault(); first.focus();
+      }
+    }}>
+    <div className="section-heading"><h2 ref={heading} id={titleId} tabIndex={-1}>{title}</h2>
+      <button type="button" disabled={busy} onClick={onClose}>{closeLabel}</button></div>
+    {children}
+  </dialog>;
+}
+
+function ContactCreation({ onCreated, onPendingChange }: {
+  onCreated: (id: string) => void; onPendingChange: (pending: boolean) => void;
+}) {
+  const { api, refresh } = useApplication();
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+  return <ActionForm title="Create person" submit="Create contact" onSubmit={async f => {
+    onPendingChange(true);
+    try {
+      return await post(api, '/people', {
+        displayName: text(f, 'name'), email: text(f, 'email'), phone: text(f, 'phone'),
+      });
+    } finally { onPendingChange(false); }
+  }} onSuccess={value => {
+    refresh();
+    if (active.current) onCreated(value.id);
+  }}>
+    <Field label="Display name" errorKey="displayName"><input name="name" required maxLength={120} /></Field>
+    <PersonContactFields />
+  </ActionForm>;
+}
+
+function ContactGroup({ group, title, onOpen }: {
+  group: 'management' | 'residents'; title: string;
+  onOpen: (id: string, button: HTMLButtonElement, mode: 'view' | 'edit') => void;
+}) {
+  const { api, revision } = useApplication();
+  const [query, setQuery] = useState('');
+  const [search, setSearch] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [choice, setChoice] = useState('');
+  const results = useLoad(() => all(api, `/people?group=${group}&q=${encodeURIComponent(search)}`),
+    [api, group, search, revision, attempt]);
+  const person = results.data?.find(person => person.id === choice);
+  if (results.data && choice && !person) setChoice('');
+  const unavailable = results.loading || !!results.error || !person;
+  return <section className="card" aria-labelledby={`${group}-contacts-title`}>
+    <h2 id={`${group}-contacts-title`}>{title}</h2>
+    <form className="contact-search" aria-label={`Search ${title.toLowerCase()}`} onSubmit={event => {
+      event.preventDefault(); setChoice(''); setSearch(query.trim()); setAttempt(value => value + 1);
+    }}>
+      <Field label={`Search ${title.toLowerCase()} contacts`}><input type="search" value={query} maxLength={254}
+        placeholder="Name, email, phone or username" onChange={event => setQuery(event.target.value)} /></Field>
+      <button type="submit">Search</button>{search && <button type="button" onClick={() => {
+        setChoice(''); setQuery(''); setSearch('');
+      }}>Clear search</button>}
+    </form>
+    <p className="muted">{group === 'management'
+      ? 'Administrators, building managers, technicians and recorded owners.'
+      : 'Residents, household members and contacts awaiting access setup.'}</p>
+    <ErrorMessage error={results.error} />
+    {!!results.error && <button onClick={() => setAttempt(value => value + 1)}>Retry {title.toLowerCase()} contacts</button>}
+    {results.loading && <p role="status">Loading {title.toLowerCase()} contacts...</p>}
+    <div className="contact-selection">
+      <Field label={`Select ${title.toLowerCase()} contact`}><select value={person?.id || ''}
+        disabled={results.loading || !!results.error || !results.data?.length}
+        onChange={event => setChoice(event.target.value)}>
+        <option value="">Choose a contact</option>
+        {results.data?.map(person => <option key={person.id} value={person.id}>
+          {person.displayName} · {person.email}{person.isOwner ? ' · Recorded owner' :
+            group === 'residents' && !person.isResident ? ' · Unassigned contact' : ''}
+        </option>)}
+      </select></Field>
+      <div className="contact-actions" role="group" aria-label={`${title} contact actions`}>
+        <button disabled={unavailable} onClick={event => { if (person) onOpen(person.id, event.currentTarget, 'view'); }}>View</button>
+        <button disabled={unavailable} onClick={event => { if (person) onOpen(person.id, event.currentTarget, 'edit'); }}>Edit</button>
+      </div>
+    </div>
+    {results.data && <>
+      {results.data.length === 0 && <p className="empty">{search ? 'No matching contacts.' : 'No contacts in this group.'}</p>}
+      <p className="muted">{results.data.length} {results.data.length === 1 ? 'contact' : 'contacts'}</p>
+    </>}
+  </section>;
+}
+
+function ContactDetails({ id, initialMode, onClose, opener, fallback }: {
+  id: string; initialMode: 'view' | 'edit'; onClose: () => void; opener: React.RefObject<HTMLButtonElement | null>;
+  fallback: React.RefObject<HTMLButtonElement | null>;
+}) {
   const { api, profile, buildings, revision, refresh } = useApplication();
-  const [person, setPerson] = useState<Person>();
-  const [selected, setSelected] = useState<{ account: Account; name: string }>();
-  const [changingAccount, setChangingAccount] = useState<string>();
-  const [statusError, setStatusError] = useState<unknown>();
-  const [statusMessage, setStatusMessage] = useState('');
-  const people = useLoad(() => permits(profile, 'Administrator') ? all(api, '/people') : Promise.resolve([]), [api, profile, revision]);
-  async function changeAccountStatus(account: Account, name: string) {
-    if (changingAccount) return;
-    if (account.enabled && !window.confirm(`Disable ${name}'s account? This blocks application access without deleting their roles or records.`)) return;
-    setChangingAccount(account.id); setStatusError(undefined); setStatusMessage('');
+  const contact = useLoad(() => read(api, `/people/${id}`), [api, id, revision], true);
+  const [action, setAction] = useState<'contact' | 'roles' | 'local' | 'entra' | undefined>(initialMode === 'edit' ? 'contact' : undefined);
+  const [changing, setChanging] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [savingContact, setSavingContact] = useOptimistic(false);
+  const deleteInFlight = useRef(false);
+  const [error, setError] = useState<unknown>();
+  const [message, setMessage] = useState('');
+  const rolesButton = useRef<HTMLButtonElement>(null);
+  const person = contact.data;
+  async function deleteContact(person: ReadResult<`/people/${string}`>) {
+    if (deleteInFlight.current || savingContact || person.id === profile.personId) return;
+    if (!window.confirm(`Delete ${person.displayName}? This removes the contact from active contact lists, disables their login and signs them out. Existing ownership, household, repair and financial history is kept. This cannot be undone here.`)) return;
+    deleteInFlight.current = true;
+    setDeleting(true); setError(undefined);
+    try {
+      await remove(api, `/people/${person.id}`, { version: person.version });
+      onClose(); refresh();
+    } catch (reason) { setError(reason); }
+    finally { deleteInFlight.current = false; setDeleting(false); }
+  }
+  async function changeStatus(person: ReadResult<`/people/${string}`>) {
+    const account = person.account;
+    if (!account || changing) return;
+    if (account.enabled && !window.confirm(`Disable ${person.displayName}'s account? This blocks application access without deleting their roles or records.`)) return;
+    setChanging(true); setError(undefined); setMessage('');
     try {
       await put(api, `/accounts/${account.id}/status`, { enabled: !account.enabled, version: account.version });
-      setStatusMessage(`${name}'s account is now ${account.enabled ? 'disabled' : 'enabled'}.`);
-      refresh();
-    } catch (reason) { setStatusError(reason); }
-    finally { setChangingAccount(undefined); }
+      setMessage(`${person.displayName}'s account is now ${account.enabled ? 'disabled' : 'enabled'}.`); refresh();
+    } catch (reason) { setError(reason); }
+    finally { setChanging(false); }
   }
-  if (!permits(profile, 'Administrator')) return <p>Administrator access is required.</p>;
-  return <><h1>People & access</h1><p>Use the user list to manage roles or enable and disable accounts.</p>
-    <ErrorMessage error={people.error} />
-    <ErrorMessage error={statusError} />
-    {people.loading && <p role="status">Loading people...</p>}
-    {people.data?.length === 0 && <p>No people available for account setup.</p>}
-    {statusMessage && <p className="notice success" role="status">{statusMessage}</p>}
-    <Collection api={api} revision={revision} path="/accounts" columns={['Person', 'Login', 'State', 'Actions']}>
-      {a => {
-        const name = people.data?.find(p => p.id === a.personId)?.displayName;
-        return <><td>{name || (people.loading ? 'Loading name...' : 'Name unavailable')}</td>
-          <td>{a.userName || 'Microsoft sign-in'}</td><td>{a.enabled ? 'Enabled' : 'Disabled'}</td>
-          <td><button disabled={!name} aria-label={`Manage roles for ${name || 'user'}`}
-            onClick={() => name && setSelected({ account: a, name })}>Manage roles</button>{' '}
-            <button disabled={!name || !!changingAccount || a.id === profile.id}
-              aria-label={`${a.enabled ? 'Disable' : 'Enable'} account for ${name || 'user'}`}
-              onClick={() => name && changeAccountStatus(a, name)}>
-              {changingAccount === a.id ? 'Saving...' : a.enabled ? 'Disable account' : 'Enable account'}</button>
-            {a.id === profile.id && <small>You cannot disable your own account.</small>}
-          </td></>;
-      }}
-    </Collection>
-    {selected && <RoleEditor key={selected.account.id} account={selected.account} name={selected.name} buildings={buildings} onClose={() => setSelected(undefined)} />}
-    {person && <div className="notice success">Created person: {person.displayName}
-      <button onClick={refresh}>Refresh person choices</button></div>}
-    <div className="form-grid">
-      <ActionForm title="Create person" onSubmit={f => post(api, '/people', { displayName: text(f, 'name') })}
-        onSuccess={value => { setPerson(value); refresh(); }}>
-        <Field label="Display name" errorKey="displayName"><input name="name" required maxLength={120} /></Field>
-      </ActionForm>
-      {profile.localAccountsEnabled && <ActionForm title="Create local login" submit="Create login" onSuccess={refresh}
-        onSubmit={f => post(api, '/accounts/local', {
-          personId: text(f, 'person'), userName: text(f, 'username'), password: text(f, 'password'),
-        })}>
-        <p>Development only. Create the person first, create their login, then use the user list to grant roles. Existing passwords are never overwritten.</p>
-        <Field label="Person for local login" errorKey="personId"><select name="person" required defaultValue={person?.id || ''}>
-          <option value="">Choose a person</option>{people.data?.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}</select></Field>
+  return <ContactDialog title={person?.displayName || 'Contact details'} closeLabel="Close contact"
+    opener={opener} fallback={fallback} onClose={onClose} busy={deleting || savingContact}>
+    <section className="contact-details" aria-label="Selected contact" aria-busy={contact.loading}>
+    {contact.loading && <p role="status">Loading contact details...</p>}
+    <ErrorMessage error={contact.error || error} />
+    <button disabled={contact.loading || changing || deleting || savingContact} onClick={refresh}>Refresh contact</button>
+    {message && <p className="notice success" role="status">{message}</p>}
+    {person && <>
+      {action !== 'contact' && <>
+      <dl><dt>Email</dt><dd>{person.email}</dd><dt>Phone</dt><dd>{person.phone}</dd>
+        <dt>Login</dt><dd>{person.account ? `${person.account.userName || 'Microsoft sign-in'} · ${person.account.enabled ? 'Enabled' : 'Disabled'}` : 'No login account'}</dd></dl>
+      {person.isOwner && <p>Recorded property/unit owner. Ownership does not grant application access; manage ownership dates in Residents & leases.</p>}
+      <button disabled={contact.loading} onClick={() => { setAction('contact'); setMessage(''); }}>
+        Edit contact details for {person.displayName}</button>
+      {person.account ? <>
+        <button ref={rolesButton} disabled={contact.loading} aria-label={`Manage roles for ${person.displayName}`} onClick={() => setAction('roles')}>Manage roles</button>
+        <button disabled={contact.loading || changing || person.account.id === profile.id}
+          aria-label={`${person.account.enabled ? 'Disable' : 'Enable'} account for ${person.displayName}`}
+          onClick={() => changeStatus(person)}>{changing ? 'Saving...' : person.account.enabled ? 'Disable account' : 'Enable account'}</button>
+        {person.account.id === profile.id && <small>You cannot disable your own account.</small>}
+      </> : <>
+        <p>Contact details do not grant access. Create a login before assigning roles.</p>
+        {profile.localAccountsEnabled && <button disabled={contact.loading} onClick={() => setAction('local')}>Create local login</button>}
+        <button disabled={contact.loading} onClick={() => setAction('entra')}>Connect Entra account</button>
+      </>}
+      </>}
+      {action === 'contact' && <><fieldset disabled={deleting}><PersonEditor person={person} path={`/people/${person.id}`} onPendingChange={setSavingContact} onSaved={() => {
+        setAction(undefined); setMessage('Contact details saved.');
+      }} /><button disabled={savingContact} onClick={() => setAction(undefined)}>Cancel contact changes</button>
+      <button type="button" className="danger" disabled={contact.loading || savingContact || person.id === profile.personId}
+        onClick={() => deleteContact(person)}>Delete contact</button>
+      {person.id === profile.personId && <p>You cannot delete your own administrator contact.</p>}
+      </fieldset>{deleting && <p role="status">Deleting contact...</p>}</>}
+      {action === 'roles' && person.account && <RoleEditor account={person.account} name={person.displayName}
+        buildings={buildings} onClose={() => { setAction(undefined); rolesButton.current?.focus(); }} />}
+      {!person.account && action === 'local' && profile.localAccountsEnabled && <ActionForm title="Create local login" submit="Create login"
+        onSuccess={() => { setAction(undefined); refresh(); }} onSubmit={f => post(api, '/accounts/local', {
+          personId: person.id, userName: text(f, 'username'), password: text(f, 'password'),
+        })}><p>Development only. Login will be created for {person.displayName}; existing passwords are never overwritten.</p>
         <LocalLoginFields />
       </ActionForm>}
-      <details><summary>Connect an Entra account (advanced Microsoft sign-in setup)</summary>
-      <ActionForm title="Connect Entra account" onSuccess={refresh} onSubmit={f =>
-        post(api, '/accounts', { personId: text(f, 'person'), objectId: text(f, 'object') })}>
-        <Field label="Person" errorKey="personId"><select name="person" required><option value="">Choose a person</option>
-          {people.data?.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}</select></Field>
+      {!person.account && action === 'entra' && <ActionForm title="Connect Entra account" onSuccess={() => { setAction(undefined); refresh(); }}
+        onSubmit={f => post(api, '/accounts', { personId: person.id, objectId: text(f, 'object') })}>
+        <p>Connect Microsoft sign-in for {person.displayName}. This does not assign roles.</p>
         <Field label="Entra user object ID (not the app client ID)" errorKey="objectId"><input name="object" required /></Field>
-      </ActionForm></details>
-    </div>
-  </>;
+      </ActionForm>}
+      {!person.account && (action === 'local' || action === 'entra') &&
+        <button onClick={() => setAction(undefined)}>Cancel account setup</button>}
+    </>}
+    </section>
+  </ContactDialog>;
+}
+
+function PersonContactFields({ email = '', phone = '' }: { email?: string; phone?: string }) {
+  return <><Field label="Email"><input name="email" type="email" required maxLength={254} defaultValue={email} /></Field>
+    <Field label="Phone"><input name="phone" type="tel" required maxLength={50} defaultValue={phone} /></Field></>;
+}
+
+function PersonEditor({ person, path, onSaved, onPendingChange }: {
+  person: { id: string; displayName: string; email: string; phone: string; version: string };
+  path: `/people/${string}` | `/buildings/${string}/people/${string}`;
+  onSaved?: () => void;
+  onPendingChange?: (pending: boolean) => void;
+}) {
+  const { api, refresh } = useApplication();
+  return <ActionForm key={`${person.id}:${person.version}`} title={`Update contact details for ${person.displayName}`}
+    onSuccess={() => { refresh(); onSaved?.(); }} onSubmit={async f => {
+      onPendingChange?.(true);
+      try {
+        return await put(api, path, {
+          displayName: text(f, 'displayName'), email: text(f, 'email'), phone: text(f, 'phone'), version: person.version,
+        });
+      } finally { onPendingChange?.(false); }
+    }}>
+    <Field label="Updated display name" errorKey="displayName"><input name="displayName" required maxLength={120} defaultValue={person.displayName} /></Field>
+    <PersonContactFields email={person.email} phone={person.phone} />
+  </ActionForm>;
 }
 
 function LocalLoginFields() {
@@ -653,26 +901,19 @@ function LocalLoginFields() {
 }
 
 function RoleEditor({ account, name, buildings, onClose }: {
-  account: Account; name: string; buildings: { id: string; name: string }[]; onClose: () => void;
+  account: Pick<Account, 'id' | 'enabled' | 'version'>; name: string; buildings: { id: string; name: string }[]; onClose: () => void;
 }) {
   const { api, profile, revision, refresh } = useApplication();
-  const dialog = useRef<HTMLDialogElement>(null);
   const [role, setRole] = useState<Role>('Resident');
   const [failure, setFailure] = useState<unknown>();
   const [revoking, setRevoking] = useState(false);
   const [editing, setEditing] = useState<string>();
   const [saved, setSaved] = useState(false);
   const grants = useLoad(() => read(api, `/accounts/${account.id}/roles`), [api, account.id, revision]);
-  useEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    element.showModal();
-    return () => element.close();
-  }, []);
   const roleName = (value: Role) => value === 'BuildingManager' ? 'Building manager' : value;
-  return <dialog ref={dialog} className="role-editor" aria-labelledby="role-editor-title" onCancel={onClose}>
+  return <section aria-labelledby="role-editor-title">
     <div className="section-heading"><h2 id="role-editor-title">Manage roles for {name}</h2>
-      <button type="button" onClick={onClose}>Close</button></div>
+      <button type="button" onClick={onClose}>Close roles</button></div>
     <p>Roles combine permissions. Administrator access is global; other roles apply to a selected building.</p>
     {saved && <p className="notice success" role="status">Role changes saved.</p>}
     <ErrorMessage error={grants.error || failure} />
@@ -709,11 +950,11 @@ function RoleEditor({ account, name, buildings, onClose }: {
       {role !== 'Administrator' && <Field label="Building" errorKey="buildingId"><select name="building" required><option value="">Choose building</option>
         {buildings.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>}
     </ActionForm> : <p>This account is disabled. New roles cannot be granted.</p>}
-  </dialog>;
+  </section>;
 }
 
 function RoleAssignmentEditor({ account, grant, buildings, onSaved, onCancel }: {
-  account: Account; grant: RoleGrant; buildings: { id: string; name: string }[]; onSaved: () => void; onCancel: () => void;
+  account: Pick<Account, 'id' | 'enabled' | 'version'>; grant: RoleGrant; buildings: { id: string; name: string }[]; onSaved: () => void; onCancel: () => void;
 }) {
   const { api } = useApplication();
   const [role, setRole] = useState<Role>(grant.role);

@@ -11,6 +11,13 @@ same 33 tables from 223 to 227 columns. Added fields, checks and legacy-null
 semantics are recorded in the M2 section below; relationships/indexes remain
 unchanged.
 
+**M1-03 update (2026-12-14):** `PersonContacts` extends the same 33 tables
+to 229 columns. The two required person-contact columns below do not change
+account cardinality or role scope.
+
+**M1-03 deletion follow-up (2026-12-15):** `PersonDeletion` adds nullable
+`People.DeletedAt`: 33 tables, 230 columns. Existing rows remain active (null).
+
 ## Reading the dictionary
 
 The 34 table headings below use physical table names, with the C# entity in parentheses.
@@ -99,8 +106,24 @@ Shared with M3. One person can have no account or one account.
 |---|---|---|---|
 | `BuildingId` | `uniqueidentifier` | Yes | FK -> Buildings.Id; management scope, not necessarily current residence. Null supports global/legacy people. |
 | `DisplayName` | `nvarchar(120)` | No | Current person's display name; not a historical snapshot in audit views. |
+| `Email` | `nvarchar(254)` | No | Required contact address; MVC EmailAddress validation; not a login key and not unique. |
+| `Phone` | `nvarchar(50)` | No | Required contact number; MVC Phone validation; not unique. |
+| `DeletedAt` | `datetimeoffset` | Yes | UTC logical-deletion time; null means active. Application hides deleted contacts from active selectors and blocks authorization/provisioning. Historical joins retain the row. |
 
-Indexes: nonunique `(BuildingId)`. No unique-name constraint.
+Indexes: nonunique `(BuildingId)`. No unique-name or unique-contact constraint.
+`CK_Person_Contact` rejects SQL null/space-only contacts (nulls also fail NOT NULL).
+Email/phone syntax is application validation, not a SQL-format guarantee.
+Person updates require the common 8-byte rowversion even for unchanged values;
+account/role versions are independent. Audit changes redact DisplayName,
+Email and Phone. Authorized global administrators read/edit global people;
+building managers read/edit scoped people, and residents read only their own
+person row through the existing building authorization projection.
+Administrator deletion uses the common person rowversion and blocks self-deletion.
+It sets DeletedAt, disables the optional account and revokes sessions atomically;
+no relationship rows or credentials are erased. Account versions are advanced
+even if already disabled, so stale re-enable attempts fail. This cross-table
+policy is application-only, not a SQL CHECK, trigger, global query filter or
+changed FK. Audit retains DeletedAt while continuing to redact contact values.
 
 ### Accounts (UserAccount)
 
@@ -224,8 +247,9 @@ is null or between 0 and 1000. API writes clear Type/Rooms for common areas;
 that cross-field rule is application-only, not a SQL CHECK. Older non-common
 create requests default to Apartment/0; omitted update fields preserve recorded
 values. Common areas are excluded from billing by their flag, not by nullability.
-The application blocks changing common-area classification after ownership,
-lease, meter, work-order or statement references exist. No new FK/index.
+The application blocks changing common-area classification after draft, ownership,
+lease, meter, work-order or statement references exist. Draft creation, lease
+writes and unit classification use the same unit-row lock.
 
 ## M3: households, ownership, leases and occupancy
 

@@ -7,6 +7,19 @@
 
 ## Context
 
+### M1-03 model extension (2026-12-14; proposed status unchanged)
+
+Required email/phone live only on People, preserving the existing optional
+one-to-one account and separate additive role relations. Contact values are
+not unique login identifiers: households may share them. SQL enforces NOT NULL,
+length and non-space checks; MVC validates email/phone syntax. Person edits
+use their own rowversion and redact contact values from audit changes.
+The additive `PersonContacts` migration backfills this demonstration project's
+synthetic old rows without changing IDs or access grants. No new service,
+storage engine, authentication flow or embedding strategy is introduced.
+See the [updated model](../architecture/data-model.md), [dictionary](../architecture/data-dictionary.md)
+and [migration/seed boundary](../architecture/migrations-and-seed.md#m1-03-required-person-contacts-2026-12-14).
+
 Building Operations stores related buildings, units, people, household
 memberships, leases, meters, readings, tariffs, billing runs, statements, and
 payments. A statement must remain attributable to the household that was billed,
@@ -112,6 +125,9 @@ rollback verification. The engine and hosting decision is unchanged.
 | Issued history cannot be silently rewritten | EF guards and the [immutable-history migration](../../backend/Migrations/ImmutableHistory.cs) protect issued financial records and other append-only history. Statement financial content cannot change; its overdue flag can. Lease/member edits affecting issued history are also rejected by the occupancy API. |
 
 Foreign keys and a lease date index alone do **not** prevent interval overlaps.
+Draft creation and unit reclassification also take the unit lock. This
+keeps the residential-unit requirement stable while a draft is added or
+promoted; no new database-wide isolation or exclusion constraint is implied.
 That guarantee depends on every lease writer following the shared transactional
 locking protocol. Likewise, triggers protect changes to existing history, not
 the correctness of arbitrary inserted charges. Direct SQL writers must not

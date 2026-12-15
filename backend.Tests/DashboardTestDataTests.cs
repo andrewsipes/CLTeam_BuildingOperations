@@ -112,10 +112,16 @@ public sealed partial class LocalAuthTests
         var originalWork = await db.WorkOrders.CountAsync(w => w.BuildingId == RoleTestData.BuildingId);
         var work = await db.WorkOrders.FirstAsync(w => w.BuildingId == DashboardTestData.BuildingId && w.Status == WorkStatus.Assigned);
         work.Status = WorkStatus.OnHold;
+        var person = await db.People.FirstAsync(p => p.BuildingId == DashboardTestData.BuildingId);
+        person.Email = "edited-dashboard@example.invalid";
+        person.Phone = "+1 202-555-0199";
         await db.SaveChangesAsync();
         Assert.False(await SeedDashboardTestsAsync());
         await db.Entry(work).ReloadAsync();
         Assert.Equal(WorkStatus.OnHold, work.Status);
+        await db.Entry(person).ReloadAsync();
+        Assert.Equal("edited-dashboard@example.invalid", person.Email);
+        Assert.Equal("+1 202-555-0199", person.Phone);
         Assert.Equal(originalWork, await db.WorkOrders.CountAsync(w => w.BuildingId == RoleTestData.BuildingId));
         Assert.Equal(9, await db.WorkOrders.CountAsync(w =>
             w.BuildingId == DashboardTestData.BuildingId || w.BuildingId == DashboardTestData.ComparisonBuildingId));

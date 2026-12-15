@@ -9,12 +9,10 @@ type UndocumentedPages = {
   '/buildings/{buildingId}/households': Model.Household;
   '/buildings/{buildingId}/leases': Model.BuildingLease;
   '/buildings/{id}/maintenance-units': Model.Unit;
-  '/buildings/{buildingId}/people': Model.Person;
   '/buildings/{buildingId}/residents': Model.Person;
   '/buildings/{buildingId}/technicians': Model.Person;
   '/households/{id}/members': Model.HouseholdMember;
   '/meters': Model.Meter;
-  '/people': Model.Person;
   '/statements': Model.Statement;
   '/tariffs': Model.Tariff;
   '/units/{id}/leases': Model.Lease;

@@ -18,7 +18,8 @@ public sealed partial class ApiTests
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
         var person = await db.Accounts.Where(a => a.Id == factory.ResidentId).Select(a => a.PersonId).SingleAsync();
-        var coOwner = new Person { DisplayName = "Synthetic co-owner", BuildingId = factory.BuildingId };
+        var coOwner = new Person { DisplayName = "Synthetic co-owner", BuildingId = factory.BuildingId,
+            Email = "co-owner@example.invalid", Phone = SyntheticContacts.Phone };
         db.People.Add(coOwner);
         await db.SaveChangesAsync();
         var path = $"/api/v1/units/{factory.UnitId}/owners";
@@ -94,8 +95,10 @@ public sealed partial class ApiTests
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
         var person = await db.Accounts.Where(a => a.Id == factory.ResidentId).Select(a => a.PersonId).SingleAsync();
-        var coOwner = new Person { DisplayName = "Synthetic private co-owner", BuildingId = factory.BuildingId };
-        var otherPerson = new Person { DisplayName = "Synthetic other building", BuildingId = factory.OtherBuildingId };
+        var coOwner = new Person { DisplayName = "Synthetic private co-owner", BuildingId = factory.BuildingId,
+            Email = "private-co-owner@example.invalid", Phone = SyntheticContacts.Phone };
+        var otherPerson = new Person { DisplayName = "Synthetic other building", BuildingId = factory.OtherBuildingId,
+            Email = "other-building@example.invalid", Phone = SyntheticContacts.Phone };
         db.People.AddRange(coOwner, otherPerson);
         await db.SaveChangesAsync();
         var path = $"/api/v1/units/{factory.UnitId}/owners";

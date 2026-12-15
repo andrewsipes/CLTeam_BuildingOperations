@@ -536,12 +536,13 @@ test("M3: a manager activates one of two overlapping lease drafts", async ({
       const draft: { id: string } = await response.json();
       return {
         id: draft.id,
-        row: drafts.getByRole("row").filter({ hasText: `${rent}.00` }),
+        rent,
+        row: drafts.getByRole("row").filter({ hasText: rent }),
       };
     }
 
-    const first = await saveDraft("731");
-    const second = await saveDraft("742");
+    const first = await saveDraft("731.0049");
+    const second = await saveDraft("742.1235");
     await expect(first.row).toBeVisible();
     await expect(second.row).toBeVisible();
     await expect(effective).toHaveCount(0);
@@ -555,7 +556,7 @@ test("M3: a manager activates one of two overlapping lease drafts", async ({
     async function activate(draft: typeof first, status: number) {
       await draft.row.getByText("Review draft for unit 4B").press("Enter");
       const review = draft.row.getByRole("form", {
-        name: `Activate lease for ${householdName}`,
+        name: `Activate lease for ${householdName}, unit 4B, ${start} to ${end}, monthly rent ${draft.rent}`,
       });
       return write(
         page,
@@ -573,6 +574,11 @@ test("M3: a manager activates one of two overlapping lease drafts", async ({
         .getByRole("status")
         .filter({ hasText: "Lease activated for unit 4B." }),
     ).toBeVisible();
+    await expect(
+      drafts.getByRole("group", {
+        name: `Activation result for ${householdName}, unit 4B, ${start} to ${end}, monthly rent ${first.rent}`,
+      }),
+    ).toBeFocused();
     await expect(first.row).toHaveCount(0);
     await expect(effective).toHaveCount(1);
     await expect(effective).toContainText("731.00");
@@ -580,7 +586,7 @@ test("M3: a manager activates one of two overlapping lease drafts", async ({
     const conflict = await activate(second, 409);
     expect(await conflict.json()).toMatchObject({ title: "lease_overlap" });
     await expect(
-      second.row.getByText("The requested lease overlaps an existing lease."),
+      drafts.getByText("The requested lease overlaps an existing lease."),
     ).toBeVisible();
     await expect(drafts.getByText("Lease activated for unit 4B.")).toHaveCount(
       0,

@@ -1,0 +1,344 @@
+# Building Operations threat model (SEC-01)
+
+- Requirement: [SEC-01 #134](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/134),
+  capstone v1.4 section 8.
+- Version: **0.1, 2026-12-15; draft for human review**, not accepted residual risk.
+- Source reviewed: Preview
+  [`1598640`](https://github.com/andrewsipes/CLTeam_BuildingOperations/commit/1598640e81ad795a824719251175946ed148a1aa).
+  Main was checked at
+  [`d6d2cd4`](https://github.com/andrewsipes/CLTeam_BuildingOperations/commit/d6d2cd42d320769a2423d2a514f62be58f082e39);
+  it does not yet include Preview's SEC-11 merge.
+- Scope: implemented M1-M7 application, local Compose, initialization, worker,
+  and image-publication boundaries. Hosted configurations are conditional,
+  not claims about resources inspected or deployed by this review.
+
+## 1. Method and acceptance boundary
+
+STRIDE means **S**poofing, **T**ampering, **R**epudiation,
+**I**nformation disclosure, **D**enial of service, and
+**E**levation of privilege. The register below identifies plausible abuse,
+existing mitigations, evidence, remaining work and proposed accountable roles.
+It is a design/source review, not an exploit finding, penetration test, ASVS
+certification, or blanket completion of the other SEC issues.
+
+Priority is qualitative, not a measured likelihood or accepted risk:
+
+- **High:** a boundary failure could expose another household/building,
+  change money/access/history, disclose credentials, or compromise delivery.
+- **Medium:** bounded availability, operational or defense-in-depth risk whose
+  deployment impact still needs evaluation. This does not mean safe to ignore.
+
+An implemented control is not necessarily exhaustively tested or deployed.
+The [evidence ledger](#6-validation-evidence-and-its-limits) distinguishes source
+review, executed tests, and checks still required. Named owner roles are
+**proposed responsibilities**, not new assignments or human approval.
+
+### Operating assumptions
+
+1. Use synthetic data only. Residents, managers, technicians and administrators
+   are authenticated but not mutually trusted. An administrator is not
+   automatically a manager for manager-only writes.
+2. The browser, request fields, resource IDs, filenames, forwarded headers and
+   uploaded bytes are untrusted. UI visibility, a valid GUID, CORS and an FK
+   are not authorization.
+3. Compose is a single-workstation development/demo profile, not a hardened
+   internet service. Host administrators and Docker access control the
+   containers, secrets and volumes; application RBAC cannot constrain them.
+4. Entra configuration, edge TLS, cloud grants, secret stores, backups and log
+   retention must be verified by their operators for each hosted environment.
+   Configuration examples and passing local tests do not establish that.
+5. External payment processing, email/SMS, a distributed cache and lease-PDF
+   delivery are not modeled as existing services. Payments are simulated;
+   notifications are currently in-app. Adding these changes this model.
+
+Sources: [README production status](../../README.md#production-status),
+[hosting ADR 002](../adr/002-database-engine-and-hosting.md),
+[frontend ADR 006](../adr/006-nextjs-frontend.md),
+[M1](../specs/m1-identity-and-sessions.md),
+[M4](../specs/m4-maintenance-lifecycle.md),
+[M5](../specs/m5-utilities-and-billing.md) and
+[M6](../specs/m6-announcements-and-notifications.md).
+Existing Proposed ADRs remain Proposed.
+
+## 2. Assets and security objectives
+
+The [data model](data-model.md) and [dictionary](data-dictionary.md) remain the
+authoritative schema; this is a security grouping, not a new data store/model.
+
+| Asset | Contents / objective |
+| --- | --- |
+| A1 Identity and session material | Entra server credential, authorization codes/provider tokens while processing sign-in, local password hashes, protected cookie tickets, SQL Sessions, and Data Protection keys. Prevent impersonation, replay and unintended persistence/disclosure. Provider tokens are not stored in the browser or session ticket. |
+| A2 Role and relationship data | Enabled accounts, building-scoped grants, people, household membership, effective ownership, leases and occupancy. Preserve server-side role **and** object/time scope. |
+| A3 Operational/personal content | Building addresses/contact, unit geometry, resident associations, repair descriptions/comments/photos, private staff notes, announcements and personal inbox. Prevent cross-user disclosure and unauthorized writes; collect only permitted synthetic data. |
+| A4 Financial/history integrity | Readings/corrections, tariffs, issued statements/lines, simulated payments and workflow history. Preserve correct allocation, concurrency, immutable issued content and retry safety. |
+| A5 Audit and diagnostics | Semantic and database-trigger audit, actor/outcome/correlation and operational logs/exports. Preserve trustworthy, scoped evidence without copying secrets/free text. SQL audit immutability is not protection against the host/SQL administrator. |
+| A6 Runtime and delivery authority | SQL runtime/initializer credentials, mounted secrets, persistent SQL/key volumes, source/lockfiles, CI tokens, Azure publication identity and image digests. Prevent privilege escalation or substitution of the code that enforces A1-A5. |
+
+## 3. Data-flow diagram and trust boundaries
+
+This logical diagram describes the current code paths. Process separation
+does not imply separate hosts, firewalls or deployment verification.
+P1 contains the public Node front door and loopback-only internal Next.js
+listener. P3 runs **inside the API process**, not in a separate worker service.
+
+```mermaid
+flowchart LR
+    U["E1: user browser / untrusted requests"]
+    IDP["E2: Microsoft Entra ID"]
+    OP["E3: authorized workstation / deployment operator"]
+    subgraph APP["Application runtime (local Compose or operator-configured hosting)"]
+        P1["P1: Node front door + Next.js / same-origin proxy"]
+        P2["P2: ASP.NET Core API / auth / resource policies"]
+        P3["P3: scheduled operations (same API process)"]
+        M["P4: one-shot schema / login initializer"]
+        K[("D2: Data Protection key files")]
+        S[("D3: runtime secret inputs")]
+        L["D4: stdout diagnostics / operator-managed collection"]
+    end
+    subgraph DATA["SQL service boundary"]
+        DB[("D1: SQL business, session, attachment, outbox and audit tables")]
+    end
+    U -->|"F1: pages, API requests, cookie + CSRF; replies / downloads"| P1
+    P1 -->|"F2: proxied HTTP(S) requests / upstream responses"| P2
+    U <-->|"F3: provider sign-in; code returns through F1/F2"| IDP
+    P2 <-->|"F4: HTTPS metadata / code exchange / token validation"| IDP
+    P2 <-->|"F5: parameterized reads, transactional writes and audit"| DB
+    P3 <-->|"F6: locked jobs / outbox to recipient inbox"| DB
+    M -->|"F7: migrations and runtime-login provisioning"| DB
+    OP -->|"F8: approved secret provision / bootstrap / restore"| S
+    S --> P2
+    S --> M
+    P2 <--> K
+    P2 -->|"F9: sanitized request / failure diagnostics"| L
+    P1 -->|"F9: sanitized proxy diagnostics"| L
+    OP -->|"F8: controlled volume / recovery access"| DB
+    GH["E4: GitHub source / Actions"]
+    REG[("E5: Azure Container Registry")]
+    GH -->|"F10: build / scan; OIDC-authorized image push"| REG
+    REG -->|"F11: operator-selected image pair / digest pull"| APP
+```
+
+| Boundary | What crosses it; required trust decision |
+| --- | --- |
+| B1 Browser to public origin (F1) | All roles share the API surface. The session cookie authenticates the user; antiforgery validates mutation requests against CSRF, not user identity. SQL grants and relationships authorize data. Local Compose publishes frontend `127.0.0.1:8090` and API `127.0.0.1:8080` over HTTP. Hosted public TLS and HSTS are an operator responsibility, not provided by those loopback bindings. |
+| B2 Frontend to API (F2) | The frontend is not a trusted role assertion or direct SQL client. Compose uses `http://backend:8080`; hosted installations must configure the backend origin and edge protection. The internal Next.js listener is loopback-only. A caller can reach the API directly where exposed, so it must independently enforce controls. |
+| B3 Identity provider (F3/F4) | Entra identity is mapped to an enabled application account. Code/PKCE, issuer/audience/signature/lifetime/tenant checks, nonce/correlation cookies and fixed workspace return destinations constrain sign-in. Identity validation alone grants no role. |
+| B4 API / worker to SQL (F5/F6) | One runtime identity can CRUD application tables across buildings. Application resource checks remain essential; no database row-level tenant isolation is claimed. Worker authority is system-level and must derive recipients/scope from stored relationships. |
+| B5 Privileged setup, keys and persistent storage (F7/F8) | The one-shot initializer uses elevated SQL credentials, unlike the API. Local DPAPI protects credential files at rest for the current Windows user, not against that user/administrator. Key or SQL-volume access can defeat higher-level guarantees. |
+| B6 Application to diagnostics / exported files (F1/F9) | Responses, downloads, audit views and logs can leave the application's permission context. Only authorized output and redacted diagnostics should cross; sink access/retention are separate controls. |
+| B7 Source / CI / Azure / image consumer (F10/F11) | Reviewed source and locked dependencies become executable images. GitHub-to-Azure OIDC and registry permissions authorize publication, not application users. Pulling verified images into disposable Compose is not proof of a hardened cloud deployment. |
+
+Implementation anchors: [Compose](../../docker-compose.yaml),
+[front door](../../frontend/server.cjs), [active API proxy](../../frontend/src/app/[surface]/[...path]/route.ts),
+[startup pipeline](../../backend/Program.cs),
+[Microsoft sign-in](../../backend/Shared/MicrosoftAuthentication.cs),
+[sessions](../../backend/Shared/SessionAuthentication.cs),
+[scheduler](../../backend/Shared/ScheduledOperations.cs),
+[initializer](../../backend/Shared/DatabaseInitialization.cs) and
+[publication workflow](../../.github/workflows/publish-images.yml).
+
+### Representative end-to-end flows
+
+- **Sign-in/session:** Entra returns a code through the public origin; the API
+  exchanges/validates it server-side, resolves an enabled account and creates a
+  SQL-backed session/protected cookie. The browser sends the cookie for later
+  requests and obtains an antiforgery token for mutations. Local Development
+  instead verifies a framework password hash; logout revokes the SQL session.
+- **Read/write/download:** the API resolves stored grants and the target's
+  actual building/ownership/assignment before querying or mutating. Successful
+  domain writes and their semantic audit/outbox records share a transaction.
+  Authorized attachment reads return SQL-stored bytes with an ID-based name;
+  they do not expose a static upload directory.
+- **Scheduled delivery:** a timer uses a SQL transaction-owned application lock
+  for lifecycle/announcement/outbox work. The outbox becomes recipient-specific
+  in-app notifications. It is not an external broker or email sender.
+- **Delivery/recovery:** CI builds and scans images; the OIDC-enabled publish job
+  pushes a matching image pair and verifies pulled digests/smoke behavior.
+  Operators separately own runtime secrets, migrations, persistent-volume
+  protection and restores.
+
+## 4. STRIDE threat and mitigation register
+
+Evidence IDs refer to section 6. A mitigation listed here is source-reviewed,
+not risk acceptance. Each residual needs the relevant owner to verify or
+remediate it; linking an existing task does not complete or reassign that task.
+
+### Spoofing
+
+| ID / priority / target | Abuse and current controls | Residual risk / disposition and proposed owner |
+| --- | --- | --- |
+| S1 / High / A1, B1/B3 | Forged provider identity or replayed/stolen session impersonates a user. [Entra configuration](../../backend/Shared/MicrosoftAuthentication.cs) enables code/PKCE and token/tenant checks, saves no tokens, and checks enabled-account mapping. [Session validation](../../backend/Shared/SessionAuthentication.cs) checks SQL revocation, enabled account and idle/absolute expiry on requests; cookies are Secure/HttpOnly/SameSite Strict. E1/E2. | Cookie theft remains useful until expiry/revocation; host/key compromise defeats ticket protection. Real-tenant browser behavior, Entra tenant policies and deployed key management need environment evidence. Backend + identity/deployment owners; [SEC-02 #131](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/131), [SEC-08 #212](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/212). |
+| S2 / High / A1/A6, B1/B2/B5 | Spoofed forwarded scheme or an unintended local-auth deployment weakens transport/identity assumptions. [Startup](../../backend/Program.cs) trusts only explicitly configured immediate proxy IPs/rightmost scheme and rejects the broad forwarded-headers switch. [Local auth mode](../../backend/Shared/LocalAuthentication.cs) is restricted to Development/Testing; the HTTP-CSRF exception additionally requires Development, Local mode and a localhost public origin. E3. | API HTTP itself is not rejected; Compose SQL trusts its server certificate. These are local-profile trade-offs, not production TLS. Verify edge HTTPS/HSTS, actual proxy peers/header rewriting, backend reachability and SQL certificate validation before hosted acceptance. Deployment owner; [SEC-05 #136](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/136), [SEC-06 #211](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/211). |
+
+### Tampering
+
+Lease drafts are building-scoped and separate from effective leases. For T2,
+draft creation, activation, and unit reclassification share a unit lock.
+The [lease integrity tests](../../backend.Tests/LeaseIntegrityTests.cs)
+check both classification interleavings on SQL Server and verify that the
+rent shown to the manager matches the persisted and audited terms. The
+backend/domain owner maintains this invariant; direct SQL writers outside
+the application transaction are not covered.
+
+| ID / priority / target | Abuse and current controls | Residual risk / disposition and proposed owner |
+| --- | --- | --- |
+| T1 / High / A2-A4, F1/F5 | Malformed/injected fields alter queries, execute markup or change unintended fields. MVC annotations and constrained request models validate input; EF LINQ and parameterized SQL handle stored/query values. Representative repair/announcement text is rendered as React text, not rich HTML. Nonce CSP and output headers provide defense in depth. E1/E3; [input/output sources](#5-cross-cutting-controls-and-known-limits). | This review is not an exhaustive SQL/XSS/CSV audit; do not infer rich-text sanitization from plain-text rendering. New raw SQL, rich text or export columns require explicit review/tests. Backend + frontend owners; [SEC-04 #135](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/135). |
+| T2 / High / A4/A5, F5/F6 | Concurrent/replayed business writes duplicate payments, change issued bills, overlap leases or leave success audit for rolled-back operations. Domain validation, rowversions, operation-specific SQL locks/transactions, unique keys, immutable-history triggers and scoped payment replay keys protect these invariants. [Audit capture](audit-capture.md) distinguishes committed/rejected operations. E4. | These are operation-specific, not universal idempotency/ETag guarantees. A permitted manager can still submit incorrect source readings; immutable history does not prove the real-world input. Backend/domain owner; preserve [API conventions](api-conventions.md) and [integrity rules](data-integrity.md). |
+| T3 / High / A3/A6, F1/F5 | A misleading or resource-heavy upload carries active content or sensitive metadata. [Upload/download code](../../backend/Modules/Maintenance/WorkOrdersController.cs) checks order scope, PNG/JPEG leading signatures, 2 MiB file and 2,200,000-byte request limits; stores bytes in SQL and derives download names/types without trusting the supplied filename. E5. | Leading bytes are not a full decoder, malware scan or metadata scrub. No per-order photo-count cap is enforced here. Shared lease-PDF policy and stronger file-content handling remain unresolved; do not claim support for lease uploads. Backend owner; [SEC-07 #137](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/137). |
+| T4 / High / A2-A4, B1/B2 | An attacker induces a signed-in browser to mutate records from another site. [Antiforgery/cookie setup](../../backend/Shared/SessionAuthentication.cs) and [request middleware](../../backend/Program.cs) validate mutation tokens outside the nonlocal Testing shortcut; application cookies use SameSite Strict. CORS uses configured origins, not arbitrary credentialed cross-origin permission. OIDC has separate nonce/state protections. E2/E3. | CORS is not authorization or a substitute for CSRF. Local trusted-proxy tests do not establish all browser/origin combinations or hosted SameSite behavior. Verify both denied and allowed requests through the actual proxy and public HTTPS origin. Backend + frontend/deployment owners; [SEC-05 #136](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/136). |
+
+### Repudiation
+
+| ID / priority / target | Abuse and current controls | Residual risk / disposition and proposed owner |
+| --- | --- | --- |
+| R1 / High / A4/A5, B4/B6 | An actor denies a role change, failed write or financial correction. Semantic events, failure hooks and complementary SQL triggers record actor/outcome/safe changes/correlation; SQL guards protect append-only records. Failed audit writes surface sanitized Critical diagnostics rather than pretending durability. E4; [hybrid audit](audit-capture.md#complementary-database-capture-extension-2026-12-13). | Trigger coverage is the documented eleven tables, not all SQL. Rejected external SQL cannot create durable trigger audit; a SQL outage can leave only logs. A privileged DBA can bypass application protections. Backend + operations owners; [SEC-10 #214](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/214). |
+| R2 / Medium / A5, F5/F9 | A direct SQL writer forges attribution or an untrusted request reference is mistaken for identity. Database context cleanup is cancellation-independent; malformed metadata is rejected. HTTP-generated error IDs correlate responses/logs; database `SESSION_CONTEXT` does not authorize requests. E1/E4. | Correlation and claimed SQL actor metadata are not cryptographic proof. Generic logs have no defined durable central sink, retention or tamper-evidence in Compose. Operations/audit owners must define protected collection and distinguish Unknown/System/application actors. [SEC-10 #214](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/214). |
+
+### Information disclosure
+
+| ID / priority / target | Abuse and current controls | Residual risk / disposition and proposed owner |
+| --- | --- | --- |
+| I1 / High / A2-A4, B1/B4 | A user guesses another building, repair, statement, ownership, attachment, audit or inbox ID, or learns data through lists/totals/cache. Fallback authentication, stored-grant building policies and relationship-filtered queries gate access; private notes have a separate staff endpoint. Cache authorization precedes lookup; caller/building keys constrain reuse. E3/E6. | Representative permission tests are not proof for every operation. Changes to time-based ownership/membership and new projections must be checked against the route/permissions inventory, including totals and denied-write side effects. Backend owner; [SEC-03 #210](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/210), [M1-05 #6](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/6). |
+| I2 / High / A1/A3/A5, B6 | Exceptions, logs or audit serialize credentials, personal/free text or file bytes. SEC-11 uses safe correlated ProblemDetails; SQL diagnostics omit raw exception messages/submitted values; frontend diagnostics use fixed classifications/allow-listed network codes. Audit uses field allowlists and redacted text. E1/E4. | Tested event families do not prove every framework/identity log category is redacted. Keep token/PII debugging off; audit all important security event families and sink access. Backend + frontend/operations owners; [SEC-10 #214](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/214) remains separate from closed SEC-11. |
+| I3 / High / A1-A6, B5/B6 | SQL backups, key/secret files, downloads or snapshots expose data outside API checks. Compose does not publish SQL; separate runtime/initializer secrets limit routine exposure. DPAPI/ACL helpers protect the local credential file, not live processes. Authorized CSV/download endpoints restrict application access. E5/E7. | No production at-rest encryption, backup custody/retention, erasure or key-recovery process was verified. Synthetic-only data is required; immutable financial/audit history constrains deletion design. Deployment + privacy owners; [SEC-08 #212](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/212), [SEC-13 #139](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/139). |
+
+### Denial of service
+
+| ID / priority / target | Abuse and current controls | Residual risk / disposition and proposed owner |
+| --- | --- | --- |
+| D1 / High / A1, B1/B3/B4 | Password guessing or repeated sign-in exhausts password hashing, SQL sessions or provider work. Local login has a named fixed-window limiter, generic failures/dummy hashing and five-failure/five-minute account lockout; a global per-principal/IP limiter also exists. E3; [login](../../backend/Modules/Identity/LocalAuthController.cs). | The named limiter is attached to local login, not proof of dedicated Microsoft challenge throttling. Process-local budgets do not coordinate across instances and peer IPs may identify a proxy. Account lockout can itself deny a user. Identity/backend + deployment owners; [SEC-12 #138](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/138). |
+| D2 / Medium / A3-A6, F1/F5/F6 | Large/repeated uploads, exports or job backlogs exhaust memory, SQL locks/storage or connections. File limits, page size 1-100, the 10,000-row export cap, finite proxy timeout, bounded worker batches on several scans and a transaction-owned job lock reduce load. E5/E6; [scheduler](../../backend/Shared/ScheduledOperations.cs). | Not all worker queries are bounded; rate budgets, storage quotas, cleanup/backpressure and multi-instance capacity have not been established. Local SQL/key volumes and the shared workstation remain single failure domains. Operations/backend owners; [SEC-07 #137](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/137); broader endpoint-abuse limits are outside Core sign-in throttling. |
+
+### Elevation of privilege
+
+| ID / priority / target | Abuse and current controls | Residual risk / disposition and proposed owner |
+| --- | --- | --- |
+| E1 / High / A2/A6, B1/B4/B5 | A manager grants admin/other-building access, or a runtime identity acquires schema authority. Account/role administration and scoped invitations check stored roles/targets; enabled status and stale versions are enforced. The initializer grants application CRUD but denies migration-history writes and verifies absence of admin/schema permissions. E3/E7. | Runtime CRUD spans all application data, including authorization tables: application compromise remains powerful. No SQL row-level isolation or hostile-DBA containment is claimed. Opt-in Azure SQL managed identity does not prove a deployed least-privilege grant. Backend + database/deployment owners; [SEC-14 #216](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/216). |
+| E2 / High / A6, B7 | Malicious dependencies/actions/source or an overprivileged publication identity substitutes trusted images. CI uses locked installs, pinned action commits, scanning gates and read-only default token permissions. The publish job alone requests `id-token: write`, selects a Preview/Release environment, and verifies pulled images match the scanned pair. E8. | Workflow code cannot prove live environment reviewers, federated subject restrictions, registry roles or artifact provenance/signatures. Scans are time-bound, not a guarantee of harmless code; mutable base inputs need exact digest evidence. Release/deployment owners must verify live grants and exceptions per release. [SEC-08 #212](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/212), [SEC-09 #213](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/213), [SEC-14 #216](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/216). |
+
+## 5. Cross-cutting controls and known limits
+
+- **Input/output:** [MVC setup](../../backend/Program.cs) suppresses rejected
+  values/parser internals in errors. Representative
+  [repair](../../frontend/src/maintenance.tsx) and
+  [announcement](../../frontend/src/pages.tsx) bodies render as React text.
+  [Nonce CSP](../../frontend/src/proxy.ts) is applied to its listed workspace
+  routes; [Next headers](../../frontend/next.config.ts) include nosniff,
+  no-referrer and frame denial. This does not certify every route or introduce
+  a rich-text feature.
+- **Queries and export:** [access predicates](../../backend/Shared/Access.cs),
+  the parameterized local-login/session queries, and
+  [initializer SQL](../../backend/Shared/DatabaseInitialization.cs) show existing
+  patterns, not an audit of every raw query. The
+  [CSV export](../../backend/Modules/Communications/CommunicationsController.cs)
+  bounds rows and requires staff building scope; spreadsheet consumers remain
+  a separate output context to review under SEC-04.
+- **Proxy destination:** the active Next.js API proxy uses the configured backend
+  origin and copies the request path/query, not a caller-selected target origin.
+  Its origin validation rejects credentials and non-HTTP(S) URLs. Configuration
+  remains operator-trusted; this is not an egress firewall or protection against
+  compromise of the frontend process.
+- **Transport:** use the latest dated
+  [deployment spec](../specs/ops-c04-deployment-and-bootstrap.md#certificate-free-local-login-2026-12-11),
+  not superseded HTTPS examples. Current Compose is HTTP on loopback/private
+  service networking, with `Encrypt=true;TrustServerCertificate=true` for local
+  SQL. The [opt-in Azure SQL profile](../../backend/Shared/SqlConnectionSettings.cs)
+  requires encrypted, certificate-validated managed-identity connections; its
+  existence is not deployed configuration evidence.
+- **Cache:** [ADR 005](../adr/005-local-read-cache.md) documents authorization
+  before lookup, scoped keys, post-commit invalidation and a 30-second per-process
+  expiry. There is no distributed invalidation. The
+  [frontend cache](../../frontend/src/workspace-cache.ts) is in-memory and
+  account/scope-bound; it is not an authorization layer or credential store.
+- **Secrets/delivery:** follow the
+  [secrets guide](../operations/secrets-and-identity.md) and
+  [scan/exception policy](../operations/security-scanning.md).
+  This review inspected empty vulnerability-exception lists in the three
+  repository Trivy YAML files at the pinned baseline, not a fresh scan.
+  Live rotation or grant changes require separate authorization.
+
+## 6. Validation evidence and its limits
+
+**Source review performed for this model:** the linked baseline code/specs,
+control configuration and representative test bodies were inspected on
+2026-12-15. Tests named below establish the intent/coverage of an existing
+check; only the explicitly executed entries claim a passing run.
+This documentation-only change does not add or rerun unrelated test suites.
+
+| ID | Inspectable source / regression evidence | Execution / limit |
+| --- | --- | --- |
+| E1 Safe errors and correlation | [API tests](../../backend.Tests/ApiTests.cs): `InvalidInputReturnsProblemDetailsAndTraceId`, malformed input and safe database failures; [Microsoft tests](../../backend.Tests/MicrosoftSignInTests.cs): invalid identities and incompatible Accept; [proxy tests](../../frontend/src/app/[surface]/[...path]/route.test.ts), [configuration tests](../../frontend/src/app/config.json/route.test.ts), [HTTP server tests](../../frontend/server.test.cjs). | Fresh integrated Preview `1598640` SEC-11 run: **40/40** focused SQL/contract tests, **17/17** frontend transport/config/client tests, **8/8** HTTP server tests. [Recorded results/limits](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/215#issuecomment-7738768345). No universal redaction or deployed Entra claim. |
+| E2 Provider/session authenticity | [MicrosoftSignInTests](../../backend.Tests/MicrosoftSignInTests.cs): wrong issuer/tenant/audience/signature/nonce, expiry, disabled/unknown account, token-free cookie and logout replay. | The complete Microsoft test class is included in E1's fresh SQL filter. It uses a synthetic provider, not an actual tenant/browser policy. |
+| E3 Auth, authorization and CSRF | [LocalAuthTests](../../backend.Tests/LocalAuthTests.cs): password/CSRF/logout, expiry, disabled account, trusted immediate proxy; [PermissionTests](../../backend.Tests/PermissionTests.cs): stored roles, building denial, resident/technician/admin boundaries and invitation scope; [OwnershipTests](../../backend.Tests/OwnershipTests.cs): effective ownership still requires role/scope. | Existing tests reviewed; included in the historical full PR CI below, not rerun as an exhaustive SEC-03/05/12 audit for this document. |
+| E4 Transaction/audit integrity | [TransactionTests](../../backend.Tests/TransactionTests.cs), [HybridAuditTests](../../backend.Tests/HybridAuditTests.cs), [AuditTrailTests](../../backend.Tests/AuditTrailTests.cs), [IntegrityTests](../../backend.Tests/IntegrityTests.cs); API billing stale-preview/concurrent-payment and immutable-history cases. | Representative transaction, attribution cleanup, SQL-constraint and denied/rolled-back failure assertions reviewed. Not proof against a privileged DBA or every possible race. |
+| E5 Files, exports and recovery | [Upload/download source](../../backend/Modules/Maintenance/WorkOrdersController.cs), [attachment SQL checks](../../backend.Tests/IntegrityTests.cs), [CSV export](../../backend/Modules/Communications/CommunicationsController.cs), API `DatabaseBackupRestoresOperationalDataAndAuditProtections`. | File signature/size/scope implementation and SQL size-check cases reviewed. Not a complete safe-upload suite, full-file decoder/metadata scrub, or hosted recovery drill. |
+| E6 Scoped reads/cache/jobs | [Access](../../backend/Shared/Access.cs), [PermissionTests](../../backend.Tests/PermissionTests.cs), API `DashboardCacheInvalidatesAndStaysScopedToTheCaller`, `CacheInvalidatesAfterCommitButNotOnSaveOrRollback`, `NotificationCenterIsPaginatedAndReadActionsAreScopedToTheCaller`; [scheduled source](../../backend/Shared/ScheduledOperations.cs). | Existing representative coverage, not an all-endpoint authorization inventory, load test, or verification of every event/recipient policy. |
+| E7 Setup identity/secrets | [MigrationSeedTests](../../backend.Tests/MigrationSeedTests.cs): `ProvisionedApplicationCanUseDataButCannotChangeSchemaOrImmutableHistory`; [Windows secret tests](../../scripts/Test-LocalSecrets.ps1); [initialization ADR](../adr/009-controlled-database-initialization.md). | Reviewed runtime CRUD/schema-denial assertions and documented DPAPI/ACL test contract. No live cloud SQL grants, key recovery or credential rotation performed. |
+| E8 Delivery controls | [PR CI](../../.github/workflows/ci.yml), [publisher](../../.github/workflows/publish-images.yml), [scan policy](../operations/security-scanning.md), [release record](../releases/v0.2.0.md). | [SEC-11 head CI](https://github.com/andrewsipes/CLTeam_BuildingOperations/actions/runs/49388708857) passed on `6af9d6a`: **309 backend/SQL, 169 frontend, 8 HTTP, 36 ARC-08** tests plus migration/scan/Windows gates. This is historical head evidence, not a full run on current Preview. [Preview image run](https://github.com/andrewsipes/CLTeam_BuildingOperations/actions/runs/49548306486) passed on `1598640`; `release-ci` was skipped. Image/local smoke success does not prove deployment security. |
+
+The current integrated ARC-08 check also passed **37/37** tests and the checker
+on `1598640`; **49 inherited success-schema gaps remain**, not completed
+requirements. Historical run counts are not security coverage percentages.
+Retain evidence at durable commit/run links and refresh it when artifacts expire.
+
+## 7. Required review, residual-risk ownership and maintenance
+
+Before calling SEC-01 complete, the maintainer must review this model with the
+relevant backend, frontend, identity, database and deployment owners:
+
+- Confirm the diagram matches the intended submission environment, especially
+  actual hosted ingress, SQL identity, keys/secrets, logs and backup custody.
+- Review every High residual, assign a named accountable owner in the relevant
+  existing work item, and record remediation or explicit risk acceptance.
+  No row here accepts a risk or marks another SEC item complete.
+- For any claimed deployment mitigation, attach configuration/response/grant
+  evidence for that environment without secrets or real resident data.
+- Review pending gaps under SEC-03/04/05/06/07/08/09/10/12/13/14; the threat
+  model tracks them, it does not absorb their implementation into this change.
+- Record reviewer, date, exact model/source revision and decisions on
+  [SEC-01](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/134)
+  and its eventual PR. AI/source review is not human sign-off.
+
+Update this model in the same change when adding/changing:
+
+1. A route, role, identity mode, object relationship or audience: revisit
+   F1-F6, S1, I1, E1 and the permission/denied-write tests.
+2. Rich text, exports, attachments, lease PDFs, new personal fields or retention:
+   revisit A3/A5, T1/T3, I2/I3 and the data dictionary/privacy note.
+3. Public ingress, TLS/proxy trust, SQL/secret/key storage, replicas or backups:
+   revisit B1-B6, S2, R2, D1/D2, E1 and the hosting/identity ADRs.
+4. Worker delivery, external providers, caches or event payloads: add the new
+   process/store/flow, revisit scope/duplication/rollback and resource bounds.
+5. Dependency/build/publisher/registry authority: revisit B7/E2, exact artifact
+   evidence, exceptions and separate Preview/Release identities.
+
+Bump the model version, keep the threat IDs stable, add new IDs rather than
+reusing removed ones, update affected evidence and record what changed.
+Before final submission, include or link the final reviewed model commit in the
+actual capstone hand-in and recheck changed boundaries and unresolved residuals.
+Use the submission index/README, or its canonical release record if the team
+uses a release as the hand-in; no separate document or per-PR weekly release is
+required. The root [agent instructions](../../AGENTS.md#specs-and-architecture)
+require this model-impact assessment on future PRs even after SEC-01 is Done.
+Do not silently relabel this initial draft as the final accepted version.
+
+### Completion gates and dependency direction
+
+SEC-01 is the **reviewed, maintained model**, not implementation of every
+mitigation it identifies. Closing all other SEC issues is not a blanket
+prerequisite. An unresolved control must instead be accurately described,
+linked to its follow-up and given a reviewed owner/disposition; it must not be
+presented as implemented or accepted without evidence.
+
+| Relationship | What must happen before the applicable SEC-01 completion claim |
+| --- | --- |
+| This PR and current baseline | Verify the diagram renders and links resolve; obtain human review of data flows, mitigation accuracy and residual-risk ownership/disposition; merge and verify the exact integrated model. A draft, green CI or merge alone does not satisfy "reviewed mitigations." |
+| Other SEC remediation tasks | SEC-02 through SEC-14 consume this model's threats and update its evidence when controls change. Their open status alone does not block review of the current model, and approving this model does not complete them or approve their deployment risks. A reviewer may require a particular finding to be resolved before approving the model or releasing the application; record that decision explicitly rather than inventing a dependency. |
+| ASVS self-assessment (SEC-15) | The assessment can reuse the asset/boundary/threat inventory, but must assess applicable ASVS items independently. Neither document substitutes for the other; no technical build dependency is introduced. |
+| Hosted deployment / new architecture | Uninspected hosted controls remain conditional/out of the verified baseline. Before the model claims a hosted environment is covered, review that environment's actual boundaries and evidence and update the model. This does not require provisioning hosted infrastructure merely to review the existing local/demo baseline. |
+| Final capstone hand-in | Include or link the final human-reviewed model revision in the actual capstone submission index/README, or canonical release record if that is the hand-in vehicle. Refresh changed boundaries and residuals first. This is a continuing final-deliverable obligation, not a requirement for an extra weekly release or separate submission document. |
+| Baseline work-item closure / Done | After human review and merge, verify the integrated model, record reviewer/date/revision and decisions, and obtain explicit engineer closure approval. The engineer may mark the reviewed baseline Done while future PRs continue maintaining it; do not claim that the eventual final hand-in has already occurred. Unreviewed mitigations/residual dispositions cannot be waived by green CI or the maintenance instruction. |
+
+| Version / date | Baseline / change | Review status |
+| --- | --- | --- |
+| 0.1 / 2026-12-15 | Initial M1-M7, runtime/setup and delivery model against Preview `1598640`; reuse SEC-11 integrated evidence and identify remaining boundary checks. Documentation only: no API, data model, runtime or ADR decision changes. | Human mitigation/residual-risk review pending; final submission version not yet selected. |

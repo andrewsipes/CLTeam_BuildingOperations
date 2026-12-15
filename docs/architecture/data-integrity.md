@@ -45,6 +45,10 @@ Creating a draft does not reserve dates. Activation takes the unit lock before
 re-reading the draft, then applies the same overlap check before promoting it
 to a lease and deleting the draft in the same transaction. A conflict leaves
 the draft intact.
+The unit's residential/common-area classification is read under the same
+guard by draft creation, activation, direct creation and move-in. A unit
+update holds the guard across the classification check and commit, so it
+cannot miss a draft moving into `Leases` or race a new draft into common space.
 
 1. Begin an explicit SQL transaction. The helper now throws
    `InvalidOperationException` if this precondition is missing or isolation is

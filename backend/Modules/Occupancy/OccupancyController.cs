@@ -112,12 +112,16 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     [ProducesResponseType<Lease>(StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateLease(Guid id, LeaseRequest request, CancellationToken ct)
     {
-        var unit = await db.Units.FindAsync([id], ct) ?? throw DomainException.NotFound();
-        await access.RequireManagerAsync(unit.BuildingId, ct);
-        LeaseRules.RequireValidRequest(unit, request.From, request.Until);
-        await LeaseRules.RequireHouseholdInBuildingAsync(db, request.HouseholdId, unit.BuildingId, ct);
+        var buildingId = await db.Units.Where(u => u.Id == id).Select(u => (Guid?)u.BuildingId).SingleOrDefaultAsync(ct)
+            ?? throw DomainException.NotFound();
+        await access.RequireManagerAsync(buildingId, ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LeaseRules.RequireAvailableAsync(db, id, request.From, request.Until, ct);
+        await LeaseRules.LockUnitAsync(db, id, ct);
+        var unit = await db.Units.SingleOrDefaultAsync(u => u.Id == id && u.BuildingId == buildingId, ct)
+            ?? throw DomainException.NotFound();
+        LeaseRules.RequireValidRequest(unit, request.From, request.Until);
+        await LeaseRules.RequireHouseholdInBuildingAsync(db, request.HouseholdId, buildingId, ct);
+        await LeaseRules.RequireNoOverlapUnderUnitLockAsync(db, id, request.From, request.Until, ct);
         var lease = new Lease
         {
             UnitId = id,

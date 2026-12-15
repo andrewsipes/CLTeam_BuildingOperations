@@ -98,8 +98,10 @@ public sealed partial class ApiTests
         var lease = await db.Leases.SingleAsync(l => l.UnitId == factory.UnitId);
         var residentName = await db.People.Where(p => db.Accounts.Any(a =>
             a.Id == factory.ResidentId && a.PersonId == p.Id)).Select(p => p.DisplayName).SingleAsync();
-        var companion = new Person { DisplayName = "Synthetic companion" };
-        var outside = new Person { DisplayName = "Synthetic member outside lease dates" };
+        var companion = new Person { DisplayName = "Synthetic companion",
+            Email = "companion@example.invalid", Phone = SyntheticContacts.Phone };
+        var outside = new Person { DisplayName = "Synthetic member outside lease dates",
+            Email = "outside@example.invalid", Phone = SyntheticContacts.Phone };
         db.People.AddRange(companion, outside);
         db.Members.AddRange(
             new HouseholdMember { PersonId = companion.Id, HouseholdId = lease.HouseholdId,
@@ -340,7 +342,7 @@ public sealed partial class ApiTests
         using var outsider = factory.Client(ApiFactory.OutsiderOid);
         using var admin = factory.Client(ApiFactory.AdminOid);
         var personResponse = await manager.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/people",
-            new { displayName = "Synthetic new owner" });
+            new { displayName = "Synthetic new owner", email = "owner@example.invalid", phone = SyntheticContacts.Phone });
         Assert.Equal(HttpStatusCode.Created, personResponse.StatusCode);
         var person = await personResponse.Content.ReadFromJsonAsync<JsonElement>();
         var personId = person.GetProperty("id").GetGuid();
@@ -357,7 +359,9 @@ public sealed partial class ApiTests
         Assert.Equal(HttpStatusCode.Forbidden, (await outsider.PostAsJsonAsync($"/api/v1/households/{householdId}/members", member)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsJsonAsync($"/api/v1/households/{householdId}/members", member)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await outsider.PutAsJsonAsync(
-            $"/api/v1/buildings/{factory.OtherBuildingId}/people/{personId}", new { displayName = "Denied" })).StatusCode);
+            $"/api/v1/buildings/{factory.OtherBuildingId}/people/{personId}",
+            new { displayName = "Denied", email = "denied@example.invalid", phone = SyntheticContacts.Phone,
+                version = Convert.ToBase64String(new byte[8]) })).StatusCode);
         var from = DateOnly.FromDateTime(DateTime.UtcNow).AddYears(2);
         Assert.Equal(HttpStatusCode.Forbidden, (await manager.PostAsJsonAsync($"/api/v1/units/{factory.UnitId}/leases", new
         { householdId = await OtherHouseholdAsync(), from, until = from.AddMonths(3), monthlyRent = 100m })).StatusCode);
@@ -513,6 +517,7 @@ public sealed partial class ApiTests
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var move = await manager.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/residents", new
         { unitId = unit.GetProperty("id").GetGuid(), displayName = "Synthetic invited resident",
+            email = "invited@example.invalid", phone = SyntheticContacts.Phone,
             householdName = "Synthetic invited household", from = today, until = today.AddMonths(3), monthlyRent = 100m });
         move.EnsureSuccessStatusCode();
         var resident = await move.Content.ReadFromJsonAsync<JsonElement>();

@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using BuildingOperations.Modules.Occupancy;
 using BuildingOperations.Shared;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -142,6 +143,10 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
     public async Task<IActionResult> UpdateUnit(Guid id, Guid unitId, UnitRequest request, CancellationToken ct)
     {
         await access.RequirePropertyEditorAsync(id, ct);
+        if (!await db.Units.AnyAsync(u => u.Id == unitId && u.BuildingId == id, ct))
+            throw DomainException.NotFound();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LeaseRules.LockUnitAsync(db, unitId, ct);
         var unit = await db.Units.SingleOrDefaultAsync(u => u.Id == unitId && u.BuildingId == id, ct) ?? throw DomainException.NotFound();
         if (!await db.Floors.AnyAsync(f => f.Id == request.FloorId && f.BuildingId == id, ct)) throw DomainException.NotFound();
         if (unit.IsCommonSpace != request.IsCommonSpace &&
@@ -162,6 +167,7 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
         unit.IsCommonSpace = request.IsCommonSpace;
         await changes.RecordAsync("unit.updated", unit.Id, id, ct);
         await changes.SaveAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Ok(unit);
     }
 

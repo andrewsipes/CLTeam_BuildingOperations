@@ -5,6 +5,40 @@ and [PX-08 (#198)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issu
 See the [spec](../specs/db-c04-migrations-and-seed.md) and
 [proposed initialization decision](../adr/009-controlled-database-initialization.md).
 
+## M1-03 required person contacts (2026-12-14)
+
+Deletion follow-up (2026-12-15): `20261215153716_PersonDeletion` adds nullable
+`People.DeletedAt` with no backfill or destructive change. Existing contacts,
+identities and all relationship/history rows remain intact and active by default.
+Deletion later records the timestamp, disables the account and revokes sessions
+through application logic. All seed constructors naturally leave DeletedAt null;
+existing seed markers preserve deletion, edited contacts, disabled logins and
+scenario progress on rerun. No reset/reseed is needed or permitted for deployment.
+Rolling this migration down loses deletion markers; do not treat rollback as a
+supported contact restore or re-enable disabled accounts automatically.
+
+`20261214210119_PersonContacts` is an additive upgrade: add nullable bounded
+columns, backfill, make them NOT NULL, then enforce `CK_Person_Contact`.
+For this synthetic-data project only, existing people receive
+`person-{lowercase-id-without-hyphens}@example.invalid` and the reserved
+fictional `+1 202-555-0100`. These are placeholders, not actual contact details
+or email-delivery targets. IDs, accounts, credentials, roles, memberships and
+scenario progress are retained. Rerunning migrations does not overwrite edited
+contacts; rolling this migration down removes the two contact columns/data.
+
+`SyntheticContacts` supplies identical conventions to bootstrap, demo,
+role-test, dashboard-test and integration fixtures. Existing seed markers and
+idempotent early returns remain unchanged: repeat seeding must not reset edited
+contacts or in-progress scenarios. On every required-field/model change,
+review all five fixture paths, update the model/snapshot/migration and docs
+together, then verify clean initialization, an upgrade preserving links and
+repeat seeding. Never reset a retained database to make a new constraint pass.
+Use verified contacts and a reviewed backfill plan before adapting this
+synthetic-only migration to a real-data deployment.
+
+See [MigrationSeedTests](../../backend.Tests/MigrationSeedTests.cs) and
+[identity integration tests](../../backend.Tests/PersonIdentityTests.cs).
+
 ## Run from source or matching Release images
 
 Use the existing Rancher prerequisites and HTTPS setup in the

@@ -8,6 +8,18 @@
 
 ## Problem and scope
 
+### Required move-in contacts (2026-12-14, M1-03)
+
+Atomic move-in now requires Email and Phone as well as the existing resident,
+household and lease fields. The same person validation used by standalone
+creation rejects invalid contacts before any person, household or lease is
+written. Existing transaction, date, overlapping-lease and permission rules
+are unchanged. Move-in still does not provision a login or grant a role.
+Building-person edits require the person's current Version and return the
+updated contacts and Version; administrators have a separate global editor.
+Contacts are visible only through the existing authorized people projection;
+the resident/technician name lookup is not expanded into a contact directory.
+
 Building managers need to record who occupies or owns each unit and for
 which dates. Residents need scoped access to their own history, and
 historical changes must not invalidate issued billing.
@@ -167,3 +179,28 @@ the resulting lease and retained draft. The resident did not see the draft
 section. The original repair and month-end scenarios also passed. The run
 retained `m3-drafts-saved.png` and `m3-activation-conflict.png` under local
 `artifacts/playwright/`; it does not verify any deployed Release.
+
+### Review follow-up (2026-12-15)
+
+The draft response, audit, and SQL row use identical rent normalized to four
+fractional digits. The review UI shows all significant stored digits and
+names the activation control with the household, unit, dates, and rent.
+Activation results survive list reloads and receive keyboard focus, so a
+delayed conflict remains visible even if another activation succeeds first.
+
+Draft creation, activation, and unit classification share the same unit
+guard through commit. The SQL suite observes the blocked request before a
+simulated activation commits or a unit becomes common space, then verifies
+that the waiting request rejects the now-invalid change. Direct lease
+creation and move-in also check classification under the guard.
+
+Preview `a63bfe8` incorporates M1-03 contact fields and FE-C10 retry
+behavior; both remain intact. The existing `LeaseDrafts` migration ID is
+retained because it has already run on a local stack. It is additive and
+independent of Preview's person-contact and person-deletion migrations.
+
+On the integrated branch, 15 focused SQL/contract cases, all 19 API contract
+tests, 72 frontend tests, and all three Chromium scenarios passed. Chromium
+verified full-precision review and focus after activation; the component
+test verifies a delayed conflict after another draft refreshes the list.
+The generated client and ARC-08 compatibility against Preview also passed.

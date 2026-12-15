@@ -41,7 +41,8 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
         await db.Database.MigrateAsync();
-        var person = new Person { DisplayName = "Synthetic Microsoft user" };
+        var person = new Person { DisplayName = "Synthetic Microsoft user",
+            Email = "synthetic-microsoft@example.invalid", Phone = SyntheticContacts.Phone };
         var account = new UserAccount { PersonId = person.Id, ObjectId = ApiFactory.AdminOid };
         db.People.Add(person);
         db.Accounts.Add(account);

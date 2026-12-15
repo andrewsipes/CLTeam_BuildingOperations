@@ -27,6 +27,34 @@ destination. Role-restricted screens show access denied without loading their
 page data. Unknown paths and missing repairs have a not-found view; unexpected
 rendering failures have a retryable error boundary.
 The [browser API client](../../frontend/src/api.ts) fetches with `no-store`.
+M1-03 administration uses two server-filtered contact directories and an on-demand
+selected-person read rather than downloading unrelated account records.
+The modules stack vertically with Management first.
+Each group has a top search box, independent retry and an all-matches contact
+dropdown with separate View/Edit buttons. Selection alone does not fetch details;
+View opens details and Edit opens the form directly in the same modal shell.
+Search changes clear only their module's choice. Pending/failed reads and
+removed selections disable the actions rather than targeting stale results.
+Contact/account/role actions appear only for the selected person; reads refresh
+after confirmed mutations. A top-level Add a contact button opens a creation
+dialog; existing contacts open in a native modal dialog, with role editing
+inside that same dialog. Native modal background inertness is supplemented by
+explicit Tab/Shift+Tab boundary wrapping; lifecycle cleanup restores scrolling
+and opener focus.
+There are no visible paging controls. The existing typed all-pages reader loads
+matching API batches of 100 before enabling selection; a later-batch failure is
+an error rather than a partial successful list. No cache or routing change.
+The edit dialog offers confirmed, versioned logical deletion; it disables
+self-deletion by person ID and blocks concurrent save/delete, repeat submission,
+and dismissal while pending. Success closes the dialog and refreshes both groups;
+failure preserves the draft. The backend independently enforces self-protection,
+retains history, disables login and revokes sessions in one transaction. See the
+updated [data model](data-model.md), [dictionary](data-dictionary.md), and
+[API contract](api-conventions.md#m1-03-person-contracts-2026-12-14).
+Directory membership is derived from existing grants,
+ownerships and household members, not cached in a new table or permission role.
+Selection changes discard obsolete read results and unmount the previous editor.
+See the [identity contract](../specs/m1-identity-and-sessions.md#m1-03-selected-contact-administration-2026-12-15).
 `/config.json`, `/api/*`, `/openapi/*`, and `/health/*` are request-time
 handlers, not pages. Preserve upstream response and authorization behavior.
 The [SEC-11 boundary contract](api-conventions.md#authentication-and-frontend-boundaries-sec-11-2026-12-14)
@@ -56,6 +84,29 @@ or widget. A prerendered shell contains no account, session, or deployment data.
 | `#settings` | `/settings` | Request-rendered shell; the client loads SLA policies and the maintenance/utility catalog separately. | Each list shows loading, empty, error with resource-specific retry, or populated results. A save refreshes the workspace as before. The API still authorizes reads and writes. |
 
 ## Implementation and verification
+
+### FE-C10: Recover from frontend and API failures
+
+[FE-C10 (#95)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/95)
+reuses the existing route error boundary. Its retry clears workspace reads
+before refetching the route so a cached response cannot repeat the same
+render failure. This does not change the cache's normal scope or lifetime.
+If runtime configuration or the initial session check fails, retry the
+connection in place before showing sign-in. A paginated collection can retry its failed
+read without changing the route, building, filters, or page. A failed
+read remains distinct from an empty result, and retry never resubmits a
+write. The inbox uses the API and scheduled delivery; there is no realtime
+browser connection to reconnect. Use the existing inbox refresh to fetch
+new notifications, and add reconnect and fallback evidence if a realtime
+channel is introduced later.
+
+Synthetic Playwright evidence from the production frontend:
+sign-in [outage](../testing/evidence/fe-c10/sign-in-failed.png) and
+[recovery](../testing/evidence/fe-c10/sign-in-recovered.png);
+inbox [outage](../testing/evidence/fe-c10/inbox-failed.png) and
+[recovery](../testing/evidence/fe-c10/inbox-recovered.png);
+floor-map [route fallback](../testing/evidence/fe-c10/route-failed.png) and
+[recovery](../testing/evidence/fe-c10/route-recovered.png).
 
 ### FE-C06: Optimistic interactions
 

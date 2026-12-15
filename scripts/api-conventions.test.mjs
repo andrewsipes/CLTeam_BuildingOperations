@@ -73,6 +73,47 @@ test('a reviewed transition matches only the pinned base, exact contract and exa
   assert.equal(matchesReviewedTransition(review, baseline, current, diagnostics), false);
 });
 
+function personContactsDocuments() {
+  const revision = '1598640e81ad795a824719251175946ed148a1aa';
+  const contract = commit => JSON.parse(execFileSync('git', ['show', `${commit}:docs/openapi/v1.json`],
+    { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }));
+  return { revision, before: contract(revision), current: contract('b2f31cab71956d1bd5f33a02fce8fd7648d628d5') };
+}
+
+test('M1-03 transition retains all required-input diagnostics and legacy gaps for reporting', () => {
+  const { revision, before, current } = personContactsDocuments();
+  const result = inspectContract(current, before, revision);
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.reviewedCompatibility.length, 27);
+  assert.deepEqual(result.reviewedCompatibility, compatibilityErrors(before, current));
+  assert.deepEqual(result.gaps, inspectContract(current).gaps);
+  assert.match(result.reviewedTransition.title, /M1-03/);
+  assert.match(result.reviewedTransition.description, /not a backward-compatible contract/);
+});
+
+test('M1-03 transition cannot approve a different base, contract, new required field or security change', () => {
+  const { revision, before, current } = personContactsDocuments();
+  const differentBase = inspectContract(current, before, 'a'.repeat(40));
+  assert.equal(differentBase.reviewedCompatibility.length, 0);
+  assert.equal(differentBase.errors.length, 27);
+  for (const change of [
+    d => { d.info.description = 'Different document, same compatibility diagnostics'; },
+    d => {
+      d.paths['/api/v1/people'].post.parameters = [
+        { name: 'newInput', in: 'query', required: true, schema: { type: 'string' } },
+      ];
+    },
+    d => { d.paths['/api/v1/people'].post.security = [{ DifferentSecurity: [] }]; },
+  ]) {
+    const changed = structuredClone(current);
+    change(changed);
+    const result = inspectContract(changed, before, revision);
+    assert.equal(result.reviewedCompatibility.length, 0);
+    assert.match(result.errors.join('\n'), /new required input/);
+    assert.ok(result.errors.length >= 27);
+  }
+});
+
 for (const [name, change, expected] of [
   ['removed operation', d => { delete d.paths['/api/v1/buildings'].get; }, /removed operation/],
   ['required input field', d => {

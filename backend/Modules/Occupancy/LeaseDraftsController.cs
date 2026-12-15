@@ -38,17 +38,23 @@ public sealed class LeaseDraftsController(OperationsDbContext db, Access access,
     public async Task<IActionResult> Create(Guid buildingId, LeaseDraftRequest request, CancellationToken ct)
     {
         await access.RequireManagerAsync(buildingId, ct);
+        if (!await db.Units.AnyAsync(u => u.Id == request.UnitId && u.BuildingId == buildingId, ct))
+            throw DomainException.NotFound();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LeaseRules.LockUnitAsync(db, request.UnitId, ct);
         var unit = await db.Units.AsNoTracking().SingleOrDefaultAsync(u => u.Id == request.UnitId && u.BuildingId == buildingId, ct)
             ?? throw DomainException.NotFound();
         LeaseRules.RequireValidRequest(unit, request.From, request.Until);
         var household = await LeaseRules.RequireHouseholdInBuildingAsync(db, request.HouseholdId, buildingId, ct);
         var draft = new LeaseDraft
         {
-            UnitId = unit.Id, HouseholdId = household.Id, From = request.From, Until = request.Until, MonthlyRent = request.MonthlyRent
+            UnitId = unit.Id, HouseholdId = household.Id, From = request.From, Until = request.Until,
+            MonthlyRent = decimal.Round(request.MonthlyRent, 4, MidpointRounding.AwayFromZero)
         };
         db.LeaseDrafts.Add(draft);
         await changes.RecordAsync("lease.draft_created", draft.Id, buildingId, ct);
         await changes.SaveAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Created($"/api/v1/buildings/{buildingId}/lease-drafts/{draft.Id}",
             new LeaseDraftResponse(draft.Id, unit.Id, household.Id, draft.From, draft.Until, draft.MonthlyRent, unit.Number, household.Name));
     }

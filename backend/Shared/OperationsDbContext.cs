@@ -50,6 +50,8 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
             }
         }
         b.Entity<Person>().HasOne<Building>().WithMany().HasForeignKey(x => x.BuildingId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Person>().ToTable(t => t.HasCheckConstraint("CK_Person_Contact",
+            "LEN(LTRIM(RTRIM([Email]))) > 0 AND LEN(LTRIM(RTRIM([Phone]))) > 0"));
         b.Entity<UserAccount>().HasIndex(x => x.ObjectId).IsUnique();
         b.Entity<DashboardPreference>().HasOne<UserAccount>().WithMany()
             .HasForeignKey(x => x.UserAccountId).OnDelete(DeleteBehavior.Restrict);
