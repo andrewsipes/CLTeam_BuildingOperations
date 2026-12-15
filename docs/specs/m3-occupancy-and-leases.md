@@ -8,6 +8,18 @@
 
 ## Problem and scope
 
+### Required move-in contacts (2026-12-14, M1-03)
+
+Atomic move-in now requires Email and Phone as well as the existing resident,
+household and lease fields. The same person validation used by standalone
+creation rejects invalid contacts before any person, household or lease is
+written. Existing transaction, date, overlapping-lease and permission rules
+are unchanged. Move-in still does not provision a login or grant a role.
+Building-person edits require the person's current Version and return the
+updated contacts and Version; administrators have a separate global editor.
+Contacts are visible only through the existing authorized people projection;
+the resident/technician name lookup is not expanded into a contact directory.
+
 Building managers need to record who occupies or owns each unit and for
 which dates. Residents need scoped access to their own history, and
 historical changes must not invalidate issued billing.

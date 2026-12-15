@@ -22,6 +22,15 @@ public sealed class Access(OperationsDbContext db, IHttpContextAccessor http, Ti
         if (!await IsAdminAsync(ct)) throw DomainException.Forbidden();
     }
 
+    public async Task<Person> LockActivePersonAsync(Guid id, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Locking a contact requires an active transaction.");
+        return await db.People.FromSqlInterpolated(
+                $"SELECT * FROM [People] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}")
+            .SingleOrDefaultAsync(p => p.DeletedAt == null, ct) ?? throw DomainException.NotFound();
+    }
+
     private async Task<bool> AuthorizeBuildingAsync(string policy, Guid buildingId, CancellationToken ct)
     {
         var principal = http.HttpContext?.User;
@@ -53,16 +62,17 @@ public sealed class Access(OperationsDbContext db, IHttpContextAccessor http, Ti
             throw DomainException.Forbidden();
     }
 
-    public IQueryable<Person> BuildingPeople(Guid buildingId) => db.People.Where(p => p.BuildingId == buildingId ||
+    public IQueryable<Person> BuildingPeople(Guid buildingId) => db.People.Where(p => p.DeletedAt == null && (p.BuildingId == buildingId ||
         db.Accounts.Any(a => a.PersonId == p.Id && db.Roles.Any(r => r.UserAccountId == a.Id &&
             r.Role == Role.Resident && r.BuildingId == buildingId)) ||
         db.Members.Any(m => m.PersonId == p.Id && db.Leases.Any(l => l.HouseholdId == m.HouseholdId &&
             db.Units.Any(u => u.Id == l.UnitId && u.BuildingId == buildingId))) ||
-        db.Ownerships.Any(o => o.PersonId == p.Id && db.Units.Any(u => u.Id == o.UnitId && u.BuildingId == buildingId)));
+        db.Ownerships.Any(o => o.PersonId == p.Id && db.Units.Any(u => u.Id == o.UnitId && u.BuildingId == buildingId))));
 
     public async Task RequireResidentPersonAsync(Guid buildingId, Guid personId, CancellationToken ct)
     {
-        if (!await db.Members.AnyAsync(m => m.PersonId == personId &&
+        if (!await db.People.AnyAsync(p => p.Id == personId && p.DeletedAt == null, ct) ||
+            !await db.Members.AnyAsync(m => m.PersonId == personId &&
             (m.Until == null || m.Until > Today) && db.Leases.Any(l =>
                 l.HouseholdId == m.HouseholdId && !l.Cancelled && l.Until > Today &&
                 m.From < l.Until && (m.Until == null || m.Until > l.From) &&

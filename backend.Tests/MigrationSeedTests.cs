@@ -80,6 +80,11 @@ public sealed class MigrationSeedTests : IAsyncLifetime
             Assert.Null(u.Rooms);
         });
         Assert.True(await db.People.CountAsync() >= 100);
+        Assert.All(await db.People.ToListAsync(), p =>
+        {
+            Assert.Equal(SyntheticContacts.Email(p.Id), p.Email);
+            Assert.Equal(SyntheticContacts.Phone, p.Phone);
+        });
         Assert.Equal(300, await db.WorkOrders.CountAsync());
         Assert.Equal(Enum.GetValues<WorkStatus>().Order(), (await db.WorkOrders.Select(w => w.Status).Distinct().ToListAsync()).Order());
         Assert.Equal(720, await db.Statements.CountAsync());
@@ -123,15 +128,75 @@ public sealed class MigrationSeedTests : IAsyncLifetime
         }
         var leak = await db.WorkOrders.SingleAsync(w => w.Id == DemoSeedData.Id(5000));
         leak.Status = WorkStatus.Triaged;
+        var editedPerson = await db.People.SingleAsync(p => p.Id == DemoSeedData.Id(2032));
+        editedPerson.Email = "edited-demo@example.invalid";
+        editedPerson.Phone = "+1 202-555-0199";
+        var deletedAt = DateTimeOffset.UtcNow;
+        editedPerson.DeletedAt = deletedAt;
+        var deletedAccount = await db.Accounts.SingleAsync(a => a.PersonId == editedPerson.Id);
+        deletedAccount.Enabled = false;
         await db.SaveChangesAsync();
         var hash = (await db.LocalCredentials.FirstAsync()).PasswordHash;
         Assert.False(await DemoSeedData.SeedAsync(db, Config(), Development, TimeProvider.System));
         Assert.Equal(WorkStatus.Triaged, (await db.WorkOrders.SingleAsync(w => w.Id == leak.Id)).Status);
         Assert.Equal(hash, (await db.LocalCredentials.FirstAsync()).PasswordHash);
+        await db.Entry(editedPerson).ReloadAsync();
+        Assert.Equal("edited-demo@example.invalid", editedPerson.Email);
+        Assert.Equal("+1 202-555-0199", editedPerson.Phone);
+        Assert.Equal(deletedAt, editedPerson.DeletedAt);
+        await db.Entry(deletedAccount).ReloadAsync();
+        Assert.False(deletedAccount.Enabled);
         Assert.Equal(300, await db.WorkOrders.CountAsync());
         Assert.Equal(63, await db.Ownerships.CountAsync());
         await Assert.ThrowsAsync<InvalidOperationException>(() => DemoSeedData.SeedAsync(db, Config(seed: "43"), Development, TimeProvider.System));
         await Assert.ThrowsAsync<InvalidOperationException>(() => DemoSeedData.SeedAsync(db, Config("2027-01-01"), Development, TimeProvider.System));
+    }
+
+    [Fact]
+    public async Task RequiredContactsUpgradePreservesExistingPeopleAccountsAndRoles()
+    {
+        var migrations = db.Database.GetMigrations().ToArray();
+        var contactsIndex = Array.FindIndex(migrations, m => m.EndsWith("_PersonContacts", StringComparison.Ordinal));
+        Assert.True(contactsIndex > 0);
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync(migrations[contactsIndex - 1]);
+        var personId = Guid.NewGuid();
+        var accountId = Guid.NewGuid();
+        var objectId = Guid.NewGuid();
+        var roleId = Guid.NewGuid();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT People (Id, DisplayName) VALUES ({personId}, N'Synthetic upgrade person')");
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT Accounts (Id, PersonId, ObjectId, Enabled) VALUES ({accountId}, {personId}, {objectId}, 1)");
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT Roles (Id, UserAccountId, Role, BuildingId) VALUES ({roleId}, {accountId}, 0, NULL)");
+        await db.Database.MigrateAsync();
+        var person = await db.People.SingleAsync();
+        Assert.Equal(personId, person.Id);
+        Assert.Equal("Synthetic upgrade person", person.DisplayName);
+        Assert.Equal(SyntheticContacts.Email(personId), person.Email);
+        Assert.Equal(SyntheticContacts.Phone, person.Phone);
+        Assert.Null(person.DeletedAt);
+        var account = await db.Accounts.SingleAsync();
+        Assert.Equal(accountId, account.Id);
+        Assert.Equal(personId, account.PersonId);
+        Assert.Equal(objectId, account.ObjectId);
+        Assert.Equal(roleId, (await db.Roles.SingleAsync()).Id);
+        person.Email = "preserved@example.invalid";
+        person.Phone = "+1 202-555-0199";
+        await db.SaveChangesAsync();
+        await db.Database.MigrateAsync();
+        await db.Entry(person).ReloadAsync();
+        Assert.Equal("preserved@example.invalid", person.Email);
+        Assert.Equal("+1 202-555-0199", person.Phone);
+        foreach (var (email, phone) in new[] { ("", SyntheticContacts.Phone), ("valid@example.invalid", " ") })
+        {
+            var error = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync(
+                $"INSERT People (Id, DisplayName, Email, Phone) VALUES ({Guid.NewGuid()}, N'Invalid', {email}, {phone})"));
+            Assert.Equal(547, error.Number);
+            Assert.Contains("CK_Person_Contact", error.Message);
+        }
+        Assert.False(db.Database.HasPendingModelChanges());
     }
 
     [Fact]

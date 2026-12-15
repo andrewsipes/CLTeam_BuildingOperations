@@ -66,7 +66,8 @@ public sealed partial class ApiTests
         using var originalTechnician = factory.Client(ApiFactory.TechnicianOid);
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
-        var person = new Person { DisplayName = "Replacement synthetic technician" };
+        var person = new Person { DisplayName = "Replacement synthetic technician",
+            Email = "replacement@example.invalid", Phone = SyntheticContacts.Phone };
         var replacement = new UserAccount { PersonId = person.Id, ObjectId = Guid.NewGuid() };
         db.People.Add(person);
         db.Accounts.Add(replacement);
@@ -182,7 +183,8 @@ public sealed partial class ApiTests
         work.Status = WorkStatus.Resolved;
         work.ResolvedAt = DateTimeOffset.UtcNow.AddDays(-8);
         work.AutoCloseAt = work.ResolvedAt.Value.AddHours(72);
-        var person = new Person { DisplayName = "Another synthetic resident" };
+        var person = new Person { DisplayName = "Another synthetic resident",
+            Email = "another@example.invalid", Phone = SyntheticContacts.Phone };
         var account = new UserAccount { ObjectId = Guid.NewGuid(), PersonId = person.Id };
         db.People.Add(person);
         db.Accounts.Add(account);

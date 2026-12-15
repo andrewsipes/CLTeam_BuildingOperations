@@ -167,6 +167,52 @@ Evidence: [calculator](../../backend/Modules/Billing/BillingCalculator.cs),
 
 ## Automated maintenance and known gaps
 
+### M1-03 person contracts (2026-12-14)
+
+Selected-contact follow-up (2026-12-15): admin `GET /people` preserves contact
+fields and adds directory relationship flags and an optional account summary.
+Optional `group` and bounded `q` are applied server-side before stable
+DisplayName/Id pagination; invalid group values use validation ProblemDetails.
+Admin `GET /people/{id}` declares the same projection and returns 404 for a
+missing contact. These read-only projections do not change schema, role scope,
+membership dates or write/concurrency contracts. See the
+[directory rules](../specs/m1-identity-and-sessions.md#m1-03-selected-contact-administration-2026-12-15).
+
+Person creation and atomic move-in require email and phone. Create/update
+responses and building people lists declare `PersonCreatedResponse` (Id,
+DisplayName, Email, Phone, Version). The global directory preserves those fields
+and adds the read-only projection above; paged lists retain their normal envelope.
+New administrator-only `PUT /api/v1/people/{id}`
+and existing manager-scoped `PUT /api/v1/buildings/{buildingId}/people/{id}`
+require an 8-byte JSON Version. Both check unchanged writes as well as
+changed writes; stale tokens use `409 concurrent_change`. Contact validation
+uses `400` field errors without echoing rejected values. This is an intentional
+request-contract change approved for M1-03, not a backwards-compatible optional
+field addition. Header concurrency/idempotency behavior is unchanged.
+Account creation now detects existing person/account or ObjectId mappings with
+`409 account_exists` / `identity_in_use`; concurrent unique-index conflicts
+still use `409 duplicate`. Contact fields never change those keys.
+
+Deletion follow-up (2026-12-15): administrator `DELETE /people/{id}` takes the
+existing `VersionRequest` JSON body (required exact 8-byte Version); success is
+bodyless 204. It logically deletes via `People.DeletedAt`, disables any account,
+revokes its sessions and records audit in one transaction while preserving
+linked history. Deletion and Entra/local account provisioning or resident
+invitation serialize on the same contact-row update lock held until commit:
+provisioning that wins is subsequently disabled by deletion; deletion that wins
+causes provisioning to reject the target. Self-deletion returns `409 self_delete`; stale person/account
+versions roll back with `409 concurrent_change`. Missing/already-deleted targets
+return 404; invalid bodies use 400 validation ProblemDetails; nonadministrators
+receive 403. Active people, account, resident and technician lists omit deleted
+contacts; historical membership, ownership, repair and financial reads keep
+their names and links. Contact detail/update/provisioning/invitation returns
+404 for a deleted target; scoped relationship creation retains its 403
+out-of-scope contract. Account status cannot reactivate it (`409 contact_deleted`).
+These logical-deletion rules are application enforcement, not a cascading SQL
+delete or a tenancy-end operation. Existing pagination envelopes and limits
+remain unchanged; the contact UI consumes all matching batches with no paging UI.
+OpenAPI and generated client include the new DELETE method without adding ETags.
+
 Run from the repository root with the existing Node runtime:
 
 ```powershell

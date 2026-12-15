@@ -63,6 +63,8 @@ public static class DashboardTestData
             if (index != 0)
             {
                 var person = new Person { DisplayName = $"Dashboard demo resident {index + 1}", BuildingId = unit.BuildingId };
+                person.Email = SyntheticContacts.Email(person.Id);
+                person.Phone = SyntheticContacts.Phone;
                 db.People.Add(person);
                 personId = person.Id;
             }

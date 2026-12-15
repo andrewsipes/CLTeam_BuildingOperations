@@ -1,11 +1,24 @@
 import React, { useState } from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Application, canVisit, permits, readsBuilding } from './context';
 import { ApiError } from './api';
 import { BillingPage, StatementView } from './billing';
 import { availableTransitions, MaintenancePage, WorkOrderPage } from './maintenance';
 import { AdministrationPage, AnnouncementsPage, BuildingMapPage, PropertiesPage, ResidentsPage, SettingsPage } from './pages';
 import { BuildingMap, Profile, Role, WorkOrder, WorkStatus } from './types';
+
+beforeAll(() => {
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', ''); },
+  });
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+    configurable: true, value: function (this: HTMLDialogElement) { this.removeAttribute('open'); },
+  });
+});
+afterAll(() => {
+  Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+  Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
+});
 
 const profile = (role: Role): Profile => ({
   id: role, personId: 'person', roles: [{ id: 'grant', role, buildingId: role === 'Administrator' ? null : 'building' }],
@@ -25,6 +38,505 @@ function workspace(children: React.ReactNode, api: import('vitest').Mock, role: 
   }
   return render(<Workspace />);
 }
+async function selectDirectoryContact(name: string, group: 'Management' | 'Residents' = 'Residents') {
+  const contacts = within(screen.getByRole('region', { name: group }));
+  const selector = contacts.getByRole('combobox', { name: `Select ${group.toLowerCase()} contact` });
+  const option = await within(selector).findByRole('option', { name: label => label.startsWith(`${name} · `) });
+  fireEvent.change(selector, { target: { value: option.getAttribute('value') } });
+  return contacts;
+}
+async function openDirectoryContact(name: string, group: 'Management' | 'Residents' = 'Residents', action: 'View' | 'Edit' = 'View') {
+  const contacts = await selectDirectoryContact(name, group);
+  await act(async () => { fireEvent.click(contacts.getByRole('button', { name: action })); });
+}
+test.each([
+  ['Create person', 'Administrator', '/people'],
+  ['Create building person', 'BuildingManager', '/buildings/building/people'],
+  ['Move in a new resident', 'BuildingManager', '/buildings/building/residents'],
+] as const)('%s requires email and phone and does not provision access', async (title, role, path) => {
+  const api = vi.fn(async (requestPath: string, method?: string) => method === 'POST'
+    ? { id: 'created', displayName: 'Contact example', personId: 'created' }
+    : requestPath.endsWith('/map') ? { units: [{ id: 'unit', number: '101' }], floors: [] }
+      : { items: [], total: 0 });
+  workspace(role === 'Administrator' ? <AdministrationPage /> : <ResidentsPage />, api, role);
+  if (role === 'Administrator') fireEvent.click(screen.getByText('Add a contact'));
+  const form = await screen.findByRole('form', { name: title });
+  const email = within(form).getByLabelText('Email');
+  const phone = within(form).getByLabelText('Phone');
+  expect(email).toBeRequired();
+  expect(phone).toBeRequired();
+  expect(email).toHaveAttribute('type', 'email');
+  expect(phone).toHaveAttribute('type', 'tel');
+  expect(email).toBeInvalid();
+  expect(phone).toBeInvalid();
+  fireEvent.change(email, { target: { value: 'contact@example.invalid' } });
+  fireEvent.change(phone, { target: { value: '+1 202-555-0100' } });
+  expect(email).toBeValid();
+  expect(phone).toBeValid();
+  const name = form.querySelector('input[name="name"], input[name="displayName"]')!;
+  fireEvent.change(name, { target: { value: 'Contact example' } });
+  if (title === 'Move in a new resident') {
+    const unit = within(form).getByLabelText('Residential unit');
+    await within(unit).findByRole('option', { name: '101' });
+    fireEvent.change(unit, { target: { value: 'unit' } });
+    fireEvent.change(within(form).getByLabelText('Household name'), { target: { value: 'Synthetic household' } });
+    fireEvent.change(within(form).getByLabelText('Lease end (exclusive)'), { target: { value: '2091-01-01' } });
+    fireEvent.change(within(form).getByLabelText('Monthly rent'), { target: { value: '1000' } });
+  }
+  expect(form).toBeValid();
+  fireEvent.submit(form);
+  await waitFor(() => expect(api).toHaveBeenCalledWith(path, 'POST', expect.objectContaining({
+    displayName: 'Contact example', email: 'contact@example.invalid', phone: '+1 202-555-0100',
+  })));
+  expect(api.mock.calls.filter(([, method]) => method === 'POST')).toHaveLength(1);
+});
+
+test.each(['Administrator', 'BuildingManager'] as const)('%s edits person contacts independently using the current version', async role => {
+  const person = { id: 'contact-person', displayName: 'Accountless member',
+    email: 'member@example.invalid', phone: '+1 202-555-0100', version: 'person-version' };
+  const api = vi.fn(async (path: string, method?: string) => method === 'PUT' ? person
+    : path.endsWith('/map') ? { units: [], floors: [] }
+      : path === '/people/contact-person' ? person
+      : path.includes('group=management') ? { items: [], total: 0, pageSize: 5 }
+      : path.includes('/people') ? { items: [person], total: 1 } : { items: [], total: 0 });
+  workspace(role === 'Administrator' ? <AdministrationPage /> : <ResidentsPage />, api, role);
+  if (role === 'Administrator') {
+    await openDirectoryContact('Accountless member', 'Residents', 'Edit');
+  }
+  else {
+    const selector = await screen.findByLabelText('Person to update');
+    await within(selector).findByRole('option', { name: person.displayName });
+    fireEvent.change(selector, { target: { value: person.id } });
+  }
+  const form = await screen.findByRole('form', { name: `Update contact details for ${person.displayName}` });
+  expect(within(form).getByLabelText('Email')).toHaveValue(person.email);
+  expect(within(form).getByLabelText('Phone')).toHaveValue(person.phone);
+  fireEvent.change(within(form).getByLabelText('Email'), { target: { value: 'updated@example.invalid' } });
+  fireEvent.submit(form);
+  await waitFor(() => expect(api).toHaveBeenCalledWith(
+    role === 'Administrator' ? '/people/contact-person' : '/buildings/building/people/contact-person',
+    'PUT', { displayName: person.displayName, email: 'updated@example.invalid', phone: person.phone, version: person.version }));
+  expect(api.mock.calls.filter(([, method]) => method === 'PUT')).toHaveLength(1);
+});
+
+test('resident contact view uses only authorized people results and exposes no contact editor', async () => {
+  const api = vi.fn(async (path: string) => path.endsWith('/map') ? { units: [], floors: [] } : path.includes('/people')
+    ? { items: [{ id: 'person', displayName: 'Current resident', email: 'self@example.invalid', phone: '+1 202-555-0100', version: 'v1' }], total: 1 }
+    : { items: [], total: 0 });
+  workspace(<ResidentsPage />, api, 'Resident');
+  expect(await screen.findByRole('cell', { name: 'self@example.invalid' })).toBeVisible();
+  expect(screen.queryByRole('form', { name: /contact details|Create building person|Move in/ })).not.toBeInTheDocument();
+  expect(api.mock.calls.some(([path]) => path.startsWith('/people'))).toBe(false);
+});
+
+describe('selected-contact directory', () => {
+  const people = Array.from({ length: 7 }, (_, index) => ({
+    id: `contact-${index}`, displayName: `Contact ${index}`, email: `contact+${index}@example.invalid`,
+    phone: '+12025550100', version: 'AAAAAAAAAAE=', isOwner: index === 0, isResident: true, account: null,
+  }));
+  function directoryApi() {
+    return vi.fn().mockImplementation(async (path: string) => {
+      if (path.startsWith('/people?')) {
+        const url = new URL(path, 'http://example.invalid');
+        const search = url.searchParams.get('q') || '';
+        const page = Number(url.searchParams.get('page'));
+        const pageSize = Number(url.searchParams.get('pageSize'));
+        const matches = (url.searchParams.get('group') === 'management' ? people.slice(0, 1) : people)
+          .filter(person => `${person.displayName} ${person.email}`.includes(search));
+        return { items: matches.slice((page - 1) * pageSize, page * pageSize), total: matches.length, pageSize, page };
+      }
+      const person = people.find(person => path === `/people/${person.id}`);
+      if (person) return person;
+      throw new Error(`Unexpected request: ${path}`);
+    });
+  }
+  test('stacked searchable dropdown modules open one contact only after View without loading unrelated forms', async () => {
+    const api = directoryApi();
+    workspace(<AdministrationPage />, api, 'Administrator', { localAccountsEnabled: true });
+    const management = within(screen.getByRole('region', { name: 'Management' }));
+    const residents = within(screen.getByRole('region', { name: 'Residents' }));
+    expect(await management.findByRole('option', { name: /^Contact 0 ·/ })).toBeInTheDocument();
+    expect(await residents.findAllByRole('option', { name: /^Contact/ })).toHaveLength(7);
+    expect(screen.queryByRole('button', { name: /Previous|Next/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Page \d/)).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Management' }).compareDocumentPosition(
+      screen.getByRole('region', { name: 'Residents' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(management.getByRole('button', { name: 'View' })).toBeDisabled();
+    expect(residents.getByRole('button', { name: 'Edit' })).toBeDisabled();
+    expect(management.getByRole('searchbox').compareDocumentPosition(
+      management.getByRole('combobox')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Selected contact' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add a contact' }).compareDocumentPosition(
+      screen.getByRole('region', { name: 'Management' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole('form', { name: 'Create person' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: /Create local login|Connect Entra|Update contact/ })).not.toBeInTheDocument();
+    await selectDirectoryContact('Contact 0', 'Management');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(api).not.toHaveBeenCalledWith('/people/contact-0');
+    fireEvent.click(management.getByRole('button', { name: 'View' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    const details = within(await screen.findByRole('region', { name: 'Selected contact' }));
+    expect(await details.findByText('No login account')).toBeVisible();
+    expect(details.getByText(/Ownership does not grant application access/)).toBeVisible();
+    expect(details.queryByRole('form', { name: /Update contact/ })).not.toBeInTheDocument();
+    expect(management.getByRole('combobox')).toHaveValue('contact-0');
+    expect(residents.getByRole('combobox')).toHaveValue('');
+    expect(details.queryByRole('button', { name: 'Manage roles' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close contact' }));
+    expect(screen.queryByRole('region', { name: 'Selected contact' })).not.toBeInTheDocument();
+    expect(management.getByRole('button', { name: 'View' })).toHaveFocus();
+    expect(api.mock.calls.some(([path]) => path.startsWith('/accounts') || path === '/people?page=1&pageSize=100')).toBe(false);
+  });
+  test.each(['Management', 'Residents'] as const)('Edit in %s opens the selected form directly and restores focus on close', async group => {
+    const api = directoryApi();
+    workspace(<AdministrationPage />, api, 'Administrator');
+    const name = group === 'Management' ? 'Contact 0' : 'Contact 1';
+    await openDirectoryContact(name, group, 'Edit');
+    const dialog = within(screen.getByRole('dialog'));
+    const form = await dialog.findByRole('form', { name: `Update contact details for ${name}` });
+    expect(within(form).getByLabelText('Email')).toBeRequired();
+    expect(within(form).getByLabelText('Phone')).toBeRequired();
+    expect(within(form).getByLabelText('Updated display name')).toHaveValue(name);
+    fireEvent.click(dialog.getByRole('button', { name: 'Close contact' }));
+    expect(within(screen.getByRole('region', { name: group })).getByRole('button', { name: 'Edit' })).toHaveFocus();
+    expect(api.mock.calls.some(([, method]) => method)).toBe(false);
+  });
+  test('search, empty results and failures clear or disable only that module selection', async () => {
+    const pending = Promise.withResolvers<{ items: typeof people; total: number; pageSize: number }>();
+    const original = directoryApi();
+    const api = vi.fn().mockImplementation((path: string) => {
+      if (path.includes('q=missing&')) return pending.promise;
+      if (path.includes('q=broken&')) return Promise.reject(new ApiError(503, 'Residents lookup failed.'));
+      return original(path);
+    });
+    workspace(<AdministrationPage />, api, 'Administrator');
+    const management = await selectDirectoryContact('Contact 0', 'Management');
+    const residents = await selectDirectoryContact('Contact 1');
+    fireEvent.change(residents.getByRole('searchbox'), { target: { value: 'missing' } });
+    fireEvent.submit(residents.getByRole('form'));
+    try {
+      expect(residents.getByRole('combobox')).toBeDisabled();
+      expect(residents.getByRole('button', { name: 'View' })).toBeDisabled();
+      expect(residents.getByRole('button', { name: 'Edit' })).toBeDisabled();
+      expect(management.getByRole('combobox')).toHaveValue('contact-0');
+      expect(management.getByRole('button', { name: 'View' })).toBeEnabled();
+    } finally { await act(async () => { pending.resolve({ items: [], total: 0, pageSize: 5 }); }); }
+    expect(await residents.findByText('No matching contacts.')).toBeVisible();
+    expect(residents.getByRole('button', { name: 'Edit' })).toBeDisabled();
+    fireEvent.click(residents.getByRole('button', { name: 'Clear search' }));
+    expect(await residents.findByRole('option', { name: /^Contact 1 ·/ })).toBeInTheDocument();
+    expect(residents.getByRole('combobox')).toHaveValue('');
+    await selectDirectoryContact('Contact 6');
+    fireEvent.change(residents.getByRole('searchbox'), { target: { value: 'broken' } });
+    fireEvent.submit(residents.getByRole('form'));
+    expect(await residents.findByRole('alert')).toHaveTextContent('Residents lookup failed.');
+    expect(residents.queryByText('No matching contacts.')).not.toBeInTheDocument();
+    expect(residents.getByRole('combobox')).toBeDisabled();
+    expect(management.getByRole('combobox')).toHaveValue('contact-0');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+  test('duplicate names use distinct email labels and contact IDs for the edit target', async () => {
+    const twins = people.slice(1, 3).map(person => ({ ...person, displayName: 'Shared name' }));
+    const original = directoryApi();
+    const api = vi.fn().mockImplementation((path: string) => {
+      if (path.includes('group=residents')) return Promise.resolve({ items: twins, total: 2, pageSize: 5 });
+      return Promise.resolve(twins.find(person => path === `/people/${person.id}`) || original(path));
+    });
+    workspace(<AdministrationPage />, api, 'Administrator');
+    const residents = within(screen.getByRole('region', { name: 'Residents' }));
+    const selector = residents.getByRole('combobox');
+    await within(selector).findByRole('option', { name: 'Shared name · contact+2@example.invalid' });
+    fireEvent.change(selector, { target: { value: 'contact-2' } });
+    fireEvent.click(residents.getByRole('button', { name: 'Edit' }));
+    const form = await screen.findByRole('form', { name: 'Update contact details for Shared name' });
+    expect(within(form).getByLabelText('Email')).toHaveValue('contact+2@example.invalid');
+    expect(api).toHaveBeenCalledWith('/people/contact-2');
+    expect(api).not.toHaveBeenCalledWith('/people/contact-1');
+  });
+  test('the top creation button opens a labelled dialog and Escape discards its draft and restores focus', async () => {
+    const api = directoryApi();
+    workspace(<AdministrationPage />, api, 'Administrator');
+    await screen.findByRole('option', { name: /^Contact 1 ·/ });
+    const add = screen.getByRole('button', { name: 'Add a contact' });
+    fireEvent.click(add);
+    const dialog = screen.getByRole('dialog', { name: 'Add a contact' });
+    expect(within(dialog).getByRole('heading', { name: 'Add a contact' })).toHaveFocus();
+    expect(document.body.style.overflow).toBe('hidden');
+    fireEvent.change(within(dialog).getByLabelText('Display name'), { target: { value: 'Unsaved contact' } });
+    fireEvent(dialog, new Event('cancel', { cancelable: true }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(add).toHaveFocus();
+    expect(document.body.style.overflow).toBe('');
+    fireEvent.click(add);
+    expect(within(screen.getByRole('dialog')).getByLabelText('Display name')).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel contact creation' }));
+    expect(add).toHaveFocus();
+    expect(api.mock.calls.some(([, method]) => method === 'POST')).toBe(false);
+  });
+  test('creation errors retain dialog values and saving cannot be dismissed or submitted twice', async () => {
+    const pending = Promise.withResolvers<(typeof people)[number]>();
+    const original = directoryApi();
+    let rejected = false;
+    const api = vi.fn().mockImplementation((path: string, method?: string) => {
+      if (method === 'POST') {
+        if (!rejected) { rejected = true; return Promise.reject(new ApiError(409, 'Contact could not be created.')); }
+        return pending.promise;
+      }
+      return original(path);
+    });
+    workspace(<AdministrationPage />, api, 'Administrator');
+    await screen.findByRole('option', { name: /^Contact 1 ·/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Add a contact' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Add a contact' }));
+    fireEvent.change(dialog.getByLabelText('Display name'), { target: { value: 'New contact' } });
+    fireEvent.change(dialog.getByLabelText('Email'), { target: { value: 'new@example.invalid' } });
+    fireEvent.change(dialog.getByLabelText('Phone'), { target: { value: '+12025550100' } });
+    fireEvent.submit(dialog.getByRole('form'));
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Contact could not be created.');
+    expect(dialog.getByLabelText('Email')).toHaveValue('new@example.invalid');
+    fireEvent.submit(dialog.getByRole('form'));
+    await dialog.findByRole('button', { name: 'Working...' });
+    try {
+      await waitFor(() => expect(dialog.getByRole('button', { name: 'Cancel contact creation' })).toBeDisabled());
+      fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+      fireEvent.submit(dialog.getByRole('form'));
+      expect(screen.getByRole('dialog', { name: 'Add a contact' })).toBeInTheDocument();
+      expect(api.mock.calls.filter(([, method]) => method === 'POST')).toHaveLength(2);
+    } finally { await act(async () => { pending.resolve(people[0]); }); }
+    expect(await screen.findByRole('dialog', { name: 'Contact 0' })).toBeInTheDocument();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Close contact' }));
+    expect(screen.getByRole('button', { name: 'Add a contact' })).toHaveFocus();
+  });
+  test('Tab and Shift+Tab wrap inside the contact dialog instead of reaching the background', async () => {
+    const rect = new DOMRect(0, 0, 10, 10);
+    const boxes = Object.assign([rect], { item: (index: number) => index === 0 ? rect : null });
+    const geometry = vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue(boxes);
+    try {
+      workspace(<AdministrationPage />, directoryApi(), 'Administrator');
+      await screen.findByRole('option', { name: /^Contact 1 ·/ });
+      fireEvent.click(screen.getByRole('button', { name: 'Add a contact' }));
+      const dialog = within(screen.getByRole('dialog'));
+      const first = dialog.getByRole('button', { name: 'Cancel contact creation' });
+      const last = dialog.getByRole('button', { name: 'Create contact' });
+      last.focus();
+      fireEvent.keyDown(last, { key: 'Tab' });
+      expect(first).toHaveFocus();
+      fireEvent.keyDown(first, { key: 'Tab', shiftKey: true });
+      expect(last).toHaveFocus();
+      const heading = dialog.getByRole('heading', { name: 'Add a contact' });
+      heading.focus();
+      fireEvent.keyDown(heading, { key: 'Tab', shiftKey: true });
+      expect(last).toHaveFocus();
+    } finally { geometry.mockRestore(); }
+  });
+  test('all contacts are selectable without paging and encoded search distinguishes no match', async () => {
+    const api = directoryApi();
+    workspace(<AdministrationPage />, api, 'Administrator');
+    const residents = within(screen.getByRole('region', { name: 'Residents' }));
+    await openDirectoryContact('Contact 6');
+    expect(await screen.findByRole('heading', { name: 'Contact 6' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Close contact' }));
+    fireEvent.change(residents.getByLabelText('Search residents contacts'), { target: { value: '  contact+6@example.invalid  ' } });
+    fireEvent.submit(residents.getByRole('form', { name: 'Search residents' }));
+    await residents.findByText('1 contact');
+    expect(api).toHaveBeenCalledWith('/people?group=residents&q=contact%2B6%40example.invalid&page=1&pageSize=100');
+    fireEvent.change(residents.getByLabelText('Search residents contacts'), { target: { value: 'missing' } });
+    fireEvent.submit(residents.getByRole('form', { name: 'Search residents' }));
+    expect(await residents.findByText('No matching contacts.')).toBeVisible();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(residents.getByRole('button', { name: 'Clear search' }));
+    expect(await residents.findAllByRole('option', { name: /^Contact/ })).toHaveLength(7);
+  });
+  test('late detail responses cannot replace a newly selected contact or leak their draft values', async () => {
+    const delayed = Promise.withResolvers<(typeof people)[number]>();
+    const original = directoryApi();
+    const api = vi.fn().mockImplementation((path: string) => path === '/people/contact-0' ? delayed.promise : original(path));
+    workspace(<AdministrationPage />, api, 'Administrator');
+    await openDirectoryContact('Contact 0');
+    expect(screen.getByText('Loading contact details...')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Close contact' }));
+    await openDirectoryContact('Contact 1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit contact details for Contact 1' }));
+    const form = within(await screen.findByRole('form', { name: 'Update contact details for Contact 1' }));
+    fireEvent.change(form.getByLabelText('Email'), { target: { value: 'unsaved@example.invalid' } });
+    delayed.resolve(people[0]);
+    await waitFor(() => expect(form.getByLabelText('Email')).toHaveValue('unsaved@example.invalid'));
+    fireEvent.click(screen.getByRole('button', { name: 'Close contact' }));
+    await openDirectoryContact('Contact 2');
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit contact details for Contact 2' }));
+    expect(within(screen.getByRole('form', { name: 'Update contact details for Contact 2' })).getByLabelText('Email')).toHaveValue(people[2].email);
+  });
+  test('refresh clears a contact removed from the group without requiring page navigation', async () => {
+    const original = directoryApi();
+    let shrink = false;
+    const api = vi.fn().mockImplementation(async (path: string) => {
+      if (shrink && path.includes('group=residents')) {
+        return { items: path.includes('page=2&') ? [] : people.slice(0, 5), total: 5, pageSize: 5 };
+      }
+      return original(path);
+    });
+    workspace(<AdministrationPage />, api, 'Administrator');
+    const residents = within(screen.getByRole('region', { name: 'Residents' }));
+    await openDirectoryContact('Contact 6');
+    await screen.findByRole('heading', { name: 'Contact 6' });
+    shrink = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh contact' }));
+    expect(await residents.findByText('5 contacts')).toBeVisible();
+    expect(residents.getAllByRole('option', { name: /^Contact/ })).toHaveLength(5);
+    expect(residents.getByRole('combobox')).toHaveValue('');
+    expect(residents.getByRole('button', { name: 'View' })).toBeDisabled();
+    expect(screen.getByRole('heading', { name: 'Contact 6' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Close contact' }));
+    expect(screen.getByRole('button', { name: 'Add a contact' })).toHaveFocus();
+  });
+  test('failed list and detail reads are retryable, never treated as missing contacts or missing accounts', async () => {
+    const original = directoryApi();
+    let listFailed = false; let detailFailed = false;
+    const api = vi.fn().mockImplementation(async (path: string) => {
+      if (path.includes('group=management') && !listFailed) { listFailed = true; throw new ApiError(503, 'Management lookup failed.'); }
+      if (path === '/people/contact-1' && !detailFailed) { detailFailed = true; throw new ApiError(503, 'Contact lookup failed.'); }
+      return original(path);
+    });
+    workspace(<AdministrationPage />, api, 'Administrator', { localAccountsEnabled: true });
+    const management = within(screen.getByRole('region', { name: 'Management' }));
+    expect(await management.findByRole('alert')).toHaveTextContent('Management lookup failed.');
+    expect(management.queryByText('No contacts in this group.')).not.toBeInTheDocument();
+    fireEvent.click(management.getByRole('button', { name: 'Retry management contacts' }));
+    expect(await management.findByRole('option', { name: /^Contact 0 ·/ })).toBeInTheDocument();
+    await openDirectoryContact('Contact 1');
+    const details = within(screen.getByRole('region', { name: 'Selected contact' }));
+    expect(await details.findByRole('alert')).toHaveTextContent('Contact lookup failed.');
+    expect(details.queryByText('No login account')).not.toBeInTheDocument();
+    expect(details.queryByRole('button', { name: 'Create local login' })).not.toBeInTheDocument();
+    fireEvent.click(details.getByRole('button', { name: 'Refresh contact' }));
+    expect(await details.findByText('No login account')).toBeVisible();
+  });
+  test('a rejected contact edit preserves entered values, reports the conflict and can reload the current version', async () => {
+    const original = directoryApi();
+    let detailReads = 0;
+    const api = vi.fn().mockImplementation(async (path: string, method?: string) => {
+      if (method === 'PUT') throw new ApiError(409, 'Contact changed. Refresh before saving again.');
+      if (path === '/people/contact-1' && detailReads++ > 0) return { ...people[1], version: 'AAAAAAAAAAI=', email: 'current@example.invalid' };
+      return original(path);
+    });
+    workspace(<AdministrationPage />, api, 'Administrator');
+    await openDirectoryContact('Contact 1', 'Residents', 'Edit');
+    const form = within(await screen.findByRole('form', { name: 'Update contact details for Contact 1' }));
+    fireEvent.change(form.getByLabelText('Email'), { target: { value: 'edited@example.invalid' } });
+    fireEvent.submit(form.getByRole('button', { name: 'Save' }).closest('form')!);
+    expect(await form.findByRole('alert')).toHaveTextContent('Contact changed.');
+    expect(form.getByLabelText('Email')).toHaveValue('edited@example.invalid');
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh contact' }));
+    await waitFor(() => expect(within(screen.getByRole('form', { name: 'Update contact details for Contact 1' })).getByLabelText('Email')).toHaveValue('current@example.invalid'));
+    expect(api).toHaveBeenCalledWith('/people/contact-1', 'PUT', expect.objectContaining({ version: people[1].version }));
+  });
+  test('dropdown includes results beyond the API page limit and fails closed if a later page fails', async () => {
+    const many = Array.from({ length: 107 }, (_, i) => ({ ...people[0], id: `many-${i}`, displayName: `Many ${i}` }));
+    let failed = true;
+    const api = vi.fn(async (path: string) => {
+      const url = new URL(path, 'http://example.invalid');
+      if (url.searchParams.get('group') === 'management') return { items: [], total: 0 };
+      const page = Number(url.searchParams.get('page'));
+      if (page === 2 && failed) throw new ApiError(503, 'Remaining contacts could not load.');
+      return { items: many.slice((page - 1) * 100, page * 100), total: many.length, pageSize: 100, page };
+    });
+    workspace(<AdministrationPage />, api, 'Administrator');
+    const residents = within(screen.getByRole('region', { name: 'Residents' }));
+    expect(await residents.findByRole('alert')).toHaveTextContent('Remaining contacts could not load.');
+    expect(residents.getByRole('combobox')).toBeDisabled();
+    expect(residents.queryByRole('option', { name: /^Many/ })).not.toBeInTheDocument();
+    failed = false;
+    fireEvent.click(residents.getByRole('button', { name: 'Retry residents contacts' }));
+    await residents.findByRole('option', { name: /^Many 106 ·/ });
+    expect(residents.getAllByRole('option', { name: /^Many/ })).toHaveLength(107);
+    expect(residents.getByRole('combobox')).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /Previous|Next/ })).not.toBeInTheDocument();
+  });
+  test('delete requires confirmation, submits one versioned request and closes only on success', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const pending = Promise.withResolvers<void>();
+    const original = directoryApi();
+    let deleted = false;
+    const api = vi.fn().mockImplementation((path: string, method?: string) => {
+      if (method === 'DELETE') return pending.promise.then(() => { deleted = true; });
+      if (deleted && path.startsWith('/people?')) return Promise.resolve({ items: [], total: 0 });
+      return original(path);
+    });
+    try {
+      workspace(<AdministrationPage />, api, 'Administrator');
+      await openDirectoryContact('Contact 1', 'Residents', 'Edit');
+      const dialog = within(screen.getByRole('dialog'));
+      const remove = dialog.getByRole('button', { name: 'Delete contact' });
+      fireEvent.click(remove);
+      expect(api.mock.calls.some(([, method]) => method === 'DELETE')).toBe(false);
+      confirm.mockReturnValue(true);
+      fireEvent.click(remove); fireEvent.click(remove);
+      expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining('history is kept'));
+      expect(api.mock.calls.filter(([, method]) => method === 'DELETE')).toHaveLength(1);
+      expect(api).toHaveBeenCalledWith('/people/contact-1', 'DELETE', { version: people[1].version });
+      expect(dialog.getByRole('button', { name: 'Close contact' })).toBeDisabled();
+      expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
+      fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      await act(async () => { pending.resolve(); });
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      await screen.findAllByText('No contacts in this group.');
+      expect(screen.getByRole('button', { name: 'Add a contact' })).toHaveFocus();
+    } finally { pending.resolve(); confirm.mockRestore(); }
+  });
+  test('administrator cannot delete their own contact even when it appears in either group', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const api = directoryApi();
+    try {
+      workspace(<AdministrationPage />, api, 'Administrator', { personId: people[0].id });
+      await openDirectoryContact('Contact 0', 'Management', 'Edit');
+      expect(screen.getByRole('button', { name: 'Delete contact' })).toBeDisabled();
+      expect(screen.getByText('You cannot delete your own administrator contact.')).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Delete contact' }));
+      expect(confirm).not.toHaveBeenCalled();
+      expect(api.mock.calls.some(([, method]) => method === 'DELETE')).toBe(false);
+    } finally { confirm.mockRestore(); }
+  });
+  test('delete failure preserves the edit draft and refresh supplies the current deletion version', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const original = directoryApi();
+    let reads = 0;
+    const api = vi.fn().mockImplementation((path: string, method?: string) => {
+      if (method === 'DELETE') return Promise.reject(new ApiError(409, 'Contact changed. Refresh before deleting.'));
+      if (path === '/people/contact-1' && reads++ > 0) return Promise.resolve({ ...people[1], version: 'AAAAAAAAAAI=' });
+      return original(path);
+    });
+    try {
+      workspace(<AdministrationPage />, api, 'Administrator');
+      await openDirectoryContact('Contact 1', 'Residents', 'Edit');
+      fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'draft@example.invalid' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Delete contact' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Contact changed.');
+      expect(screen.getByLabelText('Email')).toHaveValue('draft@example.invalid');
+      expect(screen.getByRole('button', { name: 'Close contact' })).toBeEnabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh contact' }));
+      await waitFor(() => expect(screen.getByLabelText('Email')).toHaveValue(people[1].email));
+      fireEvent.click(screen.getByRole('button', { name: 'Delete contact' }));
+      await waitFor(() => expect(api).toHaveBeenCalledWith('/people/contact-1', 'DELETE', { version: 'AAAAAAAAAAI=' }));
+    } finally { confirm.mockRestore(); }
+  });
+  test('a pending contact save blocks deletion and dismissal', async () => {
+    const pending = Promise.withResolvers<(typeof people)[number]>();
+    const original = directoryApi();
+    const api = vi.fn().mockImplementation((path: string, method?: string) => method === 'PUT' ? pending.promise : original(path));
+    try {
+      workspace(<AdministrationPage />, api, 'Administrator');
+      await openDirectoryContact('Contact 1', 'Residents', 'Edit');
+      fireEvent.submit(screen.getByRole('form', { name: 'Update contact details for Contact 1' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Delete contact' })).toBeDisabled());
+      expect(screen.getByRole('button', { name: 'Close contact' })).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Delete contact' }));
+      expect(api.mock.calls.some(([, method]) => method === 'DELETE')).toBe(false);
+    } finally { await act(async () => { pending.resolve(people[1]); }); }
+  });
+});
+
   test('repair selector uses authorized units rather than every unit in the map', async () => {
     const api = vi.fn().mockImplementation(async (path: string) => path.startsWith('/buildings/building/maintenance-units')
       ? { items: [{ id: 'own', number: '101' }, { id: 'lobby', number: 'Lobby', isCommonSpace: true }], total: 2 }
@@ -43,12 +555,16 @@ function workspace(children: React.ReactNode, api: import('vitest').Mock, role: 
     }));
   });
   test('administrator can create a development login with a password field', async () => {
-    const api = vi.fn().mockImplementation(async (path: string) => path.startsWith('/people')
-      ? { items: [{ id: 'newperson', displayName: 'New person' }], total: 1 } : { items: [], total: 0 });
+    const person = { id: 'newperson', displayName: 'New person', email: 'new@example.invalid', phone: '+12025550100', account: null };
+    const api = vi.fn().mockImplementation(async (path: string) => path === '/people/newperson' ? person
+      : path.includes('group=management') ? { items: [], total: 0, pageSize: 5 }
+      : path.startsWith('/people') ? { items: [person], total: 1, pageSize: 5 } : {});
     workspace(<AdministrationPage />, api, 'Administrator', { localAccountsEnabled: true });
+    expect(screen.queryByRole('form', { name: 'Create local login' })).not.toBeInTheDocument();
+    await openDirectoryContact('New person');
+    fireEvent.click(await screen.findByRole('button', { name: 'Create local login' }));
     const form = await screen.findByRole('form', { name: 'Create local login' });
-    await within(form).findByRole('option', { name: 'New person' });
-    fireEvent.change(within(form).getByLabelText('Person for local login'), { target: { value: 'newperson' } });
+    expect(within(form).queryByLabelText('Person for local login')).not.toBeInTheDocument();
     fireEvent.change(within(form).getByLabelText('New username'), { target: { value: 'newuser' } });
     const secret = within(form).getByLabelText('New password');
     expect(secret).toHaveAttribute('type', 'password');
@@ -510,29 +1026,18 @@ test('manager can create a scoped household and attach a person', async () => {
 });
 
 describe('named-user role editor', () => {
-  beforeAll(() => {
-    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
-      configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', ''); },
-    });
-    Object.defineProperty(HTMLDialogElement.prototype, 'close', {
-      configurable: true, value: function (this: HTMLDialogElement) { this.removeAttribute('open'); },
-    });
-  });
-  afterAll(() => {
-    Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
-    Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
-  });
   function roleApi(failLoad = false) {
     let grants = [{ id: 'resident-grant', role: 'Resident', buildingId: 'building' as string | null, version: 'AAAAAAAAAAE=' }];
     let enabled = true;
     return vi.fn().mockImplementation(async (path: string, method?: string, body?: { role: string; buildingId: string | null; version?: string; enabled?: boolean }) => {
-      if (path.startsWith('/people?')) return { items: [
-        { id: 'resident-person', displayName: 'Test Resident' }, { id: 'person', displayName: 'Test Administrator' },
-      ], total: 2 };
-      if (path.startsWith('/accounts?')) return { items: [
-        { id: 'resident-account', personId: 'resident-person', objectId: 'hidden-entra-reference', enabled, version: enabled ? 'AAAAAAAAAAE=' : 'AAAAAAAAAAI=' },
-        { id: 'Administrator', personId: 'person', objectId: 'hidden-admin-reference', enabled: true, version: 'AAAAAAAAAAE=' },
-      ], total: 2 };
+      const resident = { id: 'resident-person', displayName: 'Test Resident', email: 'resident@example.invalid', phone: '+12025550100',
+        version: 'AAAAAAAAAAE=', isResident: true, isOwner: false,
+        account: { id: 'resident-account', enabled, version: enabled ? 'AAAAAAAAAAE=' : 'AAAAAAAAAAI=', userName: null } };
+      const administrator = { ...resident, id: 'person', displayName: 'Test Administrator', isResident: false,
+        account: { id: 'Administrator', enabled: true, version: 'AAAAAAAAAAE=', userName: null } };
+      if (path.startsWith('/people?')) return { items: [path.includes('group=management') ? administrator : resident], total: 1, pageSize: 5 };
+      if (path === '/people/resident-person') return resident;
+      if (path === '/people/person') return administrator;
       if (path === '/accounts/resident-account/status' && method === 'PUT' && body) { enabled = body.enabled === true; return {}; }
       if (path === '/accounts/Administrator/roles') return [{ id: 'admin-grant', role: 'Administrator', buildingId: null }];
       if (path === '/accounts/resident-account/roles') {
@@ -548,12 +1053,20 @@ describe('named-user role editor', () => {
       throw new Error(`Unexpected request: ${path}`);
     });
   }
-  test('Manage roles opens a named dialog, grants scoped/global access, revokes, and closes without displaying IDs', async () => {
+  async function openPerson(name = 'Test Resident') {
+    const close = screen.queryByRole('button', { name: 'Close contact' });
+    if (close) fireEvent.click(close);
+    await openDirectoryContact(name, name === 'Test Administrator' ? 'Management' : 'Residents');
+    await screen.findByRole('heading', { name });
+  }
+  test('Manage roles stays in the contact dialog, grants scoped/global access, revokes, and closes without displaying IDs', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     const api = roleApi();
     workspace(<AdministrationPage />, api, 'Administrator');
+    await openPerson();
     fireEvent.click(await screen.findByRole('button', { name: 'Manage roles for Test Resident' }));
-    const dialog = screen.getByRole('dialog', { name: 'Manage roles for Test Resident' });
+    const dialog = screen.getByRole('dialog', { name: 'Test Resident' });
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
     expect(await within(dialog).findByText('Resident · Synthetic building')).toBeInTheDocument();
     expect(screen.queryByText('resident-account')).not.toBeInTheDocument();
     expect(screen.queryByText('hidden-entra-reference')).not.toBeInTheDocument();
@@ -573,14 +1086,18 @@ describe('named-user role editor', () => {
     expect(api).toHaveBeenCalledWith('/accounts/resident-account/roles/Technician-grant', 'DELETE');
     fireEvent(dialog, new Event('cancel'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await openPerson('Test Administrator');
     fireEvent.click(await screen.findByRole('button', { name: 'Manage roles for Test Administrator' }));
     expect(await screen.findByRole('button', { name: 'Revoke Administrator for Global' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close roles' }));
+    expect(screen.queryByRole('region', { name: 'Manage roles for Test Administrator' })).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Test Administrator' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Manage roles for Test Administrator' })).toHaveFocus();
     vi.restoreAllMocks();
   });
   test('role lookup failures are visible in the dialog and are not represented as an empty role list', async () => {
     workspace(<AdministrationPage />, roleApi(true), 'Administrator');
+    await openPerson();
     fireEvent.click(await screen.findByRole('button', { name: 'Manage roles for Test Resident' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Assigned roles could not be loaded.');
     expect(screen.queryByText('No roles assigned.')).not.toBeInTheDocument();
@@ -588,9 +1105,10 @@ describe('named-user role editor', () => {
   test('an administrator can select a user, view and change their existing role, then save it', async () => {
     const api = roleApi();
     workspace(<AdministrationPage />, api, 'Administrator');
+    await openPerson();
     fireEvent.click(await screen.findByRole('button', { name: 'Manage roles for Test Resident' }));
     expect(screen.queryByLabelText('User to manage')).not.toBeInTheDocument();
-    const dialog = screen.getByRole('dialog', { name: 'Manage roles for Test Resident' });
+    const dialog = screen.getByRole('dialog', { name: 'Test Resident' });
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Edit Resident for Synthetic building' }));
     expect(within(dialog).getByLabelText('Assigned role')).toHaveValue('Resident');
     expect(within(dialog).getByLabelText('Assigned building')).toHaveValue('building');
@@ -606,14 +1124,17 @@ describe('named-user role editor', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     const api = roleApi();
     workspace(<AdministrationPage />, api, 'Administrator');
+    await openPerson();
     fireEvent.click(await screen.findByRole('button', { name: 'Disable account for Test Resident' }));
     expect(await screen.findByText("Test Resident's account is now disabled.")).toBeInTheDocument();
     expect(api).toHaveBeenCalledWith('/accounts/resident-account/status', 'PUT', { enabled: false, version: 'AAAAAAAAAAE=' });
+    await openPerson('Test Administrator');
     expect(await screen.findByRole('button', { name: 'Disable account for Test Administrator' })).toBeDisabled();
+    await openPerson();
     fireEvent.click(await screen.findByRole('button', { name: 'Manage roles for Test Resident' }));
     expect(await screen.findByText('Resident · Synthetic building')).toBeInTheDocument();
     expect(screen.queryByRole('form', { name: 'Grant Role' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close roles' }));
     fireEvent.click(screen.getByRole('button', { name: 'Enable account for Test Resident' }));
     expect(await screen.findByText("Test Resident's account is now enabled.")).toBeInTheDocument();
     expect(api).toHaveBeenCalledWith('/accounts/resident-account/status', 'PUT', { enabled: true, version: 'AAAAAAAAAAI=' });
@@ -626,6 +1147,7 @@ describe('named-user role editor', () => {
     const api = vi.fn().mockImplementation((path: string, method?: string, body?: unknown) =>
       path.endsWith('/status') ? Promise.reject(new Error('Account status could not be saved.')) : original(path, method, body));
     workspace(<AdministrationPage />, api, 'Administrator');
+    await openPerson();
     fireEvent.click(await screen.findByRole('button', { name: 'Disable account for Test Resident' }));
     expect(api).not.toHaveBeenCalledWith('/accounts/resident-account/status', 'PUT', expect.anything());
     confirm.mockReturnValue(true);

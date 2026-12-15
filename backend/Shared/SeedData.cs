@@ -40,6 +40,8 @@ public static class SeedData
             string.IsNullOrWhiteSpace(userName) || userName.Length > 64))
             throw new InvalidOperationException("Local bootstrap requires LocalAdmin:Password (12-128 characters) and a username of 1-64 characters.");
         var person = new Person { DisplayName = "Initial administrator" };
+        person.Email = SyntheticContacts.Email(person.Id);
+        person.Phone = SyntheticContacts.Phone;
         var account = new UserAccount { ObjectId = oid, PersonId = person.Id };
         db.People.Add(person);
         db.Accounts.Add(account);
@@ -91,6 +93,8 @@ public static class SeedData
                         X = (i - 1) * 100, Y = 0, Width = 90, Height = 80 };
                     var household = new Household { Name = $"Synthetic household {b}-{i}" };
                     var person = new Person { DisplayName = $"Synthetic resident {b}-{i}" };
+                    person.Email = SyntheticContacts.Email(person.Id);
+                    person.Phone = SyntheticContacts.Phone;
                     var today = DateOnly.FromDateTime(DateTime.UtcNow);
                     db.Units.Add(unit);
                     db.Households.Add(household);

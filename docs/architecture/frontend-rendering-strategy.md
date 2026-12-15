@@ -27,6 +27,34 @@ destination. Role-restricted screens show access denied without loading their
 page data. Unknown paths and missing repairs have a not-found view; unexpected
 rendering failures have a retryable error boundary.
 The [browser API client](../../frontend/src/api.ts) fetches with `no-store`.
+M1-03 administration uses two server-filtered contact directories and an on-demand
+selected-person read rather than downloading unrelated account records.
+The modules stack vertically with Management first.
+Each group has a top search box, independent retry and an all-matches contact
+dropdown with separate View/Edit buttons. Selection alone does not fetch details;
+View opens details and Edit opens the form directly in the same modal shell.
+Search changes clear only their module's choice. Pending/failed reads and
+removed selections disable the actions rather than targeting stale results.
+Contact/account/role actions appear only for the selected person; reads refresh
+after confirmed mutations. A top-level Add a contact button opens a creation
+dialog; existing contacts open in a native modal dialog, with role editing
+inside that same dialog. Native modal background inertness is supplemented by
+explicit Tab/Shift+Tab boundary wrapping; lifecycle cleanup restores scrolling
+and opener focus.
+There are no visible paging controls. The existing typed all-pages reader loads
+matching API batches of 100 before enabling selection; a later-batch failure is
+an error rather than a partial successful list. No cache or routing change.
+The edit dialog offers confirmed, versioned logical deletion; it disables
+self-deletion by person ID and blocks concurrent save/delete, repeat submission,
+and dismissal while pending. Success closes the dialog and refreshes both groups;
+failure preserves the draft. The backend independently enforces self-protection,
+retains history, disables login and revokes sessions in one transaction. See the
+updated [data model](data-model.md), [dictionary](data-dictionary.md), and
+[API contract](api-conventions.md#m1-03-person-contracts-2026-12-14).
+Directory membership is derived from existing grants,
+ownerships and household members, not cached in a new table or permission role.
+Selection changes discard obsolete read results and unmount the previous editor.
+See the [identity contract](../specs/m1-identity-and-sessions.md#m1-03-selected-contact-administration-2026-12-15).
 `/config.json`, `/api/*`, `/openapi/*`, and `/health/*` are request-time
 handlers, not pages. Preserve upstream response and authorization behavior.
 The [SEC-11 boundary contract](api-conventions.md#authentication-and-frontend-boundaries-sec-11-2026-12-14)

@@ -234,7 +234,8 @@ public sealed partial class ApiTests
                     new { householdId = factory.HouseholdId, from, until, monthlyRent = 0 });
             if (writer == "move-in")
                 return () => client.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/residents",
-                    new { unitId = unit.Id, displayName = "Integrity resident", householdName = "Integrity household", from, until, monthlyRent = 0 });
+                    new { unitId = unit.Id, displayName = "Integrity resident", householdName = "Integrity household",
+                        email = "integrity@example.invalid", phone = SyntheticContacts.Phone, from, until, monthlyRent = 0 });
             var lease = new Lease { UnitId = unit.Id, HouseholdId = factory.HouseholdId,
                 From = from.AddDays(ordinal * 30), Until = until.AddDays(ordinal * 30), Cancelled = writer == "reactivate" };
             db.Leases.Add(lease);

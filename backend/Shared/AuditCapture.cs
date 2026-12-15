@@ -121,7 +121,8 @@ internal static class AuditCapture
         SimulatedPayment => ["StatementId", "ActorId", "Amount", "At"],
         Announcement => ["BuildingId", "FloorId", "TargetRole", "PublishAt", "ExpiresAt", "Published", "Expired"],
         UserAccount => ["PersonId", "Enabled"],
-        Person or Household => ["BuildingId"],
+        Person => ["BuildingId", "DeletedAt"],
+        Household => ["BuildingId"],
         HouseholdMember => ["HouseholdId", "PersonId", "From", "Until"],
         UnitOwnership => ["UnitId", "PersonId", "From", "Until"],
         Occupancy => ["LeaseId", "From", "Until"],
@@ -135,7 +136,7 @@ internal static class AuditCapture
 
     private static string[] RedactedProperties(Entity entity) => entity switch
     {
-        Person => ["DisplayName"],
+        Person => ["DisplayName", "Email", "Phone"],
         Building => ["Name", "Address", "Contact", "Status"],
         Household or Floor or ConfigurationEntry => ["Name"],
         Unit => ["Number"],
