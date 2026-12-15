@@ -214,7 +214,7 @@ the application transaction are not covered.
 | ID / priority / target | Abuse and current controls | Residual risk / disposition and proposed owner |
 | --- | --- | --- |
 | E1 / High / A2/A6, B1/B4/B5 | A manager grants admin/other-building access, or a runtime identity acquires schema authority. Account/role administration and scoped invitations check stored roles/targets; enabled status and stale versions are enforced. The initializer grants application CRUD but denies migration-history writes and verifies absence of admin/schema permissions. E3/E7. | Runtime CRUD spans all application data, including authorization tables: application compromise remains powerful. No SQL row-level isolation or hostile-DBA containment is claimed. Opt-in Azure SQL managed identity does not prove a deployed least-privilege grant. Backend + database/deployment owners; [SEC-14 #216](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/216). |
-| E2 / High / A6, B7 | Malicious dependencies/actions/source or an overprivileged publication identity substitutes trusted images. CI uses locked installs, pinned action commits, scanning gates and read-only default token permissions. The publish job alone requests `id-token: write`, selects a Preview/Release environment, and verifies pulled images match the scanned pair. E8. | Workflow code cannot prove live environment reviewers, federated subject restrictions, registry roles or artifact provenance/signatures. Scans are time-bound, not a guarantee of harmless code; mutable base inputs need exact digest evidence. Release/deployment owners must verify live grants and exceptions per release. [SEC-08 #212](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/212), [SEC-09 #213](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/213), [SEC-14 #216](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/216). |
+| E2 / High / A6, B7 | Malicious dependencies/actions/source or an overprivileged delivery identity substitutes trusted images or changes SQL firewall access. CI uses locked installs, pinned action commits, scanning gates and read-only default token permissions. The publish job verifies pulled images match the scanned pair. The opt-in hosted SQL probe requests OIDC only after successful publishing and uses a separate identity per target. E8. | Workflow code cannot prove live environment reviewers, federated subject restrictions, registry roles or artifact provenance/signatures. The probe's firewall role can change any rule on its assigned server, and any authorized workflow in the same GitHub environment can request that identity. Release/deployment owners must verify live grants, reviewer restrictions and firewall cleanup before enabling a probe. [SEC-08 #212](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/212), [SEC-09 #213](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/213), [SEC-14 #216](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/216). |
 
 ## 5. Cross-cutting controls and known limits
 
@@ -342,3 +342,15 @@ presented as implemented or accepted without evidence.
 | Version / date | Baseline / change | Review status |
 | --- | --- | --- |
 | 0.1 / 2026-12-15 | Initial M1-M7, runtime/setup and delivery model against Preview `1598640`; reuse SEC-11 integrated evidence and identify remaining boundary checks. Documentation only: no API, data model, runtime or ADR decision changes. | Human mitigation/residual-risk review pending; final submission version not yet selected. |
+
+**DB-C09 follow-up (2026-12-15; E2, I3):** The optional
+[hosted SQL probe](../operations/secrets-and-identity.md#hosted-sql-connectivity-check)
+adds a connection from the publish workflow to hosted SQL. It uses
+certificate-validated TLS and a temporary token file and queries metadata
+and EF migration history, not application rows. The script limits its rule
+to one runner IPv4, but an interrupted runner may leave the rule until
+cleanup. The [mocked tests](../../scripts/hosted-sql-probe.test.sh) exercise
+target isolation, rule cleanup and token cleanup. They do not prove hosted
+authentication, data grants or cleanup after a runner loss. Deployment
+owners must verify those controls in Preview before enabling the Production
+probe. No risk acceptance is implied.
