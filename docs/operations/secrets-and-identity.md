@@ -186,16 +186,25 @@ Before enabling it:
   not trigger a run; the next successful publication for that target runs
   the probe. Do not create a Release tag just to test the probe.
 
-The runner discovers its IPv4 over HTTPS, adds a server rule for that one IP,
-then asks SQL to accept an Entra token over an encrypted, certificate-validated
-connection. It never uses the shared GitHub Actions CIDRs. If HTTPS and SQL
-traffic leave the runner through different IPs, the probe fails rather than
-broadening the rule. The token file is ephemeral and not a workflow artifact.
+The runner queries `https://api.ipify.org` over HTTPS and trusts it to report
+the runner's public IPv4 accurately. The global-address check does not prove
+ownership: an incorrect response could allow a different host to reach the
+SQL endpoint, but that host would still need Entra authentication and DB
+grants. The workflow adds a server rule for that one IP, then asks SQL to
+accept an Entra token over an encrypted, certificate-validated connection.
+It never uses the shared GitHub Actions CIDRs. If HTTPS and SQL traffic leave
+the runner through different IPs, the probe fails rather than broadening the
+rule. If firewall denials persist, the probe allows a full five minutes for
+propagation before its final attempt. Identity, TLS, and query errors aren't
+retried. The token file is private to the runner UID, ephemeral, and not a
+workflow artifact.
 
-The workflow serializes runs and removes the current rule even after ordinary
-failure or cancellation. A hard runner loss can leave a rule behind; Azure SQL
-firewall rules don't expire. The next approved run prunes stale rules matching
+The workflow serializes and queues runs per target and removes the current
+rule even after ordinary failure or cancellation. A hard runner loss can
+leave a rule behind; Azure SQL firewall rules don't expire. The next
+approved run prunes stale rules matching
 `gha-preview-probe-<run-id>-<attempt>` or `gha-release-probe-<run-id>-<attempt>`
-for its own target and the single-IP shape. If no retry is
-planned, an operator should remove that exact stale rule in Azure Portal after
-confirming its run isn't active. Reserve this prefix for the workflow only.
+for its own target and the single-IP shape, before eligibility or IP discovery
+checks. If no retry is planned, an operator should remove that exact stale
+rule in Azure Portal after confirming its run isn't active. Reserve this
+prefix for the workflow only.

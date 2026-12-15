@@ -348,8 +348,11 @@ presented as implemented or accepted without evidence.
 adds a connection from the publish workflow to hosted SQL. It uses
 certificate-validated TLS and a temporary token file and queries metadata
 and EF migration history, not application rows. The script limits its rule
-to one runner IPv4, but an interrupted runner may leave the rule until
-cleanup. The [mocked tests](../../scripts/hosted-sql-probe.test.sh) exercise
+to one globally routable IPv4 and trusts `api.ipify.org` to report the
+correct runner address. If that service reports the wrong address, an
+unintended host could reach SQL's network endpoint, but Entra authentication
+and database grants still apply. An interrupted runner may leave the rule
+until cleanup. The [mocked tests](../../scripts/hosted-sql-probe.test.sh) exercise
 target isolation, rule cleanup and token cleanup. They do not prove hosted
 authentication, data grants or cleanup after a runner loss. Deployment
 owners must verify those controls in Preview before enabling the Production

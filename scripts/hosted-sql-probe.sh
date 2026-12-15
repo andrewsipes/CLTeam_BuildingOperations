@@ -13,7 +13,7 @@ esac
 [[ ${GITHUB_RUN_ID:-} =~ ^[0-9]+$ && ${GITHUB_RUN_ATTEMPT:-} =~ ^[0-9]+$ ]] \
   || fail 'Expected a GitHub Actions run ID and attempt.'
 
-image=mcr.microsoft.com/mssql/server@sha256:f30bcdd9ede0bc9edcea5423ce88a9aa1d67dd9ff91d0fd69b137a902b27acbb
+image=mcr.microsoft.com/mssql/server@sha256:11927f5edc5122658e90b3a80ee36e8aef779310bf771415c1d89271859c73fd
 scope=(--resource-group "$SQL_RESOURCE_GROUP" --server "$SQL_SERVER" --only-show-errors)
 prefix="gha-${SQL_PROBE_TARGET}-probe"
 rule="${prefix}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
@@ -35,6 +35,7 @@ case ${1:-} in
     docker pull "$image"
     ;;
   open)
+    remove_rules all
     public=$(az sql server show -g "$SQL_RESOURCE_GROUP" -n "$SQL_SERVER" --query publicNetworkAccess --output tsv --only-show-errors)
     [[ $public == Enabled ]] || fail 'SQL public network access is not enabled. No rule was created.'
     entra=$(az sql server ad-only-auth get -g "$SQL_RESOURCE_GROUP" -n "$SQL_SERVER" \
@@ -42,21 +43,29 @@ case ${1:-} in
     [[ $entra == true ]] || fail 'SQL must use Entra-only authentication. No rule was created.'
     ip=$(curl --fail --silent --show-error --ipv4 --proto '=https' --max-time 10 --max-filesize 64 https://api.ipify.org)
     python3 -c 'import ipaddress,sys; ip=ipaddress.IPv4Address(sys.argv[1]); sys.exit(0 if ip.is_global and not ip.is_multicast else "Expected a globally routable IPv4 address.")' "$ip"
-    remove_rules all
     az sql server firewall-rule create "${scope[@]}" --name "$rule" \
       --start-ip-address "$ip" --end-ip-address "$ip" --output none
     ;;
   probe)
     umask 077
     scratch=$(mktemp -d)
-    trap 'rm -f -- "$scratch/token" "$scratch/output"; rmdir -- "$scratch"' EXIT
+    trap 'rm -f -- "$scratch/token" "$scratch/output" "$scratch/passwd"; rmdir -- "$scratch"' EXIT
+    uid=$(id -u)
+    gid=$(id -g)
+    docker run --rm --network none --entrypoint /bin/cat "$image" /etc/passwd > "$scratch/passwd"
+    # ODBC resolves the runner UID by name; keep the token readable only by that UID.
+    if ! awk -F: -v uid="$uid" '$3 == uid { found = 1 } END { exit !found }' "$scratch/passwd"; then
+      printf 'gha-sql-probe:x:%s:%s:SQL connectivity probe:/tmp:/bin/false\n' "$uid" "$gid" >> "$scratch/passwd"
+    fi
     az account get-access-token --resource https://database.windows.net/ \
       --query accessToken --output tsv --only-show-errors | tr -d '\r\n' | iconv -f ASCII -t UTF-16LE > "$scratch/token"
     [[ -s $scratch/token ]] || fail 'Azure CLI did not return a SQL access token.'
     sql_script="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/hosted-sql-probe.sql"
-    for delay in 0 5 10 20 30; do
-      sleep "$delay"
-      if docker run --rm --network host --user "$(id -u):$(id -g)" \
+    # Azure SQL firewall changes can take five minutes to propagate.
+    for ((attempt = 0; attempt <= 10; attempt++)); do
+      if ((attempt > 0)); then sleep 30; fi
+      if docker run --rm --network host --user "$uid:$gid" \
+        --mount "type=bind,src=$scratch/passwd,dst=/etc/passwd,readonly" \
         --mount "type=bind,src=$scratch/token,dst=/sql-token,readonly" \
         --mount "type=bind,src=$sql_script,dst=/probe.sql,readonly" \
         --entrypoint /opt/mssql-tools18/bin/sqlcmd "$image" \

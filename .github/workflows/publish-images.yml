@@ -216,14 +216,15 @@ jobs:
     name: Verify hosted SQL connectivity
     needs: publish
     if: >-
-      (github.ref == 'refs/heads/preview' && vars.ENABLE_PREVIEW_SQL_PROBE == 'true') ||
-      (github.ref_type == 'tag' && vars.ENABLE_PRODUCTION_SQL_PROBE == 'true')
+      ${{ !cancelled() && needs.publish.result == 'success' &&
+      ((github.ref == 'refs/heads/preview' && vars.ENABLE_PREVIEW_SQL_PROBE == 'true') ||
+      (github.ref_type == 'tag' && vars.ENABLE_PRODUCTION_SQL_PROBE == 'true')) }}
     runs-on: ubuntu-latest
     environment: ${{ github.ref == 'refs/heads/preview' && 'acr-preview' || 'acr-release' }}
-    timeout-minutes: 10
+    timeout-minutes: 25
     concurrency:
       group: hosted-sql-connectivity-${{ github.ref_type == 'tag' && 'release' || 'preview' }}
-      cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       id-token: write
@@ -249,6 +250,7 @@ jobs:
         id: open-sql-firewall
         run: bash scripts/hosted-sql-probe.sh open
       - name: Verify encrypted Entra login and read EF migration history
+        timeout-minutes: 15
         run: bash scripts/hosted-sql-probe.sh probe
       - name: Remove this run's firewall rule
         if: always() && steps.open-sql-firewall.outcome != 'skipped' && steps.open-sql-firewall.outcome != ''

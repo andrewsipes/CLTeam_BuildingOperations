@@ -65,6 +65,15 @@ async function signIn(
   role: string,
 ) {
   const page = await browser.newPage({ baseURL: settings.origin });
+  page.on("response", (response) => {
+    if (response.status() !== 429) return;
+    const url = new URL(response.url());
+    if (url.origin === settings.origin && url.pathname.startsWith("/api/v1/")) {
+      console.warn(
+        `Signature scenario: ${response.request().method()} ${url.pathname} returned 429.`,
+      );
+    }
+  });
   await page.goto("/sign-in");
   await expect(page).toHaveURL(`${settings.origin}/sign-in`);
   const form = page.getByRole("form", { name: "Sign in" });
@@ -164,6 +173,7 @@ async function expectNotifications(
       },
       {
         timeout: 90_000,
+        intervals: [2_000],
         message: "Expected scoped background notifications were not delivered",
       },
     )

@@ -3,7 +3,7 @@ set -euo pipefail
 
 probe="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/hosted-sql-probe.sh"
 scratch=$(mktemp -d)
-trap 'rm -f -- "$scratch/az" "$scratch/curl" "$scratch/docker" "$scratch/calls"; rmdir -- "$scratch"' EXIT
+trap 'rm -f -- "$scratch/az" "$scratch/curl" "$scratch/docker" "$scratch/sleep" "$scratch/calls" "$scratch/delays" "$scratch/attempts"; rmdir -- "$scratch"' EXIT
 
 cat > "$scratch/az" <<'STUB'
 #!/usr/bin/env bash
@@ -22,27 +22,42 @@ esac
 STUB
 cat > "$scratch/curl" <<'STUB'
 #!/usr/bin/env bash
+[[ ${CURL_FAIL:-0} == 0 ]] || exit 22
 printf '%s' "$EGRESS"
+STUB
+cat > "$scratch/sleep" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$1" >> "$DELAYS"
 STUB
 cat > "$scratch/docker" <<'STUB'
 #!/usr/bin/env bash
 set -eu
+if [[ $* == *' --network none --entrypoint /bin/cat '* ]]; then
+  echo 'mssql:x:10001:0:SQL Server:/home/mssql:/bin/bash'
+  exit 0
+fi
 [[ $* == *' -G -P /sql-token -N -b '* && $* != *' -C '* ]]
+token= passwd=
 for arg in "$@"; do
-  if [[ $arg == type=bind,src=*,dst=/sql-token,readonly ]]; then
-    token=${arg#type=bind,src=}
-    token=${token%,dst=/sql-token,readonly}
-    [[ $(iconv -f UTF-16LE -t ASCII "$token") == mock-token ]]
-    printf '%s\n' "$token" >> "$CALLS"
-    echo 'Mock encrypted connection passed.'
-    exit 0
-  fi
+  case "$arg" in
+    type=bind,src=*,dst=/sql-token,readonly)
+      token=${arg#type=bind,src=}; token=${token%,dst=/sql-token,readonly};;
+    type=bind,src=*,dst=/etc/passwd,readonly)
+      passwd=${arg#type=bind,src=}; passwd=${passwd%,dst=/etc/passwd,readonly};;
+  esac
 done
-exit 99
+[[ -n $token && -n $passwd && $* == *" --user $(id -u):$(id -g) "* ]]
+[[ $(stat -c '%a' "$token") == 600 && $(iconv -f UTF-16LE -t ASCII "$token") == mock-token ]]
+awk -F: -v uid="$(id -u)" '$1 != "" && $3 == uid { found = 1 } END { exit !found }' "$passwd"
+printf 'attempt\n' >> "$ATTEMPTS"
+if [[ ${NON_FIREWALL_FAILURE:-0} == 1 ]]; then echo 'Mock client configuration failure.'; exit 1; fi
+if (( $(wc -l < "$ATTEMPTS") <= ${FIREWALL_DENIALS:-0} )); then echo 'Mock firewall error 40615.'; exit 1; fi
+printf '%s\n' "$token" >> "$CALLS"
+echo 'Mock encrypted connection passed.'
 STUB
-chmod +x "$scratch/az" "$scratch/curl" "$scratch/docker"
+chmod +x "$scratch/az" "$scratch/curl" "$scratch/docker" "$scratch/sleep"
 
-export PATH="$scratch:$PATH" CALLS="$scratch/calls"
+export PATH="$scratch:$PATH" CALLS="$scratch/calls" DELAYS="$scratch/delays" ATTEMPTS="$scratch/attempts"
 export SQL_PROBE_TARGET=preview SQL_RESOURCE_GROUP=CLTeam_BuildingOperations-rg
 export SQL_SERVER=cltteam-building-operations-sql-server SQL_DATABASE=cltteam-building-operations-sql
 export GITHUB_RUN_ID=90 GITHUB_RUN_ATTEMPT=2 PUBLIC=Enabled ENTRA=true EGRESS=8.8.8.8
@@ -61,6 +76,14 @@ if PUBLIC=Disabled bash "$probe" open || ENTRA=false bash "$probe" open; then
   echo 'An ineligible SQL server must not get a rule.' >&2
   exit 1
 fi
+if CURL_FAIL=1 bash "$probe" open; then
+  echo 'Failed IPv4 discovery must not produce a rule.' >&2
+  exit 1
+fi
+test "$(wc -l < "$CALLS")" -eq 8
+test "$(grep -c '^sql server firewall-rule delete .*--name gha-preview-probe-55-1 ' "$CALLS")" -eq 4
+if grep -q '^sql server firewall-rule create ' "$CALLS"; then exit 1; fi
+: > "$CALLS"
 if SQL_PROBE_TARGET=release bash "$probe" open || SQL_DATABASE=cltteam-building-operations-prod bash "$probe" open; then
   echo 'A mismatched server or database must not produce a rule.' >&2
   exit 1
@@ -83,8 +106,16 @@ if grep -q 'gha-preview-probe' "$CALLS"; then
 fi
 
 : > "$CALLS"
-bash "$probe" probe
+: > "$ATTEMPTS"
+FIREWALL_DENIALS=10 bash "$probe" probe
+test "$(wc -l < "$ATTEMPTS")" -eq 11
+test "$(awk '{ sum += $1 } END {print sum}' "$DELAYS")" -eq 300
 token_path=$(cat "$CALLS")
 test -n "$token_path"
 test ! -e "$token_path"
+test ! -e "$(dirname -- "$token_path")/passwd"
+: > "$ATTEMPTS"; : > "$DELAYS"
+if NON_FIREWALL_FAILURE=1 bash "$probe" probe; then exit 1; fi
+test "$(wc -l < "$ATTEMPTS")" -eq 1
+test ! -s "$DELAYS"
 echo 'Hosted SQL environment guards, firewall scope and token lifecycle tests passed.'
