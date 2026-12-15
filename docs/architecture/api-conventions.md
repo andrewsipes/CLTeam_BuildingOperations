@@ -263,6 +263,37 @@ new metadata gaps and missing documentation still block. Any other base,
 contract or diagnostics are checked normally. Do not refresh the pins to clear
 an unrelated failure; the promotion still requires independent review.
 
+### M1-03 required-contact transition (2026-12-15)
+
+The engineer explicitly required email and phone on every contact, then
+authorized PR #340 and its CI remediation. The
+[M1-03 specification](../specs/m1-identity-and-sessions.md#m1-03-person-contact-extension-2026-12-14)
+records this deliberate input change, including the version token for existing
+building-person edits. It is not backward compatible: old callers missing
+email/phone or the edit version now receive validation errors.
+
+The existing reviewed-transition mechanism recognizes only target commit
+`1598640e81ad795a824719251175946ed148a1aa`, parsed contract SHA-256
+`29ebd49cd9c61e71420eab1775e775d4daf144533f1e3f23b43b536590ded17d`,
+and sorted diagnostics SHA-256
+`a05ead23556f76edee3dbe76a7f00934bcaf03c1157f49c04bc16c004f3400a3`.
+The hashes use `JSON.stringify`, as above. All 27 diagnostics (including
+the repeated media types) remain visible under an explicitly incompatible
+M1-03 report heading. No baseline is reset, no workflow step is skipped,
+and no other input, response, security, policy, or metadata change is accepted
+by this record. A different target, document or diagnostic set fails closed.
+Independent review of the change and its rollout remains required.
+
+Rollout: apply the contact migrations before deploying the matching API and
+frontend. Update every create caller to send genuine email and phone, and
+every building-person edit caller to read the current contact and send its
+Version. This demo's migration/seed uses only synthetic legacy backfill;
+real data requires the reviewed remediation plan described in
+[migrations and seed](migrations-and-seed.md). Do not fill real missing
+contacts with fabricated values. Regenerate consumer types, verify required
+fields and stale-edit handling, then deploy API/frontend together. Prefer
+a forward fix; a database downgrade discards new contact/deletion metadata.
+
 For every repository change assess API impact. When affected, update this
 reference, applicable specs, backend metadata, OpenAPI/client generation,
 and focused tests in the same change. Do not touch unrelated documentation
