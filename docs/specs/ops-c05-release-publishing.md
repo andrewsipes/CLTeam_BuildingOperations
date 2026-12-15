@@ -37,6 +37,11 @@ Release-built images; production local authentication is not enabled. See the
 [DB-C04 spec](db-c04-migrations-and-seed.md). Local built-image evidence does not
 replace a passing approved Release publication/pull run.
 
+**FE-C11 update (2026-12-14):** PR CI and the pulled-image check share the same
+Playwright scenarios, including accessibility assertions and financial replay
+checks. Both workflows retain synthetic screenshots. This does not change
+the deployment target, image scan policy, or the database startup contract.
+
 No application API, auth, schema, or storage change. Reuse the tagged Compose
 contract, isolated smoke script, tests, and scan policy. Check valid and invalid
 tags, off-main and side-branch commits, the publish gate, and Preview
