@@ -286,7 +286,9 @@ After issuer revocation and replacement:
    (including built-in environment values) are scanned. A valid clean report may
    omit its results array, but only a successful report bound to the inspected
    immutable image ID is accepted; malformed present arrays are rejected.
-   The gate does not apply vulnerability suppression files. The
+   The gate does not apply vulnerability suppression files or caller
+   `TRIVY_*` settings; its dedicated policy checks delivered Markdown and
+   test-path files. Trivy's base-layer detection still applies. The
    `.gitignore` and both `.dockerignore` files exclude common local credential
    shapes; they do not detect arbitrary names/contents and are not scan substitutes.
    Build inputs are filtered **before** `COPY . .`, including intermediate layers.

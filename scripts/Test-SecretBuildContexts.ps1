@@ -51,12 +51,14 @@ try {
     $end = '-----END ' + 'RSA PRIVATE KEY-----'
     $marker = @($begin, 'SyntheticMarkerNotAValidPrivateKeyOrCredential', $end) -join "`n"
     [IO.File]::WriteAllText((Join-Path $fixtureContext 'marker.txt'), $marker)
-    foreach ($kind in @('clean', 'filesystem', 'configuration')) {
+    foreach ($kind in @('clean', 'filesystem', 'configuration', 'test-path', 'markdown')) {
         $tag = "buildingops-secret-fixture-$([Guid]::NewGuid().ToString('N'))"
         $instruction = switch ($kind) {
             'clean' { 'LABEL validation=synthetic' }
             'filesystem' { 'COPY marker.txt /marker.txt' }
             'configuration' { 'ENV VALIDATION_ONLY="' + $marker.Replace("`n", '\n') + '"' }
+            'test-path' { 'COPY marker.txt /app/public/test/marker.txt' }
+            'markdown' { 'COPY marker.txt /app/public/marker.md' }
         }
         [IO.File]::WriteAllText((Join-Path $fixtureContext 'Dockerfile'), "FROM scratch`n$instruction`n")
         & docker build --quiet --tag $tag $fixtureContext | Out-Null

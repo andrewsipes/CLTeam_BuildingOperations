@@ -1,7 +1,8 @@
 # Security scans and release exceptions
 
-This policy covers [OPS-C07 (#122)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/122)
-and [SEC-09 (#213)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/213).
+This policy covers [OPS-C07 (#122)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/122),
+[SEC-09 (#213)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/213)
+and [SEC-08 (#212)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/212).
 
 ## What runs and where to find evidence
 
@@ -28,8 +29,15 @@ and [SEC-09 (#213)](https://github.com/andrewsipes/CLTeam_BuildingOperations/iss
   Filesystem and image-configuration secret detection are both enabled. The
   subsequent Trivy steps are vulnerability-only, so a failed secret gate cannot
   be followed by a duplicate table/JSON secret report leaking matched context.
+  The gate ignores inherited `TRIVY_*` settings (restoring them after each
+  scan) and uses an in-memory cache and a dedicated
+  [secret policy](../../.github/trivy-image-secrets.yaml) that disables the
+  built-in `tests` and `markdown` path exemptions for delivered files.
+  Other built-in rules and Trivy's base-layer detection still apply; a clean
+  result is not proof of complete coverage of inherited layers.
   The [build-context regression](../../scripts/Test-SecretBuildContexts.ps1)
-  also verifies root/nested secret-file exclusions with synthetic scratch builds.
+  verifies root/nested exclusions and real scanner fixtures under a shipped
+  test path and in Markdown, without using real credentials.
   Use the [exposure-response/rotation runbook](secret-rotation.md) for a finding;
   scanners do not revoke leaked credentials.
 - Release publication applies that gate to the exact pair built from the

@@ -7,6 +7,7 @@ $missingImage = $false
 $scannerState = @{ ScanCalls = 0 }
 $expectedImageId = 'sha256:synthetic-image'
 $checkoutDirectory = $PWD.Path
+$policy = Join-Path (Split-Path $PSScriptRoot -Parent) '.github/trivy-image-secrets.yaml'
 $passed = 0
 
 function docker {
@@ -23,11 +24,12 @@ function docker {
 }
 
 function trivy {
-    $expected = "image --skip-version-check --image-src docker --scanners secret --image-config-scanners secret --format json --exit-code 1 $expectedImageId"
+    $expected = "image --skip-version-check --image-src docker --cache-backend memory --secret-config $policy --scanners secret --image-config-scanners secret --format json --exit-code 1 $expectedImageId"
     if (($args -join ' ') -cne $expected -or $PWD.Path -eq $checkoutDirectory) {
         throw 'Secret scan must cover files/configuration on the local image ID without severity filters or suppressions.'
     }
     $scannerState.ScanCalls++
+    if (Get-ChildItem Env:TRIVY_*) { throw 'The scan inherited Trivy settings from the caller.' }
     $global:LASTEXITCODE = $scanExit
     return $report
 }
@@ -38,6 +40,41 @@ $passed++
 $report = @{ SchemaVersion = 2; ArtifactName = $expectedImageId } | ConvertTo-Json
 & $scanner -Image 'synthetic-image' 6>&1 | Out-Null
 $passed++
+
+$filterSettings = @{
+    TRIVY_SEVERITY = 'CRITICAL'
+    TRIVY_IGNOREFILE = 'caller.ignore'
+    TRIVY_SKIP_FILES = 'caller-pattern'
+}
+$previousSettings = @{}
+$report = @{
+    SchemaVersion = 2; ArtifactName = $expectedImageId
+    Results = @(@{ Target = 'synthetic-target'; Secrets = @(@{ Severity = 'LOW' }) })
+} | ConvertTo-Json -Depth 6
+$scanExit = 1
+try {
+    foreach ($name in $filterSettings.Keys) {
+        $previousSettings[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+        [Environment]::SetEnvironmentVariable($name, $filterSettings[$name], 'Process')
+    }
+    $message = ''
+    try { & $scanner -Image 'synthetic-image' 6>&1 | Out-Null }
+    catch { $message = $_.Exception.Message }
+    if ($message -notlike 'Image contains a possible secret.*') { throw 'Caller filters interfered with secret scanning.' }
+    foreach ($name in $filterSettings.Keys) {
+        if ([Environment]::GetEnvironmentVariable($name, 'Process') -cne $filterSettings[$name]) {
+            throw 'The scan did not restore the caller filter after rejecting the image.'
+        }
+    }
+    $passed++
+}
+finally {
+    foreach ($name in $previousSettings.Keys) {
+        $value = $previousSettings[$name]
+        if ($null -eq $value) { [Environment]::SetEnvironmentVariable($name, [NullString]::Value, 'Process') }
+        else { [Environment]::SetEnvironmentVariable($name, $value, 'Process') }
+    }
+}
 
 foreach ($severity in @('UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL')) {
     $report = @{

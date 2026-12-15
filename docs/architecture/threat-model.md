@@ -271,6 +271,11 @@ the application transaction are not covered.
   gates. It scans immutable local target IDs, blocks filesystem/configuration
   findings at every severity and prints counts rather than matches. Both PR
   and publication workflows run these gates; the vulnerability gates remain.
+  The gate isolates caller `TRIVY_*` settings and cached analysis and applies
+  a [repository secret policy](../../.github/trivy-image-secrets.yaml) that
+  scans delivered Markdown and test-path files. Regression fixtures exercise
+  those paths; Trivy's inherited-base-layer coverage remains a residual gap
+  under [SEC-08 #212](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/212).
   The [rotation runbook](../operations/secret-rotation.md) documents issuer
   revocation, source/consumer cutover, verification and recovery without
   misrepresenting initialization as rotation. Scanning is pattern-based;

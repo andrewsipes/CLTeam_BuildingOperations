@@ -2,18 +2,28 @@ param([Parameter(Mandatory)][string[]]$Image)
 
 $ErrorActionPreference = 'Stop'
 & (Join-Path $PSScriptRoot 'Assert-RancherEngine.ps1') -AllowCiEngine
+$policy = Join-Path (Split-Path $PSScriptRoot -Parent) '.github/trivy-image-secrets.yaml'
+if (!(Test-Path -LiteralPath $policy -PathType Leaf)) { throw 'The required image secret policy is missing.' }
 foreach ($target in $Image) {
     $imageId = & docker image inspect --format '{{.Id}}' $target
     if ($LASTEXITCODE -ne 0) { throw 'The secret scan requires an existing local image.' }
-    # Avoid loading the checkout's default Trivy configuration or suppressions.
+    # Keep caller configuration, suppressions, and cached analysis out of the gate.
+    $trivyEnvironment = @(Get-ChildItem Env:TRIVY_*)
     $scanDirectory = [IO.Directory]::CreateTempSubdirectory('buildingops-image-scan-')
     Push-Location $scanDirectory.FullName
     try {
+        foreach ($setting in $trivyEnvironment) {
+            [Environment]::SetEnvironmentVariable($setting.Name, [NullString]::Value, 'Process')
+        }
         $json = & trivy image --skip-version-check --image-src docker `
+            --cache-backend memory --secret-config $policy `
             --scanners secret --image-config-scanners secret --format json --exit-code 1 $imageId 2>$null
         $scanExit = $LASTEXITCODE
     }
     finally {
+        foreach ($setting in $trivyEnvironment) {
+            [Environment]::SetEnvironmentVariable($setting.Name, $setting.Value, 'Process')
+        }
         Pop-Location
         $scanDirectory.Delete()
     }
