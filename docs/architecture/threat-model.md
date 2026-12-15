@@ -306,8 +306,12 @@ Update this model in the same change when adding/changing:
 
 Bump the model version, keep the threat IDs stable, add new IDs rather than
 reusing removed ones, update affected evidence and record what changed.
-Before final submission, link the final reviewed model commit from the release
-record/submission and recheck all changed boundaries and unresolved residuals.
+Before final submission, include or link the final reviewed model commit in the
+actual capstone hand-in and recheck changed boundaries and unresolved residuals.
+Use the submission index/README, or its canonical release record if the team
+uses a release as the hand-in; no separate document or per-PR weekly release is
+required. The root [agent instructions](../../AGENTS.md#specs-and-architecture)
+require this model-impact assessment on future PRs even after SEC-01 is Done.
 Do not silently relabel this initial draft as the final accepted version.
 
 ### Completion gates and dependency direction
@@ -324,8 +328,8 @@ presented as implemented or accepted without evidence.
 | Other SEC remediation tasks | SEC-02 through SEC-14 consume this model's threats and update its evidence when controls change. Their open status alone does not block review of the current model, and approving this model does not complete them or approve their deployment risks. A reviewer may require a particular finding to be resolved before approving the model or releasing the application; record that decision explicitly rather than inventing a dependency. |
 | ASVS self-assessment (SEC-15) | The assessment can reuse the asset/boundary/threat inventory, but must assess applicable ASVS items independently. Neither document substitutes for the other; no technical build dependency is introduced. |
 | Hosted deployment / new architecture | Uninspected hosted controls remain conditional/out of the verified baseline. Before the model claims a hosted environment is covered, review that environment's actual boundaries and evidence and update the model. This does not require provisioning hosted infrastructure merely to review the existing local/demo baseline. |
-| Final submission / release documentation | The issue explicitly requires the final version in the submission. Select and link the final human-reviewed model commit in the actual submission/release documentation, refreshing changed boundaries and residuals. A promise to do this later is not evidence that the final-submission criterion is already complete. |
-| Closure / Done | Record the reviewer/date/revision and decisions, all applicable acceptance evidence including the final-submission reference, and obtain explicit engineer closure approval. Until then, report which gates remain instead of claiming 100% completion. |
+| Final capstone hand-in | Include or link the final human-reviewed model revision in the actual capstone submission index/README, or canonical release record if that is the hand-in vehicle. Refresh changed boundaries and residuals first. This is a continuing final-deliverable obligation, not a requirement for an extra weekly release or separate submission document. |
+| Baseline work-item closure / Done | After human review and merge, verify the integrated model, record reviewer/date/revision and decisions, and obtain explicit engineer closure approval. The engineer may mark the reviewed baseline Done while future PRs continue maintaining it; do not claim that the eventual final hand-in has already occurred. Unreviewed mitigations/residual dispositions cannot be waived by green CI or the maintenance instruction. |
 
 | Version / date | Baseline / change | Review status |
 | --- | --- | --- |
