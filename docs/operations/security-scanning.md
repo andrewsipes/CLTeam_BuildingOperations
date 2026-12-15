@@ -32,12 +32,17 @@ and [SEC-08 (#212)](https://github.com/andrewsipes/CLTeam_BuildingOperations/iss
   The gate ignores inherited `TRIVY_*` settings (restoring them after each
   scan) and uses an in-memory cache and a dedicated
   [secret policy](../../.github/trivy-image-secrets.yaml) that disables the
-  built-in `tests` and `markdown` path exemptions for delivered files.
-  Other built-in rules and Trivy's base-layer detection still apply; a clean
-  result is not proof of complete coverage of inherited layers.
+  built-in `tests`, `markdown`, `examples`, and `vendor` exemptions.
+  The original image/configuration scan is supplemented by a scan of a private
+  local archive with the same ordered layers but without the history hints
+  that cause Trivy 0.70.0 to skip inherited layers. The archive's layer IDs
+  must match the inspected image, both scans must succeed, and the archive
+  is deleted, never exported as evidence or published. Secret detection
+  remains pattern-based and other built-in scanner rules still apply.
   The [build-context regression](../../scripts/Test-SecretBuildContexts.ps1)
-  verifies root/nested exclusions and real scanner fixtures under a shipped
-  test path and in Markdown, without using real credentials.
+  verifies root/nested exclusions and real scanner fixtures for shipped test,
+  Markdown, example and vendor files and a marker in an inherited layer, without
+  using real credentials.
   Use the [exposure-response/rotation runbook](secret-rotation.md) for a finding;
   scanners do not revoke leaked credentials.
 - Release publication applies that gate to the exact pair built from the
@@ -82,7 +87,8 @@ No active exceptions at this baseline. Keep a row per approved exception:
 
 ## Run the image gate locally
 
-With Trivy 0.70.0 and both built or pulled images available locally, run from
+With Trivy 0.70.0, Python 3 (standard library only), and both built or
+pulled images available locally on the approved Docker engine, run from
 the repository root (PowerShell examples; replace the image names if needed):
 
 ```powershell

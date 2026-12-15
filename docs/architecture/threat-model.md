@@ -273,12 +273,17 @@ the application transaction are not covered.
   and publication workflows run these gates; the vulnerability gates remain.
   The gate isolates caller `TRIVY_*` settings and cached analysis and applies
   a [repository secret policy](../../.github/trivy-image-secrets.yaml) that
-  scans delivered Markdown and test-path files. Regression fixtures exercise
-  those paths; Trivy's inherited-base-layer coverage remains a residual gap
-  under [SEC-08 #212](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/212).
+  scans delivered Markdown, test, example and vendor paths. A private scan-only
+  archive retains the inspected image's ordered layers without the history
+  hints Trivy uses to skip base layers. Both the original and supplemental
+  scans must pass; regression fixtures cover inherited layers as well as the
+  newly included paths. Pattern and other built-in rule limitations remain.
   The [rotation runbook](../operations/secret-rotation.md) documents issuer
   revocation, source/consumer cutover, verification and recovery without
-  misrepresenting initialization as rotation. Scanning is pattern-based;
+  misrepresenting initialization as rotation.
+  Rotation preparation retains the confirmed Compose project and other
+  DPAPI inputs, and checks that SQL recreation will use the running image
+  rather than an unexpectedly updated local tag. Scanning is pattern-based;
   arbitrary filenames, builder-cache exposure and live issuer/session recovery
   still require operator review. No live rotation or cloud grant change is
   claimed, and no existing High residual is automatically accepted.

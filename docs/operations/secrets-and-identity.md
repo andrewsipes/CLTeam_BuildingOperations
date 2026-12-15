@@ -5,6 +5,8 @@ and [SEC-08 (#212)](https://github.com/andrewsipes/CLTeam_BuildingOperations/iss
 Use the [rotation and exposure-response runbook](secret-rotation.md) for
 issuer-side changes, revocation, consumer cutover, verification and recovery.
 Creating a DPAPI store or editing deployment configuration is not password rotation.
+The runbook stages a candidate from the confirmed project's active DPAPI store
+without requiring the operator to recover or re-enter unaffected passwords.
 
 ## Scan before committing
 

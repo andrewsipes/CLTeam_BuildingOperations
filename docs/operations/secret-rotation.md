@@ -73,23 +73,42 @@ produce evidence for the issue.
 ### Versioned Windows DPAPI replacement
 
 The existing writer intentionally refuses to overwrite an existing store.
-Create a new, owner-ACL/CurrentUser-protected candidate for the **same project**;
-do not use `-Generate` for an existing database or `-ImportDotEnv` as a
-password-change mechanism. At the hidden prompts, enter the intended replacement
-for the rotated input and the exact retained values for the other three.
+Use the **existing project name and active store path confirmed in preparation**,
+including any custom `-ProjectName` or `-SecretStorePath`. Do not substitute the
+default project. Run as the Windows user who owns the store. Read the encrypted
+store privately, replace just one credential, and verify a new candidate;
+operators do not need to retrieve or re-enter the other stored passwords.
+Do not use `-Generate` for an existing database or `-ImportDotEnv` to rotate a password.
 
 ```powershell
 Import-Module .\scripts\LocalSecrets.psm1
-$project = 'clteam-building-operations'
-$directory = Split-Path (Get-LocalSecretStorePath -ProjectName $project)
-$candidateStore = Join-Path $directory (
-    'credentials-rotation-{0}.dpapi.json' -f [Guid]::NewGuid().ToString('N')
-)
-.\scripts\Initialize-LocalSecrets.ps1 -ProjectName $project -StorePath $candidateStore
+$project = Read-Host 'Confirmed existing Compose project name'
+if ($project -cnotmatch '^[a-z0-9][a-z0-9_-]*$') { throw 'Enter the confirmed existing project name.' }
+$candidateStore = & {
+    $activeStore = Read-Host 'Confirmed absolute path to the active DPAPI store'
+    if (![IO.Path]::IsPathFullyQualified($activeStore)) { throw 'An absolute active store path is required.' }
+    $name = Read-Host 'Credential name to replace'
+    if ($name -cnotin @('MSSQL_SA_PASSWORD', 'MSSQL_APP_PASSWORD', 'DEMO_PASSWORD', 'LOCAL_ADMIN_PASSWORD')) {
+        throw 'Select exactly one supported credential name.'
+    }
+    $values = Read-LocalSecretStore -Path $activeStore -ProjectName $project
+    $replacement = Read-Host "Approved replacement for $name" -AsSecureString
+    try { $values[$name] = [Net.NetworkCredential]::new('', $replacement).Password }
+    finally { $replacement.Dispose() }
+    $path = Join-Path ([IO.Path]::GetDirectoryName($activeStore)) (
+        'credentials-rotation-{0}.dpapi.json' -f [Guid]::NewGuid().ToString('N')
+    )
+    Write-LocalSecretStore -Path $path -ProjectName $project -Secrets $values
+    $verified = Read-LocalSecretStore -Path $path -ProjectName $project
+    foreach ($key in $values.Keys) {
+        if ($verified[$key] -cne $values[$key]) { throw 'DPAPI candidate verification failed; stop rotation.' }
+    }
+    $path
+}
 ```
 
-Initialization verifies encrypted round-trip and prints only the path, not
-the four values. It **does not change** SQL/account passwords. Complete the
+Only the verified candidate path leaves the block, not the four values. The
+active store remains unchanged. This **does not change** SQL/account passwords. Complete the
 issuer-side change before restarting consumers with the candidate:
 
 Before running `migrate` for rotation, have the database owner independently
@@ -114,6 +133,12 @@ $composeFiles = @('-f', 'docker-compose.yaml')
 # For an existing published-image installation, also use its approved override
 # and retain its existing RELEASE_IMAGE_PREFIX and RELEASE_TAG:
 # $composeFiles += @('-f', 'docker-compose.release.yaml')
+```
+
+For administrator rotation, run the image preflight in section 4 before the
+authority change and recreate SQL before running the initializer/backend block.
+
+```powershell
 Invoke-WithLocalSecretStore -Path $candidateStore -ProjectName $project -Required -Operation {
     & docker compose --project-name $project @composeFiles run --rm --no-deps --pull never migrate
     if ($LASTEXITCODE -ne 0) { throw 'Rotation initializer verification failed; keep consumers quiesced.' }
@@ -185,24 +210,57 @@ initializer's SQL connection string. Generate a long random replacement in
 the approved password manager using ASCII letters, digits and `!_@-` only,
 meeting the organization's complexity and length requirements. Do not use
 semicolons, quotes, whitespace or control characters in this Compose input.
-Change the exact SQL login at the authority, update the SQL
-health-check/initializer secret sources and
-recreate only the approved consumers. The normal API must still use the limited
+Before changing the exact SQL login at the authority, establish that the image
+resolved by the approved Compose configuration is the **same immutable image**
+as the existing running SQL container. `--pull never` alone can still use a
+different locally tagged `2022-latest`. Keep the retained SQL container running
+for this check and do not pull, retag or rebuild images during the window.
+After the authority change, update the SQL health-check/initializer secret
+sources and recreate only the approved consumers. The normal API must still use the limited
 application login, not the rotated administrator credential. With a retained SQL
 volume, changing `MSSQL_SA_PASSWORD` in Compose is **not** the password change.
 Verify new/old fresh connections separately, readiness, initialization access
 and unchanged runtime least privilege. Never delete a SQL volume to "apply" a
 new password.
 
-After the authority/source change, use the same approved `$composeFiles` and
-candidate-store scope from section 3 to recreate SQL with the new health-check
-input, then run that section's fresh initializer and backend recreation.
+For the preflight and recreation, use the same approved `$composeFiles` and
+candidate-store scope from section 3. After recreating SQL, run that section's
+fresh initializer and backend recreation.
 The SQL health check passes the administrator password via `SQLCMDPASSWORD`,
 not in the `sqlcmd` arguments. Use this checkout's Compose definition, not an
 older copy that uses `-P`:
 
 ```powershell
+function Assert-RotationSqlImage {
+    $container = @(& docker compose --project-name $project @composeFiles ps --status running --quiet sql)
+    if ($LASTEXITCODE -ne 0 -or $container.Count -ne 1 -or !$container[0]) {
+        throw 'Cannot identify exactly one running SQL container for this project.'
+    }
+    $running = & docker container inspect --format '{{.Image}}' $container[0]
+    if ($LASTEXITCODE -ne 0 -or !$running) { throw 'Cannot identify the running SQL image.' }
+    $reference = @(& docker compose --project-name $project @composeFiles config --images sql)
+    if ($LASTEXITCODE -ne 0 -or $reference.Count -ne 1 -or !$reference[0]) {
+        throw 'Cannot resolve exactly one SQL image reference from the approved Compose files.'
+    }
+    $local = & docker image inspect --format '{{.Id}}' $reference[0]
+    if ($LASTEXITCODE -ne 0 -or !$local -or $local -cne $running) {
+        throw 'The local Compose SQL image differs from the running image; stop rotation.'
+    }
+}
+
+# Preflight only: run this before changing the SQL login at the authority.
 Invoke-WithLocalSecretStore -Path $candidateStore -ProjectName $project -Required -Operation {
+    Assert-RotationSqlImage
+}
+```
+
+Stop on a mismatch. Have the deployment owner restore the approved original
+image reference or handle the upgrade separately. After the authority change
+and any required re-enablement, repeat the check immediately before recreation:
+
+```powershell
+Invoke-WithLocalSecretStore -Path $candidateStore -ProjectName $project -Required -Operation {
+    Assert-RotationSqlImage
     & docker compose --project-name $project @composeFiles up --detach --force-recreate `
         --no-deps --no-build --pull never --wait --wait-timeout 180 sql
     if ($LASTEXITCODE -ne 0) { throw 'SQL health verification failed after administrator rotation.' }
@@ -287,8 +345,9 @@ After issuer revocation and replacement:
    omit its results array, but only a successful report bound to the inspected
    immutable image ID is accepted; malformed present arrays are rejected.
    The gate does not apply vulnerability suppression files or caller
-   `TRIVY_*` settings; its dedicated policy checks delivered Markdown and
-   test-path files. Trivy's base-layer detection still applies. The
+   `TRIVY_*` settings. Its dedicated policy checks shipped Markdown, test,
+   example and vendor files. An additional scan of the same ordered layers
+   avoids the history-based inherited-layer skip in Trivy 0.70.0. The
    `.gitignore` and both `.dockerignore` files exclude common local credential
    shapes; they do not detect arbitrary names/contents and are not scan substitutes.
    Build inputs are filtered **before** `COPY . .`, including intermediate layers.

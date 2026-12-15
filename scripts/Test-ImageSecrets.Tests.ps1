@@ -5,6 +5,10 @@ $report = ''
 $scanExit = 0
 $missingImage = $false
 $scannerState = @{ ScanCalls = 0 }
+$saveExit = 0
+$prepareExit = 0
+$archiveReport = @{ SchemaVersion = 2; ArtifactName = 'layers.tar' } | ConvertTo-Json
+$archiveScanExit = 0
 $expectedImageId = 'sha256:synthetic-image'
 $checkoutDirectory = $PWD.Path
 $policy = Join-Path (Split-Path $PSScriptRoot -Parent) '.github/trivy-image-secrets.yaml'
@@ -17,21 +21,43 @@ function docker {
     }
     if ($args[0] -eq 'image' -and $args[1] -eq 'inspect') {
         $global:LASTEXITCODE = if ($missingImage) { 1 } else { 0 }
-        if (!$missingImage) { return $expectedImageId }
+        if (!$missingImage) {
+            if ($args[3] -eq '{{json .RootFS.Layers}}') { return '[]' }
+            return $expectedImageId
+        }
         return
     }
-    throw 'Only the local inspect operation is allowed.'
+    if (($args -join ' ') -ceq "image save --output original.tar $expectedImageId") {
+        $global:LASTEXITCODE = $saveExit
+        if (!$saveExit) { [IO.File]::WriteAllText((Join-Path $PWD 'original.tar'), 'synthetic') }
+        return
+    }
+    throw 'Only local image inspect and save operations are allowed.'
+}
+
+function python3 {
+    if ($args[1] -cne 'original.tar' -or $args[2] -cne 'layers.tar' -or $args[3] -cne '[]') {
+        throw 'The scan archive must be bound to the inspected image layers.'
+    }
+    $global:LASTEXITCODE = $prepareExit
 }
 
 function trivy {
-    $expected = "image --skip-version-check --image-src docker --cache-backend memory --secret-config $policy --scanners secret --image-config-scanners secret --format json --exit-code 1 $expectedImageId"
-    if (($args -join ' ') -cne $expected -or $PWD.Path -eq $checkoutDirectory) {
-        throw 'Secret scan must cover files/configuration on the local image ID without severity filters or suppressions.'
-    }
+    $expected = "image --skip-version-check --cache-backend memory --secret-config $policy --format json --exit-code 1"
+    if ($PWD.Path -eq $checkoutDirectory) { throw 'The scan inherited the checkout directory.' }
     $scannerState.ScanCalls++
     if (Get-ChildItem Env:TRIVY_*) { throw 'The scan inherited Trivy settings from the caller.' }
-    $global:LASTEXITCODE = $scanExit
-    return $report
+    switch -CaseSensitive ($args -join ' ') {
+        "$expected --image-src docker --scanners secret --image-config-scanners secret $expectedImageId" {
+            $global:LASTEXITCODE = $scanExit
+            return $report
+        }
+        "$expected --scanners secret --input layers.tar" {
+            $global:LASTEXITCODE = $archiveScanExit
+            return $archiveReport
+        }
+        default { throw 'Secret scan must use the exact local image and dedicated scan archive.' }
+    }
 }
 
 $report = @{ SchemaVersion = 2; ArtifactName = $expectedImageId; Results = @() } | ConvertTo-Json
@@ -40,6 +66,33 @@ $passed++
 $report = @{ SchemaVersion = 2; ArtifactName = $expectedImageId } | ConvertTo-Json
 & $scanner -Image 'synthetic-image' 6>&1 | Out-Null
 $passed++
+$archiveReport = @{
+    SchemaVersion = 2; ArtifactName = 'layers.tar'
+    Results = @(@{ Target = 'synthetic-layer-file'; Secrets = @(@{ Match = $privateMarker }) })
+} | ConvertTo-Json -Depth 6
+$archiveScanExit = 1
+$message = ''
+try { & $scanner -Image 'synthetic-image' 6>&1 | Out-Null }
+catch { $message = $_.Exception.Message }
+if ($message -notlike 'Image contains a possible secret.*' -or $message.Contains($privateMarker)) {
+    throw 'An inherited-layer finding did not safely block delivery.'
+}
+$passed++
+$archiveReport = @{ SchemaVersion = 2; ArtifactName = 'layers.tar' } | ConvertTo-Json
+$archiveScanExit = 0
+foreach ($stage in @('save', 'prepare')) {
+    $saveExit = if ($stage -eq 'save') { 1 } else { 0 }
+    $prepareExit = if ($stage -eq 'prepare') { 1 } else { 0 }
+    $before = $scannerState.ScanCalls
+    $message = ''
+    try { & $scanner -Image 'synthetic-image' 6>&1 | Out-Null }
+    catch { $message = $_.Exception.Message }
+    if ($message -notlike 'Could not *' -or $scannerState.ScanCalls -ne ($before + 1)) {
+        throw "Archive $stage failure did not stop the gate before scanning the archive."
+    }
+    $passed++
+}
+$saveExit = $prepareExit = 0
 
 $filterSettings = @{
     TRIVY_SEVERITY = 'CRITICAL'

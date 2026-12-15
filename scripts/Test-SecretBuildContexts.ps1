@@ -51,16 +51,27 @@ try {
     $end = '-----END ' + 'RSA PRIVATE KEY-----'
     $marker = @($begin, 'SyntheticMarkerNotAValidPrivateKeyOrCredential', $end) -join "`n"
     [IO.File]::WriteAllText((Join-Path $fixtureContext 'marker.txt'), $marker)
-    foreach ($kind in @('clean', 'filesystem', 'configuration', 'test-path', 'markdown')) {
+    [IO.File]::WriteAllText((Join-Path $fixtureContext 'public.txt'), 'Synthetic public build input.')
+    $baseTag = "buildingops-secret-fixture-$([Guid]::NewGuid().ToString('N'))"
+    [IO.File]::WriteAllText((Join-Path $fixtureContext 'Dockerfile'),
+        "FROM scratch`nCOPY marker.txt /marker.txt`nCMD [`"/fixture`"]`n")
+    & docker build --quiet --tag $baseTag $fixtureContext | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Inherited-layer base fixture did not build.' }
+    $fixtureImages.Add($baseTag)
+    foreach ($kind in @('clean', 'filesystem', 'configuration', 'test-path', 'markdown', 'examples', 'vendor', 'inherited-layer')) {
         $tag = "buildingops-secret-fixture-$([Guid]::NewGuid().ToString('N'))"
+        $source = if ($kind -eq 'inherited-layer') { $baseTag } else { 'scratch' }
         $instruction = switch ($kind) {
             'clean' { 'LABEL validation=synthetic' }
             'filesystem' { 'COPY marker.txt /marker.txt' }
             'configuration' { 'ENV VALIDATION_ONLY="' + $marker.Replace("`n", '\n') + '"' }
             'test-path' { 'COPY marker.txt /app/public/test/marker.txt' }
             'markdown' { 'COPY marker.txt /app/public/marker.md' }
+            'examples' { 'COPY marker.txt /app/public/examples/marker.txt' }
+            'vendor' { 'COPY marker.txt /app/vendor/marker.txt' }
+            'inherited-layer' { 'COPY public.txt /public.txt' }
         }
-        [IO.File]::WriteAllText((Join-Path $fixtureContext 'Dockerfile'), "FROM scratch`n$instruction`n")
+        [IO.File]::WriteAllText((Join-Path $fixtureContext 'Dockerfile'), "FROM $source`n$instruction`n")
         & docker build --quiet --tag $tag $fixtureContext | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "$kind scanner fixture did not build." }
         $fixtureImages.Add($tag)
@@ -82,7 +93,8 @@ try {
 }
 finally {
     $cleanupFailed = $false
-    foreach ($tag in $fixtureImages) {
+    for ($i = $fixtureImages.Count - 1; $i -ge 0; $i--) {
+        $tag = $fixtureImages[$i]
         & docker image rm $tag | Out-Null
         if ($LASTEXITCODE -ne 0) { $cleanupFailed = $true }
     }
