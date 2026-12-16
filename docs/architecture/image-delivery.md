@@ -4,7 +4,9 @@ The [publish workflow](../../.github/workflows/publish-images.yml) builds the
 web/API pair for a Preview commit or a version tag on `main`. The build job
 has no Azure permissions. It uploads the pair only after both image scans
 pass. Release also requires the [reused CI workflow](../../.github/workflows/ci.yml)
-to pass on the tagged commit.
+to pass on the tagged commit. The separate [SEC-08 secret gate](../operations/security-scanning.md)
+requires both an original-image scan and an inherited-layer scan for each local
+image; its temporary scan archive is not the image uploaded for publication.
 
 The publish job uses OIDC for registry access. GitHub restricts it to
 the matching environment (`acr-preview` or `acr-release`), and only the

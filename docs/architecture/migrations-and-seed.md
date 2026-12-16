@@ -53,6 +53,11 @@ never in command arguments, screenshots, scripts, or source control. Set:
 | `DEMO_REFERENCE_DATE` | Optional `yyyy-MM-dd`; default is UTC today on first seed |
 | `DEMO_RANDOM_SEED` | Integer; default `42` |
 
+For existing credentials, follow the [SEC-08 rotation runbook](../operations/secret-rotation.md).
+Changing a mounted password, rerunning initialization or reseeding does not
+rotate an existing SQL login or local account. Preserve retained data and
+coordinate the issuer change with the consumer secret source and verification.
+
 For identical business data, use the same reference date, random seed, and code
 revision on independent empty databases. SQL rowversions and salted password
 hashes intentionally differ. The reserved fixture IDs and logical values do not.

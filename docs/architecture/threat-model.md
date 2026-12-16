@@ -2,7 +2,7 @@
 
 - Requirement: [SEC-01 #134](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/134),
   capstone v1.4 section 8.
-- Version: **0.1, 2026-12-15; draft for human review**, not accepted residual risk.
+- Version: **0.2, 2026-12-15; SEC-08 control update for human review**, not accepted residual risk.
 - Source reviewed: Preview
   [`1598640`](https://github.com/andrewsipes/CLTeam_BuildingOperations/commit/1598640e81ad795a824719251175946ed148a1aa).
   Main was checked at
@@ -11,6 +11,12 @@
 - Scope: implemented M1-M7 application, local Compose, initialization, worker,
   and image-publication boundaries. Hosted configurations are conditional,
   not claims about resources inspected or deployed by this review.
+- Incremental SEC-08 review: refreshed Preview
+  [`10717ae`](https://github.com/andrewsipes/CLTeam_BuildingOperations/commit/10717ae57089e59280012ea31f0b972081685723).
+  The original source baseline and historical test evidence above/below remain
+  pinned, not rewritten as a full security re-audit of subsequent identity,
+  lease-draft or UI changes. This update changes the I3/E2 secret-handling and
+  delivery mitigations/evidence; their residual-risk owners remain unchanged.
 
 ## 1. Method and acceptance boundary
 
@@ -256,6 +262,35 @@ the application transaction are not covered.
   This review inspected empty vulnerability-exception lists in the three
   repository Trivy YAML files at the pinned baseline, not a fresh scan.
   Live rotation or grant changes require separate authorization.
+- **SEC-08 control update (I3/E2):** common credential-file shapes are excluded
+  from Git and both app Docker contexts, including nested files before `COPY`.
+  [Scratch-context regression](../../scripts/Test-SecretBuildContexts.ps1)
+  checks the policy without putting fixtures in real app contexts.
+  [Image-secret gating](../../scripts/Test-ImageSecrets.ps1) uses the declared
+  Trivy release via the same commit-pinned installer as the vulnerability
+  gates. It scans immutable local target IDs, blocks filesystem/configuration
+  findings at every severity and prints counts rather than matches. Both PR
+  and publication workflows run these gates; the vulnerability gates remain.
+  The gate isolates caller `TRIVY_*` settings and cached analysis and applies
+  a [repository secret policy](../../.github/trivy-image-secrets.yaml) that
+  scans delivered Markdown, test, example, vendor, locale and system library
+  paths. A private scan-only
+  archive retains the inspected image's ordered layers without the history
+  hints Trivy uses to skip base layers. Both the original and supplemental
+  scans must pass. The archive adds regular `node_modules` file copies at
+  synthetic paths so the pinned analyzer's hard-coded directory skip does
+  not hide runtime dependency findings. Archive binding and all newly
+  included paths have regression tests. Pattern and other built-in rule
+  limitations remain.
+  The [rotation runbook](../operations/secret-rotation.md) documents issuer
+  revocation, source/consumer cutover, verification and recovery without
+  misrepresenting initialization as rotation.
+  Rotation preparation retains the confirmed Compose project and other
+  DPAPI inputs, and checks that SQL recreation will use the running image
+  rather than an unexpectedly updated local tag. Scanning is pattern-based;
+  arbitrary filenames, builder-cache exposure and live issuer/session recovery
+  still require operator review. No live rotation or cloud grant change is
+  claimed, and no existing High residual is automatically accepted.
 
 ## 6. Validation evidence and its limits
 
@@ -280,6 +315,26 @@ The current integrated ARC-08 check also passed **37/37** tests and the checker
 on `1598640`; **49 inherited success-schema gaps remain**, not completed
 requirements. Historical run counts are not security coverage percentages.
 Retain evidence at durable commit/run links and refresh it when artifacts expire.
+
+SEC-08 supplemental local evidence before publication: the actual image builds
+on Preview `0f488a6` passed, their all-severity scans detected zero secrets, and
+a deliberately invalid key-shaped fixture was rejected without printing its
+match. The 11 focused gate cases, root/nested Git/Docker checks and three
+existing SQL credential/provisioning-preservation tests passed; the correct
+non-shallow history scan reported no leaks. See the
+[dated SEC-08 record](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/212#issuecomment-7743023361)
+for exact image identities and limits. These are local results, not a hosted run
+of this PR. Native Windows DPAPI execution was blocked by local signature
+policy and was not bypassed; fresh hosted execution must be checked separately.
+Publication hardening also rejects scalar/null scanner result and findings-list
+shapes, rather than counting malformed valid JSON as clean; the focused gate
+suite now covers 22 cases, including image-bound clean reports without an
+optional results array. A real configuration-only synthetic fixture must also
+be rejected; subsequent vulnerability-only scans must not emit secret context.
+Empty/case-distinct-key JSON conversion failures use fixed diagnostics, and
+present result objects require target metadata before they can be counted clean.
+This is fail-closed validation, not a new threat
+or acceptance of a residual risk.
 
 ## 7. Required review, residual-risk ownership and maintenance
 
@@ -342,6 +397,7 @@ presented as implemented or accepted without evidence.
 | Version / date | Baseline / change | Review status |
 | --- | --- | --- |
 | 0.1 / 2026-12-15 | Initial M1-M7, runtime/setup and delivery model against Preview `1598640`; reuse SEC-11 integrated evidence and identify remaining boundary checks. Documentation only: no API, data model, runtime or ADR decision changes. | Human mitigation/residual-risk review pending; final submission version not yet selected. |
+| 0.2 / 2026-12-15 | SEC-08 incremental review on refreshed Preview `10717ae`: document strengthened I3/E2 file-exclusion/scan controls and rotation procedure; preserve stable threat IDs, original evidence and residual owners. No app API, schema or runtime credential change. | SEC-08 control/runbook review and integrated verification pending; no risk acceptance or live rotation inferred. |
 
 **DB-C09 follow-up (2026-12-15; E2, I3):** The optional
 [hosted SQL probe](../operations/secrets-and-identity.md#hosted-sql-connectivity-check)
