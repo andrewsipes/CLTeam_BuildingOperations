@@ -4,7 +4,8 @@ $privateMarker = 'synthetic-sensitive-marker'
 $report = ''
 $scanExit = 0
 $missingImage = $false
-$scannerState = @{ ScanCalls = 0 }
+$scannerState = @{ ScanCalls = 0; SaveCalls = 0; PreparedBy = '' }
+$workingPython = 'python3'
 $saveExit = 0
 $prepareExit = 0
 $archiveReport = @{ SchemaVersion = 2; ArtifactName = 'layers.tar' } | ConvertTo-Json
@@ -28,6 +29,7 @@ function docker {
         return
     }
     if (($args -join ' ') -ceq "image save --output original.tar $expectedImageId") {
+        $scannerState.SaveCalls++
         $global:LASTEXITCODE = $saveExit
         if (!$saveExit) { [IO.File]::WriteAllText((Join-Path $PWD 'original.tar'), 'synthetic') }
         return
@@ -35,12 +37,40 @@ function docker {
     throw 'Only local image inspect and save operations are allowed.'
 }
 
-function python3 {
-    if ($args[1] -cne 'original.tar' -or $args[2] -cne 'layers.tar' -or $args[3] -cne '[]') {
+function Get-Command {
+    param([string]$Name, $CommandType)
+    if ($Name -in @('python3', 'python', 'py') -and $CommandType -eq 'Application') {
+        if ($Name -cne 'python' -or $workingPython -ceq 'python') { @{ Source = $Name } }
+    } else {
+        Microsoft.PowerShell.Core\Get-Command @PSBoundParameters
+    }
+}
+
+function Invoke-PythonFixture([string]$Name, [object[]]$Arguments) {
+    if ($Name -ceq 'py') {
+        if ($Arguments[0] -cne '-3') { throw 'Windows launcher must specify Python 3.' }
+        $Arguments = $Arguments[1..($Arguments.Length - 1)]
+    }
+    if ($Arguments[0] -ceq '-c') {
+        if ($Name -ceq 'python3' -and $workingPython -ceq 'py') {
+            throw [System.Management.Automation.ApplicationFailedException]::new('Synthetic launcher failure.')
+        }
+        $global:LASTEXITCODE = 0
+        if ($Name -ceq $workingPython) { return '3' }
+        if ($workingPython -ceq 'unavailable') { return '2' }
+        return
+    }
+    if ($Name -cne $workingPython -or $Arguments[1] -cne 'original.tar' -or
+        $Arguments[2] -cne 'layers.tar' -or $Arguments[3] -cne '[]') {
         throw 'The scan archive must be bound to the inspected image layers.'
     }
+    $scannerState.PreparedBy = $Name
     $global:LASTEXITCODE = $prepareExit
 }
+
+function python3 { Invoke-PythonFixture 'python3' $args }
+function python { Invoke-PythonFixture 'python' $args }
+function py { Invoke-PythonFixture 'py' $args }
 
 function trivy {
     $expected = "image --skip-version-check --cache-backend memory --secret-config $policy --format json --exit-code 1"
@@ -61,8 +91,24 @@ function trivy {
 }
 
 $report = @{ SchemaVersion = 2; ArtifactName = $expectedImageId; Results = @() } | ConvertTo-Json
-& $scanner -Image 'synthetic-image' 6>&1 | Out-Null
+foreach ($workingPython in @('python3', 'python', 'py')) {
+    $scannerState.PreparedBy = ''
+    & $scanner -Image 'synthetic-image' 6>&1 | Out-Null
+    if ($scannerState.PreparedBy -cne $workingPython) { throw 'Wrong Python 3 interpreter selected.' }
+    $passed++
+}
+$workingPython = 'unavailable'
+$before = $scannerState.ScanCalls
+$savesBefore = $scannerState.SaveCalls
+$message = ''
+try { & $scanner -Image 'synthetic-image' 6>&1 | Out-Null }
+catch { $message = $_.Exception.Message }
+if ($message -notlike '*requires a working Python 3 interpreter*' -or
+    $scannerState.ScanCalls -ne $before -or $scannerState.SaveCalls -ne $savesBefore) {
+    throw 'Missing Python 3 did not stop the gate before scanning or saving the image.'
+}
 $passed++
+$workingPython = 'python3'
 $report = @{ SchemaVersion = 2; ArtifactName = $expectedImageId } | ConvertTo-Json
 & $scanner -Image 'synthetic-image' 6>&1 | Out-Null
 $passed++

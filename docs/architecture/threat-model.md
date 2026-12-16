@@ -273,11 +273,15 @@ the application transaction are not covered.
   and publication workflows run these gates; the vulnerability gates remain.
   The gate isolates caller `TRIVY_*` settings and cached analysis and applies
   a [repository secret policy](../../.github/trivy-image-secrets.yaml) that
-  scans delivered Markdown, test, example and vendor paths. A private scan-only
+  scans delivered Markdown, test, example, vendor, locale and system library
+  paths. A private scan-only
   archive retains the inspected image's ordered layers without the history
   hints Trivy uses to skip base layers. Both the original and supplemental
-  scans must pass; regression fixtures cover inherited layers as well as the
-  newly included paths. Pattern and other built-in rule limitations remain.
+  scans must pass. The archive adds regular `node_modules` file copies at
+  synthetic paths so the pinned analyzer's hard-coded directory skip does
+  not hide runtime dependency findings. Archive binding and all newly
+  included paths have regression tests. Pattern and other built-in rule
+  limitations remain.
   The [rotation runbook](../operations/secret-rotation.md) documents issuer
   revocation, source/consumer cutover, verification and recovery without
   misrepresenting initialization as rotation.

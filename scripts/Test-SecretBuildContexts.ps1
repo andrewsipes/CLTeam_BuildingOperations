@@ -58,7 +58,8 @@ try {
     & docker build --quiet --tag $baseTag $fixtureContext | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Inherited-layer base fixture did not build.' }
     $fixtureImages.Add($baseTag)
-    foreach ($kind in @('clean', 'filesystem', 'configuration', 'test-path', 'markdown', 'examples', 'vendor', 'inherited-layer')) {
+    foreach ($kind in @('clean', 'filesystem', 'configuration', 'test-path', 'markdown',
+            'examples', 'vendor', 'locales', 'usr-lib', 'node-modules', 'inherited-layer')) {
         $tag = "buildingops-secret-fixture-$([Guid]::NewGuid().ToString('N'))"
         $source = if ($kind -eq 'inherited-layer') { $baseTag } else { 'scratch' }
         $instruction = switch ($kind) {
@@ -69,6 +70,9 @@ try {
             'markdown' { 'COPY marker.txt /app/public/marker.md' }
             'examples' { 'COPY marker.txt /app/public/examples/marker.txt' }
             'vendor' { 'COPY marker.txt /app/vendor/marker.txt' }
+            'locales' { 'COPY marker.txt /app/public/locales/marker.txt' }
+            'usr-lib' { 'COPY marker.txt /usr/lib/marker.txt' }
+            'node-modules' { 'COPY marker.txt /app/node_modules/synthetic-package/marker.txt' }
             'inherited-layer' { 'COPY public.txt /public.txt' }
         }
         [IO.File]::WriteAllText((Join-Path $fixtureContext 'Dockerfile'), "FROM $source`n$instruction`n")

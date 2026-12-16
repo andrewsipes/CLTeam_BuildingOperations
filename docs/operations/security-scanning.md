@@ -32,17 +32,22 @@ and [SEC-08 (#212)](https://github.com/andrewsipes/CLTeam_BuildingOperations/iss
   The gate ignores inherited `TRIVY_*` settings (restoring them after each
   scan) and uses an in-memory cache and a dedicated
   [secret policy](../../.github/trivy-image-secrets.yaml) that disables the
-  built-in `tests`, `markdown`, `examples`, and `vendor` exemptions.
+  built-in `tests`, `markdown`, `examples`, `vendor`, `locale-dir`, and
+  `usr-dirs` exemptions.
   The original image/configuration scan is supplemented by a scan of a private
   local archive with the same ordered layers but without the history hints
   that cause Trivy 0.70.0 to skip inherited layers. The archive's layer IDs
   must match the inspected image, both scans must succeed, and the archive
-  is deleted, never exported as evidence or published. Secret detection
-  remains pattern-based and other built-in scanner rules still apply.
+  is deleted, never exported as evidence or published. The scan-only archive
+  also adds copies of regular `node_modules` files at synthetic paths because
+  the pinned analyzer skips that directory even with a custom policy. The
+  original layer bytes stay intact and the synthetic layer never ships.
+  Secret detection remains pattern-based; other built-in rules still apply.
   The [build-context regression](../../scripts/Test-SecretBuildContexts.ps1)
   verifies root/nested exclusions and real scanner fixtures for shipped test,
-  Markdown, example and vendor files and a marker in an inherited layer, without
-  using real credentials.
+  Markdown, example, vendor, locale, system library and `node_modules` paths
+  plus a marker in an inherited layer, without using real credentials.
+  CI also tests archive binding and the Python 3 interpreter fallback.
   Use the [exposure-response/rotation runbook](secret-rotation.md) for a finding;
   scanners do not revoke leaked credentials.
 - Release publication applies that gate to the exact pair built from the
@@ -87,8 +92,9 @@ No active exceptions at this baseline. Keep a row per approved exception:
 
 ## Run the image gate locally
 
-With Trivy 0.70.0, Python 3 (standard library only), and both built or
-pulled images available locally on the approved Docker engine, run from
+With Trivy 0.70.0, Python 3 (standard library only; `python3`, `python`, or
+`py -3` on Windows), and both built or pulled images available locally on
+the approved Docker engine, run from
 the repository root (PowerShell examples; replace the image names if needed):
 
 ```powershell

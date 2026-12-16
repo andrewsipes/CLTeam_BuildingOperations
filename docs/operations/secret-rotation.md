@@ -346,8 +346,8 @@ After issuer revocation and replacement:
    immutable image ID is accepted; malformed present arrays are rejected.
    The gate does not apply vulnerability suppression files or caller
    `TRIVY_*` settings. Its dedicated policy checks shipped Markdown, test,
-   example and vendor files. An additional scan of the same ordered layers
-   avoids the history-based inherited-layer skip in Trivy 0.70.0. The
+   example, vendor, locale and system library files. The supplemental archive
+   scan covers inherited layers and regular `node_modules` files. The
    `.gitignore` and both `.dockerignore` files exclude common local credential
    shapes; they do not detect arbitrary names/contents and are not scan substitutes.
    Build inputs are filtered **before** `COPY . .`, including intermediate layers.
