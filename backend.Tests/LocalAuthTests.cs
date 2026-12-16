@@ -254,6 +254,31 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task LocalLoginAllowsSignInAndThrottlesTheEleventhRequest()
+    {
+        await BootstrapAsync();
+        using var client = Client();
+        await CsrfAsync(client);
+
+        var successfulLogin = await client.PostAsJsonAsync("/api/v1/auth/login",
+            new { userName = "admin", password });
+        Assert.Equal(HttpStatusCode.OK, successfulLogin.StatusCode);
+
+        await CsrfAsync(client);
+        for (var attempt = 0; attempt < 9; attempt++)
+        {
+            using var rejectedLogin = await client.PostAsJsonAsync("/api/v1/auth/login",
+                new { userName = "admin", password = "incorrect" });
+            Assert.Equal(HttpStatusCode.Unauthorized, rejectedLogin.StatusCode);
+        }
+
+        using var throttledLogin = await client.PostAsJsonAsync("/api/v1/auth/login",
+            new { userName = "admin", password = "incorrect" });
+        Assert.Equal(HttpStatusCode.TooManyRequests, throttledLogin.StatusCode);
+        Assert.Single(throttledLogin.Headers.GetValues("X-Correlation-ID"));
+    }
+
+    [Fact]
     public async Task FailureAfterLocalSignInCommitPreservesTheCommittedSessionAndAudit()
     {
         await BootstrapAsync();

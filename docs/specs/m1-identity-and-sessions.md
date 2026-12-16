@@ -183,6 +183,15 @@ not bypass antiforgery validation. This adds no route, cookie, identity,
 persistence, or SQL access-pattern change. Deployments must configure the
 public frontend origin in `Cors:Origins`.
 
+**SEC-12 update (2026-12-16):** Local password login uses the existing named
+fixed-window limiter: ten requests per minute to `POST /api/v1/auth/login`,
+with further requests receiving 429. The
+[`LocalLoginAllowsSignInAndThrottlesTheEleventhRequest` test](../../backend.Tests/LocalAuthTests.cs)
+verifies a valid sign-in, nine subsequent rejected credentials, and throttling
+on the eleventh request. The budget is shared within one API process and is not
+partitioned by user or client. Dedicated Microsoft challenge throttling and
+broader endpoint limits remain outside SEC-12 scope.
+
 ## Data changes
 
 Preview adds role and building scope records and a
