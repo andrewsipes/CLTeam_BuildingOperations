@@ -95,10 +95,28 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         b.Entity<Lease>().HasIndex(x => new { x.UnitId, x.From, x.Until });
         b.Entity<Lease>().HasOne<Unit>().WithMany().HasForeignKey(x => x.UnitId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Lease>().HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Lease>().HasOne<Lease>().WithMany().HasForeignKey(x => x.PreviousLeaseId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Lease>().ToTable(t => t.HasCheckConstraint("CK_Lease_Dates", "[Until] > [From] AND [MonthlyRent] >= 0"));
+        const string leaseTermsCheck = "([Currency] IS NULL OR (DATALENGTH([Currency]) = 6 AND " +
+            "[Currency] COLLATE Latin1_General_100_BIN2 LIKE '[A-Z][A-Z][A-Z]')) " +
+            "AND ([Deposit] IS NULL OR ([Currency] IS NOT NULL AND [Deposit] >= 0 AND [Deposit] <= 100000000))";
+        b.Entity<Lease>().Property(l => l.Deposit).HasPrecision(18, 4);
+        b.Entity<Lease>().ToTable(t => t.HasCheckConstraint("CK_Lease_Terms", leaseTermsCheck));
+        b.Entity<Lease>().ToTable(t => t.HasCheckConstraint("CK_Lease_Termination",
+            "([OriginalUntil] IS NULL AND [TerminationReason] IS NULL) OR " +
+            "([OriginalUntil] IS NOT NULL AND [OriginalUntil] > [Until] AND [Cancelled] = 0 " +
+            "AND [TerminationReason] IS NOT NULL AND LEN(LTRIM(RTRIM([TerminationReason]))) > 0)"));
+        b.Entity<Lease>().ToTable(t => t.HasCheckConstraint("CK_Lease_Ended",
+            "[EndedAt] IS NULL OR ([Cancelled] = 0 AND [OriginalUntil] IS NULL " +
+            "AND DATEPART(TZOFFSET, [EndedAt]) = 0 AND CONVERT(date, [EndedAt]) >= [Until])"));
+        b.Entity<Lease>().HasIndex(l => new { l.Until, l.Id })
+            .HasFilter("[EndedAt] IS NULL AND [Cancelled] = 0 AND [OriginalUntil] IS NULL");
         b.Entity<LeaseDraft>().HasOne<Unit>().WithMany().HasForeignKey(x => x.UnitId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<LeaseDraft>().HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<LeaseDraft>().HasOne<Lease>().WithMany().HasForeignKey(x => x.PreviousLeaseId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<LeaseDraft>().ToTable(t => t.HasCheckConstraint("CK_LeaseDraft_Dates", "[Until] > [From] AND [MonthlyRent] >= 0"));
+        b.Entity<LeaseDraft>().Property(l => l.Deposit).HasPrecision(18, 4);
+        b.Entity<LeaseDraft>().ToTable(t => t.HasCheckConstraint("CK_LeaseDraft_Terms", leaseTermsCheck));
         b.Entity<Occupancy>().HasOne<Lease>().WithMany().HasForeignKey(x => x.LeaseId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Occupancy>().HasIndex(x => x.LeaseId).IsUnique();
         b.Entity<Occupancy>().ToTable(t => t.HasCheckConstraint("CK_Occupancy_Dates", "[Until] IS NULL OR [Until] > [From]"));

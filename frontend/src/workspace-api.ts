@@ -7,7 +7,6 @@ type UndocumentedPages = {
   '/announcements': Model.Announcement;
   '/billing-runs': Model.BillingRun;
   '/buildings/{buildingId}/households': Model.Household;
-  '/buildings/{buildingId}/leases': Model.BuildingLease;
   '/buildings/{id}/maintenance-units': Model.Unit;
   '/buildings/{buildingId}/residents': Model.Person;
   '/buildings/{buildingId}/technicians': Model.Person;
@@ -15,7 +14,6 @@ type UndocumentedPages = {
   '/meters': Model.Meter;
   '/statements': Model.Statement;
   '/tariffs': Model.Tariff;
-  '/units/{id}/leases': Model.Lease;
   '/units/{id}/occupancy': Model.Occupancy;
   '/work-orders': Model.WorkOrder;
   '/work-orders/{id}/internal-notes': Model.TextEntry;

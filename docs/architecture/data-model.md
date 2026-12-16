@@ -61,6 +61,17 @@ columns (34 tables, 237 columns). Drafts are isolated from effective-lease
 queries. During activation the transaction replaces a draft with a lease
 using the same ID. The migration adds no values to existing leases.
 
+The lifecycle migration adds nullable terms and predecessor IDs to both
+tables, a cancellation timestamp on drafts, and original end and reason on
+leases (34 tables, 248 columns relative to the 237-column activation
+baseline). Predecessor FKs are restrictive and preserve lineage without
+copying prior terms. `Until` remains the only effective end for overlap,
+access, and billing. No rows are backfilled or copied into financial records.
+
+Scheduled ending adds nullable `Leases.EndedAt` (249 columns relative to
+that same baseline) and a filtered worker index. It records processing
+time, not a second effective date, and leaves historical terms intact.
+
 **M2-02 extension (2026-12-15):** `UnitAvailability` adds nullable
 `Units.UnavailableReason`: **34 application tables, 238 columns**. Null
 means available; a bounded nonblank reason is the single stored manual
@@ -188,6 +199,8 @@ erDiagram
     Households ||--o{ Leases : HouseholdId
     Units ||--o{ LeaseDrafts : UnitId
     Households ||--o{ LeaseDrafts : HouseholdId
+    Leases |o--o{ LeaseDrafts : PreviousLeaseId
+    Leases |o--o{ Leases : PreviousLeaseId
     Leases ||--o| Occupancies : LeaseId
     Buildings {
         uuid Id PK
@@ -266,6 +279,11 @@ erDiagram
         uuid HouseholdId FK
         date From
         date Until
+        string Currency "nullable"
+        decimal Deposit "nullable"
+        string Notes "nullable, manager-only"
+        uuid PreviousLeaseId FK "nullable"
+        datetime CancelledAt "nullable, UTC"
     }
     Leases {
         uuid Id PK
@@ -273,6 +291,13 @@ erDiagram
         uuid HouseholdId FK
         date From
         date Until
+        string Currency "nullable"
+        decimal Deposit "nullable"
+        string Notes "nullable, manager-only"
+        uuid PreviousLeaseId FK "nullable"
+        date OriginalUntil "nullable"
+        string TerminationReason "nullable, manager-only"
+        datetime EndedAt "nullable, UTC worker timestamp"
     }
     Occupancies {
         uuid Id PK

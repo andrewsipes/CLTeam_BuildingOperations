@@ -70,7 +70,8 @@ public sealed class ResidentsController(OperationsDbContext db, Access access, C
             HouseholdId = household.Id,
             From = request.From,
             Until = request.Until,
-            MonthlyRent = request.MonthlyRent
+            MonthlyRent = request.MonthlyRent,
+            Currency = request.Terms?.CurrencyCode, Deposit = request.Terms?.StoredDeposit, Notes = request.Terms?.StoredNotes
         };
         db.People.Add(person);
         db.Households.Add(household);
@@ -90,4 +91,4 @@ public sealed record MoveInRequest(Guid UnitId, [Required, StringLength(120)] st
     [Required, StringLength(120)] string HouseholdName, DateOnly From, DateOnly Until,
     [Range(typeof(decimal), "0", "100000000")] decimal MonthlyRent,
     [Required, StringLength(254), EmailAddress] string Email,
-    [Required, StringLength(50), Phone] string Phone);
+    [Required, StringLength(50), Phone] string Phone, LeaseTermsRequest? Terms = null);

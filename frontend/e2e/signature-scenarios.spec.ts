@@ -598,7 +598,7 @@ test("Scenario B: Aurora month-end statements and simulated payment", async ({
   }
 });
 
-test("M3: a manager activates one of two overlapping lease drafts", async ({
+test("M3: lease lifecycle preserves renewal, cancellation, and scheduled ending", async ({
   browser,
 }, evidence) => {
   const settings = fixture();
@@ -611,7 +611,14 @@ test("M3: a manager activates one of two overlapping lease drafts", async ({
       name: "Draft a lease for an existing household",
     });
     const leases = await readJson<{
-      items: { unitId: string; householdId: string; householdName: string }[];
+      items: {
+        id: string;
+        unitId: string;
+        householdId: string;
+        householdName: string;
+        from: string;
+        until: string;
+      }[];
     }>(page, `buildings/${building}/leases?pageSize=100`);
     const seed = leases.items.find((lease) => lease.unitId === unit);
     if (!seed) throw new Error("Aurora 4B is missing its seeded lease.");
@@ -628,12 +635,45 @@ test("M3: a manager activates one of two overlapping lease drafts", async ({
     const existing = page.getByRole("region", { name: "Existing leases" });
     const effective = existing.getByRole("row").filter({ hasText: start });
 
-    async function saveDraft(rent: string) {
+    const sourceRow = existing.getByRole("row").filter({
+      has: page.getByRole("cell", { name: "4B", exact: true }),
+    });
+    const boundary = new Date();
+    boundary.setUTCDate(boundary.getUTCDate() + 7);
+    const effectiveOn = boundary.toISOString().slice(0, 10);
+    await sourceRow
+      .getByText("Terminate lease early", { exact: true })
+      .press("Enter");
+    const termination = sourceRow.getByRole("form", {
+      name: `Terminate lease for ${householdName}`,
+    });
+    await termination
+      .getByLabel("Termination effective date")
+      .fill(effectiveOn);
+    await termination
+      .getByLabel("Termination reason")
+      .fill("Synthetic early move-out agreement");
+    await write(
+      page,
+      "POST",
+      `leases/${seed.id}/terminate`,
+      submit(termination, "Terminate lease"),
+      200,
+    );
+    await expect(
+      sourceRow.getByText("Termination scheduled", { exact: false }),
+    ).toBeVisible();
+    await expect(
+      sourceRow.getByText(`Original end: ${seed.until}`),
+    ).toBeVisible();
+
+    async function saveDraft(rent: string, draftStart = start, draftEnd = end) {
       await form.getByLabel("Residential unit").selectOption(unit);
       await form.getByLabel("Household to lease to").selectOption(householdId);
-      await form.getByLabel("Lease start").fill(start);
-      await form.getByLabel("Lease end (exclusive)").fill(end);
+      await form.getByLabel("Lease start").fill(draftStart);
+      await form.getByLabel("Lease end (exclusive)").fill(draftEnd);
       await form.getByLabel("Monthly rent").fill(rent);
+      await form.getByLabel("Currency code").fill("EUR");
       const response = await write(
         page,
         "POST",
@@ -649,7 +689,36 @@ test("M3: a manager activates one of two overlapping lease drafts", async ({
       };
     }
 
-    const first = await saveDraft("731.0049");
+    await sourceRow
+      .getByText("Draft renewal for unit 4B", { exact: true })
+      .press("Enter");
+    const renewal = sourceRow.getByRole("form", {
+      name: `Draft renewal for ${householdName}, unit 4B, lease ending ${effectiveOn}`,
+    });
+    await expect(renewal.getByLabel("Renewal start")).toHaveValue(effectiveOn);
+    await renewal.getByLabel("Renewal start").fill(start);
+    await renewal.getByLabel("Renewal end (exclusive)").fill(end);
+    await renewal.getByLabel("Renewal monthly rent").fill("731.0049");
+    await renewal.getByLabel("Currency code").fill("EUR");
+    await renewal.getByLabel("Agreed deposit (optional)").fill("250.125");
+    await renewal
+      .getByLabel("Manager notes (optional)")
+      .fill("Synthetic key handover note.");
+    const renewed = await write(
+      page,
+      "POST",
+      `buildings/${building}/leases/${seed.id}/renewal-drafts`,
+      submit(renewal, "Save renewal draft"),
+      201,
+    );
+    const linked: { id: string; previousLeaseId: string } =
+      await renewed.json();
+    expect(linked.previousLeaseId).toBe(seed.id);
+    const first = {
+      id: linked.id,
+      rent: "731.0049",
+      row: drafts.getByRole("row").filter({ hasText: "731.0049" }),
+    };
     const second = await saveDraft("742.1235");
     await expect(first.row).toBeVisible();
     await expect(second.row).toBeVisible();
@@ -661,10 +730,15 @@ test("M3: a manager activates one of two overlapping lease drafts", async ({
       path: evidence.outputPath("m3-drafts-saved.png"),
     });
 
-    async function activate(draft: typeof first, status: number) {
+    async function activate(
+      draft: typeof first,
+      status: number,
+      draftStart = start,
+      draftEnd = end,
+    ) {
       await draft.row.getByText("Review draft for unit 4B").press("Enter");
       const review = draft.row.getByRole("form", {
-        name: `Activate lease for ${householdName}, unit 4B, ${start} to ${end}, monthly rent ${draft.rent}`,
+        name: `Activate lease for ${householdName}, unit 4B, ${draftStart} to ${draftEnd}, monthly rent EUR ${draft.rent}`,
       });
       return write(
         page,
@@ -677,6 +751,11 @@ test("M3: a manager activates one of two overlapping lease drafts", async ({
 
     const activation = await activate(first, 201);
     expect(activation.headers().location).toBe(`/api/v1/leases/${first.id}`);
+    expect(await activation.json()).toMatchObject({
+      currency: "EUR",
+      deposit: 250.125,
+      previousLeaseId: seed.id,
+    });
     await expect(
       drafts
         .getByRole("status")
@@ -684,12 +763,23 @@ test("M3: a manager activates one of two overlapping lease drafts", async ({
     ).toBeVisible();
     await expect(
       drafts.getByRole("group", {
-        name: `Activation result for ${householdName}, unit 4B, ${start} to ${end}, monthly rent ${first.rent}`,
+        name: `Activation result for ${householdName}, unit 4B, ${start} to ${end}, monthly rent EUR ${first.rent}`,
       }),
     ).toBeFocused();
     await expect(first.row).toHaveCount(0);
     await expect(effective).toHaveCount(1);
-    await expect(effective).toContainText("731.00");
+    await expect(effective).toContainText("EUR 731.0049");
+    await expect(
+      effective.getByText("Linked renewal", { exact: true }),
+    ).toBeVisible();
+    await expect(effective).toContainText("Deposit: EUR 250.125");
+    await effective.getByText("Manager notes", { exact: true }).press("Enter");
+    await expect(
+      effective.getByText("Synthetic key handover note."),
+    ).toBeVisible();
+    await effective.screenshot({
+      path: evidence.outputPath("m3-lease-terms.png"),
+    });
 
     const conflict = await activate(second, 409);
     expect(await conflict.json()).toMatchObject({ title: "lease_overlap" });
@@ -707,6 +797,61 @@ test("M3: a manager activates one of two overlapping lease drafts", async ({
     await expect(second.row).toBeVisible();
     await expect(first.row).toHaveCount(0);
     await expect(effective).toHaveCount(1);
+
+    await second.row.getByText("Review draft for unit 4B").press("Enter");
+    const cancellation = second.row.getByRole("form", {
+      name: `Cancel draft for ${householdName}, unit 4B, ${start} to ${end}, monthly rent EUR ${second.rent}`,
+    });
+    await write(
+      page,
+      "POST",
+      `${root}/${second.id}/cancel`,
+      submit(cancellation, "Cancel draft"),
+      204,
+    );
+    await expect(
+      drafts.getByText("Draft cancelled for unit 4B."),
+    ).toBeVisible();
+    await page.reload();
+    await expect(
+      second.row.getByText("Cancelled", { exact: true }),
+    ).toBeVisible();
+    await expect(second.row.getByText("Review draft for unit 4B")).toHaveCount(
+      0,
+    );
+    await expect(effective).toHaveCount(1);
+    await drafts.screenshot({
+      path: evidence.outputPath("m3-renewal-competing-draft-cancelled.png"),
+    });
+
+    const historicStart = new Date(`${seed.from}T00:00:00Z`);
+    historicStart.setUTCDate(historicStart.getUTCDate() - 7);
+    const historicDate = historicStart.toISOString().slice(0, 10);
+    const historic = await saveDraft("700.0001", historicDate, seed.from);
+    await activate(historic, 201, historicDate, seed.from);
+    await expect
+      .poll(
+        async () => {
+          const history = await readJson<{
+            items: { id: string; endedAt: string | null }[];
+          }>(page, `buildings/${building}/leases?pageSize=100`);
+          return history.items.some(
+            (lease) => lease.id === historic.id && lease.endedAt !== null,
+          );
+        },
+        { timeout: 65_000, intervals: [2_000, 5_000] },
+      )
+      .toBe(true);
+    await page.reload();
+    await existing.getByRole("button", { name: "Next", exact: true }).click();
+    const ended = existing.getByRole("row").filter({ hasText: historicDate });
+    const status = ended.getByRole("cell").filter({ hasText: /^Ended/ });
+    await expect(status).toBeVisible();
+    await expect(ended.getByText("Change lease")).toHaveCount(0);
+    await expect(ended.getByText("Draft renewal for unit 4B")).toBeVisible();
+    await status.screenshot({
+      path: evidence.outputPath("m3-scheduled-ended.png"),
+    });
 
     await openBuildingPage(resident.page, "/residents");
     await expect(

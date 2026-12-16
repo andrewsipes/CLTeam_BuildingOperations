@@ -661,7 +661,8 @@ public sealed partial class ApiTests : IAsyncLifetime
             householdName = "Synthetic moved-in household",
             from = today,
             until = today.AddMonths(3),
-            monthlyRent = 1200
+            monthlyRent = 1200,
+            terms = new { currency = "usd", deposit = 500m, notes = "Synthetic move-in instructions" }
         });
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var result = await response.Content.ReadFromJsonAsync<JsonElement>();
@@ -673,6 +674,9 @@ public sealed partial class ApiTests : IAsyncLifetime
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
         Assert.True(await db.Members.AnyAsync(m => m.PersonId == personId));
         Assert.True(await db.Occupancies.AnyAsync(o => o.LeaseId == leaseId && o.From == today));
+        var lease = await db.Leases.SingleAsync(l => l.Id == leaseId);
+        Assert.Equal(("USD", 500m, "Synthetic move-in instructions"),
+            (lease.Currency!, lease.Deposit!.Value, lease.Notes!));
     }
 
     [Fact]

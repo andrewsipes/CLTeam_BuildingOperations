@@ -114,6 +114,13 @@ public sealed class Lease : Entity
     public DateOnly Until { get; set; }
     public decimal MonthlyRent { get; set; }
     public bool Cancelled { get; set; }
+    [MaxLength(3)] public string? Currency { get; set; }
+    public decimal? Deposit { get; set; }
+    [JsonIgnore, MaxLength(1000)] public string? Notes { get; set; }
+    public Guid? PreviousLeaseId { get; set; }
+    [JsonIgnore] public DateOnly? OriginalUntil { get; set; }
+    [JsonIgnore, MaxLength(400)] public string? TerminationReason { get; set; }
+    public DateTimeOffset? EndedAt { get; set; }
 }
 public sealed class LeaseDraft : Entity
 {
@@ -122,6 +129,11 @@ public sealed class LeaseDraft : Entity
     public DateOnly From { get; set; }
     public DateOnly Until { get; set; }
     public decimal MonthlyRent { get; set; }
+    [MaxLength(3)] public string? Currency { get; set; }
+    public decimal? Deposit { get; set; }
+    [MaxLength(1000)] public string? Notes { get; set; }
+    public DateTimeOffset? CancelledAt { get; set; }
+    public Guid? PreviousLeaseId { get; set; }
 }
 public sealed class Occupancy : Entity
 {

@@ -201,7 +201,7 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
              await db.Meters.AnyAsync(m => m.UnitId == unitId, ct) ||
              await db.WorkOrders.AnyAsync(w => w.UnitId == unitId, ct) || await db.Ownerships.AnyAsync(o => o.UnitId == unitId, ct) ||
              await db.Statements.AnyAsync(s => s.UnitId == unitId, ct)))
-            throw DomainException.Conflict("unit_in_use", "Cannot change unit/common-area classification while a draft lease exists or after ownership, lease, meter, repair, or billing history references the unit.");
+            throw DomainException.Conflict("unit_in_use", "Cannot change unit/common-area classification after draft, ownership, lease, meter, repair, or billing history references the unit.");
         unit.FloorId = request.FloorId;
         unit.Number = request.Number.Trim();
         unit.Area = request.Area;

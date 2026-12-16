@@ -5,8 +5,8 @@ import { all, permits, readsBuilding, useApplication } from './context';
 import { workOrdersHref } from './work-order-navigation';
 import { workspaceUrl } from './workspace-navigation';
 import { UnitAvailabilityEditor } from './unit-availability';
-import { Account, Announcement, BuildingMap, BuildingStatus, CatalogEntry, Household, Lease, Role, RoleGrant, Unit } from './types';
-import { ActionForm, amount, Collection, date, ErrorMessage, Field, number, optional, text, today, useLoad, VersionedRemoval } from './ui';
+import { Account, Announcement, BuildingMap, BuildingStatus, CatalogEntry, Household, Role, RoleGrant, Unit } from './types';
+import { ActionForm, Collection, date, ErrorMessage, Field, number, optional, text, today, useLoad, VersionedRemoval } from './ui';
 
 export function useMap() {
   const { api, buildingId, revision } = useApplication();
@@ -250,9 +250,8 @@ function LeaseHistory() {
     <Field label="View history for unit"><select value={safeUnit} onChange={e => setUnit(e.target.value)}><UnitOptions /></select></Field>
     {safeUnit && residential && <h3>Leases</h3>}
     {safeUnit && residential && <Collection api={api} revision={revision} path={`/units/${safeUnit}/leases`} columns={['Household', 'From', 'Until (exclusive)', 'Monthly rent', 'State']}>
-      {l => <><td>{l.householdName}</td><td>{l.from}</td><td>{l.until}</td><td>{amount(l.monthlyRent)}</td>
-        <td>{l.cancelled ? 'Cancelled' : 'Recorded'}
-          {permits(profile, 'BuildingManager', buildingId) && <details><summary>Change lease</summary><LeaseEditor lease={l} /></details>}</td></>}
+      {l => <><td>{l.householdName}</td><td>{l.from}</td><td>{l.until}</td><td><LeaseAmounts lease={l} /></td>
+        <td><LeaseActions lease={l} manager={permits(profile, 'BuildingManager', buildingId)} fallback="Recorded" /></td></>}
     </Collection>}
     {safeUnit && <h3>Ownership records</h3>}
     {safeUnit && <p>Each owner has a separate dated record. Multiple owners may hold the same unit at the same time. End dates are exclusive; a blank end is open-ended.</p>}
@@ -273,7 +272,33 @@ function LeaseHistory() {
   </section>;
 }
 
-function LeaseEditor({ lease }: { lease: Lease }) {
+type LeaseHistoryItem = ReadResult<`/units/${string}/leases`>['items'][number];
+
+function LeaseActions({ lease, manager, fallback }: { lease: LeaseHistoryItem; manager: boolean; fallback: string }) {
+  const now = today();
+  if (lease.originalUntil) return <>{lease.until <= now ? 'Terminated' : 'Termination scheduled'}
+    <p>Original end: {lease.originalUntil}</p>
+    {manager && lease.terminationReason && <p className="preserve">Reason: {lease.terminationReason}</p>}</>;
+  if (lease.endedAt) return <>Ended</>;
+  return <>{lease.cancelled ? 'Cancelled' : fallback}
+    {manager && <details><summary>Change lease</summary><LeaseEditor lease={lease} /></details>}
+    {manager && !lease.cancelled && lease.from <= now && lease.until > now &&
+      <details><summary>Terminate lease early</summary><LeaseTerminationForm lease={lease} /></details>}</>;
+}
+
+function LeaseTerminationForm({ lease }: { lease: LeaseHistoryItem }) {
+  const { api, refresh } = useApplication();
+  return <ActionForm title={`Terminate lease for ${lease.householdName}`} submit="Terminate lease" destructive
+    onSuccess={refresh} onSubmit={f => post(api, `/leases/${lease.id}/terminate`, {
+      effectiveOn: text(f, 'effectiveOn'), reason: text(f, 'reason').trim(), version: lease.version,
+    })}>
+    <p>The effective date is the first day the lease no longer reserves the unit. This action cannot be undone.</p>
+    <Field label="Termination effective date"><input name="effectiveOn" type="date" min={today()} required /></Field>
+    <Field label="Termination reason"><textarea name="reason" maxLength={400} required /></Field>
+  </ActionForm>;
+}
+
+function LeaseEditor({ lease }: { lease: LeaseHistoryItem }) {
   const { api, refresh } = useApplication();
   return <ActionForm title={`Edit lease for ${lease.householdName}`} onSuccess={refresh} onSubmit={f =>
     put(api, `/leases/${lease.id}`, {
@@ -342,9 +367,13 @@ export function ResidentsPage() {
       <Collection api={api} revision={revision} path={`/buildings/${buildingId}/leases`}
         columns={['Residents', 'Household', 'Unit', 'From', 'Until (exclusive)', 'Monthly rent', 'Date status']}>
         {l => <><td>{l.residentNames.length ? l.residentNames.join(', ') : 'No household members recorded for this lease'}</td>
-          <td>{l.householdName}</td><td>{l.unitNumber}</td><td>{l.from}</td><td>{l.until}</td><td>{amount(l.monthlyRent)}</td>
-          <td>{l.cancelled ? 'Cancelled' : l.from > today() ? 'Upcoming' : l.until <= today() ? 'Ended' : 'Current'}
-            {manager && <details><summary>Change lease</summary><LeaseEditor lease={l} /></details>}</td></>}
+          <td>{l.householdName}</td><td>{l.unitNumber}</td><td>{l.from}</td><td>{l.until}</td><td><LeaseAmounts lease={l} /></td>
+          <td><LeaseActions lease={l} manager={manager} fallback={l.from > today() ? 'Upcoming' : l.until <= today() ? 'Expired (awaiting Ended)' : 'Current'} />
+            {manager && <LeaseNotes notes={l.notes} />}
+            <RenewalLink previousLeaseId={l.previousLeaseId} />
+            {manager && !l.cancelled && <details><summary>Draft renewal for unit {l.unitNumber}</summary>
+              <LeaseRenewalForm buildingId={buildingId} lease={l} />
+            </details>}</td></>}
       </Collection>
     </section>}
     {manager && <LeaseDrafts key={buildingId} buildingId={buildingId} />}
@@ -419,6 +448,7 @@ export function ResidentsPage() {
           unitId: text(f, 'unitId'), displayName: text(f, 'displayName'), householdName: text(f, 'householdName'),
           email: text(f, 'email'), phone: text(f, 'phone'),
           from: text(f, 'from'), until: text(f, 'until'), monthlyRent: number(f, 'rent'),
+          terms: leaseTerms(f),
         });
         setCreated(value);
         return value;
@@ -433,6 +463,7 @@ export function ResidentsPage() {
         post(api, `/buildings/${buildingId}/lease-drafts`, {
           unitId: text(f, 'unitId'), householdId: text(f, 'householdId'),
           from: text(f, 'from'), until: text(f, 'until'), monthlyRent: number(f, 'rent'),
+          terms: leaseTerms(f),
         })}>
         <Field label="Household to lease to"><select name="householdId" required value={existingHousehold} onChange={e => setExistingHousehold(e.target.value)}>{householdOptions}</select></Field>
         <LeaseFields rentStep="0.0001" />
@@ -462,27 +493,53 @@ export function ResidentsPage() {
 type LeaseDraft = ReadResult<`/buildings/${string}/lease-drafts`>['items'][number];
 const draftRent = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
 
+function RenewalLink({ previousLeaseId }: { previousLeaseId?: string | null }) {
+  return previousLeaseId ? <details><summary>Linked renewal</summary>
+    <p className="preserve">Previous lease reference: {previousLeaseId}</p></details> : null;
+}
+
+function LeaseRenewalForm({ buildingId, lease }: {
+  buildingId: string; lease: ReadResult<`/buildings/${string}/leases`>['items'][number];
+}) {
+  const { api, refresh } = useApplication();
+  return <ActionForm title={`Draft renewal for ${lease.householdName}, unit ${lease.unitNumber}, lease ending ${lease.until}`}
+    submit="Save renewal draft" onSuccess={refresh} onSubmit={f =>
+      post(api, `/buildings/${buildingId}/leases/${lease.id}/renewal-drafts`, {
+        from: text(f, 'from'), until: text(f, 'until'), monthlyRent: number(f, 'rent'), terms: leaseTerms(f),
+      })}>
+    <p>This draft keeps the same unit and household. It does not change the existing lease and must be activated separately.</p>
+    <Field label="Renewal start"><input name="from" type="date" min={lease.until} defaultValue={lease.until} required /></Field>
+    <Field label="Renewal end (exclusive)"><input name="until" type="date" required /></Field>
+    <Field label="Renewal monthly rent" errorKey="monthlyRent"><input name="rent" type="number" min="0"
+      max="100000000" step="0.0001" defaultValue={lease.monthlyRent} required /></Field>
+    <LeaseTermsFields currency={lease.currency ?? undefined} />
+  </ActionForm>;
+}
+
+type DraftCommand = 'activate' | 'cancel';
+
 function LeaseDrafts({ buildingId }: { buildingId: string }) {
   const { api, revision, refresh } = useApplication();
   const path = `/buildings/${buildingId}/lease-drafts` as const;
   const inFlight = useRef(new Set<string>());
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
-  const [result, setResult] = useState<{ unitNumber: string; terms: string; outcome: 'success' } |
-    { terms: string; outcome: 'error'; error: unknown }>();
+  const [result, setResult] = useState<{ unitNumber: string; terms: string; command: DraftCommand; outcome: 'success' } |
+    { terms: string; command: DraftCommand; outcome: 'error'; error: unknown }>();
   const feedback = useRef<HTMLDivElement>(null);
   useEffect(() => { if (result) feedback.current?.focus(); }, [result]);
 
-  async function activate(draft: LeaseDraft, terms: string) {
+  async function submitDraft(draft: LeaseDraft, terms: string, command: DraftCommand) {
     if (inFlight.current.has(draft.id)) return;
     inFlight.current.add(draft.id);
     setPending(new Set(inFlight.current));
     setResult(undefined);
     try {
-      await post(api, `${path}/${draft.id}/activate`);
-      setResult({ unitNumber: draft.unitNumber, terms, outcome: 'success' });
+      if (command === 'activate') await post(api, `${path}/${draft.id}/activate`);
+      else await post(api, `${path}/${draft.id}/cancel`);
+      setResult({ unitNumber: draft.unitNumber, terms, command, outcome: 'success' });
       refresh();
     } catch (error) {
-      setResult({ terms, outcome: 'error', error });
+      setResult({ terms, command, outcome: 'error', error });
     } finally {
       inFlight.current.delete(draft.id);
       setPending(new Set(inFlight.current));
@@ -492,31 +549,39 @@ function LeaseDrafts({ buildingId }: { buildingId: string }) {
   return <section className="card" aria-labelledby="lease-drafts-title">
     <h2 id="lease-drafts-title">Lease drafts</h2>
     <p>Drafts do not reserve a unit. Activate a draft to record the lease for the selected dates.</p>
-    {result && <div ref={feedback} tabIndex={-1} role="group" aria-label={`Activation result for ${result.terms}`}>
+    {result && <div ref={feedback} tabIndex={-1} role="group"
+      aria-label={`${result.command === 'activate' ? 'Activation' : 'Cancellation'} result for ${result.terms}`}>
       {result.outcome === 'success' ? <p className="notice success" role="status">
-        Lease activated for unit {result.unitNumber}.
-      </p> : <><p>Could not activate {result.terms}.</p><ErrorMessage error={result.error} /></>}
+        {result.command === 'activate' ? 'Lease activated' : 'Draft cancelled'} for unit {result.unitNumber}.
+      </p> : <><p>Could not {result.command} {result.terms}.</p><ErrorMessage error={result.error} /></>}
     </div>}
     <Collection api={api} revision={revision} path={path}
       columns={['Household', 'Unit', 'From', 'Until (exclusive)', 'Monthly rent', 'Actions']}>
       {draft => {
-        const rent = draftRent.format(draft.monthlyRent);
+        const rent = [draft.currency, draftRent.format(draft.monthlyRent)].filter(Boolean).join(' ');
         const terms = `${draft.householdName}, unit ${draft.unitNumber}, ${draft.from} to ${draft.until}, monthly rent ${rent}`;
-        const title = `Activate lease for ${terms}`;
+        const busy = pending.has(draft.id);
         return <><td>{draft.householdName}</td><td>{draft.unitNumber}</td><td>{draft.from}</td>
-          <td>{draft.until}</td><td>{rent}</td>
-          <td><details><summary>Review draft for unit {draft.unitNumber}</summary>
-            <section className="card"><h3>{title}</h3>
-              <form aria-label={title} aria-busy={pending.has(draft.id)} onSubmit={event => {
-                event.preventDefault();
-                void activate(draft, terms);
-              }}>
-                <p>The end date is exclusive.</p>
-                <button type="submit" className="primary" disabled={pending.has(draft.id)}>
-                  {pending.has(draft.id) ? 'Working...' : 'Activate lease'}</button>
-              </form>
-            </section>
-          </details></td></>;
+          <td>{draft.until}</td><td><LeaseAmounts lease={draft} /></td>
+          <td><RenewalLink previousLeaseId={draft.previousLeaseId} />
+            {draft.cancelledAt ? <>Cancelled<LeaseNotes notes={draft.notes} /></> :
+              <details><summary>Review draft for unit {draft.unitNumber}</summary>
+                <LeaseNotes notes={draft.notes} />
+                {(['activate', 'cancel'] as const).map(command => {
+                  const label = command === 'activate' ? 'Activate lease' : 'Cancel draft';
+                  const title = `${label} for ${terms}`;
+                  return <section key={command} className="card"><h3>{title}</h3>
+                    <form aria-label={title} aria-busy={busy} onSubmit={event => {
+                      event.preventDefault();
+                      void submitDraft(draft, terms, command);
+                    }}>
+                      <p>{command === 'activate' ? 'The end date is exclusive.' : 'Cancelled drafts stay in history and cannot be activated.'}</p>
+                      <button type="submit" className={command === 'activate' ? 'primary' : 'danger'} disabled={busy}>
+                        {busy ? 'Working...' : label}</button>
+                    </form>
+                  </section>;
+                })}
+              </details>}</td></>;
       }}
     </Collection>
   </section>;
@@ -526,7 +591,32 @@ function LeaseFields({ rentStep = '0.01' }: { rentStep?: string }) {
   return <><Field label="Residential unit"><select name="unitId" required><UnitOptions includeShared={false} /></select></Field>
     <Field label="Lease start"><input name="from" type="date" defaultValue={today()} required /></Field>
     <Field label="Lease end (exclusive)"><input name="until" type="date" required /></Field>
-    <Field label="Monthly rent" errorKey="monthlyRent"><input name="rent" type="number" min="0" max="100000000" step={rentStep} required /></Field></>;
+    <Field label="Monthly rent" errorKey="monthlyRent"><input name="rent" type="number" min="0" max="100000000" step={rentStep} required /></Field>
+    <LeaseTermsFields /></>;
+}
+
+function LeaseTermsFields({ currency }: { currency?: string }) {
+  return <><Field label="Currency code"><input name="currency" defaultValue={currency} placeholder="EUR" pattern="[A-Za-z]{3}" maxLength={3} required /></Field>
+    <Field label="Agreed deposit (optional)"><input name="deposit" type="number" min="0" max="100000000" step="0.0001" /></Field>
+    <p>The deposit uses the same currency as rent. Recording it does not collect or bill it.</p>
+    <Field label="Manager notes (optional)"><textarea name="notes" maxLength={1000} /></Field>
+    <p>Only managers for this building can read these notes. Do not include sensitive personal information.</p></>;
+}
+
+function leaseTerms(form: FormData) {
+  const deposit = optional(form, 'deposit');
+  return { currency: text(form, 'currency').trim(), deposit: deposit === null ? null : Number(deposit),
+    notes: optional(form, 'notes') };
+}
+
+function LeaseAmounts({ lease }: { lease: { monthlyRent: number; currency?: string | null; deposit?: number | null } }) {
+  return <><span>{lease.currency ? `${lease.currency} ` : ''}{draftRent.format(lease.monthlyRent)}</span>
+    {!lease.currency && <small className="muted"> Currency not recorded</small>}
+    {lease.deposit != null && <div>Deposit: {lease.currency} {draftRent.format(lease.deposit)}</div>}</>;
+}
+
+function LeaseNotes({ notes }: { notes?: string | null }) {
+  return notes ? <details><summary>Manager notes</summary><p className="preserve">{notes}</p></details> : null;
 }
 
 export function AnnouncementsPage() {

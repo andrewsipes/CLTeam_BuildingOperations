@@ -137,6 +137,16 @@ Foreign keys and a lease date index alone do **not** prevent interval overlaps.
 Draft creation and unit reclassification also take the unit lock. This
 keeps the residential-unit requirement stable while a draft is added or
 promoted; no new database-wide isolation or exclusion constraint is implied.
+
+Lease terms are nullable columns on drafts and effective leases. Activation
+copies them under the existing transaction. No existing amount is assigned
+a currency, and no deposit or note is copied into financial history.
+Optional predecessor FKs preserve renewal lineage. Draft cancellation and
+activation use the same unit lock; lease termination takes the billing-building
+lock before the unit lock and uses the existing effective end field.
+Scheduled ending uses the existing jobs lock and unit guard to record a
+nullable UTC timestamp without rewriting lease or financial dates.
+
 That guarantee depends on every lease writer following the shared transactional
 locking protocol. Likewise, triggers protect changes to existing history, not
 the correctness of arbitrary inserted charges. Direct SQL writers must not

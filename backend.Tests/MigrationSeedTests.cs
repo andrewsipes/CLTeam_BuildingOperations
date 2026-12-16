@@ -356,6 +356,55 @@ public sealed class MigrationSeedTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task LeaseLifecycleUpgradePreservesDraftAndLeaseWithoutInferringNewValues()
+    {
+        await db.GetService<IMigrator>().MigrateAsync("20261215191500_UnitAvailability");
+        var building = Guid.NewGuid();
+        var floor = Guid.NewGuid();
+        var unit = Guid.NewGuid();
+        var household = Guid.NewGuid();
+        var lease = Guid.NewGuid();
+        var draftId = Guid.NewGuid();
+        var from = new DateOnly(2026, 1, 1);
+        var until = from.AddYears(1);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO [Buildings] ([Id], [Name], [Address])
+                VALUES ({building}, N'Upgrade sentinel', N'Synthetic address');
+            INSERT INTO [Floors] ([Id], [BuildingId], [Number], [Name])
+                VALUES ({floor}, {building}, 4, N'Synthetic floor');
+            INSERT INTO [Units] ([Id], [BuildingId], [FloorId], [Number], [Area], [X], [Y], [Width], [Height], [IsCommonSpace])
+                VALUES ({unit}, {building}, {floor}, N'4B', 60, 0, 0, 5, 10, 0);
+            INSERT INTO [Households] ([Id], [Name], [BuildingId])
+                VALUES ({household}, N'Synthetic household', {building});
+            INSERT INTO [Leases] ([Id], [UnitId], [HouseholdId], [From], [Until], [MonthlyRent], [Cancelled])
+                VALUES ({lease}, {unit}, {household}, {from}, {until}, 842.1234, 0);
+            INSERT INTO [LeaseDrafts] ([Id], [UnitId], [HouseholdId], [From], [Until], [MonthlyRent])
+                VALUES ({draftId}, {unit}, {household}, {until}, {until.AddYears(1)}, 941.4321);
+            """);
+
+        await db.Database.MigrateAsync();
+        var stored = await db.Leases.AsNoTracking().SingleAsync();
+        Assert.Equal((lease, unit, household, from, until, 842.1234m, false),
+            (stored.Id, stored.UnitId, stored.HouseholdId, stored.From, stored.Until, stored.MonthlyRent, stored.Cancelled));
+        Assert.Null(stored.OriginalUntil);
+        Assert.Null(stored.TerminationReason);
+        Assert.Null(stored.EndedAt);
+        Assert.Null(stored.PreviousLeaseId);
+        Assert.Null(stored.Currency);
+        Assert.Null(stored.Deposit);
+        Assert.Null(stored.Notes);
+        var draft = await db.LeaseDrafts.AsNoTracking().SingleAsync();
+        Assert.Equal((draftId, unit, household, until, until.AddYears(1), 941.4321m),
+            (draft.Id, draft.UnitId, draft.HouseholdId, draft.From, draft.Until, draft.MonthlyRent));
+        Assert.Null(draft.CancelledAt);
+        Assert.Null(draft.PreviousLeaseId);
+        Assert.Null(draft.Currency);
+        Assert.Null(draft.Deposit);
+        Assert.Null(draft.Notes);
+        Assert.False(db.Database.HasPendingModelChanges());
+    }
+
+    [Fact]
     public async Task PreviousReleaseSchemaUpgradesWithoutLosingExistingDataOrInsertingDemoData()
     {
         // v0.1.0; CI resolves this from the previous release tag instead of assuming a fixed baseline.
@@ -409,6 +458,9 @@ public sealed class MigrationSeedTests : IAsyncLifetime
         Assert.Equal(unitId, lease.UnitId);
         Assert.Equal(householdId, lease.HouseholdId);
         Assert.Equal(1234.56m, lease.MonthlyRent);
+        Assert.Null(lease.Currency);
+        Assert.Null(lease.Deposit);
+        Assert.Null(lease.Notes);
         var statement = await db.Statements.SingleAsync();
         Assert.Equal(statementId, statement.Id);
         Assert.Equal(runId, statement.BillingRunId);

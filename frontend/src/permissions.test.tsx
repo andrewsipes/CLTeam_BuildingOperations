@@ -82,6 +82,7 @@ test.each([
     fireEvent.change(within(form).getByLabelText('Household name'), { target: { value: 'Synthetic household' } });
     fireEvent.change(within(form).getByLabelText('Lease end (exclusive)'), { target: { value: '2091-01-01' } });
     fireEvent.change(within(form).getByLabelText('Monthly rent'), { target: { value: '1000' } });
+    fireEvent.change(within(form).getByLabelText('Currency code'), { target: { value: 'EUR' } });
   }
   expect(form).toBeValid();
   fireEvent.submit(form);
@@ -981,11 +982,15 @@ test('manager saves a lease draft and can retry after an activation conflict', a
   fireEvent.change(within(form).getByLabelText('Lease start'), { target: { value: draft.from } });
   fireEvent.change(within(form).getByLabelText('Lease end (exclusive)'), { target: { value: draft.until } });
   fireEvent.change(within(form).getByLabelText('Monthly rent'), { target: { value: '825' } });
+  fireEvent.change(within(form).getByLabelText('Currency code'), { target: { value: 'EUR' } });
+  fireEvent.change(within(form).getByLabelText('Agreed deposit (optional)'), { target: { value: '0' } });
+  fireEvent.change(within(form).getByLabelText('Manager notes (optional)'), { target: { value: 'Synthetic note' } });
   fireEvent.submit(form);
   const section = screen.getByRole('region', { name: 'Lease drafts' });
   fireEvent.click(await within(section).findByText('Review draft for unit 101'));
   expect(api).toHaveBeenCalledWith(root, 'POST', {
     unitId: draft.unitId, householdId: draft.householdId, from: draft.from, until: draft.until, monthlyRent: draft.monthlyRent,
+    terms: { currency: 'EUR', deposit: 0, notes: 'Synthetic note' },
   });
   const activate = within(section).getByRole('button', { name: 'Activate lease' });
   fireEvent.click(activate);
