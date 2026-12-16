@@ -20,6 +20,14 @@ not provision hosted environments or change application/database architecture.
 See the [delivery flow](../architecture/image-delivery.md) and
 [Rancher runbook](../rancher-startup.md#published-tags-and-registry-access).
 
+## App Service HTTPS ingress (2026-12-16)
+
+For hosted Entra applications, App Service HTTPS Only ingress can be the
+backend's TLS boundary without a static worker-IP allowlist or forwarding
+header trust. This requires explicit per-slot opt-in and no direct application
+traffic to the container port. Local Compose remains separate. See the
+[hosting contract](../specs/ops-c04-deployment-and-bootstrap.md#hosted-tls-and-retirement-of-proxy-ip-settings-2026-12-16).
+
 ## Hosted SQL verification (2026-12-15)
 
 Keep hosted SQL verification opt-in and separate from publishing. A
