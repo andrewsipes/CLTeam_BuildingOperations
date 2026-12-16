@@ -39,6 +39,8 @@ directly without a swap. Separate deployment identities write the container
 references without rewriting sticky runtime configuration. The same queued
 job verifies or applies the approved forward SQL batch first, with a
 separate federated identity and explicit per-target permission to apply.
+The deployment reads the build ID from both verified images and waits for
+both serving containers to report it through non-cacheable liveness.
 See the [delivery runbook](../operations/app-service-delivery.md) and
 [proposed ADR 011](../adr/011-digest-pinned-app-service-delivery.md).
 

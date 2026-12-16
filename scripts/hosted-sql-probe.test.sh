@@ -3,7 +3,7 @@ set -euo pipefail
 
 probe="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/hosted-sql-probe.sh"
 scratch=$(mktemp -d)
-trap 'rm -f -- "$scratch/az" "$scratch/curl" "$scratch/docker" "$scratch/sleep" "$scratch/calls" "$scratch/delays" "$scratch/attempts"; rmdir -- "$scratch"' EXIT
+trap 'rm -f -- "$scratch/az" "$scratch/curl" "$scratch/docker" "$scratch/git" "$scratch/sleep" "$scratch/calls" "$scratch/delays" "$scratch/attempts"; rmdir -- "$scratch"' EXIT
 
 cat > "$scratch/az" <<'STUB'
 #!/usr/bin/env bash
@@ -125,6 +125,16 @@ bash "$probe" open
 grep -q -- '--name gha-release-migrate-90-2 --start-ip-address 8.8.8.8 --end-ip-address 8.8.8.8' "$CALLS"
 if grep -q 'gha-release-probe-' "$CALLS"; then exit 1; fi
 export BACKEND_IMAGE="clteambuildgoperationscontainerregistry.azurecr.io/building-operations-backend@sha256:$(printf 'a%.0s' {1..64})"
+export GITHUB_REF=refs/tags/v0.3.0
+cat > "$scratch/git" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in
+  ls-remote) printf 'tagObject\t%s\n%s\t%s^{}\n' "$GITHUB_REF" "${REMOTE_HEAD:-sourceHead}" "$GITHUB_REF";;
+  rev-parse) echo sourceHead;;
+  *) exit 99;;
+esac
+STUB
+chmod +x "$scratch/git"
 cat > "$scratch/docker" <<'STUB'
 #!/usr/bin/env bash
 set -eu
@@ -140,6 +150,8 @@ done
 printf '%s\n' "$token" "${*: -3}" >> "$CALLS"
 STUB
 : > "$CALLS"
+if REMOTE_HEAD=moved bash "$probe" migrate; then exit 1; fi
+test ! -s "$CALLS"
 bash "$probe" migrate
 APPLY_HOSTED_MIGRATIONS=true bash "$probe" migrate
 grep -Fxq -- '--migrate-hosted release check' "$CALLS"

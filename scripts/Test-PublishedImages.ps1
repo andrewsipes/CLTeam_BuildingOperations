@@ -56,6 +56,8 @@ services:
   frontend:
     ports: !override
       - "127.0.0.1::8090"
+    healthcheck:
+      start_period: 10m
   backend:
     environment:
       Cors__Origins__0: "${PUBLIC_ORIGIN:?Set the disposable frontend origin}"

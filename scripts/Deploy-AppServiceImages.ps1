@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 param(
     [string]$Ref = $env:GITHUB_REF,
-    [string]$SourceCommit = $env:GITHUB_SHA,
+    [string]$BuildId = $env:EXPECTED_BUILD_ID,
     [string]$Subscription = $env:AZURE_SUBSCRIPTION,
     [string]$FrontendImage = $env:FRONTEND_IMAGE,
     [string]$BackendImage = $env:BACKEND_IMAGE
@@ -11,6 +11,7 @@ $ErrorActionPreference = 'Stop'
 if ($Subscription -ne '3c8ffff1-bc39-4306-830b-214aae68b00b') {
     throw 'Expected the Building Operations hosting subscription.'
 }
+if ($BuildId -cnotmatch '^[0-9]+-[0-9]+$') { throw 'Expected the verified delivery build ID.' }
 $prefix = 'clteambuildgoperationscontainerregistry.azurecr.io/building-operations'
 $targets = @(
     @{ App = 'api'; Repository = 'backend'; Image = $BackendImage }
@@ -26,11 +27,6 @@ $hostSuffix = ''
 if ($Ref -ceq 'refs/heads/preview') {
     $slot = '/slots/staging'
     $hostSuffix = '-staging'
-    $head = git ls-remote --exit-code origin refs/heads/preview
-    if ($LASTEXITCODE -ne 0 -or $SourceCommit -cnotmatch '^[0-9a-f]{40}$' -or
-        ($head -split '\s+')[0] -cne $SourceCommit) {
-        throw 'This run is no longer the current Preview head; no App Service changes made.'
-    }
 }
 elseif ($Ref -cnotmatch '^refs/tags/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
     throw 'Deploy only Preview or a validated stable release tag.'
@@ -69,18 +65,27 @@ try {
         }
     }
 
-    foreach ($path in '/sign-in', '/health/live', '/health/ready') {
+    foreach ($path in '/health/live', '/sign-in', '/health/ready') {
+        $format = if ($path -eq '/health/live') { '%{http_code} %{header_json}' } else { '%{http_code}' }
         $passed = $false
         foreach ($attempt in 1..18) {
-            $result = & curl --silent --max-time 10 --output $payload.FullName --write-out '%{http_code}' "$origin$path"
-            if ($LASTEXITCODE -eq 0 -and $result -eq '200' -and
+            $result = (& curl --silent --max-time 10 --output $payload.FullName --write-out $format `
+                --header 'Cache-Control: no-cache' "$origin$path") -join "`n"
+            if ($LASTEXITCODE -ne 0) { $result = '000' }
+            $code, $headers = $result -split ' ', 2
+            if ($code -eq '200' -and $path -eq '/health/live') {
+                $builds = $headers | ConvertFrom-Json -AsHashtable
+                $passed = ($builds['x-backend-build'] -join ',') -ceq $BuildId -and
+                    ($builds['x-frontend-build'] -join ',') -ceq $BuildId
+            }
+            elseif ($code -eq '200' -and
                 ($path -ne '/health/ready' -or (Get-Content -Raw -LiteralPath $payload.FullName).Trim() -ceq 'Healthy')) {
                 $passed = $true
-                break
             }
+            if ($passed) { break }
             if ($attempt -lt 18) { Start-Sleep -Seconds 10 }
         }
-        if (!$passed) { throw "Hosted smoke failed: $origin$path (last HTTP status: $result). Check both images and database compatibility." }
+        if (!$passed) { throw "Hosted smoke failed: $origin$path (last HTTP status: $code). Verify both serving images and database compatibility." }
         Write-Host "HTTP 200: $origin$path"
     }
     foreach ($target in $targets) {

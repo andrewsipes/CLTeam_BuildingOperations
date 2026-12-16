@@ -88,6 +88,15 @@ case ${1:-} in
     [[ $purpose == migrate ]] || fail 'Expected the SQL migration firewall purpose.'
     [[ ${BACKEND_IMAGE:-} =~ ^clteambuildgoperationscontainerregistry\.azurecr\.io/building-operations-backend@sha256:[a-f0-9]{64}$ ]] \
       || fail 'Expected a verified backend image digest.'
+    case "$SQL_PROBE_TARGET:${GITHUB_REF:-}" in
+      preview:refs/heads/preview) ;;
+      release:refs/tags/v*)
+        [[ $GITHUB_REF =~ ^refs/tags/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail 'Invalid release tag.' ;;
+      *) fail 'Triggering ref does not match the SQL target.' ;;
+    esac
+    refs=$(git ls-remote --exit-code origin "$GITHUB_REF" "$GITHUB_REF^{}")
+    current=$(awk -v ref="$GITHUB_REF" '$2 == ref { oid=$1 } $2 == ref "^{}" { peeled=$1 } END { print (peeled ? peeled : oid) }' <<<"$refs")
+    [[ $current == "$(git rev-parse HEAD)" ]] || fail 'The triggering ref moved; no schema writes made.'
     mode=check
     [[ ${APPLY_HOSTED_MIGRATIONS:-} != true ]] || mode=apply
     umask 077

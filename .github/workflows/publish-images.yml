@@ -66,9 +66,12 @@ jobs:
       - name: Build app images from the checked-out commit
         id: build-images
         run: |
+          build_id="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           docker build --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+            --build-arg "DELIVERY_BUILD_ID=$build_id" \
             --tag "building-operations-frontend:$TAG" frontend
           docker build --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+            --build-arg "DELIVERY_BUILD_ID=$build_id" \
             --tag "building-operations-backend:$TAG" backend
       - name: Require zero image secrets at every severity
         shell: pwsh
@@ -152,6 +155,7 @@ jobs:
     outputs:
       frontend: ${{ steps.verified-images.outputs.frontend }}
       backend: ${{ steps.verified-images.outputs.backend }}
+      build_id: ${{ steps.verified-images.outputs.build_id }}
     environment: ${{ github.ref == 'refs/heads/preview' && 'acr-preview' || 'acr-release' }}
     permissions:
       contents: read
@@ -212,6 +216,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          build_id=
           for service in frontend backend; do
             built="$(docker image inspect --format '{{.Id}}' "building-operations-$service:$TAG")"
             pulled="$(docker image inspect --format '{{.Id}}' "$IMAGE_PREFIX-$service:$TAG")"
@@ -227,7 +232,15 @@ jobs:
               exit 1
             fi
             printf '%s=%s\n' "$service" "$ref" >> "$GITHUB_OUTPUT"
+            marker="$(docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$IMAGE_PREFIX-$service:$TAG" |
+              sed -n 's/^DELIVERY_BUILD_ID=//p')"
+            if [[ ! "$marker" =~ ^[0-9]+-[0-9]+$ || ( -n "$build_id" && "$marker" != "$build_id" ) ]]; then
+              echo "::error::The verified images must share a delivery build ID."
+              exit 1
+            fi
+            build_id="$marker"
           done
+          printf 'build_id=%s\n' "$build_id" >> "$GITHUB_OUTPUT"
           {
             echo "### Verified image pair ($TAG)"
             echo '```'
@@ -240,7 +253,7 @@ jobs:
     name: Verify hosted migrations and deploy to App Service
     needs: publish
     if: >-
-      ${{ needs.publish.result == 'success' &&
+      ${{ !cancelled() && needs.publish.result == 'success' &&
       ((github.ref == 'refs/heads/preview' && vars.ENABLE_PREVIEW_APP_DEPLOY != 'false') ||
       (github.ref_type == 'tag' && vars.ENABLE_PRODUCTION_APP_DEPLOY != 'false')) }}
     runs-on: ubuntu-latest
@@ -261,18 +274,11 @@ jobs:
       APPLY_HOSTED_MIGRATIONS: ${{ github.ref_type == 'tag' && vars.APPLY_PRODUCTION_SQL_MIGRATIONS || github.ref == 'refs/heads/preview' && vars.APPLY_PREVIEW_SQL_MIGRATIONS || 'false' }}
       FRONTEND_IMAGE: ${{ needs.publish.outputs.frontend }}
       BACKEND_IMAGE: ${{ needs.publish.outputs.backend }}
+      EXPECTED_BUILD_ID: ${{ needs.publish.outputs.build_id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Require the triggering ref still points to this build
-        run: |
-          refs="$(git ls-remote --exit-code origin "$GITHUB_REF" "$GITHUB_REF^{}")"
-          current="$(printf '%s\n' "$refs" | awk -v ref="$GITHUB_REF" '$2 == ref { oid=$1 } $2 == ref "^{}" { peeled=$1 } END { print (peeled ? peeled : oid) }')"
-          if [[ "$current" != "$(git rev-parse HEAD)" ]]; then
-            echo "::error::The triggering ref moved; no hosted changes made."
-            exit 1
-          fi
       - name: Sign in with the registry publisher
         uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
         with:

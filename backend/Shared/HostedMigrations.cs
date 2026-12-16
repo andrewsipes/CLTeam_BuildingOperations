@@ -61,31 +61,41 @@ internal static class HostedMigrations
             var options = new DbContextOptionsBuilder<OperationsDbContext>()
                 .UseSqlServer(connection, sql => sql.CommandTimeout(120)).Options;
             await using var db = new OperationsDbContext(options);
-            var known = db.Database.GetMigrations().ToArray();
-            var applied = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-            var baselineIndex = Array.IndexOf(known, Baseline);
-            if (baselineIndex < 0 || applied.Length <= baselineIndex ||
-                !applied.SequenceEqual(known.Take(applied.Length)))
-                throw new InvalidOperationException("Hosted migration history must match the reviewed baseline and image prefix.");
-
-            if (applied.Length < known.Length)
-            {
-                if (args[2] != "apply")
-                    throw new InvalidOperationException("Pending hosted migrations: approve the target's migration switch before rollout.");
-                if (!known.Skip(baselineIndex + 1).SequenceEqual(ReviewedBatch))
-                    throw new InvalidOperationException("Pending migrations exceed the authorized batch. Review SQL permissions and compatibility.");
-
-                await db.Database.MigrateAsync();
-                if (!(await db.Database.GetAppliedMigrationsAsync()).SequenceEqual(known))
-                    throw new InvalidOperationException("Hosted migration history did not match the deployed image after migration.");
-            }
-
-            Console.WriteLine($"Verified hosted migration history for {args[1]} through {known[^1]}.");
+            var latest = await VerifyAsync(db, args[2] == "apply");
+            Console.WriteLine($"Verified hosted migration history for {args[1]} through {latest}.");
         }
         catch (SqlException error)
         {
             Console.Error.WriteLine($"Hosted migration failed (SQL error {error.Number}). Inspect migration history before retrying.");
             Environment.ExitCode = 1;
         }
+
+    }
+
+    internal static async Task<string> VerifyAsync(OperationsDbContext db, bool apply)
+    {
+        var known = db.Database.GetMigrations().ToArray();
+        var applied = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
+        if (RequiresMigration(known, applied, apply))
+        {
+            await db.Database.MigrateAsync();
+            if (!(await db.Database.GetAppliedMigrationsAsync()).SequenceEqual(known))
+                throw new InvalidOperationException("Hosted migration history did not match the deployed image after migration.");
+        }
+        return known[^1];
+    }
+
+    internal static bool RequiresMigration(string[] known, string[] applied, bool apply)
+    {
+        var baselineIndex = Array.IndexOf(known, Baseline);
+        if (baselineIndex < 0 || applied.Length <= baselineIndex ||
+            !applied.SequenceEqual(known.Take(applied.Length)))
+            throw new InvalidOperationException("Hosted migration history must match the reviewed baseline and image prefix.");
+        if (applied.Length == known.Length) return false;
+        if (!apply)
+            throw new InvalidOperationException("Pending hosted migrations: approve the target's migration switch before rollout.");
+        if (!known.Skip(baselineIndex + 1).SequenceEqual(ReviewedBatch))
+            throw new InvalidOperationException("Pending migrations exceed the authorized batch. Review SQL permissions and compatibility.");
+        return true;
     }
 }

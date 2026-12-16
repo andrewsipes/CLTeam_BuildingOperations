@@ -19,6 +19,24 @@ namespace BuildingOperations.Tests;
 public sealed class ApiContractTests
 {
     [Fact]
+    public async Task HostedLivenessIsNonCacheableAndDocumentsOptionalBuildHeader()
+    {
+        using var factory = new ContractFactory();
+        using var client = Client(factory);
+        using var live = await client.GetAsync("/health/live");
+        Assert.Equal(HttpStatusCode.OK, live.StatusCode);
+        Assert.True(live.Headers.CacheControl?.NoStore == true);
+        Assert.Equal("live", JsonNode.Parse(await live.Content.ReadAsStringAsync())?["status"]?.GetValue<string>());
+
+        Authenticate(client);
+        var document = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"));
+        var headers = document?["paths"]?["/health/live"]?["get"]?["responses"]?["200"]?["headers"];
+        Assert.Equal("string", headers?["X-Backend-Build"]?["schema"]?["type"]?.GetValue<string>());
+        Assert.False(headers?["X-Backend-Build"]?["required"]?.GetValue<bool>() ?? false);
+        Assert.True(headers?["Cache-Control"]?["required"]?.GetValue<bool>());
+    }
+
+    [Fact]
     public void LocalDatabaseConfigurationDoesNotUseAzureOverrides()
     {
         const string connection = "Server=unused;Database=unused;Integrated Security=true;Pooling=false;Max Pool Size=43;TrustServerCertificate=true";

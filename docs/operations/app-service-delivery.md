@@ -60,16 +60,20 @@ OIDC token exchange was exercised during setup.
    `PersonContacts` requires the coordinated cutover below. Clear the
    variable after the approved run. The optional read-only SQL probe remains
    independent.
-2. The job serializes by target, rejects stale Preview events, and records the
-   previous pair before updating the backend and frontend `linuxFxVersion`
+2. The job serializes by target and checks the triggering ref immediately
+   before the SQL runner is admitted. After admission, it completes the
+   matching rollout even if Preview advances, so an upgraded schema is not
+   left with old images. It records the previous pair before updating both `linuxFxVersion` settings
    to digest references. It does not swap slots or change sticky SQL, Entra,
    Key Vault, proxy, identity or network configuration. Review Production
    run and tag identity again before approving a rerun of an older release.
-3. Verify both configured digests and HTTP 200 on `/sign-in`, `/health/live`
-   and `200 Healthy` on `/health/ready` through the target frontend. Those
-   checks prove configuration readback and HTTP health, not the running image
-   identity during platform warm-up, an authenticated session or migration
-   completeness. Retain the run link and separately verify Microsoft sign-in.
+3. Check both configured digests and wait for `/health/live` through the
+   frontend to report the verified build ID in both serving container
+   headers. Do not configure `DELIVERY_BUILD_ID` as an app setting: it is
+   embedded in the scanned image. Then require HTTP 200 on `/sign-in` and
+   `200 Healthy` on `/health/ready`. These probes sample the responding
+   containers; they do not prove an authenticated session or every instance
+   on a scaled-out plan. Retain the run link and separately verify Microsoft sign-in.
 4. On failure, set the target's switch to `false` and inspect both configured images;
    one update can succeed without the other. The run summary contains both
    prior references. Restore only a verified pair after the DB owner confirms
@@ -94,7 +98,13 @@ contact requirements or invent defaults to make the old image writable.
    available while blocking normal traffic. Record the current image
    digests, database target, applied migration and a fresh UTC restore
    timestamp **after** draining writes and **before** migration.
-3. Configure each API's exact frontend HTTPS origin in a slot-sticky
+3. Verify **HTTPS Only** on both target apps and that backend traffic enters
+   exclusively through App Service HTTPS ingress. Follow the
+   [frontend hosting guide](../../frontend/README.md#frontend-https-and-cookie-sessions):
+   set sticky `Hosting__AppServiceHttpsOnly=true`, remove
+   `Hosting__TrustedProxyAddresses` and every indexed entry, and leave
+   `Auth__AllowLocalHttp` and `ASPNETCORE_FORWARDEDHEADERS_ENABLED` unset.
+   Configure each API's exact frontend HTTPS origin in a slot-sticky
    `Cors__Origins__<index>` setting, preserving other reviewed origins.
    `Auth__PublicOrigin` alone does not satisfy the CSRF origin check.
    Apply the reviewed migrations and deploy the matching frontend and API

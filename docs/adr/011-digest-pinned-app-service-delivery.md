@@ -29,5 +29,6 @@ The GitHub environment, not the job or client ID, is the OIDC trust boundary.
 Restrict its eligible refs and require independent Production approval.
 Monitor the first deployment to each target. Use the [hosted deployment runbook](../operations/app-service-delivery.md)
 to verify and recover the exact pair. Resource provisioning and drift
-detection (#176) remain separate. No runtime API contract, schema, or
-data-model change is introduced.
+detection (#176) remain separate. Non-cacheable liveness responses from both
+containers identify the verified delivery build before smoke checks run.
+This adds operational response headers, not business API or data-model changes.
