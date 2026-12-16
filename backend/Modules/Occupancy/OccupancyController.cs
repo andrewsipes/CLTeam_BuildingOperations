@@ -58,6 +58,8 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     {
         var building = await access.HouseholdBuildingAsync(id, ct);
         await access.RequireManagerAsync(building, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LeaseRules.LockBuildingAsync(db, building, ct);
         if (!await access.BuildingPeople(building).AnyAsync(p => p.Id == request.PersonId, ct))
             throw DomainException.Forbidden();
         if (request.Until is { } end && end <= request.From)
@@ -68,6 +70,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         db.Members.Add(member);
         await changes.RecordAsync("household.member_added", member.Id, building, ct);
         await changes.SaveAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Created($"/api/v1/households/{id}/members/{member.Id}", member);
     }
 
@@ -268,6 +271,8 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
 
     [HttpPut("leases/{id:guid}")]
     [AuditOperation("lease.updated", nameof(Lease))]
+    [ProducesResponseType<Lease>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict, "application/problem+json")]
     public async Task<IActionResult> UpdateLease(Guid id, LeaseUpdateRequest request, CancellationToken ct)
     {
         var lease = await db.Leases.SingleOrDefaultAsync(l => l.Id == id, ct) ?? throw DomainException.NotFound();
@@ -361,8 +366,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
 
     private async Task LockLeaseChangesAsync(Unit unit, Lease lease, CancellationToken ct)
     {
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT [Id] FROM [Buildings] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {unit.BuildingId}", ct);
+        await LeaseRules.LockBuildingAsync(db, unit.BuildingId, ct);
         await LeaseRules.LockUnitAsync(db, unit.Id, ct);
         await db.Entry(lease).ReloadAsync(ct);
     }
@@ -417,8 +421,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         if (request.Until <= request.From)
             throw DomainException.Unprocessable("invalid_dates", "Until must be after From.");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT [Id] FROM [Buildings] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {building}", ct);
+        await LeaseRules.LockBuildingAsync(db, building, ct);
         if (await (from s in db.Statements
                    join r in db.BillingRuns on s.BillingRunId equals r.Id
                    where s.HouseholdId == householdId && member.From <= r.From &&

@@ -106,7 +106,7 @@ internal static class AuditCapture
     {
         RoleAssignment => ["UserAccountId", "Role", "BuildingId"],
         Lease => ["UnitId", "HouseholdId", "From", "Until", "MonthlyRent", "Cancelled", "Currency", "Deposit", "PreviousLeaseId", "OriginalUntil", "EndedAt"],
-        LeaseDraft => ["UnitId", "HouseholdId", "From", "Until", "MonthlyRent", "Currency", "Deposit", "CancelledAt", "PreviousLeaseId"],
+        LeaseDraft => ["UnitId", "HouseholdId", "From", "Until", "MonthlyRent", "Currency", "Deposit", "CancelledAt", "PreviousLeaseId", "ContinueMemberships"],
         WorkOrder => ["BuildingId", "UnitId", "ReportedBy", "TechnicianId", "CategoryId", "Status",
             "Priority", "CreatedAt", "DueAt", "ResolvedAt", "AutoCloseAt", "SlaBreached"],
         StatusHistory => ["WorkOrderId", "Status", "ActorId", "At"],

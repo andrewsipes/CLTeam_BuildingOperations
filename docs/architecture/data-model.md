@@ -71,6 +71,9 @@ access, and billing. No rows are backfilled or copied into financial records.
 Scheduled ending adds nullable `Leases.EndedAt` (249 columns relative to
 that same baseline) and a filtered worker index. It records processing
 time, not a second effective date, and leaves historical terms intact.
+`LeaseDrafts.ContinueMemberships` adds one column for explicit renewal opt-in
+(250 columns relative to the same baseline). Continued memberships are new
+periods in the existing membership table, not copied people or duplicated lease state.
 
 **M2-02 extension (2026-12-15):** `UnitAvailability` adds nullable
 `Units.UnavailableReason`: **34 application tables, 238 columns**. Null
@@ -284,6 +287,7 @@ erDiagram
         string Notes "nullable, manager-only"
         uuid PreviousLeaseId FK "nullable"
         datetime CancelledAt "nullable, UTC"
+        bool ContinueMemberships "renewal opt-in"
     }
     Leases {
         uuid Id PK

@@ -2812,7 +2812,34 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Lease"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Lease"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Lease"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Lease amendment conflict, including lease_ended, lease_terminated, issued_period, lease_overlap, occupancy_outside_lease, or concurrent_change.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -8298,7 +8325,8 @@
           "deposit",
           "notes",
           "cancelledAt",
-          "previousLeaseId"
+          "previousLeaseId",
+          "continueMemberships"
         ],
         "type": "object",
         "properties": {
@@ -8370,6 +8398,9 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "continueMemberships": {
+            "type": "boolean"
           }
         }
       },
@@ -8447,6 +8478,9 @@
                 "$ref": "#/components/schemas/LeaseTermsRequest"
               }
             ]
+          },
+          "continueMemberships": {
+            "type": "boolean"
           }
         }
       },
@@ -8575,9 +8609,12 @@
         "type": "object",
         "properties": {
           "currency": {
+            "pattern": "^[A-Za-z]{3}$",
             "type": "string"
           },
           "deposit": {
+            "maximum": 100000000,
+            "minimum": 0,
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
               "null",
@@ -8587,6 +8624,8 @@
             "format": "double"
           },
           "notes": {
+            "maxLength": 1000,
+            "minLength": 0,
             "type": [
               "null",
               "string"

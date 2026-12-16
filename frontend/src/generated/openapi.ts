@@ -1753,7 +1753,20 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["Lease"];
+                        "application/json": components["schemas"]["Lease"];
+                        "text/json": components["schemas"]["Lease"];
+                    };
+                };
+                /** @description Lease amendment conflict, including lease_ended, lease_terminated, issued_period, lease_overlap, occupancy_outside_lease, or concurrent_change. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
                 };
             };
         };
@@ -5095,6 +5108,7 @@ export interface components {
             cancelledAt: null | string;
             /** Format: uuid */
             previousLeaseId: null | string;
+            continueMemberships: boolean;
         };
         LeaseExpirySnapshot: {
             /** Format: int32 */
@@ -5113,6 +5127,7 @@ export interface components {
             /** Format: double */
             monthlyRent: number | string;
             terms?: null | components["schemas"]["LeaseTermsRequest"];
+            continueMemberships?: boolean;
         };
         LeaseRequest: {
             /** Format: uuid */

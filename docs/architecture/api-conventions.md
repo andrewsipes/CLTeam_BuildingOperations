@@ -51,6 +51,9 @@ terms, not statement or payment currency, collections, or refunds.
 
 `POST /buildings/{buildingId}/leases/{id}/renewal-drafts` creates a draft
 (`201` with `Location`) with its own terms and the source's unit and household.
+Optional `continueMemberships` defaults to false. When true, activation
+can add renewal-bounded periods for eligible members whose recorded
+membership ends at the source boundary; it never replaces existing periods.
 `previousLeaseId` is retained across activation. Starts before the source end
 return `422 invalid_renewal_start`, and activation rechecks the source
 (`409 renewal_source_changed`) and competing reservations (`409 lease_overlap`).
@@ -68,7 +71,8 @@ the nullable original end and expose the reason to scoped managers only.
 Lease history responses include nullable UTC `endedAt`, the recorded worker
 transition time, not the contractual end date. A date-expired lease may still
 have `endedAt: null` until the worker processes it. The legacy lease amendment
-returns `409 lease_ended` for a lease already marked Ended; linked renewal
+returns the amended lease (`200`) or ProblemDetails (`409`) for conflicts,
+including `lease_ended` and `lease_terminated`; linked renewal
 remains available under its existing checks.
 
 Evidence: [controllers](../../backend/Modules/Properties/PropertiesController.cs),

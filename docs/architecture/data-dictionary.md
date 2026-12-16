@@ -320,6 +320,7 @@ No ownership-share percentage or unique-owner rule exists.
 | `Notes` | `nvarchar(1000)` | Yes | Optional plain-text lease notes visible only to scoped managers; not copied verbatim into audit. |
 | `PreviousLeaseId` | `uniqueidentifier` | Yes | Restrictive FK to `Leases.Id`; null for independent drafts. |
 | `CancelledAt` | `datetimeoffset` | Yes | UTC cancellation time. Cancelled drafts remain in manager history and cannot activate. |
+| `ContinueMemberships` | `bit` | No | Renewal-only manager opt-in to add new periods on activation; existing drafts default to false. |
 
 Separate indexes support `UnitId`, `HouseholdId`, and `PreviousLeaseId`. `CK_LeaseDraft_Dates`
 requires `Until > From AND MonthlyRent >= 0`. Drafts may overlap and do not

@@ -475,7 +475,7 @@ public sealed partial class ApiTests
         var from = new DateOnly(2035, 1, 1);
         using var manager = factory.Client(ApiFactory.ManagerOid);
         foreach (var terms in new[] { new LeaseTermsRequest("12X"), new LeaseTermsRequest("EUR", -1),
-                     new LeaseTermsRequest("EUR", Notes: new string('x', 1001)) })
+                     new LeaseTermsRequest("EUR", notes: new string('x', 1001)) })
         {
             using var invalid = await manager.PostAsJsonAsync(LeaseDraftsPath,
                 new LeaseDraftRequest(unit.Id, factory.HouseholdId, from, from.AddDays(5), 825, terms));
@@ -656,6 +656,59 @@ public sealed partial class ApiTests
         Assert.Equal(code, (await ReadProblemAsync(activation, HttpStatusCode.Conflict)).GetProperty("title").GetString());
         Assert.True(await db.LeaseDrafts.AnyAsync(d => d.Id == draft.Id && d.PreviousLeaseId == previous.Id));
         Assert.False(await db.Leases.AnyAsync(l => l.Id == draft.Id));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RenewalContinuesMoveInMembershipOnlyWhenRequested(bool continueMemberships)
+    {
+        var unit = await IntegrityUnitAsync();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var until = today.AddMonths(3);
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var movedIn = await LifecycleBody(await manager.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/residents",
+            new
+            {
+                unitId = unit.Id, displayName = "Synthetic renewing resident", householdName = "Synthetic renewing household",
+                email = "renewing@example.invalid", phone = SyntheticContacts.Phone, from = today.AddMonths(-2),
+                until = today, monthlyRent = 825
+            }));
+        var personId = movedIn.GetProperty("personId").GetGuid();
+        var householdId = movedIn.GetProperty("householdId").GetGuid();
+        var leaseId = movedIn.GetProperty("leaseId").GetGuid();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var account = new UserAccount { ObjectId = Guid.NewGuid(), PersonId = personId };
+        db.Accounts.Add(account);
+        db.Roles.Add(new RoleAssignment { UserAccountId = account.Id, BuildingId = factory.BuildingId, Role = Role.Resident });
+        await db.SaveChangesAsync();
+        var originalMembership = await db.Members.AsNoTracking().SingleAsync(m => m.HouseholdId == householdId);
+        Assert.Equal(today, originalMembership.Until);
+
+        var renewalPath = $"/api/v1/buildings/{factory.BuildingId}/leases/{leaseId}/renewal-drafts";
+        using var created = continueMemberships
+            ? await manager.PostAsJsonAsync(renewalPath, new LeaseRenewalRequest(today, until, 825) { ContinueMemberships = true })
+            : await manager.PostAsJsonAsync(renewalPath, new { from = today, until, monthlyRent = 825 });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var draft = Assert.IsType<LeaseDraftResponse>(await created.Content.ReadFromJsonAsync<LeaseDraftResponse>());
+        Assert.Equal(continueMemberships, draft.ContinueMemberships);
+        Assert.Equal(1, await db.Members.CountAsync(m => m.HouseholdId == householdId));
+        using var activated = await manager.PostAsync($"{LeaseDraftsPath}/{draft.Id}/activate", null);
+        Assert.Equal(HttpStatusCode.Created, activated.StatusCode);
+
+        var periods = await db.Members.AsNoTracking().Where(m => m.HouseholdId == householdId).OrderBy(m => m.From).ToListAsync();
+        Assert.Equal(continueMemberships ? 2 : 1, periods.Count);
+        Assert.Equal(originalMembership.Version, periods[0].Version);
+        if (continueMemberships)
+            Assert.Equal((personId, today, (DateOnly?)until), (periods[1].PersonId, periods[1].From, periods[1].Until));
+        using var resident = factory.Client(account.ObjectId);
+        var history = await resident.GetFromJsonAsync<JsonElement>($"/api/v1/units/{unit.Id}/leases");
+        Assert.Equal(continueMemberships, history.GetProperty("items").EnumerateArray()
+            .Any(item => item.GetProperty("id").GetGuid() == draft.Id));
+        var choices = await resident.GetFromJsonAsync<JsonElement>($"/api/v1/buildings/{factory.BuildingId}/maintenance-units");
+        Assert.Equal(continueMemberships, choices.GetProperty("items").EnumerateArray()
+            .Any(item => item.GetProperty("id").GetGuid() == unit.Id));
     }
 
     private string LeaseDraftsPath => $"/api/v1/buildings/{factory.BuildingId}/lease-drafts";

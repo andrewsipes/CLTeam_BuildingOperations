@@ -577,7 +577,7 @@ describe('selected-contact directory', () => {
   });
   test('manager can edit and cancel a lease using its current version', async () => {
     const lease = { id: 'lease', householdId: 'household', householdName: 'Household', unitId: 'unit',
-      from: '2026-01-01', until: '2027-01-01', monthlyRent: 1000, version: 'lease-version', cancelled: false };
+      from: '2026-01-01', until: '2027-01-01', monthlyRent: 731.0049, version: 'lease-version', cancelled: false };
     const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/map')
       ? { floors: [], units: [{ id: 'unit', number: '101' }], occupiedUnitIds: [], openWorkOrderUnitIds: [],
         unitStatuses: [{ unitId: 'unit', occupancy: 'Vacant', operationalState: 'Normal' }] }
@@ -589,9 +589,10 @@ describe('selected-contact directory', () => {
     const form = await screen.findByRole('form', { name: 'Edit lease for Household' });
     fireEvent.change(within(form).getByLabelText('Updated lease end (exclusive)'), { target: { value: '2026-12-15' } });
     fireEvent.click(within(form).getByLabelText('Cancel lease'));
+    expect(form).toBeValid();
     fireEvent.submit(form);
     await waitFor(() => expect(api).toHaveBeenCalledWith('/leases/lease', 'PUT', {
-      from: '2026-01-01', until: '2026-12-15', monthlyRent: 1000, cancelled: true, version: 'lease-version',
+      from: '2026-01-01', until: '2026-12-15', monthlyRent: 731.0049, cancelled: true, version: 'lease-version',
     }));
   });
   test('manager can edit and withdraw an announcement with a confirmed versioned request', async () => {
@@ -1000,6 +1001,47 @@ test('manager saves a lease draft and can retry after an activation conflict', a
   await waitFor(() => expect(within(section).queryByText('Review draft for unit 101')).not.toBeInTheDocument());
   expect(within(section).getByText('Lease activated for unit 101.')).toBeVisible();
   expect(api).toHaveBeenCalledWith(`${root}/draft/activate`, 'POST');
+});
+
+test('lease actions retain pending input across reloads and focus the result outside the rows', async () => {
+  const lease = { id: 'lease', householdId: 'household', householdName: 'Household', unitId: 'unit', unitNumber: '101',
+    from: '2000-01-01', until: '2099-01-01', monthlyRent: 731.0049, version: 'lease-version', cancelled: false, residentNames: [] };
+  const pending = Promise.withResolvers<never>();
+  const refreshed = Promise.withResolvers<{ items: typeof lease[]; total: number; pageSize: number }>();
+  const historyPath = '/buildings/building/leases';
+  let holdReload = false;
+  const api = vi.fn(async (path: string, method?: string) => {
+    if (path === '/leases/lease/terminate') return pending.promise;
+    if (path === `${historyPath}/lease/renewal-drafts` && method === 'POST') {
+      holdReload = true;
+      return { id: 'draft' };
+    }
+    if (path.startsWith(`${historyPath}?`))
+      return holdReload ? refreshed.promise : { items: [lease], total: 1, pageSize: 25 };
+    if (path.endsWith('/map')) return { units: [], floors: [] };
+    return { items: [], total: 0 };
+  });
+  workspace(<ResidentsPage />, api, 'BuildingManager');
+  const section = within(screen.getByRole('region', { name: 'Existing leases' }));
+  fireEvent.click(await section.findByText('Terminate lease early'));
+  fireEvent.click(section.getByText('Draft renewal for unit 101'));
+  const termination = section.getByRole('form', { name: 'Terminate lease for Household' });
+  const renewal = section.getByRole('form', { name: /Draft renewal for Household/ });
+  const reason = within(termination).getByLabelText('Termination reason');
+  fireEvent.change(reason, { target: { value: 'Synthetic agreement' } });
+  fireEvent.submit(termination);
+  fireEvent.click(within(renewal).getByLabelText('Continue memberships ending with this lease'));
+  fireEvent.submit(renewal);
+  expect(await section.findByText('Renewal draft saved for unit 101.')).toBeVisible();
+  const feedback = section.getByRole('group', { name: 'Lease action result' });
+  expect(feedback).toHaveFocus();
+  expect(reason).toHaveValue('Synthetic agreement');
+  expect(api).toHaveBeenCalledWith(`${historyPath}/lease/renewal-drafts`, 'POST', expect.objectContaining({ continueMemberships: true }));
+  await act(async () => refreshed.resolve({ items: [], total: 0, pageSize: 25 }));
+  expect(termination).not.toBeInTheDocument();
+  await act(async () => pending.reject(new ApiError(409, 'The lease changed while you were editing.')));
+  expect(await within(feedback).findByRole('alert')).toHaveTextContent('The lease changed while you were editing.');
+  expect(feedback).toHaveFocus();
 });
 
 test('a delayed lease conflict stays visible after another activation reloads the list', async () => {

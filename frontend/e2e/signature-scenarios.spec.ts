@@ -660,6 +660,11 @@ test("M3: lease lifecycle preserves renewal, cancellation, and scheduled ending"
       submit(termination, "Terminate lease"),
       200,
     );
+    const leaseFeedback = existing.getByRole("group", {
+      name: "Lease action result",
+    });
+    await expect(leaseFeedback).toContainText("Termination recorded");
+    await expect(leaseFeedback).toBeFocused();
     await expect(
       sourceRow.getByText("Termination scheduled", { exact: false }),
     ).toBeVisible();
@@ -711,6 +716,10 @@ test("M3: lease lifecycle preserves renewal, cancellation, and scheduled ending"
       submit(renewal, "Save renewal draft"),
       201,
     );
+    await expect(leaseFeedback).toContainText(
+      "Renewal draft saved for unit 4B.",
+    );
+    await expect(leaseFeedback).toBeFocused();
     const linked: { id: string; previousLeaseId: string } =
       await renewed.json();
     expect(linked.previousLeaseId).toBe(seed.id);
@@ -780,6 +789,14 @@ test("M3: lease lifecycle preserves renewal, cancellation, and scheduled ending"
     await effective.screenshot({
       path: evidence.outputPath("m3-lease-terms.png"),
     });
+    await effective.getByText("Change lease", { exact: true }).press("Enter");
+    const rentInput = effective.getByLabel("Updated monthly rent");
+    await expect(rentInput).toHaveValue("731.0049");
+    expect(
+      await rentInput.evaluate((input: HTMLInputElement) =>
+        input.checkValidity(),
+      ),
+    ).toBe(true);
 
     const conflict = await activate(second, 409);
     expect(await conflict.json()).toMatchObject({ title: "lease_overlap" });

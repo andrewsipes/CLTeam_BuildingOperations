@@ -577,6 +577,9 @@ namespace backend.Migrations
                     b.Property<DateTimeOffset?>("CancelledAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<bool>("ContinueMemberships")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Currency")
                         .HasMaxLength(3)
                         .HasColumnType("nvarchar(3)");

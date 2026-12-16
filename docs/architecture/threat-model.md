@@ -255,6 +255,13 @@ and checks the lease version and issued boundary. Its free-text reason has the
 same manager-only and redaction boundary as notes. The backend/domain owner
 maintains these guards; privileged SQL writers are outside this evidence.
 
+Renewal membership continuation requires explicit manager opt-in. Only
+members of the predecessor household ending at its boundary can receive new
+dated periods; deleted contacts and people with overlapping planned periods
+are excluded. No account or role is granted, and resident access continues
+to require the existing building role and membership checks. The domain
+owner maintains the approval and scoping rules.
+
 For T2, natural ending uses the worker jobs lock and the unit lock, rechecks
 state under that lock, and persists the marker with one scoped System audit
 record. The existing worker owns this transition and cannot reopen or

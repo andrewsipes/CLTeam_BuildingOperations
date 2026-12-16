@@ -47,7 +47,7 @@ public sealed class LeaseDraftsController(OperationsDbContext db, Access access,
             ?? throw DomainException.NotFound();
         LeaseRules.RequireValidRequest(unit, request.From, request.Until);
         var household = await LeaseRules.RequireHouseholdInBuildingAsync(db, request.HouseholdId, buildingId, ct);
-        return await SaveDraftAsync(unit, household, request.From, request.Until, request.MonthlyRent, request.Terms, null, tx, ct);
+        return await SaveDraftAsync(unit, household, request.From, request.Until, request.MonthlyRent, request.Terms, null, false, tx, ct);
     }
 
     [HttpPost("/api/v1/buildings/{buildingId:guid}/leases/{id:guid}/renewal-drafts")]
@@ -75,18 +75,20 @@ public sealed class LeaseDraftsController(OperationsDbContext db, Access access,
         if (request.From < previous.Until)
             throw DomainException.Unprocessable("invalid_renewal_start", "Start the renewal on or after the previous lease's exclusive end.");
         var household = await LeaseRules.RequireHouseholdInBuildingAsync(db, previous.HouseholdId, buildingId, ct);
-        return await SaveDraftAsync(unit, household, request.From, request.Until, request.MonthlyRent, request.Terms, id, tx, ct);
+        return await SaveDraftAsync(unit, household, request.From, request.Until, request.MonthlyRent,
+            request.Terms, id, request.ContinueMemberships, tx, ct);
     }
 
     private async Task<IActionResult> SaveDraftAsync(Unit unit, Household household, DateOnly from, DateOnly until,
-        decimal monthlyRent, LeaseTermsRequest? terms, Guid? previousLeaseId, IDbContextTransaction tx, CancellationToken ct)
+        decimal monthlyRent, LeaseTermsRequest? terms, Guid? previousLeaseId, bool continueMemberships,
+        IDbContextTransaction tx, CancellationToken ct)
     {
         var draft = new LeaseDraft
         {
             UnitId = unit.Id, HouseholdId = household.Id, From = from, Until = until,
             MonthlyRent = decimal.Round(monthlyRent, 4, MidpointRounding.AwayFromZero),
             Currency = terms?.CurrencyCode, Deposit = terms?.StoredDeposit, Notes = terms?.StoredNotes,
-            PreviousLeaseId = previousLeaseId
+            PreviousLeaseId = previousLeaseId, ContinueMemberships = continueMemberships
         };
         db.LeaseDrafts.Add(draft);
         await changes.RecordAsync(previousLeaseId.HasValue ? "lease.renewal_drafted" : "lease.draft_created",
@@ -95,7 +97,8 @@ public sealed class LeaseDraftsController(OperationsDbContext db, Access access,
         await changes.CommitAsync(tx, ct);
         return Created($"/api/v1/buildings/{unit.BuildingId}/lease-drafts/{draft.Id}",
             new LeaseDraftResponse(draft.Id, unit.Id, household.Id, draft.From, draft.Until, draft.MonthlyRent,
-                unit.Number, household.Name, draft.Currency, draft.Deposit, draft.Notes, draft.CancelledAt, previousLeaseId));
+                unit.Number, household.Name, draft.Currency, draft.Deposit, draft.Notes, draft.CancelledAt, previousLeaseId,
+                draft.ContinueMemberships));
     }
 
     [HttpPost("{id:guid}/activate")]
@@ -109,6 +112,8 @@ public sealed class LeaseDraftsController(OperationsDbContext db, Access access,
         var candidate = await DraftViews(buildingId, id).SingleOrDefaultAsync(ct) ?? throw DomainException.NotFound();
         var unitId = candidate.UnitId;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (candidate.ContinueMemberships)
+            await LeaseRules.LockBuildingAsync(db, buildingId, ct);
         await LeaseRules.LockUnitAsync(db, unitId, ct);
         var unit = await db.Units.AsNoTracking().SingleOrDefaultAsync(u => u.Id == unitId && u.BuildingId == buildingId, ct)
             ?? throw DomainException.NotFound();
@@ -117,11 +122,15 @@ public sealed class LeaseDraftsController(OperationsDbContext db, Access access,
         RequireUncancelled(draft);
         LeaseRules.RequireValidRequest(unit, draft.From, draft.Until);
         await LeaseRules.RequireHouseholdInBuildingAsync(db, draft.HouseholdId, buildingId, ct);
-        if (draft.PreviousLeaseId is { } previousId && !await db.Leases.AnyAsync(l => l.Id == previousId &&
-            l.UnitId == draft.UnitId && l.HouseholdId == draft.HouseholdId && !l.Cancelled && l.Until <= draft.From, ct))
-            throw DomainException.Conflict("renewal_source_changed",
-                "The previous lease is cancelled or now ends after this renewal starts. Review its terms and create a new draft.");
+        Lease? previous = null;
+        if (draft.PreviousLeaseId is { } previousId)
+            previous = await db.Leases.AsNoTracking().SingleOrDefaultAsync(l => l.Id == previousId &&
+                l.UnitId == draft.UnitId && l.HouseholdId == draft.HouseholdId && !l.Cancelled && l.Until <= draft.From, ct)
+                ?? throw DomainException.Conflict("renewal_source_changed",
+                    "The previous lease is cancelled or now ends after this renewal starts. Review its terms and create a new draft.");
         await LeaseRules.RequireNoOverlapUnderUnitLockAsync(db, unitId, draft.From, draft.Until, ct);
+        if (draft.ContinueMemberships && previous is not null)
+            await ContinueMembershipsAsync(draft, previous.Until, buildingId, ct);
         var lease = new Lease
         {
             Id = draft.Id, UnitId = unitId, HouseholdId = draft.HouseholdId, From = draft.From,
@@ -134,6 +143,25 @@ public sealed class LeaseDraftsController(OperationsDbContext db, Access access,
         await changes.SaveAsync(ct);
         await changes.CommitAsync(tx, ct);
         return Created($"/api/v1/leases/{lease.Id}", lease);
+    }
+
+    private async Task ContinueMembershipsAsync(LeaseDraft draft, DateOnly previousEnd, Guid buildingId, CancellationToken ct)
+    {
+        var people = await db.Members
+            .Where(m => m.HouseholdId == draft.HouseholdId && m.Until == previousEnd && m.From < previousEnd &&
+                db.People.Any(p => p.Id == m.PersonId && p.DeletedAt == null) &&
+                !db.Members.Any(next => next.HouseholdId == m.HouseholdId && next.PersonId == m.PersonId &&
+                    next.From < draft.Until && (next.Until == null || next.Until > draft.From)))
+            .Select(m => m.PersonId).Distinct().ToListAsync(ct);
+        foreach (var personId in people)
+        {
+            var membership = new HouseholdMember
+            {
+                HouseholdId = draft.HouseholdId, PersonId = personId, From = draft.From, Until = draft.Until
+            };
+            db.Members.Add(membership);
+            await changes.RecordAsync("household.member_added", membership.Id, buildingId, ct);
+        }
     }
 
     [HttpPost("{id:guid}/cancel")]
@@ -171,7 +199,7 @@ public sealed class LeaseDraftsController(OperationsDbContext db, Access access,
         orderby draft.CancelledAt != null, unit.Number, draft.From, draft.Id
         select new LeaseDraftResponse(draft.Id, draft.UnitId, draft.HouseholdId, draft.From, draft.Until,
             draft.MonthlyRent, unit.Number, household.Name, draft.Currency, draft.Deposit, draft.Notes,
-            draft.CancelledAt, draft.PreviousLeaseId);
+            draft.CancelledAt, draft.PreviousLeaseId, draft.ContinueMemberships);
 }
 
 public sealed record LeaseDraftRequest([property: JsonRequired] Guid UnitId, [property: JsonRequired] Guid HouseholdId,
@@ -180,6 +208,9 @@ public sealed record LeaseDraftRequest([property: JsonRequired] Guid UnitId, [pr
     LeaseTermsRequest? Terms = null);
 public sealed record LeaseDraftResponse(Guid Id, Guid UnitId, Guid HouseholdId, DateOnly From, DateOnly Until,
     decimal MonthlyRent, string UnitNumber, string HouseholdName, string? Currency, decimal? Deposit, string? Notes,
-    DateTimeOffset? CancelledAt, Guid? PreviousLeaseId);
+    DateTimeOffset? CancelledAt, Guid? PreviousLeaseId, bool ContinueMemberships);
 public sealed record LeaseRenewalRequest([property: JsonRequired] DateOnly From, [property: JsonRequired] DateOnly Until,
-    [property: JsonRequired] [Range(typeof(decimal), "0", "100000000")] decimal MonthlyRent, LeaseTermsRequest? Terms = null);
+    [property: JsonRequired] [Range(typeof(decimal), "0", "100000000")] decimal MonthlyRent, LeaseTermsRequest? Terms = null)
+{
+    public bool ContinueMemberships { get; init; }
+}

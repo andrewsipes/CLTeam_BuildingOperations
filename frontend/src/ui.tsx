@@ -15,13 +15,15 @@ function sameResource(left: React.DependencyList, right: React.DependencyList) {
   return left.length === right.length && left.every((value, index) => Object.is(value, right[index]));
 }
 
-export function useLoad<T>(load: () => Promise<T>, dependencies: React.DependencyList, retainWhileRefreshing = false) {
+export function useLoad<T>(load: () => Promise<T>, dependencies: React.DependencyList,
+  retainWhileRefreshing: boolean | ((previous: React.DependencyList) => boolean) = false) {
   const [state, setState] = useState<{
     dependencies: React.DependencyList; data?: T; error?: unknown; loading: boolean;
   }>({ dependencies, loading: true });
   let result = state;
   if (!sameResource(state.dependencies, dependencies)) {
-    result = { dependencies, loading: true, data: retainWhileRefreshing ? state.data : undefined };
+    const retain = typeof retainWhileRefreshing === 'function' ? retainWhileRefreshing(state.dependencies) : retainWhileRefreshing;
+    result = { dependencies, loading: true, data: retain ? state.data : undefined };
     setState(result);
   }
 
@@ -29,7 +31,8 @@ export function useLoad<T>(load: () => Promise<T>, dependencies: React.Dependenc
     let active = true;
     function settle(response: { data?: T; error?: unknown }) {
       if (active) setState(current => sameResource(current.dependencies, dependencies) ?
-        { dependencies, loading: false, ...response } : current);
+        { dependencies, loading: false,
+          data: response.error && typeof retainWhileRefreshing === 'function' ? current.data : undefined, ...response } : current);
     }
     load().then(data => settle({ data }), error => settle({ error }));
     return () => { active = false; };
@@ -65,9 +68,10 @@ export function Field({ label, children, errorKey }: { label: string; children: 
 
 type FormResult = { error?: unknown; fields?: FieldErrors; saved?: boolean };
 
-export function ActionForm<T>({ title, children, onSubmit, submit = 'Save', onSuccess, onChange, validate, destructive = false }: {
+export function ActionForm<T>({ title, children, onSubmit, submit = 'Save', onSuccess, onError, onChange, validate, destructive = false }: {
   title: string; children: React.ReactNode; onSubmit: (data: FormData) => Promise<T>;
   submit?: string; onSuccess?: (value: T) => void; onChange?: () => void; destructive?: boolean;
+  onError?: (error: unknown) => void;
   validate?: (data: FormData) => FieldErrors;
 }) {
   const form = useRef<HTMLFormElement>(null);
@@ -81,7 +85,12 @@ export function ActionForm<T>({ title, children, onSubmit, submit = 'Save', onSu
       onSuccess?.(value);
       return { saved: true };
     } catch (error) {
-      return { error, fields: error instanceof ApiError ? error.fieldErrors : undefined };
+      const fields = error instanceof ApiError ? error.fieldErrors : undefined;
+      if (onError && !fields) {
+        onError(error);
+        return {};
+      }
+      return { error, fields };
     } finally {
       submitting.current = false;
     }
@@ -112,16 +121,18 @@ export function ActionForm<T>({ title, children, onSubmit, submit = 'Save', onSu
   </form></section>;
 }
 
-export function Collection<P extends PagedPath>({ api, path, revision, children, columns, pageSize = 25 }: {
+export function Collection<P extends PagedPath>({ api, path, revision, children, columns, pageSize = 25, retainOnRefresh = false }: {
   api: Api; path: P; revision: number; children: (item: PageItem<P>) => React.ReactNode;
-  columns?: string[]; pageSize?: number;
+  columns?: string[]; pageSize?: number; retainOnRefresh?: boolean;
 }) {
   const [pagination, setPagination] = useState({ path, pageSize, page: 1 });
   const [readAttempt, setReadAttempt] = useState(0);
   const page = pagination.path === path && pagination.pageSize === pageSize ? pagination.page : 1;
   if (pagination.path !== path || pagination.pageSize !== pageSize) setPagination({ path, pageSize, page });
   const { data, error, loading } = useLoad(() => readPage(api, path, page, pageSize),
-    [api, path, page, pageSize, revision, readAttempt]);
+    [api, path, page, pageSize, revision, readAttempt],
+    retainOnRefresh && (([oldApi, oldPath, oldPage, oldPageSize]) =>
+      oldApi === api && oldPath === path && oldPage === page && oldPageSize === pageSize));
   return <section className="collection">
     <ErrorMessage error={error} />
     {!!error && <button type="button" onClick={() => setReadAttempt(attempt => attempt + 1)}>Retry loading records</button>}

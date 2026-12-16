@@ -214,6 +214,13 @@ new dates and terms. Known currency is prefilled; a deposit or note is not
 silently copied from the old contract. Activation rechecks the predecessor
 under the unit lock, applies normal overlap checks, and retains the link.
 
+Renewal can explicitly continue household memberships ending on the
+predecessor's exclusive end. This is opt-in. On activation the server
+rechecks the current predecessor and memberships, adds a new period bounded
+to the renewal, and leaves original membership history unchanged. Deleted
+contacts, earlier departures, and people with already planned membership
+overlapping the renewal are not copied. No account or role is provisioned.
+
 Managers can cancel an unactivated draft. The timestamp is retained, the
 draft stays in manager history, and it cannot activate or reserve dates.
 The retained reference still prevents unit deletion and reclassification.
@@ -246,6 +253,10 @@ activation, M3-07 lease scope, M2-02 date-based occupancy, M5 issued history,
 and M7 structured audit. This combines the four unpublished slices in one
 additive migration from Preview. Scheduled Ended and reminder behavior
 remain out of scope (#30 / BE-C08).
+
+Renewal and termination forms retain their inputs on a same-resource refresh;
+success and non-field errors go to a focusable result outside the reloadable
+rows. Lease amendments accept the same four fractional rent digits as drafts.
 
 Local verification: 28 focused backend cases (including migration and
 lifecycle), 10 lease-lock cases, 19 API contract tests, 68 frontend tests,

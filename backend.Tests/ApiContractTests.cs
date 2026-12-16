@@ -223,6 +223,30 @@ public sealed class ApiContractTests
         Assert.Equal("#/components/schemas/ProblemDetails", (string?)responses["409"]!["content"]!["application/problem+json"]!["schema"]!["$ref"]);
     }
 
+    [Fact]
+    public async Task OpenApiDescribesLeaseTermsValidationAndAmendmentConflicts()
+    {
+        using var factory = new ContractFactory();
+        using var client = Client(factory);
+        Authenticate(client);
+        var document = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"))!;
+        var terms = document["components"]!["schemas"]!["LeaseTermsRequest"]!;
+        Assert.Contains("currency", terms["required"]!.AsArray().Select(value => (string?)value));
+        var fields = terms["properties"]!;
+        Assert.Equal("^[A-Za-z]{3}$", (string?)fields["currency"]!["pattern"]);
+        Assert.Equal(0m, (decimal?)fields["deposit"]!["minimum"]);
+        Assert.Equal(100000000m, (decimal?)fields["deposit"]!["maximum"]);
+        Assert.Equal(1000, (int?)fields["notes"]!["maxLength"]);
+        var renewal = document["components"]!["schemas"]!["LeaseRenewalRequest"]!;
+        Assert.DoesNotContain("continueMemberships", renewal["required"]!.AsArray().Select(value => (string?)value));
+        var responses = document["paths"]!["/api/v1/leases/{id}"]!["put"]!["responses"]!;
+        Assert.Equal("#/components/schemas/Lease", (string?)responses["200"]!["content"]!["application/json"]!["schema"]!["$ref"]);
+        var conflict = responses["409"]!;
+        Assert.Equal("#/components/schemas/ProblemDetails", (string?)conflict["content"]!["application/problem+json"]!["schema"]!["$ref"]);
+        Assert.Contains("lease_ended", (string?)conflict["description"]);
+        Assert.Contains("lease_terminated", (string?)conflict["description"]);
+    }
+
     private static HttpClient Client(ContractFactory factory) => factory.CreateClient(
         new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
 

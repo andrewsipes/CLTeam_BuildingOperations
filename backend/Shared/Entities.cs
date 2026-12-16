@@ -134,6 +134,7 @@ public sealed class LeaseDraft : Entity
     [MaxLength(1000)] public string? Notes { get; set; }
     public DateTimeOffset? CancelledAt { get; set; }
     public Guid? PreviousLeaseId { get; set; }
+    public bool ContinueMemberships { get; set; }
 }
 public sealed class Occupancy : Entity
 {

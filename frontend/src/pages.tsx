@@ -8,9 +8,10 @@ import { UnitAvailabilityEditor } from './unit-availability';
 import { Account, Announcement, BuildingMap, BuildingStatus, CatalogEntry, Household, Role, RoleGrant, Unit } from './types';
 import { ActionForm, Collection, date, ErrorMessage, Field, number, optional, text, today, useLoad, VersionedRemoval } from './ui';
 
-export function useMap() {
+export function useMap(retainOnRefresh = false) {
   const { api, buildingId, revision } = useApplication();
-  return useLoad(() => buildingId ? read(api, `/buildings/${buildingId}/map`) : Promise.resolve(null), [api, buildingId, revision]);
+  return useLoad(() => buildingId ? read(api, `/buildings/${buildingId}/map`) : Promise.resolve(null), [api, buildingId, revision],
+    retainOnRefresh && (([oldApi, oldBuilding]) => oldApi === api && oldBuilding === buildingId));
 }
 export function UnitOptions({ includeShared = true }: { includeShared?: boolean }) {
   const map = useMap();
@@ -243,16 +244,19 @@ function LayoutEditor() {
 function LeaseHistory() {
   const { api, revision, buildingId, profile } = useApplication();
   const [unit, setUnit] = useState('');
-  const map = useMap();
+  const map = useMap(true);
   const safeUnit = map.data?.units.some(u => u.id === unit) ? unit : '';
   const residential = map.data?.units.some(u => u.id === safeUnit && !u.isCommonSpace);
+  const manager = permits(profile, 'BuildingManager', buildingId);
   return <section className="card"><h2>Ownership, lease and occupancy history</h2>
     <Field label="View history for unit"><select value={safeUnit} onChange={e => setUnit(e.target.value)}><UnitOptions /></select></Field>
     {safeUnit && residential && <h3>Leases</h3>}
-    {safeUnit && residential && <Collection api={api} revision={revision} path={`/units/${safeUnit}/leases`} columns={['Household', 'From', 'Until (exclusive)', 'Monthly rent', 'State']}>
+    {safeUnit && residential && <LeaseChangeFeedback key={`${buildingId}:${safeUnit}:${manager}`}>{report =>
+      <Collection api={api} revision={revision} path={`/units/${safeUnit}/leases`} retainOnRefresh
+        columns={['Household', 'From', 'Until (exclusive)', 'Monthly rent', 'State']}>
       {l => <><td>{l.householdName}</td><td>{l.from}</td><td>{l.until}</td><td><LeaseAmounts lease={l} /></td>
-        <td><LeaseActions lease={l} manager={permits(profile, 'BuildingManager', buildingId)} fallback="Recorded" /></td></>}
-    </Collection>}
+        <td><LeaseActions lease={l} manager={manager} fallback="Recorded" report={report} /></td></>}
+    </Collection>}</LeaseChangeFeedback>}
     {safeUnit && <h3>Ownership records</h3>}
     {safeUnit && <p>Each owner has a separate dated record. Multiple owners may hold the same unit at the same time. End dates are exclusive; a blank end is open-ended.</p>}
     {safeUnit && <Collection api={api} revision={revision}
@@ -273,8 +277,25 @@ function LeaseHistory() {
 }
 
 type LeaseHistoryItem = ReadResult<`/units/${string}/leases`>['items'][number];
+type LeaseChangeResult = { message: string; error?: unknown };
+type ReportLeaseChange = (result: LeaseChangeResult | undefined) => void;
 
-function LeaseActions({ lease, manager, fallback }: { lease: LeaseHistoryItem; manager: boolean; fallback: string }) {
+function LeaseChangeFeedback({ children }: { children: (report: ReportLeaseChange) => React.ReactNode }) {
+  const [result, report] = useState<LeaseChangeResult>();
+  const feedback = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (result) feedback.current?.focus(); }, [result]);
+  return <>
+    {result && <div ref={feedback} tabIndex={-1} role="group" aria-label="Lease action result">
+      {result.error ? <><p>{result.message}</p><ErrorMessage error={result.error} /></> :
+        <p className="notice success" role="status">{result.message}</p>}
+    </div>}
+    {children(report)}
+  </>;
+}
+
+function LeaseActions({ lease, manager, fallback, report }: {
+  lease: LeaseHistoryItem; manager: boolean; fallback: string; report: ReportLeaseChange;
+}) {
   const now = today();
   if (lease.originalUntil) return <>{lease.until <= now ? 'Terminated' : 'Termination scheduled'}
     <p>Original end: {lease.originalUntil}</p>
@@ -283,15 +304,21 @@ function LeaseActions({ lease, manager, fallback }: { lease: LeaseHistoryItem; m
   return <>{lease.cancelled ? 'Cancelled' : fallback}
     {manager && <details><summary>Change lease</summary><LeaseEditor lease={lease} /></details>}
     {manager && !lease.cancelled && lease.from <= now && lease.until > now &&
-      <details><summary>Terminate lease early</summary><LeaseTerminationForm lease={lease} /></details>}</>;
+      <details><summary>Terminate lease early</summary><LeaseTerminationForm lease={lease} report={report} /></details>}</>;
 }
 
-function LeaseTerminationForm({ lease }: { lease: LeaseHistoryItem }) {
+function LeaseTerminationForm({ lease, report }: { lease: LeaseHistoryItem; report: ReportLeaseChange }) {
   const { api, refresh } = useApplication();
   return <ActionForm title={`Terminate lease for ${lease.householdName}`} submit="Terminate lease" destructive
-    onSuccess={refresh} onSubmit={f => post(api, `/leases/${lease.id}/terminate`, {
-      effectiveOn: text(f, 'effectiveOn'), reason: text(f, 'reason').trim(), version: lease.version,
-    })}>
+    onError={error => report({ message: `Could not terminate the lease for ${lease.householdName}.`, error })}
+    onSuccess={refresh} onSubmit={async f => {
+      report(undefined);
+      const effectiveOn = text(f, 'effectiveOn');
+      await post(api, `/leases/${lease.id}/terminate`, {
+        effectiveOn, reason: text(f, 'reason').trim(), version: lease.version,
+      });
+      report({ message: `Termination recorded for ${lease.householdName}, effective ${effectiveOn}.` });
+    }}>
     <p>The effective date is the first day the lease no longer reserves the unit. This action cannot be undone.</p>
     <Field label="Termination effective date"><input name="effectiveOn" type="date" min={today()} required /></Field>
     <Field label="Termination reason"><textarea name="reason" maxLength={400} required /></Field>
@@ -306,7 +333,7 @@ function LeaseEditor({ lease }: { lease: LeaseHistoryItem }) {
     })}>
     <Field label="Updated lease start"><input name="from" type="date" defaultValue={lease.from} required /></Field>
     <Field label="Updated lease end (exclusive)"><input name="until" type="date" defaultValue={lease.until} required /></Field>
-    <Field label="Updated monthly rent" errorKey="monthlyRent"><input name="rent" type="number" defaultValue={lease.monthlyRent} min="0" max="100000000" step="0.01" required /></Field>
+    <Field label="Updated monthly rent" errorKey="monthlyRent"><input name="rent" type="number" defaultValue={lease.monthlyRent} min="0" max="100000000" step="0.0001" required /></Field>
     <Field label="Cancel lease"><input name="cancelled" type="checkbox" defaultChecked={lease.cancelled} /></Field>
     <p>To end a tenancy, set its end date. Issued rent and periods cannot be changed or cancelled; records are retained.</p>
   </ActionForm>;
@@ -364,17 +391,19 @@ export function ResidentsPage() {
     {readsBuilding(profile, buildingId) && <section className="card" aria-labelledby="existing-leases-title">
       <h2 id="existing-leases-title">Existing leases</h2>
       <p>View recorded leases with the residents linked to each household during the lease period. End dates are exclusive.</p>
-      <Collection api={api} revision={revision} path={`/buildings/${buildingId}/leases`}
+      <LeaseChangeFeedback key={`${buildingId}:${manager}`}>{report =>
+      <Collection api={api} revision={revision} path={`/buildings/${buildingId}/leases`} retainOnRefresh
         columns={['Residents', 'Household', 'Unit', 'From', 'Until (exclusive)', 'Monthly rent', 'Date status']}>
         {l => <><td>{l.residentNames.length ? l.residentNames.join(', ') : 'No household members recorded for this lease'}</td>
           <td>{l.householdName}</td><td>{l.unitNumber}</td><td>{l.from}</td><td>{l.until}</td><td><LeaseAmounts lease={l} /></td>
-          <td><LeaseActions lease={l} manager={manager} fallback={l.from > today() ? 'Upcoming' : l.until <= today() ? 'Expired (awaiting Ended)' : 'Current'} />
+          <td><LeaseActions lease={l} manager={manager} report={report}
+            fallback={l.from > today() ? 'Upcoming' : l.until <= today() ? 'Expired (awaiting Ended)' : 'Current'} />
             {manager && <LeaseNotes notes={l.notes} />}
             <RenewalLink previousLeaseId={l.previousLeaseId} />
             {manager && !l.cancelled && <details><summary>Draft renewal for unit {l.unitNumber}</summary>
-              <LeaseRenewalForm buildingId={buildingId} lease={l} />
+              <LeaseRenewalForm buildingId={buildingId} lease={l} report={report} />
             </details>}</td></>}
-      </Collection>
+      </Collection>}</LeaseChangeFeedback>
     </section>}
     {manager && <LeaseDrafts key={buildingId} buildingId={buildingId} />}
     <Collection api={api} revision={revision} path={`/buildings/${buildingId}/people`} columns={['Person', 'Email', 'Phone']}>
@@ -498,21 +527,30 @@ function RenewalLink({ previousLeaseId }: { previousLeaseId?: string | null }) {
     <p className="preserve">Previous lease reference: {previousLeaseId}</p></details> : null;
 }
 
-function LeaseRenewalForm({ buildingId, lease }: {
-  buildingId: string; lease: ReadResult<`/buildings/${string}/leases`>['items'][number];
+function LeaseRenewalForm({ buildingId, lease, report }: {
+  buildingId: string; lease: ReadResult<`/buildings/${string}/leases`>['items'][number]; report: ReportLeaseChange;
 }) {
   const { api, refresh } = useApplication();
   return <ActionForm title={`Draft renewal for ${lease.householdName}, unit ${lease.unitNumber}, lease ending ${lease.until}`}
-    submit="Save renewal draft" onSuccess={refresh} onSubmit={f =>
-      post(api, `/buildings/${buildingId}/leases/${lease.id}/renewal-drafts`, {
+    submit="Save renewal draft"
+    onSuccess={() => { report({ message: `Renewal draft saved for unit ${lease.unitNumber}.` }); refresh(); }}
+    onError={error => report({ message: `Could not save the renewal draft for unit ${lease.unitNumber}.`, error })}
+    onSubmit={f => {
+      report(undefined);
+      return post(api, `/buildings/${buildingId}/leases/${lease.id}/renewal-drafts`, {
         from: text(f, 'from'), until: text(f, 'until'), monthlyRent: number(f, 'rent'), terms: leaseTerms(f),
-      })}>
+        continueMemberships: f.get('continueMemberships') === 'on',
+      });
+    }}>
     <p>This draft keeps the same unit and household. It does not change the existing lease and must be activated separately.</p>
-    <Field label="Renewal start"><input name="from" type="date" min={lease.until} defaultValue={lease.until} required /></Field>
+    <Field label="Renewal start"><input key={lease.until} name="from" type="date" min={lease.until} defaultValue={lease.until} required /></Field>
     <Field label="Renewal end (exclusive)"><input name="until" type="date" required /></Field>
     <Field label="Renewal monthly rent" errorKey="monthlyRent"><input name="rent" type="number" min="0"
       max="100000000" step="0.0001" defaultValue={lease.monthlyRent} required /></Field>
     <LeaseTermsFields currency={lease.currency ?? undefined} />
+    <Field label="Continue memberships ending with this lease"><input name="continueMemberships" type="checkbox" /></Field>
+    <p>On activation, add a new period for eligible household members whose membership ends with the previous lease.
+      Existing and already planned membership periods are not changed.</p>
   </ActionForm>;
 }
 
@@ -567,6 +605,7 @@ function LeaseDrafts({ buildingId }: { buildingId: string }) {
             {draft.cancelledAt ? <>Cancelled<LeaseNotes notes={draft.notes} /></> :
               <details><summary>Review draft for unit {draft.unitNumber}</summary>
                 <LeaseNotes notes={draft.notes} />
+                {draft.continueMemberships && <p>Memberships ending with the previous lease are set to continue on activation.</p>}
                 {(['activate', 'cancel'] as const).map(command => {
                   const label = command === 'activate' ? 'Activate lease' : 'Cancel draft';
                   const title = `${label} for ${terms}`;
