@@ -124,16 +124,22 @@ trust forwarded headers. It cannot verify the control-plane HTTPS Only
 setting itself. Do not publish the container port directly or disable
 HTTPS Only while this setting is active.
 
-Before starting the new backend image, remove the legacy
-`Hosting__TrustedProxyAddresses` setting and all indexed entries from the
-target slot; the new image refuses to start with them. If a serving slot
-still needs those settings for the old image, leave it unchanged while
-verifying the new image and settings on a separate slot. For an in-place
-upgrade, take the slot out of service while switching the image and settings.
-If rolling back in place, keep the slot out of service until the previous
-image and its matching configuration are restored.
+**Do not use a slot swap, swap with preview, or auto swap for this cutover.**
+A separate slot is for verification only. During
+[swap warm-up](https://learn.microsoft.com/azure/app-service/deploy-staging-slots#what-happens-during-a-swap),
+App Service applies the destination's sticky settings to the source before
+routing traffic; testing with the source slot's settings does not verify
+that configuration.
 
-Before routing traffic to the new slot, verify HTTP redirects to HTTPS,
+Deploy directly to each destination slot, including production, during a
+maintenance window. Keep user traffic off the slot while switching the image
+and settings. On that destination, set sticky
+`Hosting__AppServiceHttpsOnly=true` and remove `Hosting__TrustedProxyAddresses`
+and all indexed entries before starting the new backend image; it refuses to
+start with legacy settings. If rolling back, keep user traffic off the slot
+until the previous image and its matching configuration are restored.
+
+Before restoring user traffic, verify on the destination that HTTP redirects to HTTPS,
 HTTPS `/api/v1/auth/csrf` returns `200` with a Secure antiforgery cookie, and
 a fresh Entra sign-in and authenticated write succeed through the frontend.
 Do not enable `ASPNETCORE_FORWARDEDHEADERS_ENABLED`. Local Compose does not

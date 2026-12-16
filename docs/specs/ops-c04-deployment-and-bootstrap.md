@@ -145,10 +145,11 @@ ingress before upgrading, or stay on the previous image until migration.
 Do not enable broad forwarded-header handling or the local HTTP auth
 override as a substitute.
 
+For this cutover, deploy directly to each destination slot without swapping.
 Follow the [slot cutover and rollback steps](../../frontend/README.md#frontend-https-and-cookie-sessions).
-Hosted verification must confirm HTTPS enforcement, the Secure CSRF cookie,
-and a complete browser sign-in and write. No database or authorization
-contract changes.
+Before restoring traffic on the destination, verify HTTPS enforcement, the
+Secure CSRF cookie, and a complete browser sign-in and write. No database
+or authorization contract changes.
 
 ## Test cases
 
