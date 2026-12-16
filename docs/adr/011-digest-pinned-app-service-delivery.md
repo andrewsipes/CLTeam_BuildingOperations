@@ -14,14 +14,17 @@ environments and approvals, but use separate App Service deployment identities
 distinct from both the registry publishers and hosted SQL probes.
 
 Do not swap slots or rewrite App Service settings, identities or networking.
-Verify hosted migration history before deploying. Only apply the reviewed
+Verify deploy identity access to both destination configurations before SQL,
+then verify hosted migration history before deploying. Only apply the reviewed
 forward batch with an explicit per-target opt-in after compatibility or
 maintenance-window review. Dedicated migrators have narrowly scoped
 [database grants](../operations/app-service-delivery.md#migration-identity-setup-2026-12-16)
 and never run as the API. The existing SQL probe identity manages temporary
 runner firewall rules under a distinct migration prefix but keeps read-only
 SQL grants. Preserve the independent probe. App Service updates are not
-atomic across the pair; never automatically roll back SQL.
+atomic across the pair. After successful SQL, a firewall cleanup failure
+remains visible but does not stop the matching rollout. Never automatically
+roll back SQL.
 
 ## Consequences
 

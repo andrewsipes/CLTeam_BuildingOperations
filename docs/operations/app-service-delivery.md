@@ -51,8 +51,9 @@ OIDC token exchange was exercised during setup.
 
 ## Rollout and recovery
 
-1. The job checks the target's migration history using the verified backend
-   digest before changing either App Service image. Pending migrations block
+1. The job signs in with the deploy identity and reads both destination
+   container configurations before opening SQL access. It then checks the
+   target's migration history using the verified backend digest. Pending migrations block
    rollout unless the corresponding repository variable
    `APPLY_PREVIEW_SQL_MIGRATIONS` or `APPLY_PRODUCTION_SQL_MIGRATIONS` is `true`.
    Set it only after confirming a recovery point and compatibility with the
@@ -74,7 +75,11 @@ OIDC token exchange was exercised during setup.
    `200 Healthy` on `/health/ready`. These probes sample the responding
    containers; they do not prove an authenticated session or every instance
    on a scaled-out plan. Retain the run link and separately verify Microsoft sign-in.
-4. On failure, set the target's switch to `false` and inspect both configured images;
+4. If firewall cleanup fails after successful SQL verification or migration,
+   the job still attempts the matching rollout. Cleanup failure keeps the
+   job red even if rollout succeeds. Verify the serving pair and remove the
+   exact temporary rule; do not assume the images stayed unchanged.
+   If rollout fails, set the target's switch to `false` and inspect both configured images;
    one update can succeed without the other. The run summary contains both
    prior references. Restore only a verified pair after the DB owner confirms
    backward compatibility, or fix forward with a new approved artifact.

@@ -4,7 +4,8 @@ param(
     [string]$BuildId = $env:EXPECTED_BUILD_ID,
     [string]$Subscription = $env:AZURE_SUBSCRIPTION,
     [string]$FrontendImage = $env:FRONTEND_IMAGE,
-    [string]$BackendImage = $env:BACKEND_IMAGE
+    [string]$BackendImage = $env:BACKEND_IMAGE,
+    [switch]$PreflightOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -50,6 +51,7 @@ foreach ($target in $targets) {
     if ($env:GITHUB_STEP_SUMMARY) { Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $message }
     Write-Host $message
 }
+if ($PreflightOnly) { return }
 
 $payload = New-TemporaryFile
 try {

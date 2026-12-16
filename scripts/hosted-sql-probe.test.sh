@@ -129,7 +129,12 @@ export GITHUB_REF=refs/tags/v0.3.0
 cat > "$scratch/git" <<'STUB'
 #!/usr/bin/env bash
 case "$1" in
-  ls-remote) printf 'tagObject\t%s\n%s\t%s^{}\n' "$GITHUB_REF" "${REMOTE_HEAD:-sourceHead}" "$GITHUB_REF";;
+  ls-remote)
+    if [[ $GITHUB_REF == refs/heads/preview ]]; then
+      printf '%s\t%s\n' "${REMOTE_HEAD:-sourceHead}" "$GITHUB_REF"
+    else
+      printf 'tagObject\t%s\n%s\t%s^{}\n' "$GITHUB_REF" "${REMOTE_HEAD:-sourceHead}" "$GITHUB_REF"
+    fi ;;
   rev-parse) echo sourceHead;;
   *) exit 99;;
 esac
@@ -158,4 +163,16 @@ grep -Fxq -- '--migrate-hosted release check' "$CALLS"
 grep -Fxq -- '--migrate-hosted release apply' "$CALLS"
 while IFS= read -r token_path; do test ! -e "$token_path"; done < <(grep -v '^--' "$CALLS")
 if BACKEND_IMAGE="${BACKEND_IMAGE%@*}:latest" bash "$probe" migrate; then exit 1; fi
+: > "$CALLS"
+if GITHUB_REF=refs/heads/preview bash "$probe" migrate; then exit 1; fi
+if GITHUB_REF=refs/tags/v01.3.0 bash "$probe" migrate; then exit 1; fi
+test ! -s "$CALLS"
+
+export SQL_PROBE_TARGET=preview SQL_SERVER=cltteam-building-operations-sql-server SQL_DATABASE=cltteam-building-operations-sql
+if GITHUB_REF=refs/tags/v0.3.0 bash "$probe" migrate; then exit 1; fi
+if GITHUB_REF=refs/heads/main bash "$probe" migrate; then exit 1; fi
+test ! -s "$CALLS"
+GITHUB_REF=refs/heads/preview APPLY_HOSTED_MIGRATIONS=true bash "$probe" migrate
+grep -Fxq -- '--migrate-hosted preview apply' "$CALLS"
+while IFS= read -r token_path; do test ! -e "$token_path"; done < <(grep -v '^--' "$CALLS")
 echo 'Hosted SQL environment guards, firewall scope and token lifecycle tests passed.'

@@ -41,6 +41,9 @@ job verifies or applies the approved forward SQL batch first, with a
 separate federated identity and explicit per-target permission to apply.
 The deployment reads the build ID from both verified images and waits for
 both serving containers to report it through non-cacheable liveness.
+It checks both destination configurations under the deploy identity before
+SQL access. If SQL succeeds and firewall cleanup fails, the rollout is
+still attempted and the cleanup failure remains visible.
 See the [delivery runbook](../operations/app-service-delivery.md) and
 [proposed ADR 011](../adr/011-digest-pinned-app-service-delivery.md).
 

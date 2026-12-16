@@ -519,3 +519,9 @@ same environment; distinct identities do not isolate jobs in it.
 
 These are local or mocked control checks, not evidence that hosted
 deployment, schema writes, recovery, or release approval has run.
+
+The App Service preflight checks authentication and configuration reads
+before migration; it does not prove subsequent write access. After
+successful SQL, the job still attempts the matching rollout if firewall
+cleanup fails, so a failed run may have deployed. The deployment owner
+verifies both serving builds and removes the exact stale rule if needed.

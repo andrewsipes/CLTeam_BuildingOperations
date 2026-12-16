@@ -64,8 +64,10 @@ and the approved Release path updates only production. Use the exact
 verified registry digest pair, preserve runtime settings, and fail the run
 if digest readback or hosted health checks fail. Both serving containers
 must report the build ID read from the verified images before smoke passes.
-Check the source ref before admitting the SQL step, not again after a schema
-change. Before either image changes,
+Check deployment authentication and both destination configurations before
+SQL access. Check the source ref before admitting the SQL step, not again
+after a schema change. Report firewall cleanup failures without blocking the
+matching rollout after successful SQL. Before either image changes,
 verify the target's EF history or apply the reviewed forward delta using the
 separate federated migrator. Applying migrations requires explicit target
 opt-in; pending migrations otherwise block rollout. Both deploy paths are
