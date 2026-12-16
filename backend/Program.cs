@@ -10,6 +10,15 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 
+static string? NormalizeOrigin(string origin)
+{
+    if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri) ||
+        (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
+        uri.UserInfo.Length > 0 || uri.AbsolutePath != "/" || uri.Query.Length > 0 || uri.Fragment.Length > 0)
+        return null;
+    return uri.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped);
+}
+
 if (args.Contains("--health-check"))
 {
     using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(4) };
@@ -84,6 +93,9 @@ if (localHttp && (!localAuthentication || !builder.Environment.IsDevelopment() |
     localOrigin.Scheme != Uri.UriSchemeHttp || localOrigin.Host != "localhost"))
     throw new InvalidOperationException("Auth:AllowLocalHttp requires Development, Local authentication, and an HTTP localhost public origin.");
 SessionAuthentication.Configure(builder.Services, SessionPolicy.Read(builder.Configuration), localHttp);
+var corsOrigins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
+var allowedOriginKeys = corsOrigins.Select(NormalizeOrigin).OfType<string>()
+    .ToHashSet(StringComparer.OrdinalIgnoreCase);
 if (builder.Configuration["Auth:KeyPath"] is { Length: > 0 } keyPath)
     builder.Services.AddDataProtection().SetApplicationName("BuildingOperations").PersistKeysToFileSystem(new DirectoryInfo(keyPath));
 if (localAuthentication) LocalAuthentication.Configure(builder.Services);
@@ -91,8 +103,7 @@ else MicrosoftAuthentication.Configure(builder.Services, builder.Configuration, 
 builder.Services.AddAuthorization(BuildingPolicies.Configure);
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
 {
-    var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
-    if (origins.Length > 0) policy.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod();
+    if (corsOrigins.Length > 0) policy.WithOrigins(corsOrigins).AllowAnyHeader().AllowAnyMethod();
 }));
 builder.Services.AddRateLimiter(options =>
 {
@@ -144,6 +155,10 @@ if (localAuthentication || !app.Environment.IsEnvironment("Testing"))
         if (!HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method) &&
             !HttpMethods.IsOptions(context.Request.Method))
         {
+            var origin = context.Request.Headers["Origin"];
+            var originKey = origin.Count == 1 ? NormalizeOrigin(origin[0] ?? string.Empty) : null;
+            if (origin.Count > 0 && (originKey is null || !allowedOriginKeys.Contains(originKey)))
+                throw new DomainException(400, "invalid_csrf", "Refresh the page and retry the request.");
             try { await context.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(context); }
             catch (AntiforgeryValidationException)
             {

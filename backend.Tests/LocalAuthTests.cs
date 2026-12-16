@@ -60,6 +60,65 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
         client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
     }
 
+    [Fact]
+    public async Task CorsPreflightAllowsOnlyConfiguredOrigins()
+    {
+        using var client = Client();
+
+        async Task<HttpResponseMessage> PreflightAsync(string origin)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Options, "/api/v1/auth/logout");
+            request.Headers.Add("Origin", origin);
+            request.Headers.Add("Access-Control-Request-Method", "POST");
+            request.Headers.Add("Access-Control-Request-Headers", "content-type,x-csrf-token");
+            return await client.SendAsync(request);
+        }
+
+        using var allowed = await PreflightAsync("https://localhost:8090");
+        Assert.Equal(HttpStatusCode.NoContent, allowed.StatusCode);
+        Assert.Equal("https://localhost:8090",
+            Assert.Single(allowed.Headers.GetValues("Access-Control-Allow-Origin")));
+        Assert.False(allowed.Headers.Contains("Access-Control-Allow-Credentials"));
+
+        using var denied = await PreflightAsync("https://untrusted.example");
+        Assert.Equal(HttpStatusCode.NoContent, denied.StatusCode);
+        Assert.False(denied.Headers.Contains("Access-Control-Allow-Origin"));
+        Assert.False(denied.Headers.Contains("Access-Control-Allow-Credentials"));
+    }
+
+    [Theory]
+    [InlineData("https://localhost:8090", HttpStatusCode.NoContent)]
+    [InlineData("HTTPS://LOCALHOST:8090", HttpStatusCode.NoContent)]
+    [InlineData("https://untrusted.example", HttpStatusCode.BadRequest)]
+    public async Task UnsafeRequestsValidateSuppliedOriginWithCsrfToken(string origin, HttpStatusCode expectedStatus)
+    {
+        await BootstrapAsync();
+        using var client = Client();
+        await CsrfAsync(client);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/v1/auth/login",
+            new { userName = "admin", password })).StatusCode);
+        await CsrfAsync(client);
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/logout");
+        request.Headers.Add("Origin", origin);
+        using var response = await client.SendAsync(request);
+        Assert.Equal(expectedStatus, response.StatusCode);
+
+        if (expectedStatus == HttpStatusCode.BadRequest)
+        {
+            Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+            var correlationId = Assert.Single(response.Headers.GetValues("X-Correlation-ID"));
+            Assert.Equal(correlationId, problem.GetProperty("traceId").GetString());
+            Assert.Equal("urn:building-operations:problem:invalid_csrf", problem.GetProperty("type").GetString());
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/me")).StatusCode);
+        }
+        else
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/me")).StatusCode);
+        }
+    }
+
     [Theory]
     [InlineData("192.0.2.10", "https", true)]
     [InlineData("192.0.2.10", "https, http", false)]

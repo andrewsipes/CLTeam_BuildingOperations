@@ -509,8 +509,9 @@ This Compose deployment is for **local development/demo**, not a hardened public
 internet deployment. For production, use Entra authentication, terminate HTTPS appropriately, configure trusted proxy handling
 for the actual hosting environment, use a least-privilege runtime database login
 separate from the migration owner, supply configuration from a secret store,
-restrict `Cors:Origins` and `AllowedHosts`, and persist ASP.NET configuration
-outside the image. Compose uses SA and a trusted self-signed SQL certificate
+set `Cors:Origins` to the exact public frontend origin(s) (unsafe requests with
+a supplied Origin outside this allowlist are rejected), restrict `AllowedHosts`,
+and persist ASP.NET configuration outside the image. Compose uses SA and a trusted self-signed SQL certificate
 **only for local development**. Do not expose the database port.
 
 ### API guide
