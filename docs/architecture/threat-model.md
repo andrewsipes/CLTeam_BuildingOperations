@@ -244,7 +244,7 @@ the application transaction are not covered.
 
 | ID / priority / target | Abuse and current controls | Residual risk / disposition and proposed owner |
 | --- | --- | --- |
-| T1 / High / A2-A4, F1/F5 | Malformed/injected fields alter queries, execute markup or change unintended fields. MVC annotations and constrained request models validate input; EF LINQ and parameterized SQL handle stored/query values. Representative repair/announcement text is rendered as React text, not rich HTML. Nonce CSP and output headers provide defense in depth. E1/E3; [input/output sources](#5-cross-cutting-controls-and-known-limits). | This review is not an exhaustive SQL/XSS/CSV audit; do not infer rich-text sanitization from plain-text rendering. New raw SQL, rich text or export columns require explicit review/tests. Backend + frontend owners; [SEC-04 #135](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/135). |
+| T1 / High / A2-A4, F1/F5 | Malformed/injected fields alter queries, execute markup or change unintended fields. MVC annotations and constrained request models validate input; EF LINQ and parameterized SQL handle stored/query values. Repair/announcement text is rendered as React text, not rich HTML. Enforced nonce CSP and output headers provide defense in depth. E1/E9; [input/output sources](#5-cross-cutting-controls-and-known-limits). | Plain-text rendering does not sanitize HTML or justify adding a markup renderer. New raw SQL, rich text, document routes or export columns require explicit review/tests. Local checks do not certify hosted ingress or every spreadsheet client. Backend + frontend owners; [SEC-04 #135](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/135). |
 | T2 / High / A4/A5, F5/F6 | Concurrent/replayed business writes duplicate payments, change issued bills, overlap leases or leave success audit for rolled-back operations. Domain validation, rowversions, operation-specific SQL locks/transactions, unique keys, immutable-history triggers and scoped payment replay keys protect these invariants. [Audit capture](audit-capture.md) distinguishes committed/rejected operations. E4. | These are operation-specific, not universal idempotency/ETag guarantees. A permitted manager can still submit incorrect source readings; immutable history does not prove the real-world input. Backend/domain owner; preserve [API conventions](api-conventions.md) and [integrity rules](data-integrity.md). |
 | T3 / High / A3/A6, F1/F5 | A misleading or resource-heavy upload carries active content or sensitive metadata. [Upload/download code](../../backend/Modules/Maintenance/WorkOrdersController.cs) checks order scope, PNG/JPEG leading signatures, 2 MiB file and 2,200,000-byte request limits; stores bytes in SQL and derives download names/types without trusting the supplied filename. E5. | Leading bytes are not a full decoder, malware scan or metadata scrub. No per-order photo-count cap is enforced here. Shared lease-PDF policy and stronger file-content handling remain unresolved; do not claim support for lease uploads. Backend owner; [SEC-07 #137](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/137). |
 | T4 / High / A2-A4, B1/B2 | An attacker induces a signed-in browser to mutate records from another site. [Antiforgery/cookie setup](../../backend/Shared/SessionAuthentication.cs) and [request middleware](../../backend/Program.cs) validate mutation tokens outside the nonlocal Testing shortcut; application cookies use SameSite Strict. **SEC-05 update (2026-12-15):** if an unsafe request supplies `Origin`, the backend requires an exact match to configured `Cors:Origins` before antiforgery validation. CORS preflight and mutation tests cover allowed and untrusted origins in [LocalAuthTests](../../backend.Tests/LocalAuthTests.cs). OIDC has separate nonce/state protections. E2/E3. | CORS is not authorization or a substitute for CSRF. Requests without Origin still rely on antiforgery and SameSite controls. Direct integration tests do not establish all browser/origin combinations or hosted SameSite behavior; verify the actual proxy and public HTTPS origin before hosted acceptance. Backend + frontend/deployment owners; [SEC-05 #136](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/136). |
@@ -283,18 +283,21 @@ the application transaction are not covered.
 - **Input/output:** [MVC setup](../../backend/Program.cs) suppresses rejected
   values/parser internals in errors. Representative
   [repair](../../frontend/src/maintenance.tsx) and
-  [announcement](../../frontend/src/pages.tsx) bodies render as React text.
-  [Nonce CSP](../../frontend/src/proxy.ts) is applied to its listed workspace
-  routes; [Next headers](../../frontend/next.config.ts) include nosniff,
-  no-referrer and frame denial. This does not certify every route or introduce
-  a rich-text feature.
-- **Queries and export:** [access predicates](../../backend/Shared/Access.cs),
-  the parameterized local-login/session queries, and
-  [initializer SQL](../../backend/Shared/DatabaseInitialization.cs) show existing
-  patterns, not an audit of every raw query. The
+  [announcement](../../frontend/src/pages.tsx) bodies render as React text,
+  with no rich-text parser. [Nonce CSP](../../frontend/src/proxy.ts) is
+  applied to the listed document routes; [Next headers](../../frontend/next.config.ts)
+  include nosniff, no-referrer and frame denial. See the [rendering contract](frontend-rendering-strategy.md#sec-04-plain-text-output-and-content-security-policy)
+  for its scope and limits.
+- **Queries and export:** Active application SQL uses EF LINQ, interpolated
+  EF methods that bind values, or fixed SQL with explicit parameters where
+  needed (e.g. [audit context](../../backend/Shared/DatabaseAuditContext.cs)).
+  The [initializer](../../backend/Shared/DatabaseInitialization.cs) binds a
+  length-limited password and quotes it inside the separate `CREATE LOGIN`
+  DDL, not via a request-supplied SQL identifier. The
   [CSV export](../../backend/Modules/Communications/CommunicationsController.cs)
-  bounds rows and requires staff building scope; spreadsheet consumers remain
-  a separate output context to review under SEC-04.
+  requires building read scope, bounds rows, emits a quoted title field with
+  doubled quotes and prefixes spreadsheet formula starters with an apostrophe.
+  This verifies the emitted format, not behavior in every spreadsheet/import mode.
 - **Proxy destination:** the active Next.js API proxy uses the configured backend
   origin and copies the request path/query, not a caller-selected target origin.
   Its origin validation rejects credentials and non-HTTP(S) URLs. Configuration
@@ -366,6 +369,7 @@ This documentation-only change does not add or rerun unrelated test suites.
 | E6 Scoped reads/cache/jobs | [Access](../../backend/Shared/Access.cs), [PermissionTests](../../backend.Tests/PermissionTests.cs), API `DashboardCacheInvalidatesAndStaysScopedToTheCaller`, `CacheInvalidatesAfterCommitButNotOnSaveOrRollback`, `NotificationCenterIsPaginatedAndReadActionsAreScopedToTheCaller`; [scheduled source](../../backend/Shared/ScheduledOperations.cs). | Existing representative coverage, not an all-endpoint authorization inventory, load test, or verification of every event/recipient policy. |
 | E7 Setup identity/secrets | [MigrationSeedTests](../../backend.Tests/MigrationSeedTests.cs): `ProvisionedApplicationCanUseDataButCannotChangeSchemaOrImmutableHistory`; [Windows secret tests](../../scripts/Test-LocalSecrets.ps1); [initialization ADR](../adr/009-controlled-database-initialization.md). | Reviewed runtime CRUD/schema-denial assertions and documented DPAPI/ACL test contract. No live cloud SQL grants, key recovery or credential rotation performed. |
 | E8 Delivery controls | [PR CI](../../.github/workflows/ci.yml), [publisher](../../.github/workflows/publish-images.yml), [scan policy](../operations/security-scanning.md), [release record](../releases/v0.2.0.md). | [SEC-11 head CI](https://github.com/andrewsipes/CLTeam_BuildingOperations/actions/runs/49388708857) passed on `6af9d6a`: **309 backend/SQL, 169 frontend, 8 HTTP, 36 ARC-08** tests plus migration/scan/Windows gates. This is historical head evidence, not a full run on current Preview. [Preview image run](https://github.com/andrewsipes/CLTeam_BuildingOperations/actions/runs/49548306486) passed on `1598640`; `release-ci` was skipped. Image/local smoke success does not prove deployment security. |
+| E9 Safe input and output | [API tests](../../backend.Tests/ApiTests.cs) for MVC rejection without a write, literal SQL-backed search, plain-text JSON and spreadsheet-sensitive CSV; [repair browser scenarios](../../frontend/e2e/repair-management.spec.ts) for literal DOM text and matching fresh CSP nonces. | SEC-04 local check on 2026-12-16, based on Preview `399da09` (Main `d6d2cd4` compared): **5/5** focused SQL tests, **2/2** Chromium repair scenarios with locally built production-mode images and synthetic data, and enforced CSP plus `no-store` on **14/14** supported document routes. No hosted ingress or rich-text sanitizer was tested. |
 
 The current integrated ARC-08 check also passed **37/37** tests and the checker
 on `1598640`; **49 inherited success-schema gaps remain**, not completed
