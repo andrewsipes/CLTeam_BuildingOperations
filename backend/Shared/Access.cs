@@ -22,13 +22,16 @@ public sealed class Access(OperationsDbContext db, IHttpContextAccessor http, Ti
         if (!await IsAdminAsync(ct)) throw DomainException.Forbidden();
     }
 
-    public async Task<Person> LockActivePersonAsync(Guid id, CancellationToken ct)
+    public async Task<Person> LockActivePersonAsync(Guid id, CancellationToken ct) =>
+        await TryLockActivePersonAsync(id, ct) ?? throw DomainException.NotFound();
+
+    public async Task<Person?> TryLockActivePersonAsync(Guid id, CancellationToken ct)
     {
         if (db.Database.CurrentTransaction is null)
             throw new InvalidOperationException("Locking a contact requires an active transaction.");
         return await db.People.FromSqlInterpolated(
                 $"SELECT * FROM [People] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}")
-            .SingleOrDefaultAsync(p => p.DeletedAt == null, ct) ?? throw DomainException.NotFound();
+            .SingleOrDefaultAsync(p => p.DeletedAt == null, ct);
     }
 
     private async Task<bool> AuthorizeBuildingAsync(string policy, Guid buildingId, CancellationToken ct)

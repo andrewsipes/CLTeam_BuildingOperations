@@ -54,8 +54,9 @@ terms, not statement or payment currency, collections, or refunds.
 Optional `continueMemberships` defaults to false. When true, activation
 can add renewal-bounded periods for eligible members whose recorded
 membership ends at the source boundary; it never replaces existing periods.
-`previousLeaseId` is retained across activation. Starts before the source end
-return `422 invalid_renewal_start`, and activation rechecks the source
+`previousLeaseId` is retained across activation. A cancelled source returns
+`409 renewal_source_cancelled`; starts before the source end return
+`422 invalid_renewal_start`. Activation rechecks the source
 (`409 renewal_source_changed`) and competing reservations (`409 lease_overlap`).
 
 `POST /buildings/{buildingId}/lease-drafts/{id}/cancel` returns `204`.
@@ -67,6 +68,10 @@ It returns `200` with the effective and original end dates, reason and updated
 version. Invalid dates return `422 invalid_termination_date`; stale writes,
 issued periods and incompatible occupancy return `409`. Lease lists include
 the nullable original end and expose the reason to scoped managers only.
+Recording or updating occupancy on a terminated lease requires an end date
+within the shortened lease period; an omitted or null end returns
+`409 invalid_occupancy`. Open-ended occupancy remains valid on an otherwise
+eligible non-terminated lease.
 
 Lease history responses include nullable UTC `endedAt`, the recorded worker
 transition time, not the contractual end date. A date-expired lease may still

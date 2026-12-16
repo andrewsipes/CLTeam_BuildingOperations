@@ -239,6 +239,10 @@ public sealed class ApiContractTests
         Assert.Equal(1000, (int?)fields["notes"]!["maxLength"]);
         var renewal = document["components"]!["schemas"]!["LeaseRenewalRequest"]!;
         Assert.DoesNotContain("continueMemberships", renewal["required"]!.AsArray().Select(value => (string?)value));
+        Assert.Equal(0m, (decimal?)renewal["properties"]!["monthlyRent"]!["minimum"]);
+        Assert.Equal(100000000m, (decimal?)renewal["properties"]!["monthlyRent"]!["maximum"]);
+        var termination = document["components"]!["schemas"]!["LeaseTerminationRequest"]!;
+        Assert.Equal(400, (int?)termination["properties"]!["reason"]!["maxLength"]);
         var responses = document["paths"]!["/api/v1/leases/{id}"]!["put"]!["responses"]!;
         Assert.Equal("#/components/schemas/Lease", (string?)responses["200"]!["content"]!["application/json"]!["schema"]!["$ref"]);
         var conflict = responses["409"]!;

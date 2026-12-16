@@ -302,9 +302,9 @@ function LeaseActions({ lease, manager, fallback, report }: {
     {manager && lease.terminationReason && <p className="preserve">Reason: {lease.terminationReason}</p>}</>;
   if (lease.endedAt) return <>Ended</>;
   return <>{lease.cancelled ? 'Cancelled' : fallback}
-    {manager && <details><summary>Change lease</summary><LeaseEditor lease={lease} /></details>}
+    {manager && <details><summary>Change lease</summary><LeaseEditor key={lease.version} lease={lease} /></details>}
     {manager && !lease.cancelled && lease.from <= now && lease.until > now &&
-      <details><summary>Terminate lease early</summary><LeaseTerminationForm lease={lease} report={report} /></details>}</>;
+      <details><summary>Terminate lease early</summary><LeaseTerminationForm key={lease.version} lease={lease} report={report} /></details>}</>;
 }
 
 function LeaseTerminationForm({ lease, report }: { lease: LeaseHistoryItem; report: ReportLeaseChange }) {

@@ -623,6 +623,27 @@ public sealed partial class ApiTests
         Assert.DoesNotContain(notes, audit.ChangesJson);
     }
 
+    [Fact]
+    public async Task CancelledLeaseCannotBeUsedAsRenewalSource()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var lease = await db.Leases.AsNoTracking().SingleAsync(l => l.UnitId == factory.UnitId);
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var renewalPath = $"/api/v1/buildings/{factory.BuildingId}/leases/{lease.Id}/renewal-drafts";
+        var request = new LeaseRenewalRequest(lease.Until, lease.Until.AddMonths(1), lease.MonthlyRent);
+        using var invalidRent = await manager.PostAsJsonAsync(renewalPath, request with { MonthlyRent = 100000001m });
+        await ReadProblemAsync(invalidRent, HttpStatusCode.BadRequest);
+        using var cancelled = await manager.PutAsJsonAsync($"/api/v1/leases/{lease.Id}",
+            new { lease.From, lease.Until, lease.MonthlyRent, cancelled = true, lease.Version });
+        Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
+
+        using var renewal = await manager.PostAsJsonAsync(renewalPath, request);
+        Assert.Equal("renewal_source_cancelled",
+            (await ReadProblemAsync(renewal, HttpStatusCode.Conflict)).GetProperty("title").GetString());
+        Assert.False(await db.LeaseDrafts.AnyAsync(d => d.PreviousLeaseId == lease.Id));
+    }
+
     [Theory]
     [InlineData(true, "renewal_source_changed")]
     [InlineData(false, "lease_overlap")]
@@ -709,6 +730,110 @@ public sealed partial class ApiTests
         var choices = await resident.GetFromJsonAsync<JsonElement>($"/api/v1/buildings/{factory.BuildingId}/maintenance-units");
         Assert.Equal(continueMemberships, choices.GetProperty("items").EnumerateArray()
             .Any(item => item.GetProperty("id").GetGuid() == unit.Id));
+    }
+
+    [Fact]
+    public async Task RenewalContinuesOnlyEligibleMembershipsWithoutChangingHistory()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var lease = await db.Leases.AsNoTracking().SingleAsync(l => l.UnitId == factory.UnitId);
+        var people = new[] { "eligible", "deleted", "departed", "overlapping" }
+            .Select(name => new Person { DisplayName = name, Email = $"{name}@example.invalid", Phone = SyntheticContacts.Phone })
+            .ToArray();
+        people[1].DeletedAt = DateTimeOffset.UtcNow;
+        var periods = people.Select((person, i) => new HouseholdMember
+        {
+            PersonId = person.Id, HouseholdId = lease.HouseholdId, From = lease.From,
+            Until = i == 2 ? lease.Until.AddDays(-1) : lease.Until
+        }).Append(new HouseholdMember
+        {
+            PersonId = people[3].Id, HouseholdId = lease.HouseholdId, From = lease.Until.AddDays(1), Until = lease.Until.AddDays(5)
+        }).ToArray();
+        db.AddRange(people);
+        db.AddRange(periods);
+        await db.SaveChangesAsync();
+
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var draft = await CreateContinuingRenewalAsync(manager, lease);
+        using var activated = await manager.PostAsync($"{LeaseDraftsPath}/{draft.Id}/activate", null);
+        Assert.Equal(HttpStatusCode.Created, activated.StatusCode);
+
+        var peopleIds = people.Select(p => p.Id).ToArray();
+        var saved = await db.Members.AsNoTracking().Where(m => peopleIds.Contains(m.PersonId)).ToListAsync();
+        foreach (var original in periods)
+        {
+            var stored = Assert.Single(saved, p => p.Id == original.Id);
+            Assert.Equal((original.PersonId, original.HouseholdId, original.From, original.Until),
+                (stored.PersonId, stored.HouseholdId, stored.From, stored.Until));
+            Assert.Equal(original.Version, stored.Version);
+        }
+        var ids = periods.Select(p => p.Id).ToHashSet();
+        var continued = Assert.Single(saved, p => !ids.Contains(p.Id));
+        Assert.Equal((people[0].Id, lease.HouseholdId, draft.From, (DateOnly?)draft.Until),
+            (continued.PersonId, continued.HouseholdId, continued.From, continued.Until));
+    }
+
+    [Fact]
+    public async Task RenewalActivationRechecksContactAfterWaitingForDeletion()
+    {
+        await using var holderScope = factory.Services.CreateAsyncScope();
+        await using var observerScope = factory.Services.CreateAsyncScope();
+        var db = holderScope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var observer = observerScope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var lease = await db.Leases.AsNoTracking().SingleAsync(l => l.UnitId == factory.UnitId);
+        var person = new Person { DisplayName = "Concurrent renewal contact",
+            Email = "concurrent-renewal@example.invalid", Phone = SyntheticContacts.Phone };
+        var period = new HouseholdMember
+        {
+            PersonId = person.Id, HouseholdId = lease.HouseholdId, From = lease.From, Until = lease.Until
+        };
+        db.AddRange(person, period);
+        await db.SaveChangesAsync();
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var draft = await CreateContinuingRenewalAsync(manager, lease);
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        Task<HttpResponseMessage> pending;
+        var blocked = false;
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            await holderScope.ServiceProvider.GetRequiredService<Access>().LockActivePersonAsync(person.Id, ct);
+            var holder = await db.Database.SqlQuery<short>($"SELECT @@SPID AS [Value]").SingleAsync(ct);
+            pending = manager.PostAsync($"{LeaseDraftsPath}/{draft.Id}/activate", null, ct);
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (!pending.IsCompleted && DateTime.UtcNow < deadline)
+            {
+                blocked = await observer.Database.SqlQuery<int>($"""
+                    SELECT COUNT(*) AS [Value] FROM sys.dm_exec_requests AS r
+                    CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) AS s
+                    WHERE r.blocking_session_id = {holder}
+                      AND s.text LIKE N'%FROM [[]People] WITH (UPDLOCK, HOLDLOCK)%'
+                    """).SingleAsync(ct) == 1;
+                if (blocked) break;
+                await Task.Delay(25, ct);
+            }
+            person.DeletedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+
+        using var activated = await pending;
+        Assert.True(blocked, "Activation must wait on the contact lock after reading eligible candidates.");
+        Assert.Equal(HttpStatusCode.Created, activated.StatusCode);
+        var unchanged = Assert.Single(await observer.Members.AsNoTracking().Where(m => m.PersonId == person.Id).ToListAsync(ct));
+        Assert.Equal(period.Id, unchanged.Id);
+        Assert.Equal(period.Version, unchanged.Version);
+    }
+
+    private async Task<LeaseDraftResponse> CreateContinuingRenewalAsync(HttpClient client, Lease lease)
+    {
+        using var response = await client.PostAsJsonAsync(
+            $"/api/v1/buildings/{factory.BuildingId}/leases/{lease.Id}/renewal-drafts",
+            new LeaseRenewalRequest(lease.Until, lease.Until.AddMonths(1), lease.MonthlyRent) { ContinueMemberships = true });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return Assert.IsType<LeaseDraftResponse>(await response.Content.ReadFromJsonAsync<LeaseDraftResponse>());
     }
 
     private string LeaseDraftsPath => $"/api/v1/buildings/{factory.BuildingId}/lease-drafts";

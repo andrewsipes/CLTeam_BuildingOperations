@@ -453,7 +453,11 @@ public sealed record OwnershipResponse(Guid Id, Guid UnitId, Guid PersonId, Date
 public sealed record LeaseRequest(Guid HouseholdId, DateOnly From, DateOnly Until,
     [Range(typeof(decimal), "0", "100000000")] decimal MonthlyRent, LeaseTermsRequest? Terms = null);
 public sealed record LeaseTerminationRequest([property: JsonRequired] DateOnly EffectiveOn,
-    [Required, StringLength(400)] string Reason, [Required, MinLength(8), MaxLength(8)] byte[] Version);
+    [Required, StringLength(LeaseTerminationRequest.ReasonLimit)] string Reason,
+    [Required, MinLength(8), MaxLength(8)] byte[] Version)
+{
+    internal const int ReasonLimit = 400;
+}
 public sealed record LeaseTerminationResponse(Guid Id, DateOnly EffectiveOn, DateOnly OriginalUntil, string Reason, byte[] Version);
 public sealed record BuildingLeaseTermsResponse(Guid Id, Guid UnitId, Guid HouseholdId, DateOnly From, DateOnly Until,
     decimal MonthlyRent, bool Cancelled, byte[] Version, string UnitNumber, string HouseholdName,

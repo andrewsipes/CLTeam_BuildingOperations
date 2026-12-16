@@ -118,6 +118,14 @@ internal static class ApiContract
                     ? Example(building)
                     : Example(new Page<Building>([building], 1, 25, 1))];
             }
+            // MVC validates these records' constructor parameters, not their JSON properties.
+            if (type == typeof(LeaseRenewalRequest) && schema.Properties?["monthlyRent"] is OpenApiSchema rent)
+            {
+                rent.Minimum = LeaseRenewalRequest.MinimumRent;
+                rent.Maximum = LeaseRenewalRequest.MaximumRent;
+            }
+            if (type == typeof(LeaseTerminationRequest) && schema.Properties?["reason"] is OpenApiSchema reason)
+                reason.MaxLength = LeaseTerminationRequest.ReasonLimit;
             if ((type == typeof(Building) || type == typeof(Floor) || type == typeof(Unit) ||
                 type == typeof(Household) || type == typeof(Notification)) &&
                 schema.Properties is { } properties)

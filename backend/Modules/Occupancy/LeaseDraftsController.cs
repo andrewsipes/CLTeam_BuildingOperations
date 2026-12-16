@@ -152,9 +152,10 @@ public sealed class LeaseDraftsController(OperationsDbContext db, Access access,
                 db.People.Any(p => p.Id == m.PersonId && p.DeletedAt == null) &&
                 !db.Members.Any(next => next.HouseholdId == m.HouseholdId && next.PersonId == m.PersonId &&
                     next.From < draft.Until && (next.Until == null || next.Until > draft.From)))
-            .Select(m => m.PersonId).Distinct().ToListAsync(ct);
+            .Select(m => m.PersonId).Distinct().OrderBy(id => id).ToListAsync(ct);
         foreach (var personId in people)
         {
+            if (await access.TryLockActivePersonAsync(personId, ct) is null) continue;
             var membership = new HouseholdMember
             {
                 HouseholdId = draft.HouseholdId, PersonId = personId, From = draft.From, Until = draft.Until
@@ -210,7 +211,10 @@ public sealed record LeaseDraftResponse(Guid Id, Guid UnitId, Guid HouseholdId, 
     decimal MonthlyRent, string UnitNumber, string HouseholdName, string? Currency, decimal? Deposit, string? Notes,
     DateTimeOffset? CancelledAt, Guid? PreviousLeaseId, bool ContinueMemberships);
 public sealed record LeaseRenewalRequest([property: JsonRequired] DateOnly From, [property: JsonRequired] DateOnly Until,
-    [property: JsonRequired] [Range(typeof(decimal), "0", "100000000")] decimal MonthlyRent, LeaseTermsRequest? Terms = null)
+    [property: JsonRequired] [Range(typeof(decimal), LeaseRenewalRequest.MinimumRent, LeaseRenewalRequest.MaximumRent)]
+    decimal MonthlyRent, LeaseTermsRequest? Terms = null)
 {
+    internal const string MinimumRent = "0";
+    internal const string MaximumRent = "100000000";
     public bool ContinueMemberships { get; init; }
 }

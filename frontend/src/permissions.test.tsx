@@ -1044,6 +1044,43 @@ test('lease actions retain pending input across reloads and focus the result out
   expect(feedback).toHaveFocus();
 });
 
+test.each([false, true])('lease forms keep dirty inputs only on an unchanged-version refresh (changed: %s)', async changed => {
+  const lease = { id: 'lease', householdId: 'household', householdName: 'Household', unitId: 'unit', unitNumber: '101',
+    from: '2000-01-01', until: '2099-01-01', monthlyRent: 731, version: 'lease-v1', cancelled: false, residentNames: [] };
+  const refreshed = Promise.withResolvers<{ items: typeof lease[]; total: number; pageSize: number }>();
+  const historyPath = '/buildings/building/leases';
+  let reloading = false;
+  const api = vi.fn(async (path: string, method?: string) => {
+    if (path === `${historyPath}/lease/renewal-drafts` && method === 'POST') {
+      reloading = true;
+      return { id: 'draft' };
+    }
+    if (path.startsWith(`${historyPath}?`))
+      return reloading ? refreshed.promise : { items: [lease], total: 1, pageSize: 25 };
+    if (path.endsWith('/map')) return { units: [], floors: [] };
+    return { items: [], total: 0 };
+  });
+  workspace(<ResidentsPage />, api, 'BuildingManager');
+  const section = within(screen.getByRole('region', { name: 'Existing leases' }));
+  fireEvent.click(await section.findByText('Change lease'));
+  fireEvent.click(section.getByText('Terminate lease early'));
+  fireEvent.click(section.getByText('Draft renewal for unit 101'));
+  const rent = () => section.getByLabelText('Updated monthly rent');
+  const reason = () => section.getByLabelText('Termination reason');
+  const oldRent = rent();
+  const oldReason = reason();
+  fireEvent.change(oldRent, { target: { value: '800' } });
+  fireEvent.change(oldReason, { target: { value: 'Unsaved reason' } });
+  fireEvent.submit(section.getByRole('form', { name: /Draft renewal for Household/ }));
+  expect(await section.findByText('Renewal draft saved for unit 101.')).toBeVisible();
+  expect(rent()).toBe(oldRent);
+  expect(reason()).toBe(oldReason);
+  const latest = changed ? { ...lease, monthlyRent: 900, version: 'lease-v2' } : lease;
+  await act(async () => refreshed.resolve({ items: [latest], total: 1, pageSize: 25 }));
+  expect(rent()).toHaveValue(changed ? 900 : 800);
+  expect(reason()).toHaveValue(changed ? '' : 'Unsaved reason');
+});
+
 test('a delayed lease conflict stays visible after another activation reloads the list', async () => {
   const root = '/buildings/building/lease-drafts';
   const first = { id: 'first', unitId: 'unit', unitNumber: '101', householdId: 'household',

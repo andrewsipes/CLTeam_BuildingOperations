@@ -8462,6 +8462,8 @@
             "format": "date"
           },
           "monthlyRent": {
+            "maximum": 100000000,
+            "minimum": 0,
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
               "number",
@@ -8563,6 +8565,7 @@
             "format": "date"
           },
           "reason": {
+            "maxLength": 400,
             "type": "string"
           },
           "version": {

@@ -259,6 +259,9 @@ public sealed partial class ApiTests
         Assert.Equal(HttpStatusCode.Forbidden, residentDenied.StatusCode);
         using var blank = await manager.PostAsJsonAsync($"{route}/terminate", new { effectiveOn, reason = " ", lease.Version });
         await ReadProblemAsync(blank, HttpStatusCode.BadRequest);
+        using var tooLong = await manager.PostAsJsonAsync($"{route}/terminate",
+            new { effectiveOn, reason = new string('x', 401), lease.Version });
+        await ReadProblemAsync(tooLong, HttpStatusCode.BadRequest);
         foreach (var invalidDate in new[] { today.AddDays(-1), lease.Until })
         {
             using var invalid = await manager.PostAsJsonAsync($"{route}/terminate", new { effectiveOn = invalidDate, reason, lease.Version });
@@ -267,8 +270,16 @@ public sealed partial class ApiTests
         }
         using var stale = await manager.PostAsJsonAsync($"{route}/terminate", new { effectiveOn, reason, version = new byte[8] });
         Assert.Equal("concurrent_change", (await ReadProblemAsync(stale, HttpStatusCode.Conflict)).GetProperty("title").GetString());
-        using var occupancy = await manager.PostAsJsonAsync($"{route}/occupancy", new { from = today.AddDays(-5) });
+        var occupancyFrom = today.AddDays(-5);
+        using var occupancy = await manager.PostAsJsonAsync($"{route}/occupancy", new { from = occupancyFrom });
         Assert.Equal(HttpStatusCode.Created, occupancy.StatusCode);
+        var initial = await db.Occupancies.AsNoTracking().SingleAsync(o => o.LeaseId == lease.Id);
+        Assert.Null(initial.Until);
+        var periodPath = $"{route}/occupancy/{initial.Id}";
+        using var openEdit = await manager.PutAsJsonAsync(periodPath,
+            new { from = occupancyFrom.AddDays(1), until = (DateOnly?)null, initial.Version });
+        Assert.Equal(HttpStatusCode.OK, openEdit.StatusCode);
+        Assert.Null(await db.Occupancies.Where(o => o.Id == initial.Id).Select(o => o.Until).SingleAsync());
 
         using var terminated = await manager.PostAsJsonAsync($"{route}/terminate", request);
         Assert.Equal(HttpStatusCode.OK, terminated.StatusCode);
@@ -280,7 +291,16 @@ public sealed partial class ApiTests
         Assert.False(stored.Cancelled);
         Assert.Equal((lease.From, effectiveOn, lease.Until, lease.MonthlyRent),
             (stored.From, stored.Until, stored.OriginalUntil!.Value, stored.MonthlyRent));
-        Assert.Equal(effectiveOn, (await db.Occupancies.SingleAsync(o => o.LeaseId == lease.Id)).Until);
+        var shortened = await db.Occupancies.AsNoTracking().SingleAsync(o => o.LeaseId == lease.Id);
+        Assert.Equal(effectiveOn, shortened.Until);
+        using var openCreate = await manager.PostAsJsonAsync($"{route}/occupancy", new { from = occupancyFrom });
+        using var openUpdate = await manager.PutAsJsonAsync(periodPath,
+            new { shortened.From, until = (DateOnly?)null, shortened.Version });
+        foreach (var rejected in new[] { openCreate, openUpdate })
+            Assert.Equal("invalid_occupancy", (await ReadProblemAsync(rejected, HttpStatusCode.Conflict)).GetProperty("title").GetString());
+        var unchanged = await db.Occupancies.AsNoTracking().SingleAsync(o => o.LeaseId == lease.Id);
+        Assert.Equal(effectiveOn, unchanged.Until);
+        Assert.Equal(shortened.Version, unchanged.Version);
 
         foreach (var reader in new[] { manager, admin, resident })
         {
