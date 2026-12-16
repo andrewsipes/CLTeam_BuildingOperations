@@ -63,7 +63,8 @@ export function FloorMap({ map, inventory = false, embedded = false }: { map: Bu
           <rect x={unit.x} y={unit.y} width={unit.width} height={unit.height} rx="4"
             fill={color} />
           <text x={unit.x + unit.width / 2} y={unit.y + unit.height / 2} textAnchor="middle" dominantBaseline="middle">{unit.number}</text>
-          <text className="unit-operation" x={unit.x + unit.width / 2} y={unit.y + unit.height / 2 + 17} textAnchor="middle">
+          <text className="unit-operation" x={unit.x + unit.width / 2} y={unit.y + unit.height / 2 + 17} textAnchor="middle"
+            lengthAdjust="spacingAndGlyphs" ref={element => fitMapLabel(element, unit.width)}>
             {status ? operationLabel(status.operationalState) : 'Status unavailable'}
           </text>
         </g>; })}
@@ -79,6 +80,13 @@ export function FloorMap({ map, inventory = false, embedded = false }: { map: Bu
         <td>{u.isCommonSpace ? 'Not applicable' : map.unitStatuses.find(s => s.unitId === u.id)?.occupancy || 'Not shared'}</td>
         <td>{operationLabel(map.unitStatuses.find(s => s.unitId === u.id)?.operationalState)}</td></tr>)}</tbody></table></div>}
   </section>;
+}
+
+function fitMapLabel(element: SVGTextElement | null, width: number) {
+  if (!element || typeof element.getComputedTextLength !== 'function') return;
+  element.removeAttribute('textLength');
+  const available = Math.max(1, width - 8);
+  if (element.getComputedTextLength() > available) element.setAttribute('textLength', String(available));
 }
 
 function operationLabel(state?: BuildingMap['unitStatuses'][number]['operationalState']) {

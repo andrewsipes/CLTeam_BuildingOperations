@@ -53,6 +53,13 @@ test("M2-02: availability persists, stale edits cannot overwrite it, and role pr
   const resident = await signIn(browser, "ana");
   const admin = await signIn(browser, "radu");
   try {
+    await manager.route("**/*.css", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        body: `${await response.text()}\n.floor-map .unit-operation { font-family: monospace; font-size: 16px; }`,
+      });
+    });
     const path = `buildings/${building}/units/${unit}/availability`;
     const baseline = await read(manager, `buildings/${building}/map`);
     const before = baseline.unitStatuses.find(
@@ -86,19 +93,25 @@ test("M2-02: availability persists, stale edits cannot overwrite it, and role pr
     await expect(persisted.getByLabel("Unavailability reason")).toHaveValue(
       "Synthetic maintenance closure",
     );
-    expect(
-      await manager.locator(".floor-map g").evaluateAll((groups) =>
-        groups.every((group) => {
-          const rectangle = group.querySelector("rect");
-          const label = group.querySelector<SVGTextElement>(".unit-operation");
-          return (
-            rectangle !== null &&
-            label !== null &&
-            label.getBBox().width <= rectangle.getBBox().width
-          );
-        }),
-      ),
-    ).toBe(true);
+    await expect(
+      manager.locator(".floor-map .unit-operation").first(),
+    ).toHaveCSS("font-size", "16px");
+    await expect
+      .poll(() =>
+        manager.locator(".floor-map g").evaluateAll((groups) =>
+          groups.flatMap((group) => {
+            const rectangle = group.querySelector("rect");
+            const label =
+              group.querySelector<SVGTextElement>(".unit-operation");
+            const fits =
+              rectangle !== null &&
+              label !== null &&
+              label.getBBox().width <= rectangle.getBBox().width;
+            return fits ? [] : [group.textContent];
+          }),
+        ),
+      )
+      .toEqual([]);
     await manager.screenshot({
       path: testInfo.outputPath("manager-unavailable.png"),
       fullPage: true,

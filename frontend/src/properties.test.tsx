@@ -156,6 +156,27 @@ test('a missing unit status is not presented as healthy or vacant', () => {
   expect(screen.queryByRole('cell', { name: 'Vacant' })).not.toBeInTheDocument();
 });
 
+test('map labels shrink only when measured text exceeds the unit and reset after updates', () => {
+  const original = Object.getOwnPropertyDescriptor(SVGElement.prototype, 'getComputedTextLength');
+  Object.defineProperty(SVGElement.prototype, 'getComputedTextLength', {
+    configurable: true, value: () => 100,
+  });
+  try {
+    const { rerender } = render(<FloorMap map={map} />);
+    const label = screen.getByRole('img').querySelector('.unit-operation');
+    expect(label).toHaveAttribute('textLength', '82');
+    expect(label).toHaveAttribute('lengthAdjust', 'spacingAndGlyphs');
+    expect(label).toHaveTextContent('Normal');
+    rerender(<FloorMap map={{ ...map, units: map.units.map(unit => ({ ...unit, width: 120 })) }} />);
+    expect(label).not.toHaveAttribute('textLength');
+    rerender(<FloorMap map={{ ...map, units: map.units.map(unit => ({ ...unit, width: 5 })) }} />);
+    expect(label).toHaveAttribute('textLength', '1');
+  } finally {
+    if (original) Object.defineProperty(SVGElement.prototype, 'getComputedTextLength', original);
+    else Reflect.deleteProperty(SVGElement.prototype, 'getComputedTextLength');
+  }
+});
+
 test('manager requires a reason and submits only manual availability with its version', async () => {
   const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/availability')
     ? { unitId: 'unit', isUnavailable: false, reason: null, version: 'availability-version' } : map);

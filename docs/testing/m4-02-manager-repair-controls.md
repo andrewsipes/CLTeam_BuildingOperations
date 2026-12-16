@@ -197,3 +197,77 @@ remains 18. Ignored snapshot files are
 Use synthetic/test repairs for write validation. The deployment smoke check
 only reads existing repairs and controls; it does not change their state.
 The issue remains open and in progress for engineer review.
+
+## CI remediation checkpoint - 2026-12-16
+
+The original [PR CI run](https://github.com/andrewsipes/CLTeam_BuildingOperations/actions/runs/49662450851)
+passed frontend checks, API/SQL integration, migrations/seed, Windows credentials
+and secret scanning. The Compose job failed two of five browser scenarios:
+Scenario B encountered HTTP 429 responses inherited from earlier scenarios, and
+the unit-map check found an operational label wider than its rectangle.
+The earlier separate local invocations did not reproduce the shared-counter
+condition; they were not evidence that the combined CI invocation passed.
+
+`Test-SignatureScenarios.ps1` now discovers the existing Playwright scenarios and,
+when explicitly given a disposable `building-operations-ci` project, restarts
+only that project's backend before each scenario. It verifies the frontend port
+matches the requested localhost URL, requires one backend, waits for health, and
+fails if restart/readiness fails. Normal project names are rejected. SQL, keys,
+frontend and domain fixtures are not reset between scenarios. Application login
+and request rate limits remain unchanged.
+
+Each scenario has a separate output directory so subsequent Playwright runs
+cannot erase earlier screenshots or failure context. A failing scenario remains
+an overall failure even if a later scenario succeeds; tests are not retried.
+Literal file-and-line selectors escape regular-expression characters, including
+Windows backslashes and bracketed filenames.
+
+SVG operational labels now measure the rendered text, shrink only if necessary
+to preserve four-unit horizontal padding, and clear the constraint after a wider
+layout or shorter label update. The complete label and accessible context are
+retained. A component regression checks fitting, widening/reset and a rectangle
+narrower than the padding. The browser test retains actual bounding-box checks
+and injects a larger monospace font.
+
+| Check | Result |
+| --- | --- |
+| `.\scripts\Test-SignatureScenarios.Tests.ps1` | PASS: isolation/nested discovery, literal paths, retained failures/evidence, failed restart, wrong port and protected-project guards; environment/directory restoration |
+| `npm test -- src/properties.test.tsx` | PASS: 18/18 |
+| `npm run lint` | PASS, no warnings |
+| `npm run format:check` | PASS |
+| `npm run typecheck` | PASS |
+| `npm run build` in the cached Linux Node 24.22.3 image | PASS |
+| `.\scripts\Test-SignatureScenarios.ps1 -BaseUrl $disposableOrigin -ComposeProjectName $disposableProject` through the local native-Edge adapter | PASS: all five discovered scenarios, one worker, no retries |
+| `git diff --check` | PASS |
+
+Real-browser scenario durations were 14.7 seconds (manager repairs), 18.0 seconds
+(Scenario A), 16.2 seconds (Scenario B), 7.4 seconds (lease activation), and
+8.5 seconds (unit availability/privacy). A further assertion exposed that the
+first test-only font injection was not retained: the browser still used 10px.
+The test now appends the override to the actual stylesheet response and asserts
+the computed font is 16px before checking bounding boxes. That strengthened
+availability/privacy scenario passed separately in 11.7 seconds. Its
+[synthetic screenshot](evidence/m2-02/manager-unavailable-wide-font.png) is
+retained for review. The local adapter selects the installed Edge executable;
+hosted CI uses its existing Chromium setup. An initial local-adapter discovery
+failure was corrected without changing the app.
+The test deployment and its unique volumes were removed afterward. The normal
+`localhost:8090` stack remained healthy and its frontend readiness returned 200.
+Only previously declared dependencies were restored through the configured CFS
+registry; no dependency manifest or lockfile changed.
+
+Refreshed and inspected Preview `c8096009d752f1771734824ee788f04d3e85b1c5`
+and Main `d6d2cd42d320769a2423d2a514f62be58f082e39`. Closed FE-C11 (#96)
+still requires the existing component and Scenario A/B suites in CI; this change
+reuses them rather than replacing them. Preview's newer CSRF/origin validation,
+build-context secret protection, and image-secret gates are not weakened.
+
+This follow-up implements the existing M2 readable-label criterion and the
+reproducible browser-validation approach in ADR-006. It changes no API contract,
+authorization, ingress, data flow, schema, persistence or application rate-limit
+policy. ARC-08, the SEC-01 threat model, ADRs, data model and data dictionary
+therefore need no additional design changes for this CI correction. Their
+earlier M2/M4 amendments above remain applicable.
+
+Hosted CI must still be verified after pushing the fix; local passes alone do
+not establish that GitHub checks are green.
