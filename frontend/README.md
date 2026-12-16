@@ -124,11 +124,15 @@ trust forwarded headers. It cannot verify the control-plane HTTPS Only
 setting itself. Do not publish the container port directly or disable
 HTTPS Only while this setting is active.
 
-Remove legacy `Hosting__TrustedProxyAddresses__*` settings; do not enable
-`ASPNETCORE_FORWARDEDHEADERS_ENABLED`. Local Compose does not use this hosting
-opt-in. After deploying to staging, verify HTTP redirects to HTTPS, HTTPS
-`/api/v1/auth/csrf` returns `200` with a Secure antiforgery cookie, and an
-authenticated write succeeds through the frontend.
+When upgrading an existing slot, set the new opt-in first but keep any
+legacy `Hosting__TrustedProxyAddresses__*` settings while the old image is
+running. Deploy the new image to staging and verify HTTP redirects to HTTPS,
+HTTPS `/api/v1/auth/csrf` returns `200` with a Secure antiforgery cookie, and
+an authenticated write succeeds through the frontend. Remove the legacy
+settings only after the new image is active and verified. If rolling back
+to an older image after cleanup, restore its previous proxy configuration
+before switching images. Do not enable `ASPNETCORE_FORWARDEDHEADERS_ENABLED`.
+Local Compose does not use this hosting opt-in.
 
 Do not expose the internal Next.js port (3000).
 Compose checks local HTTP readiness with `/nodejs/bin/node server.cjs --health-check`.

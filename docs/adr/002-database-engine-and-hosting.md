@@ -207,6 +207,14 @@ processes only the original scheme from explicitly configured immediate
 proxy IPs. Validate this trust boundary in the actual deployment; do not
 assume a universal App Service proxy IP range.
 
+**App Service HTTPS ingress follow-up (2026-12-16):** This supersedes the
+December 11 static proxy IP guidance for App Service, not the local Compose
+transport. For hosted Entra applications, the backend can explicitly rely on
+verified App Service HTTPS Only ingress and does not trust forwarding
+headers. Follow the [slot configuration and upgrade order](../../frontend/README.md#frontend-https-and-cookie-sessions)
+and verify that application traffic cannot reach the container directly.
+This does not change the database decision or the ADR's Proposed status.
+
 ### Local browser transport update (2026-12-09; superseded by the update above)
 
 At this revision, the default local Compose frontend served the browser over

@@ -128,7 +128,7 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
         await using var proxied = new LocalFactory(db.Database.GetConnectionString()!, password,
-            appServiceHttpsOnly: appServiceHttpsOnly);
+            appServiceHttpsOnly: appServiceHttpsOnly, authMode: appServiceHttpsOnly ? "Entra" : "Local");
         var context = await proxied.Server.SendAsync(request =>
         {
             request.Request.Scheme = "http";
@@ -153,11 +153,13 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
         }
     }
 
-    [Fact]
-    public void AppServiceHttpsOptInRequiresAnAppServiceInstance()
+    [Theory]
+    [InlineData(null, "Entra")]
+    [InlineData("test-worker", "Local")]
+    public void AppServiceHttpsOptInRequiresAnAppServiceInstanceAndEntra(string? appServiceInstanceId, string authMode)
     {
         using var invalid = new LocalFactory("Server=localhost;Database=Unused", password,
-            appServiceHttpsOnly: true, appServiceInstanceId: null);
+            appServiceHttpsOnly: true, appServiceInstanceId: appServiceInstanceId, authMode: authMode);
         var failure = Assert.Throws<InvalidOperationException>(() => invalid.CreateClient());
         Assert.Contains("Hosting:AppServiceHttpsOnly requires Azure App Service", failure.Message);
     }
@@ -624,7 +626,7 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
     }
 
     private sealed class LocalFactory(string connection, string password, bool localHttp = false,
-        bool appServiceHttpsOnly = false, string? appServiceInstanceId = "test-worker")
+        bool appServiceHttpsOnly = false, string? appServiceInstanceId = "test-worker", string authMode = "Local")
         : WebApplicationFactory<Program>
     {
         public TestClock Clock { get; } = new();
@@ -633,7 +635,7 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
         {
             var settings = new Dictionary<string, string?>
             {
-                ["Auth:Mode"] = appServiceHttpsOnly ? "Entra" : "Local",
+                ["Auth:Mode"] = authMode,
                 ["Auth:AllowLocalHttp"] = localHttp.ToString(),
                 ["Auth:PublicOrigin"] = localHttp ? "http://localhost:8090" : null,
                 [HostDefaults.EnvironmentKey] = localHttp ? Environments.Development : "Testing",
@@ -649,7 +651,7 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
             builder.UseEnvironment(localHttp ? Environments.Development : "Testing");
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Auth:Mode"] = appServiceHttpsOnly ? "Entra" : "Local",
+                ["Auth:Mode"] = authMode,
                 ["LocalAdmin:UserName"] = "admin",
                 ["LocalAdmin:Password"] = password,
                 ["ConnectionStrings:Operations"] = connection,

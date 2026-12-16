@@ -506,8 +506,10 @@ then redeploy without `-Bootstrap`.
 #### Production status
 
 This Compose deployment is for **local development/demo**, not a hardened public
-internet deployment. For production, use Entra authentication, terminate HTTPS appropriately, configure trusted proxy handling
-for the actual hosting environment, use a least-privilege runtime database login
+internet deployment. For production, use Entra authentication and enforce
+HTTPS at ingress. For separate App Services, follow the
+[HTTPS Only and backend slot configuration](frontend/README.md#frontend-https-and-cookie-sessions)
+instead of configuring proxy IPs or trusting forwarding headers. Use a least-privilege runtime database login
 separate from the migration owner, supply configuration from a secret store,
 set `Cors:Origins` to the exact public frontend origin(s) (unsafe requests with
 a supplied Origin outside this allowlist are rejected), restrict `AllowedHosts`,
