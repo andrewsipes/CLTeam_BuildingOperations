@@ -204,3 +204,93 @@ tests, 72 frontend tests, and all three Chromium scenarios passed. Chromium
 verified full-precision review and focus after activation; the component
 test verifies a delayed conflict after another draft refreshes the list.
 The generated client and ARC-08 compatibility against Preview also passed.
+
+### Integrated lease lifecycle (2026-12-16)
+
+Managers can create a linked renewal draft from a non-cancelled lease.
+The source determines unit and household; the form defaults to the prior
+lease's exclusive end and permits a later start. The manager chooses the
+new dates and terms. Known currency is prefilled; a deposit or note is not
+silently copied from the old contract. Activation rechecks the predecessor
+under the unit lock, applies normal overlap checks, and retains the link.
+
+Renewal can explicitly continue household memberships ending on the
+predecessor's exclusive end. This is opt-in. On activation the server
+rechecks the current predecessor and memberships, adds a new period bounded
+to the renewal, and leaves original membership history unchanged. Deleted
+contacts, earlier departures, and people with already planned membership
+overlapping the renewal are not copied. No account or role is provisioned.
+
+Managers can cancel an unactivated draft. The timestamp is retained, the
+draft stays in manager history, and it cannot activate or reserve dates.
+The retained reference still prevents unit deletion and reclassification.
+Activation and cancellation serialize under the shared unit lock.
+
+Managers can terminate an active lease with a reason and exclusive effective
+date of today (UTC) or later, strictly between start and current end. The
+original end is retained. The building lock precedes the unit lock so
+termination cannot shorten an issued period. Occupancy is shortened only
+when the resulting interval is valid. A scheduled termination remains
+effective until its date; recorded terminations cannot be undone by amending
+the legacy lease route.
+
+New draft, renewal and move-in forms record a three-letter currency code. An optional
+deposit is an agreed amount in that currency, not a charge, receipt, refund,
+or change to statement calculations. An explicit zero differs from an
+omitted deposit. No historical currency or deposit is inferred. Existing v1
+clients may still omit terms, and the legacy amendment preserves them.
+
+The manager can review notes on drafts and recorded leases. Notes are bounded
+plain text for lease handoffs; do not enter sensitive personal information.
+They are retained with the lease, restricted to managers for its building,
+and redacted from audit, as is the manager-only termination reason. Residents retain the same lease access and can
+read their own currency and deposit, but not notes. Activation carries all
+three fields without changing the existing overlap or billing checks.
+
+Checked Preview `399da098e18461547de1dc9d7ea4ab209e7ac1d0` and Main
+`d6d2cd42d320769a2423d2a514f62be58f082e39`. This slice preserves M3-04
+activation, M3-07 lease scope, M2-02 date-based occupancy, M5 issued history,
+and M7 structured audit. This combines the four unpublished slices in one
+additive migration from Preview. Scheduled Ended and reminder behavior
+remain out of scope (#30 / BE-C08).
+
+Renewal and termination forms retain their inputs on a same-resource refresh;
+success and non-field errors go to a focusable result outside the reloadable
+rows. Lease amendments accept the same four fractional rent digits as drafts.
+
+Local verification: 28 focused backend cases (including migration and
+lifecycle), 10 lease-lock cases, 19 API contract tests, 68 frontend tests,
+and all five Playwright scenarios passed. The combined browser scenario
+scheduled termination, activated a linked renewal with new terms, rejected
+the competing draft for overlap, then cancelled it and reloaded to verify
+history and absence of an activation control. The upgrade fixture verified
+that existing drafts and leases keep their ID, dates, and rent with the new
+fields unset. This is local evidence, not merged or deployed Release evidence.
+
+### Scheduled transition to Ended (2026-12-16)
+
+The existing worker marks naturally expired effective leases **Ended** at
+its first successful processing at or after their exclusive end date in UTC.
+`EndedAt` records when the transition was persisted; `Until` remains the
+effective end for occupancy, access, overlap, and billing, even before the
+worker runs. This applies to retained expired leases too, without a migration
+backfill. Cancelled or early-terminated leases and all drafts are excluded.
+
+The worker processes a bounded batch, using the existing jobs lock and the
+same unit lock as lease amendments. It rechecks eligibility after acquiring
+the unit lock and writes a single System `lease.ended` audit event with the
+state change in the same transaction. An ended lease cannot be amended or
+reopened; a scoped manager can start a linked renewal instead.
+
+This delivers the Ended transition portion of M3-06 (#30). The existing
+manager reminders are unchanged; tenant reminders and the full BE-C08
+job-health acceptance are not included.
+
+Verified locally on Preview `399da098e18461547de1dc9d7ea4ab209e7ac1d0`
+(Main checked at `d6d2cd42d320769a2423d2a514f62be58f082e39`): 15 focused
+SQL cases, 19 API contract tests, 68 frontend tests, and all five Playwright
+scenarios passed. The fixed-clock SQL case verifies the UTC boundary,
+terminal exclusions, concurrent and repeated runs, the System audit event,
+and renewal as the next allowed action. The browser case waits for the real
+worker, reloads the history, and sees Ended with the renewal action but no
+amendment control. API compatibility and migration policy passed.

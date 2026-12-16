@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using BuildingOperations.Modules.Identity;
+using BuildingOperations.Modules.Occupancy;
 using BuildingOperations.Modules.Properties;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc.Controllers;
@@ -73,6 +74,13 @@ internal static class ApiContract
                     Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "uri-reference" }
                 };
             }
+            if (action is ControllerActionDescriptor leaseAction &&
+                leaseAction.ControllerTypeInfo.AsType() == typeof(OccupancyController) &&
+                leaseAction.ActionName == nameof(OccupancyController.UpdateLease) &&
+                operation.Responses?.TryGetValue("409", out var conflict) == true &&
+                conflict is OpenApiResponse amendmentConflict)
+                amendmentConflict.Description = "Lease amendment conflict, including lease_ended, lease_terminated, " +
+                    "issued_period, lease_overlap, occupancy_outside_lease, or concurrent_change.";
             return Task.CompletedTask;
         });
 
@@ -110,6 +118,14 @@ internal static class ApiContract
                     ? Example(building)
                     : Example(new Page<Building>([building], 1, 25, 1))];
             }
+            // MVC validates these records' constructor parameters, not their JSON properties.
+            if (type == typeof(LeaseRenewalRequest) && schema.Properties?["monthlyRent"] is OpenApiSchema rent)
+            {
+                rent.Minimum = LeaseRenewalRequest.MinimumRent;
+                rent.Maximum = LeaseRenewalRequest.MaximumRent;
+            }
+            if (type == typeof(LeaseTerminationRequest) && schema.Properties?["reason"] is OpenApiSchema reason)
+                reason.MaxLength = LeaseTerminationRequest.ReasonLimit;
             if ((type == typeof(Building) || type == typeof(Floor) || type == typeof(Unit) ||
                 type == typeof(Household) || type == typeof(Notification)) &&
                 schema.Properties is { } properties)

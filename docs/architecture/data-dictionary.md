@@ -315,8 +315,14 @@ No ownership-share percentage or unique-owner rule exists.
 | `From` | `date` | No | Inclusive proposed start. |
 | `Until` | `date` | No | Exclusive proposed end. |
 | `MonthlyRent` | `decimal(18,4)` | No | Proposed monthly rent. |
+| `Currency` | `nvarchar(3)` | Yes | Uppercase, three-letter rent and deposit label; null when not recorded. |
+| `Deposit` | `decimal(18,4)` | Yes | Agreed amount, 0 to 100,000,000; null when not recorded. Not a charge or payment. |
+| `Notes` | `nvarchar(1000)` | Yes | Optional plain-text lease notes visible only to scoped managers; not copied verbatim into audit. |
+| `PreviousLeaseId` | `uniqueidentifier` | Yes | Restrictive FK to `Leases.Id`; null for independent drafts. |
+| `CancelledAt` | `datetimeoffset` | Yes | UTC cancellation time. Cancelled drafts remain in manager history and cannot activate. |
+| `ContinueMemberships` | `bit` | No | Renewal-only manager opt-in to add new periods on activation; existing drafts default to false. |
 
-Separate indexes support `UnitId` and `HouseholdId`. `CK_LeaseDraft_Dates`
+Separate indexes support `UnitId`, `HouseholdId`, and `PreviousLeaseId`. `CK_LeaseDraft_Dates`
 requires `Until > From AND MonthlyRent >= 0`. Drafts may overlap and do not
 participate in effective-lease queries. Activation moves the terms and ID to
 `Leases` in one transaction under the unit lock. The migration does not backfill
@@ -333,9 +339,27 @@ cannot be deleted or converted to common space while that draft exists.
 | `Until` | `date` | No | Exclusive lease end. |
 | `MonthlyRent` | `decimal(18,4)` | No | Nonnegative agreed monthly rent. |
 | `Cancelled` | `bit` | No | Cancellation flag; no separate Draft/Active/Ended state column. |
+| `Currency` | `nvarchar(3)` | Yes | Same lease terms as above, copied on draft activation. |
+| `Deposit` | `decimal(18,4)` | Yes | Same lease terms as above, copied on draft activation. |
+| `Notes` | `nvarchar(1000)` | Yes | Same manager-only terms as above, copied on draft activation. |
+| `PreviousLeaseId` | `uniqueidentifier` | Yes | Indexed restrictive self-FK; carried from a linked renewal draft. |
+| `OriginalUntil` | `date` | Yes | Original exclusive end before termination. The effective end is still `Until`. |
+| `TerminationReason` | `nvarchar(400)` | Yes | Scoped-manager termination reason, redacted in audit. |
+| `EndedAt` | `datetimeoffset` | Yes | UTC timestamp of the natural Ended transition, written by the worker. |
 
 Nonunique indexes `(UnitId, From, Until)`, `(HouseholdId)`.
 `CK_Lease_Dates`: `Until > From AND MonthlyRent >= 0`.
+`CK_Lease_Terms` and `CK_LeaseDraft_Terms` enforce uppercase currency format
+and bound deposits to records with a currency. No historical values are inferred.
+`CK_Lease_Termination` requires a paired original end and reason on a
+non-cancelled lease, with the original end later than `Until`.
+`CK_Lease_Ended` ensures Ended is exclusive of cancellation and early
+termination and is recorded at or after `Until` in UTC. The filtered
+`(Until, Id)` index supports bounded scans of unprocessed leases.
+Rolling back scheduled ending drops the marker, not contractual dates.
+Rollback removes the new metadata but does not undo shortened dates or
+preserve cancellation protection for drafts under old code. Back up or
+review the data before any rollback.
 Non-overlap uses the shared unit-row transactional lock/rule; no SQL exclusion
 constraint. The helper requires an explicit transaction held through the write
 and commit, rejects dirty-read/snapshot isolation, and pins `PK_Units` for lease

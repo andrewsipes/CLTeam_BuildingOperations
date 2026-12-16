@@ -242,6 +242,32 @@ rent shown to the manager matches the persisted and audited terms. The
 backend/domain owner maintains this invariant; direct SQL writers outside
 the application transaction are not covered.
 
+Lease notes are bounded plain text for manager handoffs. Only a scoped
+manager can read them; the resident/unit history and lease mutation responses
+do not include them, and audit redacts the value. The backend owner maintains
+the projection and redaction boundary; building managers must avoid entering
+sensitive personal information. Notes follow lease retention; automated
+erasure or separate note retention is not part of this slice (SEC-13).
+
+For T2, cancellation, renewal, and activation recheck the draft or predecessor
+under the shared unit lock. Termination also takes the billing-building lock
+and checks the lease version and issued boundary. Its free-text reason has the
+same manager-only and redaction boundary as notes. The backend/domain owner
+maintains these guards; privileged SQL writers are outside this evidence.
+
+Renewal membership continuation requires explicit manager opt-in. Only
+members of the predecessor household ending at its boundary can receive new
+dated periods; deleted contacts and people with overlapping planned periods
+are excluded. No account or role is granted, and resident access continues
+to require the existing building role and membership checks. The domain
+owner maintains the approval and scoping rules.
+
+For T2, natural ending uses the worker jobs lock and the unit lock, rechecks
+state under that lock, and persists the marker with one scoped System audit
+record. The existing worker owns this transition and cannot reopen or
+terminate a lease. The backend/domain owner maintains the guard and
+the UTC boundary; this evidence does not establish tenant reminder delivery.
+
 | ID / priority / target | Abuse and current controls | Residual risk / disposition and proposed owner |
 | --- | --- | --- |
 | T1 / High / A2-A4, F1/F5 | Malformed/injected fields alter queries, execute markup or change unintended fields. MVC annotations and constrained request models validate input; EF LINQ and parameterized SQL handle stored/query values. Repair/announcement text is rendered as React text, not rich HTML. Enforced nonce CSP and output headers provide defense in depth. E1/E9; [input/output sources](#5-cross-cutting-controls-and-known-limits). | Plain-text rendering does not sanitize HTML or justify adding a markup renderer. New raw SQL, rich text, document routes or export columns require explicit review/tests. Local checks do not certify hosted ingress or every spreadsheet client. Backend + frontend owners; [SEC-04 #135](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/135). |

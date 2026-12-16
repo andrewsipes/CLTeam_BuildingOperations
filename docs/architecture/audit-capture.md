@@ -18,6 +18,14 @@ captures the draft removal and effective lease insertion under the same
 resource ID. The hybrid SQL capture on `Leases` still observes the effective
 lease insertion; draft storage uses application capture only.
 
+Lease terms capture currency and deposit in structured application audit.
+Notes are redacted; the SQL lease trigger keeps its existing field allow-list.
+Application audit captures `lease.renewal_drafted`, `lease.draft_cancelled`,
+and `lease.terminated`, including the predecessor or date change. Termination
+reason is redacted. A shortened occupancy is audited in the same transaction.
+The scheduler records `lease.ended` as a System event with before/after
+`EndedAt`, the building scope, and the worker run correlation.
+
 `SessionService` records successful local and Microsoft sign-ins with session
 creation, without storing session identifiers or tokens in audit. Request
 metadata identifies important operations for failure capture, including

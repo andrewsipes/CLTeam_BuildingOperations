@@ -48,6 +48,10 @@ public static class LeaseRules
         lease => lease.UnitId == unitId && lease.Id != excludingLeaseId &&
             !lease.Cancelled && lease.From < until && lease.Until > from;
 
+    internal static Task<int> LockBuildingAsync(OperationsDbContext db, Guid buildingId, CancellationToken ct) =>
+        db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT [Id] FROM [Buildings] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {buildingId}", ct);
+
     public static async Task LockUnitAsync(OperationsDbContext db, Guid unitId, CancellationToken ct)
     {
         var transaction = db.Database.CurrentTransaction

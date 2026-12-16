@@ -1,4 +1,5 @@
 using BuildingOperations.Modules.Maintenance;
+using BuildingOperations.Modules.Occupancy;
 using Microsoft.EntityFrameworkCore;
 
 namespace BuildingOperations.Shared;
@@ -53,7 +54,7 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
             Audit("work_order.auto_closed", work.Id, work.BuildingId, now);
             await NotifyAsync($"auto-close:{work.Id}", "work_order.closed", work.Id, work.ReportedBy, now, ct);
         }
-        var leases = await db.Leases.Where(l => !l.Cancelled && l.Until >= today && l.Until <= today.AddDays(30))
+        var leases = await db.Leases.AsNoTracking().Where(l => !l.Cancelled && l.Until >= today && l.Until <= today.AddDays(30))
             .OrderBy(l => l.Until).ToListAsync(ct);
         foreach (var lease in leases)
         {
@@ -90,6 +91,7 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
             announcement.Expired = true;
             Audit("announcement.expired", announcement.Id, announcement.BuildingId, now);
         }
+        await EndExpiredLeasesAsync(today, now, ct);
         await db.SaveChangesAsync(ct);
         var outbox = await db.Outbox.Where(o => o.DeliveredAt == null).OrderBy(o => o.CreatedAt).Take(500).ToListAsync(ct);
         foreach (var message in outbox)
@@ -107,6 +109,27 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         cache.Invalidate();
+    }
+
+    private async Task EndExpiredLeasesAsync(DateOnly today, DateTimeOffset now, CancellationToken ct)
+    {
+        var eligible = db.Leases.Where(l => l.EndedAt == null && !l.Cancelled &&
+            l.OriginalUntil == null && l.Until <= today);
+        var candidates = await (from lease in eligible
+                                join unit in db.Units on lease.UnitId equals unit.Id
+                                orderby lease.Until, lease.Id
+                                select new { lease.Id, lease.UnitId, unit.BuildingId }).Take(100).ToListAsync(ct);
+        foreach (var unit in candidates.GroupBy(l => l.UnitId).OrderBy(g => g.Key))
+        {
+            await LeaseRules.LockUnitAsync(db, unit.Key, ct);
+            var ids = unit.Select(l => l.Id).ToArray();
+            var leases = await eligible.Where(l => ids.Contains(l.Id)).ToListAsync(ct);
+            foreach (var lease in leases)
+            {
+                lease.EndedAt = now;
+                Audit("lease.ended", lease.Id, unit.First().BuildingId, now);
+            }
+        }
     }
 
     private IQueryable<Guid> ManagerIds(Guid building) =>

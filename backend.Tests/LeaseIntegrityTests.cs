@@ -417,6 +417,425 @@ public sealed partial class ApiTests
         Assert.False(await observer.LeaseDrafts.AnyAsync(d => d.UnitId == unit.Id, ct));
     }
 
+    [Fact]
+    public async Task LeaseTermsCarryThroughActivationWithoutPublishingNotesOrCreatingFinancialRecords()
+    {
+        var unit = await IntegrityUnitAsync();
+        var from = DateOnly.FromDateTime(DateTime.UtcNow);
+        const string notes = "Synthetic key handover note";
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        using var resident = factory.Client(ApiFactory.ResidentOid);
+        using var admin = factory.Client(ApiFactory.AdminOid);
+        var request = new LeaseDraftRequest(unit.Id, factory.HouseholdId, from, from.AddDays(5), 825,
+            new LeaseTermsRequest("eur", 250.12555m, $" {notes} "));
+        using var created = await manager.PostAsJsonAsync(LeaseDraftsPath, request);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var draft = Assert.IsType<LeaseDraftResponse>(await created.Content.ReadFromJsonAsync<LeaseDraftResponse>());
+        Assert.Equal(("EUR", 250.1256m, notes), (draft.Currency!, draft.Deposit!.Value, draft.Notes!));
+        Assert.Equal(draft, await manager.GetFromJsonAsync<LeaseDraftResponse>(created.Headers.Location));
+        using var denied = await resident.GetAsync(created.Headers.Location);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var charges = await db.StatementLines.CountAsync();
+        var payments = await db.Payments.CountAsync();
+
+        using var activation = await manager.PostAsync($"{LeaseDraftsPath}/{draft.Id}/activate", null);
+        Assert.Equal(HttpStatusCode.Created, activation.StatusCode);
+        var active = await activation.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("EUR", active.GetProperty("currency").GetString());
+        Assert.Equal(250.1256m, active.GetProperty("deposit").GetDecimal());
+        Assert.False(active.TryGetProperty("notes", out _));
+        var buildingPath = $"/api/v1/buildings/{factory.BuildingId}/leases";
+        var list = await manager.GetFromJsonAsync<Page<BuildingLeaseTermsResponse>>(buildingPath);
+        Assert.Equal(notes, Assert.Single(list!.Items, l => l.Id == draft.Id).Notes);
+        var adminList = await admin.GetFromJsonAsync<Page<BuildingLeaseTermsResponse>>(buildingPath);
+        Assert.Null(Assert.Single(adminList!.Items, l => l.Id == draft.Id).Notes);
+        var history = await resident.GetFromJsonAsync<JsonElement>($"/api/v1/units/{unit.Id}/leases");
+        var item = Assert.Single(history.GetProperty("items").EnumerateArray());
+        Assert.Equal("EUR", item.GetProperty("currency").GetString());
+        Assert.Equal(250.1256m, item.GetProperty("deposit").GetDecimal());
+        Assert.False(item.TryGetProperty("notes", out _));
+        var audits = await db.Audit.Where(a => a.ResourceId == draft.Id &&
+            (a.Action == "lease.draft_created" || a.Action == "lease.activated")).ToListAsync();
+        Assert.Equal(2, audits.Count);
+        Assert.All(audits, a =>
+        {
+            Assert.Contains("[redacted]", a.ChangesJson);
+            Assert.DoesNotContain(notes, a.ChangesJson);
+        });
+        Assert.Equal(charges, await db.StatementLines.CountAsync());
+        Assert.Equal(payments, await db.Payments.CountAsync());
+    }
+
+    [Fact]
+    public async Task LeaseTermsRejectMalformedFieldsAndKeepOmittedLegacyTermsUnknown()
+    {
+        var unit = await IntegrityUnitAsync();
+        var from = new DateOnly(2035, 1, 1);
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        foreach (var terms in new[] { new LeaseTermsRequest("12X"), new LeaseTermsRequest("EUR", -1),
+                     new LeaseTermsRequest("EUR", notes: new string('x', 1001)) })
+        {
+            using var invalid = await manager.PostAsJsonAsync(LeaseDraftsPath,
+                new LeaseDraftRequest(unit.Id, factory.HouseholdId, from, from.AddDays(5), 825, terms));
+            await ReadProblemAsync(invalid, HttpStatusCode.BadRequest);
+        }
+        var legacy = await CreateLeaseDraftAsync(manager, unit.Id, from, from.AddDays(5));
+        Assert.Null(legacy.Currency);
+        Assert.Null(legacy.Deposit);
+        Assert.Null(legacy.Notes);
+        using var direct = await manager.PostAsJsonAsync($"/api/v1/units/{unit.Id}/leases",
+            new LeaseRequest(factory.HouseholdId, from, from.AddDays(5), 825, new LeaseTermsRequest("EUR", 0)));
+        Assert.Equal(HttpStatusCode.Created, direct.StatusCode);
+        var lease = await direct.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(0m, lease.GetProperty("deposit").GetDecimal());
+        Assert.Equal("EUR", lease.GetProperty("currency").GetString());
+    }
+
+    [Fact]
+    public async Task LeaseDraftCancellationRetainsHistoryAndPreventsActivation()
+    {
+        var unit = await IntegrityUnitAsync();
+        var from = new DateOnly(2035, 1, 1);
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        using var outsider = factory.Client(ApiFactory.OutsiderOid);
+        var draft = await CreateLeaseDraftAsync(manager, unit.Id, from, from.AddDays(5));
+        var path = $"{LeaseDraftsPath}/{draft.Id}";
+        using var denied = await outsider.PostAsync($"{path}/cancel", null);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        using var cancelled = await manager.PostAsync($"{path}/cancel", null);
+        Assert.Equal(HttpStatusCode.NoContent, cancelled.StatusCode);
+
+        var saved = await manager.GetFromJsonAsync<LeaseDraftResponse>(path);
+        var cancelledAt = Assert.IsType<DateTimeOffset>(saved?.CancelledAt);
+        Assert.Equal(TimeSpan.Zero, cancelledAt.Offset);
+        using var activation = await manager.PostAsync($"{path}/activate", null);
+        Assert.Equal("lease_draft_cancelled",
+            (await ReadProblemAsync(activation, HttpStatusCode.Conflict)).GetProperty("title").GetString());
+        using var retry = await manager.PostAsync($"{path}/cancel", null);
+        Assert.Equal("lease_draft_cancelled",
+            (await ReadProblemAsync(retry, HttpStatusCode.Conflict)).GetProperty("title").GetString());
+        using var reclassification = await manager.PutAsJsonAsync($"/api/v1/buildings/{unit.BuildingId}/units/{unit.Id}",
+            new UnitRequest(unit.FloorId, unit.Number, unit.Area, unit.X, unit.Y, unit.Width, unit.Height, true));
+        Assert.Equal("unit_in_use", (await ReadProblemAsync(reclassification, HttpStatusCode.Conflict)).GetProperty("title").GetString());
+        using var deleteRequest = new HttpRequestMessage(HttpMethod.Delete,
+            $"/api/v1/buildings/{factory.BuildingId}/units/{unit.Id}")
+        {
+            Content = JsonContent.Create(new { unit.Version })
+        };
+        using var delete = await manager.SendAsync(deleteRequest);
+        Assert.Equal("unit_in_use", (await ReadProblemAsync(delete, HttpStatusCode.Conflict)).GetProperty("title").GetString());
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        Assert.False(await db.Leases.AnyAsync(l => l.Id == draft.Id));
+        var audit = await db.Audit.SingleAsync(a => a.ResourceId == draft.Id &&
+            a.Action == "lease.draft_cancelled" && a.Outcome == "Success");
+        using var json = JsonDocument.Parse(audit.ChangesJson);
+        var change = Assert.Single(json.RootElement.GetProperty("changes").EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, change.GetProperty("before").GetProperty("CancelledAt").ValueKind);
+        Assert.Equal(cancelledAt, change.GetProperty("after").GetProperty("CancelledAt").GetDateTimeOffset());
+    }
+
+    [Fact]
+    public async Task LeaseDraftActivationAndCancellationAreMutuallyExclusive()
+    {
+        var unit = await IntegrityUnitAsync();
+        var from = new DateOnly(2035, 1, 1);
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var draft = await CreateLeaseDraftAsync(manager, unit.Id, from, from.AddDays(5));
+        var path = $"{LeaseDraftsPath}/{draft.Id}";
+        var activate = manager.PostAsync($"{path}/activate", null);
+        var cancel = manager.PostAsync($"{path}/cancel", null);
+        await Task.WhenAll(activate, cancel);
+        using var activated = await activate;
+        using var cancelled = await cancel;
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var hasLease = await db.Leases.AnyAsync(l => l.Id == draft.Id);
+        var storedDraft = await db.LeaseDrafts.SingleOrDefaultAsync(d => d.Id == draft.Id);
+        if (activated.StatusCode == HttpStatusCode.Created)
+        {
+            Assert.Equal(HttpStatusCode.NotFound, cancelled.StatusCode);
+            Assert.True(hasLease);
+            Assert.Null(storedDraft);
+        }
+        else
+        {
+            Assert.Equal(HttpStatusCode.NoContent, cancelled.StatusCode);
+            Assert.Equal("lease_draft_cancelled",
+                (await ReadProblemAsync(activated, HttpStatusCode.Conflict)).GetProperty("title").GetString());
+            Assert.False(hasLease);
+            Assert.NotNull(storedDraft?.CancelledAt);
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5)]
+    public async Task LinkedRenewalPreservesThePreviousLeaseAndStillRequiresActivation(int gap)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var previous = await db.Leases.AsNoTracking().SingleAsync(l => l.UnitId == factory.UnitId);
+        var from = previous.Until.AddDays(gap);
+        const string notes = "Synthetic renewal handover";
+        var request = new LeaseRenewalRequest(from, from.AddMonths(3), 1234.56789m,
+            new LeaseTermsRequest("eur", 250.12555m, notes));
+        var renewal = $"/api/v1/buildings/{factory.BuildingId}/leases/{previous.Id}/renewal-drafts";
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        using var wrongManager = factory.Client(ApiFactory.OutsiderOid);
+        using var resident = factory.Client(ApiFactory.ResidentOid);
+        using var denied = await resident.PostAsJsonAsync(renewal, request);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        using var crossBuilding = await wrongManager.PostAsJsonAsync(
+            $"/api/v1/buildings/{factory.OtherBuildingId}/leases/{previous.Id}/renewal-drafts", request);
+        Assert.Equal(HttpStatusCode.NotFound, crossBuilding.StatusCode);
+        using var invalid = await manager.PostAsJsonAsync(renewal, request with { From = previous.Until.AddDays(-1) });
+        Assert.Equal("invalid_renewal_start",
+            (await ReadProblemAsync(invalid, HttpStatusCode.UnprocessableEntity)).GetProperty("title").GetString());
+
+        using var created = await manager.PostAsJsonAsync(renewal, request);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var draft = Assert.IsType<LeaseDraftResponse>(await created.Content.ReadFromJsonAsync<LeaseDraftResponse>());
+        Assert.Equal((previous.Id, previous.UnitId, previous.HouseholdId, from, request.Until, 1234.5679m),
+            (draft.PreviousLeaseId!.Value, draft.UnitId, draft.HouseholdId, draft.From, draft.Until, draft.MonthlyRent));
+        Assert.Equal(draft, await manager.GetFromJsonAsync<LeaseDraftResponse>(created.Headers.Location));
+        Assert.Equal(("EUR", 250.1256m, notes), (draft.Currency!, draft.Deposit!.Value, draft.Notes!));
+        Assert.False(await db.Leases.AnyAsync(l => l.Id == draft.Id));
+        Assert.Equal(previous.Version, (await db.Leases.AsNoTracking().SingleAsync(l => l.Id == previous.Id)).Version);
+
+        using var activated = await manager.PostAsync($"{LeaseDraftsPath}/{draft.Id}/activate", null);
+        Assert.Equal(HttpStatusCode.Created, activated.StatusCode);
+        var active = await db.Leases.AsNoTracking().SingleAsync(l => l.Id == draft.Id);
+        Assert.Equal(previous.Id, active.PreviousLeaseId);
+        Assert.Equal(("EUR", 250.1256m, notes), (active.Currency!, active.Deposit!.Value, active.Notes!));
+        Assert.False(await db.LeaseDrafts.AnyAsync(d => d.Id == draft.Id));
+        var unchanged = await db.Leases.AsNoTracking().SingleAsync(l => l.Id == previous.Id);
+        Assert.Equal(previous.Version, unchanged.Version);
+        Assert.Equal(previous.Until, unchanged.Until);
+        Assert.Equal(previous.MonthlyRent, unchanged.MonthlyRent);
+        Assert.Equal((previous.Currency, previous.Deposit, previous.Notes), (unchanged.Currency, unchanged.Deposit, unchanged.Notes));
+        var audit = await db.Audit.SingleAsync(a => a.ResourceId == draft.Id && a.Action == "lease.renewal_drafted");
+        using var auditJson = JsonDocument.Parse(audit.ChangesJson);
+        var change = Assert.Single(auditJson.RootElement.GetProperty("changes").EnumerateArray());
+        Assert.Equal(previous.Id, change.GetProperty("after").GetProperty("PreviousLeaseId").GetGuid());
+        Assert.DoesNotContain(notes, audit.ChangesJson);
+    }
+
+    [Fact]
+    public async Task CancelledLeaseCannotBeUsedAsRenewalSource()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var lease = await db.Leases.AsNoTracking().SingleAsync(l => l.UnitId == factory.UnitId);
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var renewalPath = $"/api/v1/buildings/{factory.BuildingId}/leases/{lease.Id}/renewal-drafts";
+        var request = new LeaseRenewalRequest(lease.Until, lease.Until.AddMonths(1), lease.MonthlyRent);
+        using var invalidRent = await manager.PostAsJsonAsync(renewalPath, request with { MonthlyRent = 100000001m });
+        await ReadProblemAsync(invalidRent, HttpStatusCode.BadRequest);
+        using var cancelled = await manager.PutAsJsonAsync($"/api/v1/leases/{lease.Id}",
+            new { lease.From, lease.Until, lease.MonthlyRent, cancelled = true, lease.Version });
+        Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
+
+        using var renewal = await manager.PostAsJsonAsync(renewalPath, request);
+        Assert.Equal("renewal_source_cancelled",
+            (await ReadProblemAsync(renewal, HttpStatusCode.Conflict)).GetProperty("title").GetString());
+        Assert.False(await db.LeaseDrafts.AnyAsync(d => d.PreviousLeaseId == lease.Id));
+    }
+
+    [Theory]
+    [InlineData(true, "renewal_source_changed")]
+    [InlineData(false, "lease_overlap")]
+    public async Task RenewalActivationRechecksTheSourceAndOtherReservations(bool changeSource, string code)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var previous = await db.Leases.AsNoTracking().SingleAsync(l => l.UnitId == factory.UnitId);
+        var from = previous.Until;
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        using var created = await manager.PostAsJsonAsync(
+            $"/api/v1/buildings/{factory.BuildingId}/leases/{previous.Id}/renewal-drafts",
+            new LeaseRenewalRequest(from, from.AddMonths(2), 900));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var draft = Assert.IsType<LeaseDraftResponse>(await created.Content.ReadFromJsonAsync<LeaseDraftResponse>());
+        if (changeSource)
+        {
+            using var amendment = await manager.PutAsJsonAsync($"/api/v1/leases/{previous.Id}", new
+            {
+                previous.From, until = from.AddDays(1), previous.MonthlyRent, previous.Cancelled, previous.Version
+            });
+            Assert.Equal(HttpStatusCode.OK, amendment.StatusCode);
+        }
+        else
+        {
+            using var competing = await manager.PostAsJsonAsync($"/api/v1/units/{previous.UnitId}/leases",
+                new { previous.HouseholdId, from, until = from.AddMonths(1), monthlyRent = 900 });
+            Assert.Equal(HttpStatusCode.Created, competing.StatusCode);
+        }
+        using var activation = await manager.PostAsync($"{LeaseDraftsPath}/{draft.Id}/activate", null);
+        Assert.Equal(code, (await ReadProblemAsync(activation, HttpStatusCode.Conflict)).GetProperty("title").GetString());
+        Assert.True(await db.LeaseDrafts.AnyAsync(d => d.Id == draft.Id && d.PreviousLeaseId == previous.Id));
+        Assert.False(await db.Leases.AnyAsync(l => l.Id == draft.Id));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RenewalContinuesMoveInMembershipOnlyWhenRequested(bool continueMemberships)
+    {
+        var unit = await IntegrityUnitAsync();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var until = today.AddMonths(3);
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var movedIn = await LifecycleBody(await manager.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/residents",
+            new
+            {
+                unitId = unit.Id, displayName = "Synthetic renewing resident", householdName = "Synthetic renewing household",
+                email = "renewing@example.invalid", phone = SyntheticContacts.Phone, from = today.AddMonths(-2),
+                until = today, monthlyRent = 825
+            }));
+        var personId = movedIn.GetProperty("personId").GetGuid();
+        var householdId = movedIn.GetProperty("householdId").GetGuid();
+        var leaseId = movedIn.GetProperty("leaseId").GetGuid();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var account = new UserAccount { ObjectId = Guid.NewGuid(), PersonId = personId };
+        db.Accounts.Add(account);
+        db.Roles.Add(new RoleAssignment { UserAccountId = account.Id, BuildingId = factory.BuildingId, Role = Role.Resident });
+        await db.SaveChangesAsync();
+        var originalMembership = await db.Members.AsNoTracking().SingleAsync(m => m.HouseholdId == householdId);
+        Assert.Equal(today, originalMembership.Until);
+
+        var renewalPath = $"/api/v1/buildings/{factory.BuildingId}/leases/{leaseId}/renewal-drafts";
+        using var created = continueMemberships
+            ? await manager.PostAsJsonAsync(renewalPath, new LeaseRenewalRequest(today, until, 825) { ContinueMemberships = true })
+            : await manager.PostAsJsonAsync(renewalPath, new { from = today, until, monthlyRent = 825 });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var draft = Assert.IsType<LeaseDraftResponse>(await created.Content.ReadFromJsonAsync<LeaseDraftResponse>());
+        Assert.Equal(continueMemberships, draft.ContinueMemberships);
+        Assert.Equal(1, await db.Members.CountAsync(m => m.HouseholdId == householdId));
+        using var activated = await manager.PostAsync($"{LeaseDraftsPath}/{draft.Id}/activate", null);
+        Assert.Equal(HttpStatusCode.Created, activated.StatusCode);
+
+        var periods = await db.Members.AsNoTracking().Where(m => m.HouseholdId == householdId).OrderBy(m => m.From).ToListAsync();
+        Assert.Equal(continueMemberships ? 2 : 1, periods.Count);
+        Assert.Equal(originalMembership.Version, periods[0].Version);
+        if (continueMemberships)
+            Assert.Equal((personId, today, (DateOnly?)until), (periods[1].PersonId, periods[1].From, periods[1].Until));
+        using var resident = factory.Client(account.ObjectId);
+        var history = await resident.GetFromJsonAsync<JsonElement>($"/api/v1/units/{unit.Id}/leases");
+        Assert.Equal(continueMemberships, history.GetProperty("items").EnumerateArray()
+            .Any(item => item.GetProperty("id").GetGuid() == draft.Id));
+        var choices = await resident.GetFromJsonAsync<JsonElement>($"/api/v1/buildings/{factory.BuildingId}/maintenance-units");
+        Assert.Equal(continueMemberships, choices.GetProperty("items").EnumerateArray()
+            .Any(item => item.GetProperty("id").GetGuid() == unit.Id));
+    }
+
+    [Fact]
+    public async Task RenewalContinuesOnlyEligibleMembershipsWithoutChangingHistory()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var lease = await db.Leases.AsNoTracking().SingleAsync(l => l.UnitId == factory.UnitId);
+        var people = new[] { "eligible", "deleted", "departed", "overlapping" }
+            .Select(name => new Person { DisplayName = name, Email = $"{name}@example.invalid", Phone = SyntheticContacts.Phone })
+            .ToArray();
+        people[1].DeletedAt = DateTimeOffset.UtcNow;
+        var periods = people.Select((person, i) => new HouseholdMember
+        {
+            PersonId = person.Id, HouseholdId = lease.HouseholdId, From = lease.From,
+            Until = i == 2 ? lease.Until.AddDays(-1) : lease.Until
+        }).Append(new HouseholdMember
+        {
+            PersonId = people[3].Id, HouseholdId = lease.HouseholdId, From = lease.Until.AddDays(1), Until = lease.Until.AddDays(5)
+        }).ToArray();
+        db.AddRange(people);
+        db.AddRange(periods);
+        await db.SaveChangesAsync();
+
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var draft = await CreateContinuingRenewalAsync(manager, lease);
+        using var activated = await manager.PostAsync($"{LeaseDraftsPath}/{draft.Id}/activate", null);
+        Assert.Equal(HttpStatusCode.Created, activated.StatusCode);
+
+        var peopleIds = people.Select(p => p.Id).ToArray();
+        var saved = await db.Members.AsNoTracking().Where(m => peopleIds.Contains(m.PersonId)).ToListAsync();
+        foreach (var original in periods)
+        {
+            var stored = Assert.Single(saved, p => p.Id == original.Id);
+            Assert.Equal((original.PersonId, original.HouseholdId, original.From, original.Until),
+                (stored.PersonId, stored.HouseholdId, stored.From, stored.Until));
+            Assert.Equal(original.Version, stored.Version);
+        }
+        var ids = periods.Select(p => p.Id).ToHashSet();
+        var continued = Assert.Single(saved, p => !ids.Contains(p.Id));
+        Assert.Equal((people[0].Id, lease.HouseholdId, draft.From, (DateOnly?)draft.Until),
+            (continued.PersonId, continued.HouseholdId, continued.From, continued.Until));
+    }
+
+    [Fact]
+    public async Task RenewalActivationRechecksContactAfterWaitingForDeletion()
+    {
+        await using var holderScope = factory.Services.CreateAsyncScope();
+        await using var observerScope = factory.Services.CreateAsyncScope();
+        var db = holderScope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var observer = observerScope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var lease = await db.Leases.AsNoTracking().SingleAsync(l => l.UnitId == factory.UnitId);
+        var person = new Person { DisplayName = "Concurrent renewal contact",
+            Email = "concurrent-renewal@example.invalid", Phone = SyntheticContacts.Phone };
+        var period = new HouseholdMember
+        {
+            PersonId = person.Id, HouseholdId = lease.HouseholdId, From = lease.From, Until = lease.Until
+        };
+        db.AddRange(person, period);
+        await db.SaveChangesAsync();
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var draft = await CreateContinuingRenewalAsync(manager, lease);
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        Task<HttpResponseMessage> pending;
+        var blocked = false;
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            await holderScope.ServiceProvider.GetRequiredService<Access>().LockActivePersonAsync(person.Id, ct);
+            var holder = await db.Database.SqlQuery<short>($"SELECT @@SPID AS [Value]").SingleAsync(ct);
+            pending = manager.PostAsync($"{LeaseDraftsPath}/{draft.Id}/activate", null, ct);
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (!pending.IsCompleted && DateTime.UtcNow < deadline)
+            {
+                blocked = await observer.Database.SqlQuery<int>($"""
+                    SELECT COUNT(*) AS [Value] FROM sys.dm_exec_requests AS r
+                    CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) AS s
+                    WHERE r.blocking_session_id = {holder}
+                      AND s.text LIKE N'%FROM [[]People] WITH (UPDLOCK, HOLDLOCK)%'
+                    """).SingleAsync(ct) == 1;
+                if (blocked) break;
+                await Task.Delay(25, ct);
+            }
+            person.DeletedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+
+        using var activated = await pending;
+        Assert.True(blocked, "Activation must wait on the contact lock after reading eligible candidates.");
+        Assert.Equal(HttpStatusCode.Created, activated.StatusCode);
+        var unchanged = Assert.Single(await observer.Members.AsNoTracking().Where(m => m.PersonId == person.Id).ToListAsync(ct));
+        Assert.Equal(period.Id, unchanged.Id);
+        Assert.Equal(period.Version, unchanged.Version);
+    }
+
+    private async Task<LeaseDraftResponse> CreateContinuingRenewalAsync(HttpClient client, Lease lease)
+    {
+        using var response = await client.PostAsJsonAsync(
+            $"/api/v1/buildings/{factory.BuildingId}/leases/{lease.Id}/renewal-drafts",
+            new LeaseRenewalRequest(lease.Until, lease.Until.AddMonths(1), lease.MonthlyRent) { ContinueMemberships = true });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return Assert.IsType<LeaseDraftResponse>(await response.Content.ReadFromJsonAsync<LeaseDraftResponse>());
+    }
+
     private string LeaseDraftsPath => $"/api/v1/buildings/{factory.BuildingId}/lease-drafts";
 
     private async Task<LeaseDraftResponse> CreateLeaseDraftAsync(HttpClient client, Guid unitId, DateOnly from, DateOnly until)

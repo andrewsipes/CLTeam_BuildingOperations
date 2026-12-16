@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using BuildingOperations.Modules.Occupancy;
 using BuildingOperations.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -165,6 +166,198 @@ public sealed partial class ApiTests
         var member = Assert.Single((await manager.GetFromJsonAsync<JsonElement>(membersPath)).GetProperty("items").EnumerateArray());
         Assert.Equal(HttpStatusCode.Conflict, (await manager.PutAsJsonAsync($"{membersPath}/{member.GetProperty("id").GetGuid()}",
             new { from = today, until = (string?)null, version = member.GetProperty("version").GetString() })).StatusCode);
+    }
+
+    [Fact]
+    public async Task ScheduledLeaseEndingUsesExclusiveUtcBoundaryAndIsFinal()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var date = DateOnly.FromDateTime(DateTime.UtcNow);
+        var boundary = new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var lease = await db.Leases.SingleAsync(l => l.UnitId == factory.UnitId);
+        lease.Until = date;
+        var cancelled = new Lease
+        {
+            UnitId = (await IntegrityUnitAsync()).Id, HouseholdId = lease.HouseholdId, From = date.AddDays(-10),
+            Until = date, Cancelled = true
+        };
+        var terminated = new Lease
+        {
+            UnitId = (await IntegrityUnitAsync()).Id, HouseholdId = lease.HouseholdId, From = date.AddDays(-10),
+            Until = date, OriginalUntil = date.AddDays(10), TerminationReason = "Synthetic early move-out"
+        };
+        var future = new Lease
+        {
+            UnitId = (await IntegrityUnitAsync()).Id, HouseholdId = lease.HouseholdId, From = date.AddDays(-10),
+            Until = date.AddDays(1)
+        };
+        var occupancy = new Shared.Occupancy { LeaseId = lease.Id, From = lease.From };
+        var draft = new LeaseDraft { UnitId = lease.UnitId, HouseholdId = lease.HouseholdId, From = lease.From, Until = date };
+        db.AddRange(cancelled, terminated, future, occupancy, draft);
+        await db.SaveChangesAsync();
+
+        async Task RunAt(DateTimeOffset now)
+        {
+            await using var workerScope = factory.Services.CreateAsyncScope();
+            var services = workerScope.ServiceProvider;
+            await new ScheduledOperations(services.GetRequiredService<OperationsDbContext>(), new WorkOrderClock(now),
+                services.GetRequiredService<ReadCache>(), services.GetRequiredService<AuditFailureWriter>()).RunAsync(default);
+        }
+
+        await RunAt(boundary.AddTicks(-1));
+        Assert.False(await db.Leases.AnyAsync(l => l.Id == lease.Id && l.EndedAt != null));
+        await Task.WhenAll(RunAt(boundary), RunAt(boundary));
+        await RunAt(boundary.AddMinutes(1));
+        var ended = await db.Leases.AsNoTracking().SingleAsync(l => l.Id == lease.Id);
+        Assert.Equal(boundary, ended.EndedAt);
+        Assert.Equal((lease.From, date, lease.MonthlyRent, false), (ended.From, ended.Until, ended.MonthlyRent, ended.Cancelled));
+        var excluded = new[] { cancelled.Id, terminated.Id, future.Id };
+        Assert.False(await db.Leases.AnyAsync(l => excluded.Contains(l.Id) && l.EndedAt != null));
+        Assert.True(await db.LeaseDrafts.AnyAsync(d => d.Id == draft.Id && d.CancelledAt == null));
+        Assert.Null(await db.Occupancies.Where(o => o.Id == occupancy.Id).Select(o => o.Until).SingleAsync());
+
+        var audit = await db.Audit.SingleAsync(a => a.ResourceId == lease.Id && a.Action == "lease.ended");
+        Assert.Equal(("System", "Lease", "Success", factory.BuildingId), (audit.ActorType, audit.EntityType, audit.Outcome, audit.BuildingId!.Value));
+        Assert.False(string.IsNullOrEmpty(audit.CorrelationId));
+        using var snapshot = JsonDocument.Parse(audit.ChangesJson);
+        var change = Assert.Single(snapshot.RootElement.GetProperty("changes").EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, change.GetProperty("before").GetProperty("EndedAt").ValueKind);
+        Assert.Equal(boundary, change.GetProperty("after").GetProperty("EndedAt").GetDateTimeOffset());
+
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var buildingPath = $"/api/v1/buildings/{factory.BuildingId}/leases";
+        var history = await manager.GetFromJsonAsync<Page<BuildingLeaseTermsResponse>>(buildingPath);
+        Assert.Equal(boundary, Assert.Single(history!.Items, l => l.Id == lease.Id).EndedAt);
+        using var amendment = await manager.PutAsJsonAsync($"/api/v1/leases/{lease.Id}",
+            new { ended.From, until = date.AddDays(3), ended.MonthlyRent, ended.Cancelled, ended.Version });
+        Assert.Equal("lease_ended", (await ReadProblemAsync(amendment, HttpStatusCode.Conflict)).GetProperty("title").GetString());
+        using var renewal = await manager.PostAsJsonAsync(
+            $"/api/v1/buildings/{factory.BuildingId}/leases/{lease.Id}/renewal-drafts", new LeaseRenewalRequest(date, date.AddMonths(1), 825));
+        Assert.Equal(HttpStatusCode.Created, renewal.StatusCode);
+    }
+
+    [Fact]
+    public async Task EarlyTerminationPreservesLeaseHistoryAndReleasesOnlyDatesOnOrAfterTheBoundary()
+    {
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        using var resident = factory.Client(ApiFactory.ResidentOid);
+        using var outsider = factory.Client(ApiFactory.OutsiderOid);
+        using var admin = factory.Client(ApiFactory.AdminOid);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var lease = await db.Leases.AsNoTracking().SingleAsync(l => l.UnitId == factory.UnitId);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var effectiveOn = today.AddDays(5);
+        const string reason = "Synthetic agreement";
+        var route = $"/api/v1/leases/{lease.Id}";
+        var unitHistory = $"/api/v1/units/{factory.UnitId}/leases";
+        var request = new { effectiveOn, reason = $" {reason} ", lease.Version };
+        using var denied = await outsider.PostAsJsonAsync($"{route}/terminate", request);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        using var residentDenied = await resident.PostAsJsonAsync($"{route}/terminate", request);
+        Assert.Equal(HttpStatusCode.Forbidden, residentDenied.StatusCode);
+        using var blank = await manager.PostAsJsonAsync($"{route}/terminate", new { effectiveOn, reason = " ", lease.Version });
+        await ReadProblemAsync(blank, HttpStatusCode.BadRequest);
+        using var tooLong = await manager.PostAsJsonAsync($"{route}/terminate",
+            new { effectiveOn, reason = new string('x', 401), lease.Version });
+        await ReadProblemAsync(tooLong, HttpStatusCode.BadRequest);
+        foreach (var invalidDate in new[] { today.AddDays(-1), lease.Until })
+        {
+            using var invalid = await manager.PostAsJsonAsync($"{route}/terminate", new { effectiveOn = invalidDate, reason, lease.Version });
+            Assert.Equal("invalid_termination_date",
+                (await ReadProblemAsync(invalid, HttpStatusCode.UnprocessableEntity)).GetProperty("title").GetString());
+        }
+        using var stale = await manager.PostAsJsonAsync($"{route}/terminate", new { effectiveOn, reason, version = new byte[8] });
+        Assert.Equal("concurrent_change", (await ReadProblemAsync(stale, HttpStatusCode.Conflict)).GetProperty("title").GetString());
+        var occupancyFrom = today.AddDays(-5);
+        using var occupancy = await manager.PostAsJsonAsync($"{route}/occupancy", new { from = occupancyFrom });
+        Assert.Equal(HttpStatusCode.Created, occupancy.StatusCode);
+        var initial = await db.Occupancies.AsNoTracking().SingleAsync(o => o.LeaseId == lease.Id);
+        Assert.Null(initial.Until);
+        var periodPath = $"{route}/occupancy/{initial.Id}";
+        using var openEdit = await manager.PutAsJsonAsync(periodPath,
+            new { from = occupancyFrom.AddDays(1), until = (DateOnly?)null, initial.Version });
+        Assert.Equal(HttpStatusCode.OK, openEdit.StatusCode);
+        Assert.Null(await db.Occupancies.Where(o => o.Id == initial.Id).Select(o => o.Until).SingleAsync());
+
+        using var terminated = await manager.PostAsJsonAsync($"{route}/terminate", request);
+        Assert.Equal(HttpStatusCode.OK, terminated.StatusCode);
+        var saved = await terminated.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(effectiveOn.ToString("yyyy-MM-dd"), saved.GetProperty("effectiveOn").GetString());
+        Assert.Equal(lease.Until.ToString("yyyy-MM-dd"), saved.GetProperty("originalUntil").GetString());
+        Assert.Equal(reason, saved.GetProperty("reason").GetString());
+        var stored = await db.Leases.AsNoTracking().SingleAsync(l => l.Id == lease.Id);
+        Assert.False(stored.Cancelled);
+        Assert.Equal((lease.From, effectiveOn, lease.Until, lease.MonthlyRent),
+            (stored.From, stored.Until, stored.OriginalUntil!.Value, stored.MonthlyRent));
+        var shortened = await db.Occupancies.AsNoTracking().SingleAsync(o => o.LeaseId == lease.Id);
+        Assert.Equal(effectiveOn, shortened.Until);
+        using var openCreate = await manager.PostAsJsonAsync($"{route}/occupancy", new { from = occupancyFrom });
+        using var openUpdate = await manager.PutAsJsonAsync(periodPath,
+            new { shortened.From, until = (DateOnly?)null, shortened.Version });
+        foreach (var rejected in new[] { openCreate, openUpdate })
+            Assert.Equal("invalid_occupancy", (await ReadProblemAsync(rejected, HttpStatusCode.Conflict)).GetProperty("title").GetString());
+        var unchanged = await db.Occupancies.AsNoTracking().SingleAsync(o => o.LeaseId == lease.Id);
+        Assert.Equal(effectiveOn, unchanged.Until);
+        Assert.Equal(shortened.Version, unchanged.Version);
+
+        foreach (var reader in new[] { manager, admin, resident })
+        {
+            var history = await reader.GetFromJsonAsync<JsonElement>(unitHistory);
+            var item = Assert.Single(history.GetProperty("items").EnumerateArray());
+            Assert.Equal(lease.Until.ToString("yyyy-MM-dd"), item.GetProperty("originalUntil").GetString());
+            Assert.Equal(reader == manager ? reason : null, item.GetProperty("terminationReason").GetString());
+        }
+        using var repeat = await manager.PostAsJsonAsync($"{route}/terminate", new { effectiveOn, reason, stored.Version });
+        Assert.Equal("lease_not_active", (await ReadProblemAsync(repeat, HttpStatusCode.Conflict)).GetProperty("title").GetString());
+        using var legacyAmendment = await manager.PutAsJsonAsync(route, new { lease.From, lease.Until, lease.MonthlyRent, lease.Cancelled, stored.Version });
+        Assert.Equal("lease_terminated", (await ReadProblemAsync(legacyAmendment, HttpStatusCode.Conflict)).GetProperty("title").GetString());
+
+        using var overlap = await manager.PostAsJsonAsync(unitHistory,
+            new { lease.HouseholdId, from = effectiveOn.AddDays(-1), until = effectiveOn.AddMonths(1), lease.MonthlyRent });
+        Assert.Equal("lease_overlap", (await ReadProblemAsync(overlap, HttpStatusCode.Conflict)).GetProperty("title").GetString());
+        using var adjacent = await manager.PostAsJsonAsync(unitHistory,
+            new { lease.HouseholdId, from = effectiveOn, until = effectiveOn.AddMonths(1), lease.MonthlyRent });
+        Assert.Equal(HttpStatusCode.Created, adjacent.StatusCode);
+        var audit = await db.Audit.SingleAsync(a => a.ResourceId == lease.Id && a.Action == "lease.terminated" && a.Outcome == "Success");
+        Assert.Contains("[redacted]", audit.ChangesJson);
+        Assert.DoesNotContain(reason, audit.ChangesJson);
+    }
+
+    [Fact]
+    public async Task EarlyTerminationAtIssuedBoundaryPreservesStatementsAndRejectsInvalidOccupancy()
+    {
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var lease = await db.Leases.AsNoTracking().SingleAsync(l => l.UnitId == factory.UnitId);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        using var billing = await manager.PostAsJsonAsync("/api/v1/billing-runs", new
+        {
+            buildingId = factory.BuildingId, from = today.AddMonths(-1), until = today,
+            dueDate = today, sharedCost = 0, allocation = "Equal"
+        });
+        billing.EnsureSuccessStatusCode();
+        var statement = await db.Statements.AsNoTracking().SingleAsync(s => s.UnitId == lease.UnitId);
+        var route = $"/api/v1/leases/{lease.Id}";
+        using var occupancy = await manager.PostAsJsonAsync($"{route}/occupancy", new { from = today });
+        Assert.Equal(HttpStatusCode.Created, occupancy.StatusCode);
+        var occupancyId = (await occupancy.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var request = new { effectiveOn = today, reason = "Synthetic move-out", lease.Version };
+        using var denied = await manager.PostAsJsonAsync($"{route}/terminate", request);
+        Assert.Equal("occupancy_outside_lease",
+            (await ReadProblemAsync(denied, HttpStatusCode.Conflict)).GetProperty("title").GetString());
+
+        var occupancyVersion = await db.Occupancies.Where(o => o.Id == occupancyId).Select(o => o.Version).SingleAsync();
+        using var correction = await manager.PutAsJsonAsync($"{route}/occupancy/{occupancyId}",
+            new { from = today.AddDays(-5), until = today, version = occupancyVersion });
+        correction.EnsureSuccessStatusCode();
+        using var terminated = await manager.PostAsJsonAsync($"{route}/terminate", request);
+        Assert.Equal(HttpStatusCode.OK, terminated.StatusCode);
+        var preserved = await db.Statements.AsNoTracking().SingleAsync(s => s.Id == statement.Id);
+        Assert.Equal(statement.Total, preserved.Total);
+        Assert.Equal(statement.Version, preserved.Version);
     }
 
     [Fact]

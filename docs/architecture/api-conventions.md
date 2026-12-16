@@ -35,6 +35,51 @@ digits, rounding midpoint values away from zero before recording or returning
 the amount. Activation uses that stored amount unchanged. This does not change
 the money contract of the legacy creation or billing APIs.
 
+Draft, linked renewal, direct lease, and move-in creation accept optional `terms` with a
+three-letter `currency` label, optional nonnegative `deposit`, and optional
+manager `notes` (up to 1,000 characters). Currency is normalized to uppercase;
+the format check is not an authoritative currency list. Deposit uses the
+lease currency and is rounded to four fractional digits, midpoint away from
+zero. Null means not recorded; zero is an explicit zero deposit. Missing
+terms preserve v1 compatibility and never infer a currency.
+
+Draft reads expose the terms to managers. Building lease reads expose the
+notes only to scoped managers, and unit lease reads expose currency and
+deposit to authorized readers without notes. Activation carries the terms
+forward; the v1 date/rent amendment preserves them. These are contractual
+terms, not statement or payment currency, collections, or refunds.
+
+`POST /buildings/{buildingId}/leases/{id}/renewal-drafts` creates a draft
+(`201` with `Location`) with its own terms and the source's unit and household.
+Optional `continueMemberships` defaults to false. When true, activation
+can add renewal-bounded periods for eligible members whose recorded
+membership ends at the source boundary; it never replaces existing periods.
+`previousLeaseId` is retained across activation. A cancelled source returns
+`409 renewal_source_cancelled`; starts before the source end return
+`422 invalid_renewal_start`. Activation rechecks the source
+(`409 renewal_source_changed`) and competing reservations (`409 lease_overlap`).
+
+`POST /buildings/{buildingId}/lease-drafts/{id}/cancel` returns `204`.
+`cancelledAt` is the UTC transition timestamp; a repeat or activation of that
+draft returns `409 lease_draft_cancelled`. A consumed draft returns `404`.
+
+`POST /leases/{id}/terminate` accepts `effectiveOn`, `reason`, and `version`.
+It returns `200` with the effective and original end dates, reason and updated
+version. Invalid dates return `422 invalid_termination_date`; stale writes,
+issued periods and incompatible occupancy return `409`. Lease lists include
+the nullable original end and expose the reason to scoped managers only.
+Recording or updating occupancy on a terminated lease requires an end date
+within the shortened lease period; an omitted or null end returns
+`409 invalid_occupancy`. Open-ended occupancy remains valid on an otherwise
+eligible non-terminated lease.
+
+Lease history responses include nullable UTC `endedAt`, the recorded worker
+transition time, not the contractual end date. A date-expired lease may still
+have `endedAt: null` until the worker processes it. The legacy lease amendment
+returns the amended lease (`200`) or ProblemDetails (`409`) for conflicts,
+including `lease_ended` and `lease_terminated`; linked renewal
+remains available under its existing checks.
+
 Evidence: [controllers](../../backend/Modules/Properties/PropertiesController.cs),
 [OpenAPI configuration](../../backend/Shared/ApiContract.cs), and
 [contract tests](../../backend.Tests/ApiContractTests.cs).

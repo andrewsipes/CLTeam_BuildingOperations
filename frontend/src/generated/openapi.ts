@@ -920,6 +920,99 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/buildings/{buildingId}/leases/{id}/renewal-drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    buildingId: string;
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LeaseRenewalRequest"];
+                    "text/json": components["schemas"]["LeaseRenewalRequest"];
+                    "application/*+json": components["schemas"]["LeaseRenewalRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        /** @description URI reference identifying the resource created by the request. */
+                        Location: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["LeaseDraftResponse"];
+                        "application/json": components["schemas"]["LeaseDraftResponse"];
+                        "text/json": components["schemas"]["LeaseDraftResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ValidationProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/buildings/{buildingId}/lease-drafts/{id}/activate": {
         parameters: {
             query?: never;
@@ -953,6 +1046,69 @@ export interface paths {
                         "application/json": components["schemas"]["Lease"];
                         "text/json": components["schemas"]["Lease"];
                     };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{buildingId}/lease-drafts/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    buildingId: string;
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
                 };
                 /** @description Forbidden */
                 403: {
@@ -1053,7 +1209,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["PageOfBuildingLeaseTermsResponse"];
+                        "application/json": components["schemas"]["PageOfBuildingLeaseTermsResponse"];
+                        "text/json": components["schemas"]["PageOfBuildingLeaseTermsResponse"];
+                    };
                 };
             };
         };
@@ -1319,7 +1479,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["PageOfUnitLeaseTermsResponse"];
+                        "application/json": components["schemas"]["PageOfUnitLeaseTermsResponse"];
+                        "text/json": components["schemas"]["PageOfUnitLeaseTermsResponse"];
+                    };
                 };
             };
         };
@@ -1589,11 +1753,114 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["Lease"];
+                        "application/json": components["schemas"]["Lease"];
+                        "text/json": components["schemas"]["Lease"];
+                    };
+                };
+                /** @description Lease amendment conflict, including lease_ended, lease_terminated, issued_period, lease_overlap, occupancy_outside_lease, or concurrent_change. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
                 };
             };
         };
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/leases/{id}/terminate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LeaseTerminationRequest"];
+                    "text/json": components["schemas"]["LeaseTerminationRequest"];
+                    "application/*+json": components["schemas"]["LeaseTerminationRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["LeaseTerminationResponse"];
+                        "application/json": components["schemas"]["LeaseTerminationResponse"];
+                        "text/json": components["schemas"]["LeaseTerminationResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ValidationProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -4578,6 +4845,37 @@ export interface components {
             /** Format: byte */
             version: string;
         };
+        BuildingLeaseTermsResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            unitId: string;
+            /** Format: uuid */
+            householdId: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            until: string;
+            /** Format: double */
+            monthlyRent: number | string;
+            cancelled: boolean;
+            /** Format: byte */
+            version: string;
+            unitNumber: string;
+            householdName: string;
+            residentNames: string[];
+            currency: null | string;
+            /** Format: double */
+            deposit: null | number | string;
+            notes: null | string;
+            /** Format: uuid */
+            previousLeaseId: null | string;
+            /** Format: date */
+            originalUntil: null | string;
+            terminationReason: null | string;
+            /** Format: date-time */
+            endedAt: null | string;
+        };
         /**
          * @example {
          *       "name": "Example Apartments",
@@ -4762,6 +5060,13 @@ export interface components {
             /** Format: double */
             monthlyRent?: number | string;
             cancelled?: boolean;
+            currency?: null | string;
+            /** Format: double */
+            deposit?: null | number | string;
+            /** Format: uuid */
+            previousLeaseId?: null | string;
+            /** Format: date-time */
+            endedAt?: null | string;
             /** Format: uuid */
             id?: string;
             /** Format: byte */
@@ -4778,6 +5083,7 @@ export interface components {
             until: string;
             /** Format: double */
             monthlyRent: number | string;
+            terms?: null | components["schemas"]["LeaseTermsRequest"];
         };
         LeaseDraftResponse: {
             /** Format: uuid */
@@ -4794,6 +5100,15 @@ export interface components {
             monthlyRent: number | string;
             unitNumber: string;
             householdName: string;
+            currency: null | string;
+            /** Format: double */
+            deposit: null | number | string;
+            notes: null | string;
+            /** Format: date-time */
+            cancelledAt: null | string;
+            /** Format: uuid */
+            previousLeaseId: null | string;
+            continueMemberships: boolean;
         };
         LeaseExpirySnapshot: {
             /** Format: int32 */
@@ -4804,6 +5119,16 @@ export interface components {
             within90Days: number | string;
             upcoming: components["schemas"]["LeaseSnapshot"][];
         };
+        LeaseRenewalRequest: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            until: string;
+            /** Format: double */
+            monthlyRent: number | string;
+            terms?: null | components["schemas"]["LeaseTermsRequest"];
+            continueMemberships?: boolean;
+        };
         LeaseRequest: {
             /** Format: uuid */
             householdId: string;
@@ -4813,6 +5138,7 @@ export interface components {
             until: string;
             /** Format: double */
             monthlyRent: number | string;
+            terms?: null | components["schemas"]["LeaseTermsRequest"];
         };
         LeaseSnapshot: {
             /** Format: uuid */
@@ -4821,6 +5147,30 @@ export interface components {
             household: string;
             /** Format: date */
             until: string;
+        };
+        LeaseTerminationRequest: {
+            /** Format: date */
+            effectiveOn: string;
+            reason: string;
+            /** Format: byte */
+            version: string;
+        };
+        LeaseTerminationResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            effectiveOn: string;
+            /** Format: date */
+            originalUntil: string;
+            reason: string;
+            /** Format: byte */
+            version: string;
+        };
+        LeaseTermsRequest: {
+            currency: string;
+            /** Format: double */
+            deposit?: null | number | string;
+            notes?: null | string;
         };
         LeaseUpdateRequest: {
             /** Format: date */
@@ -4961,6 +5311,7 @@ export interface components {
             monthlyRent: number | string;
             email: string;
             phone: string;
+            terms?: null | components["schemas"]["LeaseTermsRequest"];
         };
         MoveInResponse: {
             /** Format: uuid */
@@ -5068,6 +5419,15 @@ export interface components {
             /** Format: int32 */
             total: number | string;
         };
+        PageOfBuildingLeaseTermsResponse: {
+            items: components["schemas"]["BuildingLeaseTermsResponse"][];
+            /** Format: int32 */
+            pageNumber: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
         PageOfLeaseDraftResponse: {
             items: components["schemas"]["LeaseDraftResponse"][];
             /** Format: int32 */
@@ -5133,6 +5493,15 @@ export interface components {
         };
         PageOfUnit: {
             items: components["schemas"]["Unit"][];
+            /** Format: int32 */
+            pageNumber: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
+        PageOfUnitLeaseTermsResponse: {
+            items: components["schemas"]["UnitLeaseTermsResponse"][];
             /** Format: int32 */
             pageNumber: number | string;
             /** Format: int32 */
@@ -5417,6 +5786,32 @@ export interface components {
             reason: null | string;
             /** Format: byte */
             version: string;
+        };
+        UnitLeaseTermsResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            unitId: string;
+            /** Format: uuid */
+            householdId: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            until: string;
+            /** Format: double */
+            monthlyRent: number | string;
+            cancelled: boolean;
+            /** Format: byte */
+            version: string;
+            householdName: string;
+            currency: null | string;
+            /** Format: double */
+            deposit: null | number | string;
+            /** Format: date */
+            originalUntil: null | string;
+            terminationReason: null | string;
+            /** Format: date-time */
+            endedAt: null | string;
         };
         /** @enum {null|string} */
         UnitOccupancy: "Occupied" | "Vacant" | null;
