@@ -15,7 +15,9 @@ esac
 
 image=mcr.microsoft.com/mssql/server@sha256:11927f5edc5122658e90b3a80ee36e8aef779310bf771415c1d89271859c73fd
 scope=(--resource-group "$SQL_RESOURCE_GROUP" --server "$SQL_SERVER" --only-show-errors)
-prefix="gha-${SQL_PROBE_TARGET}-probe"
+purpose=${SQL_FIREWALL_PURPOSE:-probe}
+[[ $purpose == probe || $purpose == migrate ]] || fail 'Invalid SQL firewall rule purpose.'
+prefix="gha-${SQL_PROBE_TARGET}-${purpose}"
 rule="${prefix}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 managed_rules="[?starts_with(name, '$prefix-') && startIpAddress == endIpAddress && startIpAddress != '0.0.0.0'].name"
 
@@ -47,6 +49,7 @@ case ${1:-} in
       --start-ip-address "$ip" --end-ip-address "$ip" --output none
     ;;
   probe)
+    [[ $purpose == probe ]] || fail 'Expected the SQL probe firewall purpose.'
     umask 077
     scratch=$(mktemp -d)
     trap 'rm -f -- "$scratch/token" "$scratch/output" "$scratch/passwd"; rmdir -- "$scratch"' EXIT
@@ -81,10 +84,26 @@ case ${1:-} in
     done
     fail 'Azure SQL did not admit this runner before the retry limit. No broader IP rule was added.'
     ;;
+  migrate)
+    [[ $purpose == migrate ]] || fail 'Expected the SQL migration firewall purpose.'
+    [[ ${BACKEND_IMAGE:-} =~ ^clteambuildgoperationscontainerregistry\.azurecr\.io/building-operations-backend@sha256:[a-f0-9]{64}$ ]] \
+      || fail 'Expected a verified backend image digest.'
+    mode=check
+    [[ ${APPLY_HOSTED_MIGRATIONS:-} != true ]] || mode=apply
+    umask 077
+    token=$(mktemp)
+    trap 'rm -f -- "$token"' EXIT
+    az account get-access-token --resource https://database.windows.net/ \
+      --query accessToken --output tsv --only-show-errors | tr -d '\r\n' > "$token"
+    [[ -s $token ]] || fail 'Azure CLI did not return a SQL access token.'
+    docker run --rm --pull never --network host --user "$(id -u):$(id -g)" \
+      --mount "type=bind,src=$token,dst=/run/sql-token,readonly" \
+      "$BACKEND_IMAGE" --migrate-hosted "$SQL_PROBE_TARGET" "$mode"
+    ;;
   cleanup)
     remove_rules current
     ;;
   *)
-    fail 'Usage: hosted-sql-probe.sh {prepare|open|probe|cleanup}'
+    fail 'Usage: hosted-sql-probe.sh {prepare|open|probe|migrate|cleanup}'
     ;;
 esac

@@ -118,4 +118,32 @@ test ! -e "$(dirname -- "$token_path")/passwd"
 if NON_FIREWALL_FAILURE=1 bash "$probe" probe; then exit 1; fi
 test "$(wc -l < "$ATTEMPTS")" -eq 1
 test ! -s "$DELAYS"
+
+: > "$CALLS"
+export SQL_FIREWALL_PURPOSE=migrate
+bash "$probe" open
+grep -q -- '--name gha-release-migrate-90-2 --start-ip-address 8.8.8.8 --end-ip-address 8.8.8.8' "$CALLS"
+if grep -q 'gha-release-probe-' "$CALLS"; then exit 1; fi
+export BACKEND_IMAGE="clteambuildgoperationscontainerregistry.azurecr.io/building-operations-backend@sha256:$(printf 'a%.0s' {1..64})"
+cat > "$scratch/docker" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+[[ $* == *' --pull never '* && $* == *' --user '"$(id -u):$(id -g)"* ]]
+token=
+for arg in "$@"; do
+  case "$arg" in
+    type=bind,src=*,dst=/run/sql-token,readonly)
+      token=${arg#type=bind,src=}; token=${token%,dst=/run/sql-token,readonly};;
+  esac
+done
+[[ -n $token && $(stat -c '%a' "$token") == 600 && $(cat "$token") == mock-token ]]
+printf '%s\n' "$token" "${*: -3}" >> "$CALLS"
+STUB
+: > "$CALLS"
+bash "$probe" migrate
+APPLY_HOSTED_MIGRATIONS=true bash "$probe" migrate
+grep -Fxq -- '--migrate-hosted release check' "$CALLS"
+grep -Fxq -- '--migrate-hosted release apply' "$CALLS"
+while IFS= read -r token_path; do test ! -e "$token_path"; done < <(grep -v '^--' "$CALLS")
+if BACKEND_IMAGE="${BACKEND_IMAGE%@*}:latest" bash "$probe" migrate; then exit 1; fi
 echo 'Hosted SQL environment guards, firewall scope and token lifecycle tests passed.'

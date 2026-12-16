@@ -17,6 +17,12 @@ static string? NormalizeOrigin(string origin)
     return uri.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped);
 }
 
+if (args.FirstOrDefault() == "--migrate-hosted")
+{
+    await HostedMigrations.RunAsync(args);
+    return;
+}
+
 if (args.Contains("--health-check"))
 {
     using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(4) };

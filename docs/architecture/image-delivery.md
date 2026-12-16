@@ -16,8 +16,12 @@ RBAC does not isolate tags on their shared image repositories.
 
 After pushing, the job pulls the matching tagged pair and runs controlled
 migrations and a seeded smoke test on disposable Compose SQL. It records the
-verified digests. This is publication and CI verification, not deployment
-to a hosted environment. See the [decision](../adr/008-acr-release-publishing.md),
+verified digests. The disposable frontend's random loopback port is recorded
+before API startup and configured as the browser smoke test's trusted origin.
+Like PR CI, the smoke runner restarts the isolated API per browser scenario
+so one test cannot exhaust the next test's rate limits. This is publication
+and CI verification, not deployment to a hosted environment. See the
+[decision](../adr/008-acr-release-publishing.md),
 [runbook](../rancher-startup.md), and [scan policy](../operations/security-scanning.md).
 
 An opt-in SQL probe runs after a successful publish and smoke test. Preview
@@ -25,6 +29,18 @@ and Production reuse `acr-preview` and `acr-release`, respectively, but each
 authenticates as a separate SQL-scoped identity. The probe checks hosted
 connectivity without applying migrations. See the
 [SQL probe setup](../operations/secrets-and-identity.md#hosted-sql-connectivity-check).
+
+## Hosted App Service delivery
+
+The default-on deploy job consumes the verified digests after publication.
+Each target can be paused independently.
+Preview updates both staging slots and Release updates both production apps,
+directly without a swap. Separate deployment identities write the container
+references without rewriting sticky runtime configuration. The same queued
+job verifies or applies the approved forward SQL batch first, with a
+separate federated identity and explicit per-target permission to apply.
+See the [delivery runbook](../operations/app-service-delivery.md) and
+[proposed ADR 011](../adr/011-digest-pinned-app-service-delivery.md).
 
 ## DB-C04 update (2026-12-10)
 
