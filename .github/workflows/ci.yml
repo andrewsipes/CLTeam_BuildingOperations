@@ -213,19 +213,22 @@ jobs:
         env:
           NPM_CONFIG_REGISTRY: 'https://packagefeedproxy.microsoft.io/npm/'
         run: npm ci --no-audit && npm exec -- playwright install --with-deps chromium
-      - name: Seed PX-08 data and run both browser signature scenarios
+      - name: Seed PX-08 data and run isolated browser scenarios
         id: signature-scenarios
         shell: pwsh
         run: |
+          ./scripts/Test-SignatureScenarios.Tests.ps1
           docker compose run --rm --no-deps backend --seed --exit
           if ($LASTEXITCODE -ne 0) { throw 'PX-08 seeding failed.' }
-          ./scripts/Test-SignatureScenarios.ps1 -BaseUrl http://localhost:8090
+          ./scripts/Test-SignatureScenarios.ps1 -BaseUrl http://localhost:8090 -ComposeProjectName $env:COMPOSE_PROJECT_NAME
       - name: Retain browser evidence
         if: ${{ !cancelled() && steps.signature-scenarios.outcome != 'skipped' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: signature-scenarios-${{ github.sha }}
-          path: artifacts/playwright/**/*.png
+          path: |
+            artifacts/playwright/**/*.png
+            artifacts/playwright/**/error-context.md
           if-no-files-found: ignore
 
       - name: Verify frontend runtime excludes npm tooling

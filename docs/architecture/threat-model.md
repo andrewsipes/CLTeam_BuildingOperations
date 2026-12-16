@@ -20,6 +20,62 @@
 
 ## 1. Method and acceptance boundary
 
+### Manager repair override assessment (2026-12-15)
+
+This uncommitted M4-02 amendment grants a specific operational privilege, not a
+general authorization bypass. The server requires the exact BuildingManager
+role for the work order's building before bypassing transition order or the
+reporter reopen window. Administrator-only authority, other-building staff,
+assigned technicians and reporters do not acquire this privilege.
+
+- **T1/T2/E1:** required defined status/priority and eight-byte rowversions
+  prevent default-valued inputs and stale overwrites. Identical status changes
+  are rejected without history or notifications. Assigned still requires an
+  enabled same-building technician. Status/history/audit/reporter outbox
+  changes use the existing atomic save. Old auto-close deadlines cannot carry
+  through reopening, and priority edits cannot restart a resolution window.
+- **I1/I2:** no new read scope or private-note/attachment output is added.
+  Reporter notifications retain their existing content-free payload.
+- **Evidence scope:** WorkOrderActionTests adds all 56 distinct source/target
+  manager status pairs, required/invalid input, stale writes and terminal
+  priority authorization; workflow UI tests cover controls, conflict draft
+  retention and pending-write guards. Executed results belong in the dated
+  validation record; these test descriptions alone are not proof of passing.
+- **Residual:** an authorized manager can intentionally make an operationally
+  incorrect status choice. This requested power is visible in the UI and
+  attributable through existing history/audit, not constrained by an approval
+  workflow or a mandatory reason. Those are not added by this request.
+  Existing threat IDs, proposed owners and acceptance boundaries remain.
+
+### M2-02 change assessment (2026-12-15)
+
+Source base Preview `10717ae57089e59280012ea31f0b972081685723`;
+local uncommitted implementation, not a deployed or accepted review.
+Existing threat IDs and residual-risk owners remain unchanged.
+
+- **T1/T2:** availability is a constrained singleton request, not an editable
+  occupancy/work-status field. Required eight-byte rowversion protects stale
+  edits and unchanged replays; business write and semantic audit commit
+  atomically. SQL bounds the reason and rejects space-only values; the API
+  additionally rejects all-whitespace input. Unavailable does not change lease,
+  financial or resident access semantics.
+- **I1/I2:** staff-only reason reads require existing property-reader scope;
+  writes require the exact building-manager role, not implicit administrator
+  authority. Nested IDs are checked against the building. Explicit geometry
+  projection and JsonIgnore keep reasons out of shared cache/map/unit lists.
+  Audit text is redacted. Occupancy stays staff-only; repair severity follows
+  caller work visibility; technician dashboard removes additive-role occupancy.
+- **Evidence:** UnitStatusTests exercises denied roles, wrong-building IDs,
+  cache isolation, stale/concurrent writes, reason bounds and redaction;
+  MigrationSeedTests exercises retained-data upgrade. These are local SQL
+  tests, not hosted authorization, load or retention acceptance.
+- **Residual:** a legitimate manager can enter sensitive or incorrect free
+  text; synthetic-only operation remains required. Backend/privacy owners
+  retain responsibility for reason access, retention and any future export.
+  Map status is point-in-time per read, not a transactional snapshot or live
+  push/poll guarantee. No identity/provider, worker, dependency, ingress,
+  delivery, secret or deployment architecture is added; ADR 006 is unchanged.
+
 STRIDE means **S**poofing, **T**ampering, **R**epudiation,
 **I**nformation disclosure, **D**enial of service, and
 **E**levation of privilege. The register below identifies plausible abuse,

@@ -240,7 +240,7 @@ public sealed partial class ApiTests
         work = (await assigned.Content.ReadFromJsonAsync<WorkOrder>(Json))!;
         Assert.Equal(WorkStatus.Assigned, work.Status);
         Assert.Equal(HttpStatusCode.OK, (await technician.GetAsync($"/api/v1/buildings/{factory.BuildingId}/map")).StatusCode);
-        foreach (var forbidden in new[] { manager, admin, resident })
+        foreach (var forbidden in new[] { admin, resident })
             Assert.Equal(HttpStatusCode.Forbidden, (await forbidden.PostAsJsonAsync($"/api/v1/work-orders/{work.Id}/transitions",
                 new { status = "InProgress", version = work.Version })).StatusCode);
         work = await Move(technician, work, "InProgress");
@@ -251,7 +251,7 @@ public sealed partial class ApiTests
         detail = await resident.GetFromJsonAsync<JsonElement>($"/api/v1/work-orders/{work.Id}");
         Assert.True(detail.GetProperty("canReopen").GetBoolean());
         Assert.Equal(work.ResolvedAt!.Value.AddDays(7), detail.GetProperty("reopenUntil").GetDateTimeOffset());
-        foreach (var forbidden in new[] { manager, admin, technician })
+        foreach (var forbidden in new[] { admin, technician })
         {
             detail = await forbidden.GetFromJsonAsync<JsonElement>($"/api/v1/work-orders/{work.Id}");
             Assert.False(detail.GetProperty("canReopen").GetBoolean());

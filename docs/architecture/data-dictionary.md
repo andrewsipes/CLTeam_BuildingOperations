@@ -20,6 +20,9 @@ account cardinality or role scope.
 
 ## Reading the dictionary
 
+**M2-02 update (2026-12-15):** after the M3 draft table, `UnitAvailability`
+adds one nullable column: **34 application tables, 238 columns**.
+
 The 34 table headings below use physical table names, with the C# entity in parentheses.
 SQL types/nullability come from the
 [EF snapshot](../../backend/Migrations/OperationsDbContextModelSnapshot.cs);
@@ -237,11 +240,17 @@ principal key for Units' composite FK.
 | `Width` | `decimal(18,4)` | No | Positive rectangle width; application initializer 1. |
 | `Height` | `decimal(18,4)` | No | Positive rectangle height; application initializer 1. |
 | `IsCommonSpace` | `bit` | No | Common area versus individually managed unit of any UnitType. Common-area labels include stairwell, basement, elevator and roof; no closed label enum. |
+| `UnavailableReason` | `nvarchar(500)` | Yes | Private manual availability marker: null means available; a reason means Unavailable. Scoped manager writes only, with the unit rowversion. Not serialized through ordinary Unit/map responses. |
 
 Unique index `(BuildingId, Number)`; nonunique `(FloorId, BuildingId)`.
 Alternate key `(Id, BuildingId)` targets the composite work-order and meter FKs.
 `CK_Unit_Area`: `Area > 0 AND Width > 0 AND Height > 0`.
 No SQL bound on X/Y or map overlap. Occupied/open-repair indicators are derived.
+`CK_Unit_UnavailableReason` permits null or a value with non-space content
+under SQL LTRIM/RTRIM/LEN semantics. MVC/domain validation additionally rejects
+all-whitespace reasons, trims accepted input and requires the marker/reason
+combination. Clearing writes null. No SQL CHECK infers physical occupancy,
+authorizes a manager or blocks leases/work while unavailable.
 `CK_Unit_Type`: Type is null or between 0 and 3. `CK_Unit_Rooms`: Rooms
 is null or between 0 and 1000. API writes clear Type/Rooms for common areas;
 that cross-field rule is application-only, not a SQL CHECK. Older non-common
@@ -400,6 +409,15 @@ Nonunique indexes `(BuildingId, Status, CreatedAt)`, `(UnitId, BuildingId)`, `(R
 `CK_WorkOrder_Enums`: `Status BETWEEN 0 AND 7 AND Priority BETWEEN 0 AND 3`.
 State transitions, reporter scope, category kind, technician role and deadlines
 remain application rules.
+
+Manager override clarification (2026-12-15): the exact scoped building manager
+may select any distinct defined status and edit priority in any status.
+Assigned requires an eligible technician. Entering Resolved sets ResolvedAt
+and AutoCloseAt; leaving clears AutoCloseAt, retaining an existing ResolvedAt
+only for Closed. Closing without prior resolution does not invent a timestamp.
+For resolved priority edits, AutoCloseAt remains anchored to ResolvedAt and
+the current policy's minimum seven-day reopen window. Other-role rules and
+the existing SQL schema are unchanged.
 
 ### History (StatusHistory)
 

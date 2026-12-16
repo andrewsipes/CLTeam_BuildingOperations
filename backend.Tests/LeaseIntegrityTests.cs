@@ -284,7 +284,12 @@ public sealed partial class ApiTests
         Assert.Equal(draft.Id, Assert.Single(leasesAfter!.Items).Id);
         var after = await manager.GetFromJsonAsync<JsonElement>(
             $"/api/v1/buildings/{factory.BuildingId}/map");
-        Assert.Contains(after.GetProperty("occupiedUnitIds").EnumerateArray(), id => id.GetGuid() == unit.Id);
+        Assert.DoesNotContain(after.GetProperty("occupiedUnitIds").EnumerateArray(), id => id.GetGuid() == unit.Id);
+        using var occupancy = await manager.PostAsJsonAsync($"/api/v1/leases/{draft.Id}/occupancy", new { from });
+        occupancy.EnsureSuccessStatusCode();
+        var afterMoveIn = await manager.GetFromJsonAsync<JsonElement>(
+            $"/api/v1/buildings/{factory.BuildingId}/map");
+        Assert.Contains(afterMoveIn.GetProperty("occupiedUnitIds").EnumerateArray(), id => id.GetGuid() == unit.Id);
         using var repeat = await manager.PostAsync($"{LeaseDraftsPath}/{draft.Id}/activate", null);
         Assert.Equal(HttpStatusCode.NotFound, repeat.StatusCode);
 

@@ -156,6 +156,7 @@ article + article { border-top: 1px solid var(--line); padding-top: 1rem; margin
 .unread { border-left: 4px solid var(--accent); }
 .floor-map { display: block; width: 100%; max-height: 22rem; background: #f8fafb; border: 1px solid var(--line); margin-bottom: 1.2rem; }
 .floor-map text { font-size: 12px; fill: #172c3c; }
+.floor-map .unit-operation { font-size: 10px; }
 dl { display: grid; grid-template-columns: minmax(8rem, 1fr) 1fr; max-width: 30rem; }
 dt, dd { border-bottom: 1px solid var(--line); margin: 0; padding: .5rem; }
 @media (max-width: 800px) {

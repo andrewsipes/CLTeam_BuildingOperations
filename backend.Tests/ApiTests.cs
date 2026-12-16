@@ -244,7 +244,8 @@ public sealed partial class ApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var work = await created.Content.ReadFromJsonAsync<WorkOrder>(Json) ?? throw new InvalidOperationException();
         var stale = work.Version;
-        var invalid = await manager.PostAsJsonAsync($"/api/v1/work-orders/{work.Id}/transitions", new { status = "Resolved", version = work.Version });
+        using var administrator = factory.Client(ApiFactory.AdminOid);
+        var invalid = await administrator.PostAsJsonAsync($"/api/v1/work-orders/{work.Id}/transitions", new { status = "Resolved", version = work.Version });
         Assert.Equal(HttpStatusCode.Forbidden, invalid.StatusCode);
         work = await Move(manager, work, "Triaged");
         Assert.Equal(HttpStatusCode.NotFound, (await technician.GetAsync($"/api/v1/work-orders/{work.Id}")).StatusCode);

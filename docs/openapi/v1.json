@@ -552,6 +552,133 @@
         ]
       }
     },
+    "/api/v1/buildings/{id}/units/{unitId}/availability": {
+      "get": {
+        "tags": [
+          "Properties"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "unitId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnitAvailability"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnitAvailability"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnitAvailability"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Session": [ ]
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Properties"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "unitId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnitAvailabilityRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnitAvailabilityRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnitAvailabilityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnitAvailability"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnitAvailability"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnitAvailability"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/buildings/{id}/floors/{floorId}": {
       "put": {
         "tags": [
@@ -2865,7 +2992,24 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrder"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrder"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrder"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2963,7 +3107,24 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrder"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrder"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrder"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -9144,7 +9305,8 @@
           "floors",
           "units",
           "occupiedUnitIds",
-          "openWorkOrderUnitIds"
+          "openWorkOrderUnitIds",
+          "unitStatuses"
         ],
         "type": "object",
         "properties": {
@@ -9175,6 +9337,12 @@
             "items": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          "unitStatuses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnitStatus"
             }
           }
         }
@@ -9853,6 +10021,80 @@
           }
         }
       },
+      "UnitAvailability": {
+        "required": [
+          "unitId",
+          "isUnavailable",
+          "reason",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "unitId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "isUnavailable": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "type": "string",
+            "format": "byte"
+          }
+        }
+      },
+      "UnitAvailabilityRequest": {
+        "required": [
+          "isUnavailable",
+          "reason",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "isUnavailable": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "type": "string",
+            "format": "byte"
+          }
+        }
+      },
+      "UnitOccupancy": {
+        "enum": [
+          "Occupied",
+          "Vacant",
+          null
+        ],
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "UnitOperation": {
+        "enum": [
+          "Normal",
+          "OpenIssue",
+          "UnderMaintenance",
+          "Unavailable"
+        ],
+        "type": "string"
+      },
       "UnitOwnership": {
         "type": "object",
         "properties": {
@@ -9966,6 +10208,33 @@
               "string"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "UnitStatus": {
+        "required": [
+          "unitId",
+          "occupancy",
+          "operationalState"
+        ],
+        "type": "object",
+        "properties": {
+          "unitId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "occupancy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UnitOccupancy"
+              }
+            ]
+          },
+          "operationalState": {
+            "$ref": "#/components/schemas/UnitOperation"
           }
         }
       },

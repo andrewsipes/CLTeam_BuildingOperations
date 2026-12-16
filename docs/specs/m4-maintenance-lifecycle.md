@@ -14,6 +14,47 @@
 
 ## Problem and scope
 
+### Manager repair controls clarification (2026-12-15)
+
+The engineer requested a scoped exception to the historical lifecycle: a
+BuildingManager for the repair's building may move between any two distinct,
+defined statuses, including reopening Closed/Cancelled and changing OnHold.
+Cancelled remains labeled Rejected in the UI. Administrator-only, technician
+and reporter transitions retain their existing rules and seven-day reporter
+reopen window. Assigned still requires an enabled technician in the same
+building; an override does not invent an assignment.
+
+The Maintenance list retains title search, status filtering, sorting, paging
+and links to details. Each detail page now groups status, priority, eligible
+assignment and refresh in a top Repair management panel. Assignment remains
+available in Triaged/Assigned; other roles retain their existing action buttons.
+Pending management writes disable competing controls and refresh. Comments,
+private notes, attachments, summary and status history remain on the page.
+
+Managers may also change priority on terminal repairs without changing their
+status. SLA due time remains measured from submission. A resolved repair's
+auto-close deadline is recalculated from its original resolution time, never
+from the priority edit. Entering Resolved starts a new resolution window;
+leaving it clears obsolete deadlines. Direct Closed retains a genuine prior
+resolution time, if any, rather than inventing one.
+
+Required status/priority and eight-byte versions, same-status rejection, stale
+write conflicts, immutable history/audit and atomic reporter notifications
+still apply. No schema, new status, dependency or notification-content change
+is introduced. This is a bounded M4-02 amendment, not completion of the M4
+backlog or human acceptance of this uncommitted implementation. Historical
+tables below remain evidence of their named revisions.
+
+### M2-02 map correction (2026-12-15)
+
+This supersedes historical statements below that Resolved work remains an
+open map marker. Map operational state now uses caller-visible Submitted,
+Triaged, Assigned, InProgress and OnHold orders only. InProgress displays
+Under maintenance, above other active Open issue states; Resolved, Closed
+and Cancelled contribute neither. Reopen to InProgress restores maintenance.
+Manual Unavailable has higher display priority but does not mutate the
+maintenance lifecycle. See the dated [M2-02 contract](m2-properties-and-floor-maps.md#m2-02-derived-status-extension-2026-12-15).
+
 Residents need to report a repair and track its outcome. Building managers
 need to triage and assign it, and technicians need to record progress and
 resolution without exposing internal notes to residents. The flagship Release
