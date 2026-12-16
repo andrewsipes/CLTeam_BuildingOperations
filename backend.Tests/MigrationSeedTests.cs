@@ -128,6 +128,11 @@ public sealed class MigrationSeedTests : IAsyncLifetime
         }
         var leak = await db.WorkOrders.SingleAsync(w => w.Id == DemoSeedData.Id(5000));
         leak.Status = WorkStatus.Triaged;
+        unit.X = 25.125m;
+        unit.Y = 40.0625m;
+        unit.Width = 75.5m;
+        unit.Height = 70.25m;
+        var editedGeometry = (unit.X, unit.Y, unit.Width, unit.Height);
         var editedPerson = await db.People.SingleAsync(p => p.Id == DemoSeedData.Id(2032));
         editedPerson.Email = "edited-demo@example.invalid";
         editedPerson.Phone = "+1 202-555-0199";
@@ -140,6 +145,8 @@ public sealed class MigrationSeedTests : IAsyncLifetime
         Assert.False(await DemoSeedData.SeedAsync(db, Config(), Development, TimeProvider.System));
         Assert.Equal(WorkStatus.Triaged, (await db.WorkOrders.SingleAsync(w => w.Id == leak.Id)).Status);
         Assert.Equal(hash, (await db.LocalCredentials.FirstAsync()).PasswordHash);
+        var retainedUnit = await db.Units.AsNoTracking().SingleAsync(u => u.Id == unit.Id);
+        Assert.Equal(editedGeometry, (retainedUnit.X, retainedUnit.Y, retainedUnit.Width, retainedUnit.Height));
         await db.Entry(editedPerson).ReloadAsync();
         Assert.Equal("edited-demo@example.invalid", editedPerson.Email);
         Assert.Equal("+1 202-555-0199", editedPerson.Phone);
@@ -229,21 +236,34 @@ public sealed class MigrationSeedTests : IAsyncLifetime
         Assert.False(db.Database.HasPendingModelChanges());
     }
 
-    [Fact]
-    public async Task EarlierDemoFixtureIsRejectedWithoutReplacingExistingInventory()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task EarlierDemoFixtureIsRejectedWithoutReplacingExistingInventory(int version)
     {
         await db.Database.MigrateAsync();
         db.Buildings.Add(new Building { Id = DemoSeedData.AuroraId, Name = "Retained demo progress",
             Address = "Synthetic", Contact = "Retained office", Status = BuildingStatus.Active });
+        var floor = new Floor { BuildingId = DemoSeedData.AuroraId, Number = 1, Name = "Retained floor" };
+        var unit = new Unit { BuildingId = DemoSeedData.AuroraId, FloorId = floor.Id,
+            Number = "Retained stairwell", Area = 12.5m, IsCommonSpace = true,
+            X = 17.125m, Y = 11.0625m, Width = 90, Height = 80 };
+        db.Floors.Add(floor);
+        db.Units.Add(unit);
         db.Audit.Add(new AuditEntry { Action = "demo.seeded", ResourceId = DemoSeedData.AuroraId,
-            At = DateTimeOffset.UtcNow, CorrelationId = "demo-seed-v1",
-            ChangesJson = """{"version":1,"seed":42,"referenceDate":"2026-12-10"}""" });
+            At = DateTimeOffset.UtcNow, CorrelationId = $"demo-seed-v{version}",
+            ChangesJson = $$"""{"version":{{version}},"seed":42,"referenceDate":"2026-12-10"}""" });
         await db.SaveChangesAsync();
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             DemoSeedData.SeedAsync(db, Config(), Development, TimeProvider.System));
         Assert.Contains("new disposable database", error.Message);
         Assert.Equal("Retained demo progress", (await db.Buildings.SingleAsync()).Name);
-        Assert.Empty(await db.Units.ToListAsync());
+        var retained = await db.Units.AsNoTracking().SingleAsync();
+        Assert.Equal(unit.Id, retained.Id);
+        Assert.Equal(unit.Version, retained.Version);
+        Assert.Equal(floor.Id, retained.FloorId);
+        Assert.Equal((17.125m, 11.0625m, 90m, 80m),
+            (retained.X, retained.Y, retained.Width, retained.Height));
         Assert.Empty(await db.LocalCredentials.ToListAsync());
     }
 
@@ -284,6 +304,40 @@ public sealed class MigrationSeedTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task DemoLayoutsPersistDistinctNonoverlappingRectanglesOnEveryFloor()
+    {
+        await db.Database.MigrateAsync();
+        await DemoSeedData.SeedAsync(db, Config(), Development, TimeProvider.System);
+        var floors = await db.Floors.AsNoTracking().ToListAsync();
+        var units = await db.Units.AsNoTracking().ToListAsync();
+        Assert.Equal(16, floors.Count);
+        Assert.All(floors, floor =>
+        {
+            var shapes = units.Where(u => u.FloorId == floor.Id).ToArray();
+            Assert.NotEmpty(shapes);
+            Assert.All(shapes, shape =>
+            {
+                Assert.Equal(floor.BuildingId, shape.BuildingId);
+                Assert.True(shape.X >= 0 && shape.Y >= 0 && shape.Width > 0 && shape.Height > 0);
+            });
+            for (var i = 0; i < shapes.Length; i++)
+                for (var j = i + 1; j < shapes.Length; j++)
+                {
+                    var a = shapes[i];
+                    var b = shapes[j];
+                    Assert.True(a.X + a.Width <= b.X || b.X + b.Width <= a.X ||
+                        a.Y + a.Height <= b.Y || b.Y + b.Height <= a.Y,
+                        $"Overlapping seeded shapes {a.Number} and {b.Number} on {floor.Name}.");
+                }
+            var counterpart = floors.Single(f => f.BuildingId != floor.BuildingId && f.Number == floor.Number);
+            var otherShapes = units.Where(u => u.FloorId == counterpart.Id).OrderBy(u => u.Number)
+                .Select(u => (u.X, u.Y, u.Width, u.Height, u.IsCommonSpace));
+            Assert.False(shapes.OrderBy(u => u.Number)
+                .Select(u => (u.X, u.Y, u.Width, u.Height, u.IsCommonSpace)).SequenceEqual(otherShapes));
+        });
+    }
+
+    [Fact]
     public async Task SeedIsReproducibleAcrossFreshDatabasesAndRejectsUnsafeModes()
     {
         await db.Database.MigrateAsync();
@@ -311,7 +365,11 @@ public sealed class MigrationSeedTests : IAsyncLifetime
         {
             Buildings = await context.Buildings.OrderBy(b => b.Id).Select(b => new { b.Id, b.Contact, b.Status }).ToListAsync(),
             Floors = await context.Floors.OrderBy(f => f.Id).Select(f => new { f.Id, f.Number, f.Name }).ToListAsync(),
-            Units = await context.Units.OrderBy(u => u.Id).Select(u => new { u.Id, u.Area, u.Number, u.Type, u.Rooms, u.IsCommonSpace, u.FloorId }).ToListAsync(),
+            Units = await context.Units.OrderBy(u => u.Id).Select(u => new
+            {
+                u.Id, u.BuildingId, u.FloorId, u.Area, u.Number, u.Type, u.Rooms, u.IsCommonSpace,
+                u.X, u.Y, u.Width, u.Height
+            }).ToListAsync(),
             People = await context.People.OrderBy(p => p.Id).Select(p => new { p.Id, p.DisplayName }).ToListAsync(),
             Ownerships = await context.Ownerships.OrderBy(o => o.Id)
                 .Select(o => new { o.Id, o.UnitId, o.PersonId, o.From, o.Until }).ToListAsync(),
