@@ -42,3 +42,13 @@ See the [FE-C02 rendering strategy](../architecture/frontend-rendering-strategy.
 for the proposed routes, component boundaries, and freshness rules.
 See the [FE-C01 spec](../specs/fe-c01-frontend-foundation.md) for the adoption
 plan and behavior-parity checks.
+
+## SEC-05 implementation update (2026-12-15)
+
+The same-origin frontend proxy forwards the browser's `Origin` header to the
+API. For unsafe requests, the API checks a supplied origin against the existing
+`Cors:Origins` allowlist and still requires antiforgery validation. Deployments
+must configure the public frontend origin in that list. CORS preflight and
+mutation tests cover configured and untrusted origins. This documents an
+implementation control; it does not select a new frontend or identity
+architecture, and this ADR remains Proposed.

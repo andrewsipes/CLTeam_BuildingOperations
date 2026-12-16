@@ -113,6 +113,17 @@ The OpenAPI snapshot and generated client types therefore remain unchanged.
 See the [identity spec](../specs/m1-identity-and-sessions.md) and
 [frontend hosting guide](../../frontend/README.md).
 
+### CSRF and browser origins (SEC-05, 2026-12-15)
+
+Unsafe requests require the existing antiforgery token. If an unsafe request
+includes `Origin`, the backend requires an exact match to `Cors:Origins`; a
+nonmatching origin receives the existing 400 `invalid_csrf` ProblemDetails.
+Requests without `Origin` still require antiforgery validation. CORS uses the
+same configured allowlist and does not grant credentials. The middleware adds
+no route or response schema, so the OpenAPI snapshot and generated types remain
+unchanged. See [LocalAuthTests](../../backend.Tests/LocalAuthTests.cs) and the
+[SEC-05 identity-spec update](../specs/m1-identity-and-sessions.md).
+
 ## ETags
 
 **Not supported:** the application does not implement ETag, If-Match, or

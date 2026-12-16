@@ -173,6 +173,16 @@ identity provider, session or authorization architecture, schema, or SQL access
 patterns. The existing model, dictionary and ADRs remain applicable.
 See [API error conventions](../architecture/api-conventions.md#authentication-and-frontend-boundaries-sec-11-2026-12-14).
 
+**SEC-05 update (2026-12-15):** Unsafe requests continue to require an
+antiforgery token. When an `Origin` header is supplied, the backend also requires
+an exact match against the configured `Cors:Origins` allowlist; rejected
+requests use the existing generic 400 `invalid_csrf` ProblemDetails. CORS
+preflight and mutation tests cover configured and untrusted origins in
+[LocalAuthTests](../../backend.Tests/LocalAuthTests.cs). Missing Origin does
+not bypass antiforgery validation. This adds no route, cookie, identity,
+persistence, or SQL access-pattern change. Deployments must configure the
+public frontend origin in `Cors:Origins`.
+
 ## Data changes
 
 Preview adds role and building scope records and a
