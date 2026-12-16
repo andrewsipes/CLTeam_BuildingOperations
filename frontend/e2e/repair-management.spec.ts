@@ -30,6 +30,26 @@ async function read(page: Page, path: string) {
   }, path);
 }
 
+async function reportRepair(page: Page, title: string, description: string) {
+  await page.goto(`/work-orders?buildingId=${building}`);
+  const report = page.getByRole("form", { name: "Report a repair" });
+  await report.getByLabel("Unit or shared space").selectOption(unit);
+  await report.getByLabel("Short title").fill(title);
+  await report.getByLabel("What needs repair?").fill(description);
+  const created = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/v1/work-orders") &&
+      response.request().method() === "POST",
+  );
+  await report.getByRole("button", { name: "Submit repair" }).click();
+  const response = await created;
+  expect(response.status()).toBe(201);
+  const { id }: { id: unknown } = await response.json();
+  if (typeof id !== "string" || !id)
+    throw new Error("Expected the created repair ID.");
+  return id;
+}
+
 async function changeStatus(page: Page, id: string, target: string) {
   const panel = page.getByRole("region", { name: "Repair management" });
   await panel.getByLabel("Repair status").selectOption(target);
@@ -48,6 +68,53 @@ async function changeStatus(page: Page, id: string, target: string) {
   ).toBeEnabled();
 }
 
+test("SEC-04: repair markup renders as text under a fresh enforced CSP", async ({
+  browser,
+}, testInfo) => {
+  const resident = await signIn(browser, "ana");
+  try {
+    const title = "Synthetic SEC-04 plain-text repair";
+    const description = "Literal <strong>repair details</strong> & estimate.";
+    const id = await reportRepair(resident, title, description);
+    const path = `/work-orders/${id}?buildingId=${building}`;
+    async function readDocumentNonce() {
+      const response = await resident.goto(path);
+      if (!response) throw new Error("Expected a repair document response.");
+      expect(response.status()).toBe(200);
+      expect(await response.headerValue("cache-control")).toContain("no-store");
+      const policy = await response.headerValue("content-security-policy");
+      expect(policy).toContain("frame-ancestors 'none'");
+      expect(policy).toContain("object-src 'none'");
+      const scriptSources = policy?.match(/(?:^|; )script-src ([^;]+)/)?.[1];
+      expect(scriptSources).toContain("'strict-dynamic'");
+      expect(scriptSources).not.toMatch(/'unsafe-(?:eval|inline)'/);
+      const nonce = scriptSources?.match(/'nonce-([A-Za-z0-9+/=]+)'/)?.[1];
+      if (!nonce) throw new Error("Expected a nonce in the enforced policy.");
+      const scriptNonces = await resident
+        .locator("script:not([src])")
+        .evaluateAll((scripts) =>
+          scripts.map((script) => (script as HTMLScriptElement).nonce),
+        );
+      expect(scriptNonces.length).toBeGreaterThan(0);
+      expect(new Set(scriptNonces)).toEqual(new Set([nonce]));
+      return nonce;
+    }
+
+    const firstNonce = await readDocumentNonce();
+    expect(await readDocumentNonce()).not.toBe(firstNonce);
+    await expect(resident.getByRole("heading", { name: title })).toBeVisible();
+    const text = resident.getByText(description, { exact: true });
+    await expect(text).toBeVisible();
+    await expect(text.locator("strong")).toHaveCount(0);
+    await resident.screenshot({
+      path: testInfo.outputPath("sec-04-repair-plain-text.png"),
+      fullPage: true,
+    });
+  } finally {
+    await resident.close();
+  }
+});
+
 test("manager overrides persist, stale edits fail, terminal priority preserves timing, and list/detail roles stay scoped", async ({
   browser,
 }, testInfo) => {
@@ -57,22 +124,11 @@ test("manager overrides persist, stale edits fail, terminal priority preserves t
   const admin = await signIn(browser, "radu");
   try {
     const title = `Synthetic manager controls ${Date.now()}`;
-    await resident.goto(`/work-orders?buildingId=${building}`);
-    const report = resident.getByRole("form", { name: "Report a repair" });
-    await report.getByLabel("Unit or shared space").selectOption(unit);
-    await report.getByLabel("Short title").fill(title);
-    await report
-      .getByLabel("What needs repair?")
-      .fill("Synthetic repair for isolated manager-control validation.");
-    const created = resident.waitForResponse(
-      (response) =>
-        response.url().endsWith("/api/v1/work-orders") &&
-        response.request().method() === "POST",
+    const id = await reportRepair(
+      resident,
+      title,
+      "Synthetic repair for isolated manager-control validation.",
     );
-    await report.getByRole("button", { name: "Submit repair" }).click();
-    const creation = await created;
-    expect(creation.status()).toBe(201);
-    const { id } = await creation.json();
     const route = `/work-orders/${id}?buildingId=${building}`;
     const detailPath = `work-orders/${id}`;
 

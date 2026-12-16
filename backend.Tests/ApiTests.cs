@@ -786,7 +786,7 @@ public sealed partial class ApiTests : IAsyncLifetime
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
         var existing = await db.WorkOrders.SingleAsync(w => w.Id == factory.WorkOrderId);
-        const string search = "BE-C02 list example";
+        const string search = "O'Brien's 25% estimate";
         existing.Title = search;
         var matching = new WorkOrder
         {
@@ -796,7 +796,7 @@ public sealed partial class ApiTests : IAsyncLifetime
         var nonMatching = new WorkOrder
         {
             BuildingId = existing.BuildingId, UnitId = existing.UnitId, ReportedBy = existing.ReportedBy,
-            Title = "Outside the search", Status = existing.Status, CreatedAt = existing.CreatedAt.AddDays(-1), DueAt = existing.DueAt
+            Title = "O'Brien's 25X estimate", Status = existing.Status, CreatedAt = existing.CreatedAt.AddDays(-1), DueAt = existing.DueAt
         };
         db.WorkOrders.AddRange(matching, nonMatching);
         await db.SaveChangesAsync();
@@ -822,6 +822,41 @@ public sealed partial class ApiTests : IAsyncLifetime
         using var badSort = await manager.GetAsync($"{url}&sort=unknown");
         problem = await ReadProblemAsync(badSort, HttpStatusCode.BadRequest);
         Assert.Equal("urn:building-operations:problem:invalid_sort", problem.GetProperty("type").GetString());
+    }
+
+    [Fact]
+    public async Task RepairTextIsValidatedAndCsvQuotesSpreadsheetSensitiveTitles()
+    {
+        using var client = factory.Client(ApiFactory.ManagerOid);
+        const string title = "+ O'Brien's \"quoted\", estimate";
+        const string description = "Literal <strong>repair details</strong> & estimate.";
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var unitId = await db.WorkOrders.Where(w => w.Id == factory.WorkOrderId)
+            .Select(w => w.UnitId).SingleAsync();
+        const string path = "/api/v1/work-orders";
+
+        using var invalid = await client.PostAsJsonAsync(path, new { unitId, title, description = new string('x', 4001) });
+        var problem = await ReadProblemAsync(invalid, HttpStatusCode.BadRequest);
+        Assert.NotEmpty(problem.GetProperty("errors").GetProperty("Description").EnumerateArray());
+        Assert.False(await db.WorkOrders.AnyAsync(w => w.Title == title));
+
+        using var valid = await client.PostAsJsonAsync(path, new { unitId, title, description });
+        var repair = await ReadCreatedAsync(valid, path);
+        var id = repair.GetProperty("id").GetGuid();
+        using var detail = await client.GetAsync($"{path}/{id}");
+        Assert.Equal(HttpStatusCode.OK, detail.StatusCode);
+        Assert.Equal("application/json", detail.Content.Headers.ContentType?.MediaType);
+        var stored = (await detail.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("workOrder");
+        Assert.Equal(title, stored.GetProperty("title").GetString());
+        Assert.Equal(description, stored.GetProperty("description").GetString());
+
+        using var csv = await client.GetAsync($"/api/v1/buildings/{factory.BuildingId}/work-orders.csv");
+        Assert.Equal(HttpStatusCode.OK, csv.StatusCode);
+        Assert.Equal("text/csv", csv.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("attachment", csv.Content.Headers.ContentDisposition?.DispositionType);
+        var record = Assert.Single((await csv.Content.ReadAsStringAsync()).Split("\r\n"), row => row.StartsWith($"{id},"));
+        Assert.StartsWith($"{id},\"'+ O'Brien's \"\"quoted\"\", estimate\",", record);
     }
 
     [Fact]

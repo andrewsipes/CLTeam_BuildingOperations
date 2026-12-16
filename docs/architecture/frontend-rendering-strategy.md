@@ -61,6 +61,34 @@ The [SEC-11 boundary contract](api-conventions.md#authentication-and-frontend-bo
 adds safe correlated ProblemDetails for frontend-generated errors without changing
 rendering, session handling, data access, or the boundaries in ADR 006.
 
+### SEC-04: Plain-text output and Content Security Policy
+
+[SEC-04 (#135)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/135)
+does not add a rich-text surface. Repair descriptions, comments, staff notes,
+and announcement bodies are length-validated strings, not HTML or Markdown.
+Angle brackets and ampersands are preserved as text; React encodes them when
+rendering. The allowed set of rich-text elements and attributes is empty
+because these fields are never parsed as markup. This is not a sanitizer.
+If formatted content is introduced, define an explicit server-side element,
+attribute, and URL allowlist and test it before rendering any rich content.
+
+The [Next proxy](../../frontend/src/proxy.ts) sends an **enforcing** CSP on the
+landing, sign-in, and workspace document routes, including direct repair
+details. The policy matches the nonce Next uses on framework scripts, changes
+on each response, and marks matching responses `no-store`. Production does
+not allow `unsafe-inline` or `unsafe-eval` scripts. Do not assume the same
+policy covers unlisted framework fallback documents, static files, API route
+handlers or a hosted ingress. Any new screen must maintain its document-level
+CSP; deployed HTTPS and edge headers are tracked separately in [SEC-06 (#211)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/211).
+
+The [repair browser scenarios](../../frontend/e2e/repair-management.spec.ts)
+submit ordinary text containing literal markup through the actual form and
+reload the persisted repair. The browser verifies the same text is visible,
+no formatting element was created, the document has an enforced policy, and
+the HTML script nonces match a different header nonce on each full request.
+The [SQL-backed API cases](../../backend.Tests/ApiTests.cs) cover invalid
+input, persisted JSON text, literal title search and escaped CSV output.
+
 ## Proposed routes
 
 The paths below are proposed targets. **SSR** means rendered on the server for
