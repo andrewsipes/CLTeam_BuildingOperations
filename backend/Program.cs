@@ -31,6 +31,8 @@ if (args.Contains("--health-check"))
 }
 
 var builder = WebApplication.CreateBuilder(args);
+if (builder.Configuration.GetSection("Hosting:TrustedProxyAddresses").Exists())
+    throw new InvalidOperationException("Hosting:TrustedProxyAddresses has been removed. Remove the setting and see OPS-C04 for supported HTTP hosting.");
 if (builder.Configuration.GetValue<bool>("ForwardedHeaders_Enabled"))
     throw new InvalidOperationException("Disable ASPNETCORE_FORWARDEDHEADERS_ENABLED; client forwarding headers are not trusted.");
 var appServiceHttpsOnly = builder.Configuration.GetValue<bool>("Hosting:AppServiceHttpsOnly");

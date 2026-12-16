@@ -164,6 +164,18 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
         Assert.Contains("Hosting:AppServiceHttpsOnly requires Azure App Service", failure.Message);
     }
 
+    [Theory]
+    [InlineData("Hosting:TrustedProxyAddresses:0", false)]
+    [InlineData("Hosting:TrustedProxyAddresses", true)]
+    public void ObsoleteTrustedProxyConfigurationIsRejectedAtStartup(string key, bool appServiceHttpsOnly)
+    {
+        using var invalid = new LocalFactory("Server=localhost;Database=Unused", password,
+            appServiceHttpsOnly: appServiceHttpsOnly, authMode: "Entra",
+            legacyProxySetting: new KeyValuePair<string, string>(key, "192.0.2.1"));
+        var failure = Assert.Throws<InvalidOperationException>(() => invalid.CreateClient());
+        Assert.Contains("Hosting:TrustedProxyAddresses has been removed", failure.Message);
+    }
+
     [Fact]
     public async Task LoopbackHttpIssuesLocalCsrfCookieWithoutWeakeningSessionCookie()
     {
@@ -626,7 +638,8 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
     }
 
     private sealed class LocalFactory(string connection, string password, bool localHttp = false,
-        bool appServiceHttpsOnly = false, string? appServiceInstanceId = "test-worker", string authMode = "Local")
+        bool appServiceHttpsOnly = false, string? appServiceInstanceId = "test-worker", string authMode = "Local",
+        KeyValuePair<string, string>? legacyProxySetting = null)
         : WebApplicationFactory<Program>
     {
         public TestClock Clock { get; } = new();
@@ -642,6 +655,7 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
             };
             settings["Hosting:AppServiceHttpsOnly"] = appServiceHttpsOnly.ToString();
             settings["WEBSITE_INSTANCE_ID"] = appServiceHttpsOnly ? appServiceInstanceId : null;
+            if (legacyProxySetting is { } legacy) settings[legacy.Key] = legacy.Value;
             builder.ConfigureHostConfiguration(config => config.AddInMemoryCollection(settings));
             return base.CreateHost(builder);
         }

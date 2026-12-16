@@ -26,7 +26,7 @@ For hosted Entra applications, App Service HTTPS Only ingress can be the
 backend's TLS boundary without a static worker-IP allowlist or forwarding
 header trust. This requires explicit per-slot opt-in and no direct application
 traffic to the container port. Local Compose remains separate. See the
-[hosting contract](../specs/ops-c04-deployment-and-bootstrap.md#tls-offload-and-http-backend-update-2026-12-10).
+[hosting contract](../specs/ops-c04-deployment-and-bootstrap.md#hosted-tls-and-retirement-of-proxy-ip-settings-2026-12-16).
 
 ## Hosted SQL verification (2026-12-15)
 

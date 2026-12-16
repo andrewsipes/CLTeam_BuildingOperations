@@ -101,8 +101,8 @@ loopback. The local Compose stack serves the frontend over HTTP at
 `http://localhost:8080`. The frontend container calls the backend service at
 `http://backend:8080`; host-run frontend development defaults to
 `http://localhost:8080`. Set `BACKEND_BASE_URL` to the reachable API origin in
-deployed environments. PaaS TLS termination protects the public connection;
-the application containers listen on HTTP behind that boundary.
+deployed environments. On App Service, TLS termination protects the public
+connection; the application containers listen on HTTP behind that boundary.
 Local Compose runs Local authentication without certificate setup. Use
 `localhost` for the browser so it accepts the Secure session cookie on loopback.
 Local Development uses a separate HttpOnly, SameSite=Strict CSRF cookie and
@@ -124,15 +124,21 @@ trust forwarded headers. It cannot verify the control-plane HTTPS Only
 setting itself. Do not publish the container port directly or disable
 HTTPS Only while this setting is active.
 
-When upgrading an existing slot, set the new opt-in first but keep any
-legacy `Hosting__TrustedProxyAddresses__*` settings while the old image is
-running. Deploy the new image to staging and verify HTTP redirects to HTTPS,
+Before starting the new backend image, remove the legacy
+`Hosting__TrustedProxyAddresses` setting and all indexed entries from the
+target slot; the new image refuses to start with them. If a serving slot
+still needs those settings for the old image, leave it unchanged while
+verifying the new image and settings on a separate slot. For an in-place
+upgrade, take the slot out of service while switching the image and settings.
+If rolling back in place, keep the slot out of service until the previous
+image and its matching configuration are restored.
+
+Before routing traffic to the new slot, verify HTTP redirects to HTTPS,
 HTTPS `/api/v1/auth/csrf` returns `200` with a Secure antiforgery cookie, and
-an authenticated write succeeds through the frontend. Remove the legacy
-settings only after the new image is active and verified. If rolling back
-to an older image after cleanup, restore its previous proxy configuration
-before switching images. Do not enable `ASPNETCORE_FORWARDEDHEADERS_ENABLED`.
-Local Compose does not use this hosting opt-in.
+a fresh Entra sign-in and authenticated write succeed through the frontend.
+Do not enable `ASPNETCORE_FORWARDEDHEADERS_ENABLED`. Local Compose does not
+use this hosting opt-in. See [OPS-C04](../docs/specs/ops-c04-deployment-and-bootstrap.md#hosted-tls-and-retirement-of-proxy-ip-settings-2026-12-16)
+for migration from other hosts.
 
 Do not expose the internal Next.js port (3000).
 Compose checks local HTTP readiness with `/nodejs/bin/node server.cjs --health-check`.
