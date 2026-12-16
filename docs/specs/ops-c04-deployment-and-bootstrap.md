@@ -124,12 +124,13 @@ local override.
 
 For separate App Services, configure `BACKEND_BASE_URL` as the backend
 service's public HTTPS origin. Each App Service terminates TLS before it
-reaches its container. The API accepts only the immediate trusted peer's
-forwarded scheme, before authentication and antiforgery run. The peer
-allowlist is explicit and off by default; local Compose does not use it.
+reaches its container. The backend can explicitly rely on App Service
+HTTPS Only ingress before authentication and antiforgery run; it does not
+accept forwarded schemes or require a static proxy IP. This profile is off
+by default and local Compose does not use it.
 See the [frontend hosting configuration](../../frontend/README.md#frontend-https-and-cookie-sessions)
-for the settings. Hosted verification must confirm the proxy peer, header
-behavior, Secure CSRF cookie, and a complete browser sign-in. No database or
+for the settings. Hosted verification must confirm HTTPS enforcement,
+the Secure CSRF cookie, and a complete browser sign-in and write. No database or
 authorization contract changes.
 On 2026-12-10, the API [base image](../../backend/Dockerfile) moved to
 ASP.NET Core/.NET `10.0.16` on the same Ubuntu Noble chiseled-extra variant

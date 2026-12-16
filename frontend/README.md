@@ -115,23 +115,20 @@ origin. Set `ALLOW_INSECURE_HTTP=true` on the frontend so it listens over
 HTTP behind the TLS-terminating edge.
 
 On the backend, set `Auth__PublicOrigin` to the frontend's public HTTPS
-origin and leave `Auth__AllowLocalHttp` unset. Set
-`Hosting__TrustedProxyAddresses__0` (and `__1`, etc.) to the actual immediate
-proxy peer IPs verified for that deployment, not the public app IPs or the
-frontend's outbound IPs. The proxy must overwrite the scheme header or append
-its authoritative value last. The API reads only the rightmost
-`X-Forwarded-Proto` value from those peers; it does not read the forwarded
-host or client address. Do not set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`,
-which would enable broader framework defaults.
+origin and leave `Auth__AllowLocalHttp` unset. Once **HTTPS Only** is
+verified on the backend app or slot, set the sticky setting
+`Hosting__AppServiceHttpsOnly=true`. Use it only when the container receives
+application traffic exclusively through App Service HTTPS ingress. The API
+requires an App Service instance and Entra mode for this opt-in and does not
+trust forwarded headers. It cannot verify the control-plane HTTPS Only
+setting itself. Do not publish the container port directly or disable
+HTTPS Only while this setting is active.
 
-App Service has no universal proxy IP allowlist. In a staging slot, use
-restricted server diagnostics to observe `HttpContext.Connection.RemoteIpAddress`
-before forwarded headers run. Verify those addresses and the edge's header
-behavior independently before adding them to the list. An observed address is
-not proof of a stable range. If peers rotate without a documented trust
-boundary, use an ingress design that supplies one rather than automatically
-trusting observed peers. Local Compose needs no proxy list and does not
-verify Entra sign-in.
+Remove legacy `Hosting__TrustedProxyAddresses__*` settings; do not enable
+`ASPNETCORE_FORWARDEDHEADERS_ENABLED`. Local Compose does not use this hosting
+opt-in. After deploying to staging, verify HTTP redirects to HTTPS, HTTPS
+`/api/v1/auth/csrf` returns `200` with a Secure antiforgery cookie, and an
+authenticated write succeeds through the frontend.
 
 Do not expose the internal Next.js port (3000).
 Compose checks local HTTP readiness with `/nodejs/bin/node server.cjs --health-check`.
