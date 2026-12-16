@@ -142,6 +142,23 @@ in place. Schema upgrades preserve inventory and unknown new unit fields as null
 Following the engineer's building-status clarification, new demo data records
 Aurora as Active and Cedar as Inactive.
 
+**M2-03 (2026-12-16):** fresh demo fixture version 3 additionally makes the
+buildings' persisted rectangle layouts different. Aurora keeps its horizontal
+five-unit rows. Cedar uses a two-row layout, a side-column stairwell, a
+second-row elevator, and different basement/roof shapes. Every floor has stored
+unit/common-area geometry; dimensions are diagram units, independent of `Area`.
+The 16 floor IDs, 68 inventory IDs, Aurora 4B, random-call sequence and all
+nongeometry fixture data remain stable. Layout coordinates now participate in
+the seed reproducibility fingerprint.
+
+Repeat version-3 seeding remains a no-op, including after layout edits. Version-1
+and version-2 markers are refused with a new-disposable-database instruction;
+existing layouts and progress are never upgraded/reset by seeding. To inspect
+the new synthetic layouts, initialize a separate disposable database/Compose
+project. Do not delete retained volumes or reseed the ordinary application.
+Normal schema migration/startup does not require the new seed and does not
+change existing geometry. See the [M2-03 verification record](../testing/m2-03-floor-layout-data.md).
+
 `BuildingStatusOptions` is an additive upgrade after `PropertyInventory`.
 It preserves the existing column and changes only the original Cedar
 `Under refurbishment` fixture value when its reserved ID/name and v2 audit

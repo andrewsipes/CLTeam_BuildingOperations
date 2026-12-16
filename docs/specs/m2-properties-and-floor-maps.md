@@ -5,6 +5,65 @@
 - Evidence: [property API](../../backend/Modules/Properties/PropertiesController.cs),
   [map and property UI](../../frontend/src/pages.tsx).
 
+## M2-03 persisted floor layouts (2026-12-16)
+
+Part of [M2-03 (#18)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/18).
+Based on Preview `399da098e18461547de1dc9d7ea4ab209e7ac1d0`;
+Main checked at `d6d2cd42d320769a2423d2a514f62be58f082e39`.
+This is a bounded fixture and acceptance-evidence change, not completion of
+M2-04 through M2-09 or a new map architecture.
+
+Each floor's layout is already relational data: `Floors.BuildingId` identifies
+the building; each `Units` row identifies its floor/building and stores decimal
+`X`, `Y`, `Width`, `Height`. `IsCommonSpace` uses that same geometry for stairwells,
+elevators, basements and roofs. Diagram dimensions are not physical area;
+editing geometry does not recalculate square metres, billing or occupancy.
+The existing authorized map endpoint returns those values and the SVG renders
+them, rather than choosing a frontend template by building name.
+
+Fresh demo fixture **v3** makes the difference observable:
+
+- Aurora retains its five-unit horizontal row and existing common-area layout.
+- Cedar uses three units on the first row and two on the second, with different
+  widths/heights. Its first-floor stairwell occupies a side column and its
+  elevator fills the second row's remaining position. Basement and roof shapes
+  also differ from Aurora.
+- All 16 floors have persisted geometry. Seeded rectangles on each floor have
+  nonnegative coordinates, positive dimensions and do not overlap. This is a
+  fixture-quality guarantee, not a new general overlap-validation rule.
+- IDs, counts, random-number sequence, Aurora 4B, leases, financial data, repair
+  scenarios and role scopes remain unchanged.
+
+Repeat v3 seeding preserves edited geometry and existing progress. Earlier
+fixtures are explicitly refused, not silently rewritten; use a fresh, separately
+named disposable database for the new synthetic layouts. Existing databases
+still run normally without reseeding. The existing editor supports coordinate
+changes for units/common areas; no new editor, polygon format or JSON import
+endpoint is required by this rectangle-based implementation.
+
+### Acceptance and architecture evidence
+
+[MigrationSeedTests](../../backend.Tests/MigrationSeedTests.cs) verifies distinct
+layouts on every paired floor, valid/nonoverlapping seed geometry, reproducibility
+including all coordinate fields, preserved edits on repeat seeding, and refusal
+of v1/v2 fixtures without replacement.
+[FloorLayoutTests](../../backend.Tests/FloorLayoutTests.cs) exercises fractional
+unit/common-area coordinates through HTTP, a warm geometry cache and a separate
+SQL context; floor moves/geometry edits must not change live unit status.
+The [browser scenario](../../frontend/e2e/floor-layout.spec.ts) compares every SVG
+rectangle and floor extent with the actual API response for both buildings,
+then edits a unit and a common area using the existing form and verifies them
+after reload. [Executed results and manual checks](../testing/m2-03-floor-layout-data.md)
+record the verification boundary.
+
+ARC-08 routes, DTOs, responses, errors and generated contracts are unchanged.
+The existing relational model/dictionary, SQL constraints, Proposed ADR 002,
+geometry-cache ADR 005 and frontend ADR 006 remain accurate: no migration,
+table, column, index, endpoint, dependency, service boundary or deployment
+mechanism is added. SEC-01 identity, authorization, privacy, cache/status
+separation and threat ownership are unchanged; only synthetic fixture coordinates
+and their verification change. This does not claim an updated security audit.
+
 ## M2-02 derived status extension (2026-12-15)
 
 Part of [M2-02 (#17)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/17).
