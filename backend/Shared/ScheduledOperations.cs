@@ -54,13 +54,15 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
             Audit("work_order.auto_closed", work.Id, work.BuildingId, now);
             await NotifyAsync($"auto-close:{work.Id}", "work_order.closed", work.Id, work.ReportedBy, now, ct);
         }
-        var leases = await db.Leases.AsNoTracking().Where(l => !l.Cancelled && l.Until >= today && l.Until <= today.AddDays(30))
+        var leases = await db.Leases.AsNoTracking().Where(l => !l.Cancelled && l.EndedAt == null &&
+                l.Until > today && l.Until <= today.AddDays(30))
             .OrderBy(l => l.Until).ToListAsync(ct);
         foreach (var lease in leases)
         {
             var building = await db.Units.Where(u => u.Id == lease.UnitId).Select(u => u.BuildingId).SingleAsync(ct);
-            foreach (var manager in await ManagerIds(building).ToListAsync(ct))
-                await NotifyAsync($"lease-expiry:{lease.Id}:{manager}", "lease.expiring", lease.Id, manager, now, ct);
+            var recipients = await ManagerIds(building).Union(LeaseTenantIds(lease, building, today)).ToListAsync(ct);
+            foreach (var recipient in recipients)
+                await NotifyAsync($"lease-expiry:{lease.Id}:{recipient}", "lease.expiring", lease.Id, recipient, now, ct);
         }
         var overdue = await db.Statements.Where(s => !s.Overdue &&
             db.BillingRuns.Any(r => r.Id == s.BillingRunId && r.DueDate < today) &&
@@ -135,6 +137,13 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
     private IQueryable<Guid> ManagerIds(Guid building) =>
         db.Roles.Where(r => r.Role == Role.Administrator || (r.Role == Role.BuildingManager && r.BuildingId == building))
             .Where(r => db.Accounts.Any(a => a.Id == r.UserAccountId && a.Enabled)).Select(r => r.UserAccountId).Distinct();
+
+    private IQueryable<Guid> LeaseTenantIds(Lease lease, Guid building, DateOnly today) =>
+        db.Accounts.Where(a => a.Enabled && db.People.Any(p => p.Id == a.PersonId && p.DeletedAt == null) &&
+            db.Roles.Any(r => r.UserAccountId == a.Id && r.Role == Role.Resident && r.BuildingId == building) &&
+            db.Members.Any(m => m.PersonId == a.PersonId && m.HouseholdId == lease.HouseholdId &&
+                m.From < lease.Until && (m.Until == null || m.Until > today && m.Until > lease.From)))
+            .Select(a => a.Id);
 
     private IQueryable<Guid> AnnouncementRecipients(Announcement a, DateOnly today) =>
         db.Roles.Where(r => r.BuildingId == a.BuildingId && (a.TargetRole == null || r.Role == a.TargetRole) &&

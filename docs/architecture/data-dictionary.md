@@ -646,6 +646,15 @@ Unique index `(Key)`; nonunique `(DeliveredAt)`. No separate notification FK:
 worker assigns `Notifications.Id = Outbox.Id` by convention. No external
 email/Teams payload or transport is modeled.
 
+For M3-06, `Kind = lease.expiring` uses
+`Key = lease-expiry:{leaseId}:{accountId}` and the lease as `ResourceId`.
+The recipient is an existing eligible manager/admin or an enabled,
+non-deleted same-building resident whose membership overlaps the remaining
+lease period, including upcoming membership. It is an application query
+rule, not a new SQL constraint. The date is not part of the key, so changing
+the end date does not resend a notice to the same account. Enqueueing and
+inbox delivery retain the existing worker transaction; no columns change.
+
 ### Notifications (Notification)
 
 | Column | SQL type | Null | Meaning / reference |

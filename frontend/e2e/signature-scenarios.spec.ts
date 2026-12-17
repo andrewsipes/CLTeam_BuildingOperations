@@ -168,6 +168,24 @@ async function transition(
   ).toBeVisible();
 }
 
+async function readNotifications(page: Page) {
+  const items: {
+    id: string;
+    userAccountId: string;
+    resourceId: string;
+    kind: string;
+  }[] = [];
+  for (let pageNumber = 1; ; pageNumber++) {
+    const data = await readJson<{ items: typeof items; total: number }>(
+      page,
+      `notifications?page=${pageNumber}&pageSize=100`,
+    );
+    items.push(...data.items);
+    if (items.length >= data.total || !data.items.length) break;
+  }
+  return items;
+}
+
 async function expectNotifications(
   page: Page,
   accountId: string,
@@ -176,19 +194,7 @@ async function expectNotifications(
   await expect
     .poll(
       async () => {
-        const items: {
-          userAccountId: string;
-          resourceId: string;
-          kind: string;
-        }[] = [];
-        for (let pageNumber = 1; ; pageNumber++) {
-          const data = await readJson<{ items: typeof items; total: number }>(
-            page,
-            `notifications?page=${pageNumber}&pageSize=100`,
-          );
-          items.push(...data.items);
-          if (items.length >= data.total || !data.items.length) break;
-        }
+        const items = await readNotifications(page);
         expect(items.every((item) => item.userAccountId === accountId)).toBe(
           true,
         );
@@ -672,6 +678,48 @@ test("M3: lease lifecycle preserves renewal, cancellation, and scheduled ending"
       sourceRow.getByText(`Original end: ${seed.until}`),
     ).toBeVisible();
 
+    for (const account of [manager, resident]) {
+      await expectNotifications(account.page, account.id, [
+        { kind: "lease.expiring", resourceId: seed.id, minimum: 1 },
+      ]);
+    }
+    await openBuildingPage(resident.page, "/notifications");
+    const reminder = resident.page
+      .getByRole("article")
+      .filter({
+        has: resident.page.getByRole("heading", {
+          name: "lease expiring",
+          exact: true,
+        }),
+      })
+      .filter({ hasText: seed.id });
+    await expect(reminder).toHaveCount(1);
+    await reminder.screenshot({
+      path: evidence.outputPath("m3-06-tenant-expiry-reminder.png"),
+    });
+    const inbox = await readNotifications(resident.page);
+    const notice = inbox.find(
+      (item) => item.kind === "lease.expiring" && item.resourceId === seed.id,
+    );
+    if (!notice) throw new Error("The tenant's lease reminder is missing.");
+    await write(
+      resident.page,
+      "POST",
+      `notifications/${notice.id}/read`,
+      () =>
+        reminder
+          .getByRole("button", { name: "Mark as read", exact: true })
+          .click(),
+      204,
+    );
+    await expect(
+      reminder.getByRole("button", { name: "Mark as unread", exact: true }),
+    ).toBeVisible();
+    await reminder.getByRole("link", { name: "View leases" }).click();
+    await expect(
+      resident.page.getByRole("heading", { name: "Residents & leases" }),
+    ).toBeVisible();
+
     async function saveDraft(rent: string, draftStart = start, draftEnd = end) {
       await form.getByLabel("Residential unit").selectOption(unit);
       await form.getByLabel("Household to lease to").selectOption(householdId);
@@ -877,6 +925,15 @@ test("M3: lease lifecycle preserves renewal, cancellation, and scheduled ending"
     await expect(
       resident.page.getByRole("region", { name: "Lease drafts" }),
     ).toHaveCount(0);
+    for (const account of [manager, resident]) {
+      const finalInbox = await readNotifications(account.page);
+      expect(
+        finalInbox.filter(
+          (item) =>
+            item.kind === "lease.expiring" && item.resourceId === seed.id,
+        ),
+      ).toHaveLength(1);
+    }
   } finally {
     await Promise.all([manager, resident].map(({ page }) => page.close()));
   }

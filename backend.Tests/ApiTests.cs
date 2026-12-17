@@ -745,6 +745,219 @@ public sealed partial class ApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task LeaseExpiryRemindersReachOnlyCurrentAndUpcomingScopedTenants()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var now = new DateTimeOffset(2035, 2, 1, 18, 0, 0, TimeSpan.FromHours(-7)).ToUniversalTime();
+        var today = new DateOnly(2035, 2, 2);
+        var lease = await db.Leases.SingleAsync(l => l.UnitId == factory.UnitId);
+        lease.From = today.AddDays(10);
+        lease.Until = today.AddDays(30);
+        var companion = Tenant("Companion", today);
+        var upcoming = Tenant("Upcoming", today.AddDays(29), lease.Until);
+        Tenant("Former", today.AddDays(-20), today);
+        Tenant("Before lease", today.AddDays(-20), lease.From);
+        Tenant("After lease", lease.Until);
+        var disabled = Tenant("Disabled", today);
+        disabled.Enabled = false;
+        var deleted = Tenant("Deleted", today);
+        db.People.Local.Single(p => p.Id == deleted.PersonId).DeletedAt = now;
+        var technician = Tenant("Technician only", today);
+        db.Roles.Local.Single(r => r.UserAccountId == technician.Id).Role = Role.Technician;
+        var wrongBuilding = Tenant("Other building", today);
+        db.Roles.Local.Single(r => r.UserAccountId == wrongBuilding.Id).BuildingId = factory.OtherBuildingId;
+        var owner = Tenant("Owner without membership", today);
+        db.Members.Remove(db.Members.Local.Single(m => m.PersonId == owner.PersonId));
+        db.Ownerships.Add(new UnitOwnership { PersonId = owner.PersonId, UnitId = lease.UnitId, From = today });
+        var unprovisioned = Tenant("No login", today);
+        db.Roles.Remove(db.Roles.Local.Single(r => r.UserAccountId == unprovisioned.Id));
+        db.Accounts.Remove(unprovisioned);
+        db.Members.Add(new HouseholdMember
+        {
+            PersonId = companion.PersonId, HouseholdId = lease.HouseholdId, From = today.AddDays(1)
+        });
+        db.Roles.Add(new RoleAssignment
+        {
+            UserAccountId = factory.ResidentId, Role = Role.BuildingManager, BuildingId = factory.BuildingId
+        });
+        await db.SaveChangesAsync();
+
+        await RunLeaseJobsAtAsync(now);
+        var manager = await db.Accounts.Where(a => a.ObjectId == ApiFactory.ManagerOid).Select(a => a.Id).SingleAsync();
+        var admin = await db.Accounts.Where(a => a.ObjectId == ApiFactory.AdminOid).Select(a => a.Id).SingleAsync();
+        var expected = new[] { manager, admin, factory.ResidentId, companion.Id, upcoming.Id }.Order().ToArray();
+        var outbox = await db.Outbox.AsNoTracking().Where(o => o.Kind == "lease.expiring" && o.ResourceId == lease.Id).ToListAsync();
+        Assert.Equal(expected, outbox.Select(o => o.RecipientId).Order());
+        Assert.All(outbox, o =>
+        {
+            Assert.Equal($"lease-expiry:{lease.Id}:{o.RecipientId}", o.Key);
+            Assert.NotNull(o.DeliveredAt);
+        });
+        var notifications = await db.Notifications.AsNoTracking().Where(n => n.Kind == "lease.expiring" &&
+            n.ResourceId == lease.Id).ToListAsync();
+        Assert.Equal(expected, notifications.Select(n => n.UserAccountId).Order());
+        Assert.Equal(outbox.Select(o => o.Id).Order(), notifications.Select(n => n.Id).Order());
+
+        using var tenant = factory.Client(upcoming.ObjectId);
+        var inbox = await tenant.GetFromJsonAsync<Page<Notification>>("/api/v1/notifications");
+        var notice = Assert.Single(inbox!.Items, n => n.ResourceId == lease.Id);
+        Assert.False(notice.Read);
+        using var outsider = factory.Client(ApiFactory.OutsiderOid);
+        var outsideInbox = await outsider.GetFromJsonAsync<Page<Notification>>("/api/v1/notifications");
+        Assert.DoesNotContain(outsideInbox!.Items, n => n.ResourceId == lease.Id);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await outsider.PostAsync($"/api/v1/notifications/{notice.Id}/read", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await tenant.PostAsync($"/api/v1/notifications/{notice.Id}/read", null)).StatusCode);
+
+        disabled.Enabled = true;
+        await db.SaveChangesAsync();
+        await RunLeaseJobsAtAsync(now.AddMinutes(1));
+        await RunLeaseJobsAtAsync(now.AddMinutes(2));
+        Assert.Equal(expected.Append(disabled.Id).Order(),
+            (await db.Notifications.Where(n => n.Kind == "lease.expiring" && n.ResourceId == lease.Id)
+                .Select(n => n.UserAccountId).ToListAsync()).Order());
+        Assert.True(await db.Notifications.Where(n => n.Id == notice.Id).Select(n => n.Read).SingleAsync());
+
+        UserAccount Tenant(string name, DateOnly from, DateOnly? until = null)
+        {
+            var person = new Person
+            {
+                DisplayName = $"Synthetic {name}", Email = "lease-tenant@example.invalid", Phone = SyntheticContacts.Phone
+            };
+            var account = new UserAccount { PersonId = person.Id, ObjectId = Guid.NewGuid() };
+            db.AddRange(person, account,
+                new RoleAssignment { UserAccountId = account.Id, Role = Role.Resident, BuildingId = factory.BuildingId },
+                new HouseholdMember { PersonId = person.Id, HouseholdId = lease.HouseholdId, From = from, Until = until });
+            return account;
+        }
+    }
+
+    [Fact]
+    public async Task LeaseExpiryRemindersUseExclusiveUtcWindowAndDoNotRepeatAfterAmendment()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var now = new DateTimeOffset(2035, 2, 1, 18, 0, 0, TimeSpan.FromHours(-7)).ToUniversalTime();
+        var today = new DateOnly(2035, 2, 2);
+        var lease = await db.Leases.SingleAsync(l => l.UnitId == factory.UnitId);
+        lease.From = today.AddDays(-10);
+        lease.Until = today.AddDays(30);
+        var eligible = new List<Guid> { lease.Id };
+        var excluded = new List<Guid>();
+        foreach (var days in new[] { 1, 31, 0, -1 })
+        {
+            var other = new Lease
+            {
+                UnitId = (await IntegrityUnitAsync()).Id, HouseholdId = lease.HouseholdId,
+                From = today.AddDays(-10), Until = today.AddDays(days)
+            };
+            db.Leases.Add(other);
+            (days == 1 ? eligible : excluded).Add(other.Id);
+        }
+        var cancelled = new Lease
+        {
+            UnitId = (await IntegrityUnitAsync()).Id, HouseholdId = lease.HouseholdId,
+            From = today.AddDays(-10), Until = today.AddDays(10), Cancelled = true
+        };
+        db.Leases.Add(cancelled);
+        excluded.Add(cancelled.Id);
+        var draft = new LeaseDraft
+        {
+            UnitId = lease.UnitId, HouseholdId = lease.HouseholdId,
+            From = today, Until = today.AddDays(10)
+        };
+        db.LeaseDrafts.Add(draft);
+        excluded.Add(draft.Id);
+        await db.SaveChangesAsync();
+        var manager = await db.Accounts.Where(a => a.ObjectId == ApiFactory.ManagerOid).Select(a => a.Id).SingleAsync();
+        var admin = await db.Accounts.Where(a => a.ObjectId == ApiFactory.AdminOid).Select(a => a.Id).SingleAsync();
+        var existing = new OutboxMessage
+        {
+            Key = $"lease-expiry:{lease.Id}:{manager}", Kind = "lease.expiring",
+            ResourceId = lease.Id, RecipientId = manager, CreatedAt = now.AddDays(-1), DeliveredAt = now.AddDays(-1)
+        };
+        db.Outbox.Add(existing);
+        db.Notifications.Add(new Notification
+        {
+            Id = existing.Id, UserAccountId = manager, Kind = existing.Kind, ResourceId = lease.Id, At = now.AddDays(-1)
+        });
+        await db.SaveChangesAsync();
+
+        await Task.WhenAll(RunLeaseJobsAtAsync(now), RunLeaseJobsAtAsync(now));
+        lease.Until = today.AddDays(29);
+        await db.SaveChangesAsync();
+        await RunLeaseJobsAtAsync(now.AddHours(1));
+        var notices = await db.Notifications.AsNoTracking().Where(n => n.Kind == "lease.expiring").ToListAsync();
+        Assert.Equal(eligible.Order(), notices.Select(n => n.ResourceId).Distinct().Order());
+        foreach (var id in eligible)
+            Assert.Equal(new[] { manager, admin, factory.ResidentId }.Order(),
+                notices.Where(n => n.ResourceId == id).Select(n => n.UserAccountId).Order());
+        Assert.DoesNotContain(notices, n => excluded.Contains(n.ResourceId));
+        Assert.Contains(notices, n => n.Id == existing.Id && n.At == now.AddDays(-1));
+        Assert.Equal(notices.Count, await db.Outbox.CountAsync(o => o.Kind == "lease.expiring"));
+    }
+
+    [Fact]
+    public async Task LeaseExpiryReminderFailureRollsBackEndingAndRetriesWithoutDuplicates()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var now = DateTimeOffset.UtcNow;
+        var today = DateOnly.FromDateTime(now.UtcDateTime);
+        var lease = await db.Leases.SingleAsync(l => l.UnitId == factory.UnitId);
+        lease.Until = today.AddDays(10);
+        var expired = new Lease
+        {
+            UnitId = (await IntegrityUnitAsync()).Id, HouseholdId = lease.HouseholdId,
+            From = today.AddDays(-10), Until = today
+        };
+        db.Leases.Add(expired);
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TRIGGER [TR_Test_RejectLeaseNotifications] ON [Notifications] AFTER INSERT AS
+            BEGIN
+                THROW 51002, 'Synthetic lease notification write failure.', 1;
+            END
+            """);
+        try
+        {
+            await Assert.ThrowsAsync<DbUpdateException>(() => RunLeaseJobsAtAsync(now));
+            Assert.False(await db.Outbox.AnyAsync(o => o.Kind == "lease.expiring"));
+            Assert.False(await db.Notifications.AnyAsync(n => n.Kind == "lease.expiring"));
+            Assert.Null(await db.Leases.Where(l => l.Id == expired.Id).Select(l => l.EndedAt).SingleAsync());
+            Assert.False(await db.Audit.AnyAsync(a => a.ResourceId == expired.Id && a.Action == "lease.ended"));
+            Assert.True(await db.Audit.AnyAsync(a => a.Action == "scheduled.run" && a.Outcome == "Failure"));
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlRawAsync("DROP TRIGGER [TR_Test_RejectLeaseNotifications];");
+        }
+
+        await Task.WhenAll(RunLeaseJobsAtAsync(now), RunLeaseJobsAtAsync(now));
+        await RunLeaseJobsAtAsync(now.AddMinutes(1));
+        var recipients = await db.Outbox.AsNoTracking().Where(o => o.Kind == "lease.expiring" &&
+            o.ResourceId == lease.Id).ToListAsync();
+        Assert.Equal(3, recipients.Count);
+        Assert.Contains(recipients, o => o.RecipientId == factory.ResidentId);
+        Assert.All(recipients, o => Assert.NotNull(o.DeliveredAt));
+        Assert.Equal(recipients.Select(o => o.Id).Order(),
+            (await db.Notifications.Where(n => n.ResourceId == lease.Id && n.Kind == "lease.expiring")
+                .Select(n => n.Id).ToListAsync()).Order());
+        Assert.Equal(now, await db.Leases.Where(l => l.Id == expired.Id).Select(l => l.EndedAt).SingleAsync());
+        Assert.Equal(1, await db.Audit.CountAsync(a => a.ResourceId == expired.Id && a.Action == "lease.ended"));
+    }
+
+    private async Task RunLeaseJobsAtAsync(DateTimeOffset now)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        await new ScheduledOperations(services.GetRequiredService<OperationsDbContext>(), new WorkOrderClock(now),
+            services.GetRequiredService<ReadCache>(), services.GetRequiredService<AuditFailureWriter>()).RunAsync(default);
+    }
+
+    [Fact]
     public async Task DatabaseBackupRestoresOperationalDataAndAuditProtections()
     {
         await using var scope = factory.Services.CreateAsyncScope();

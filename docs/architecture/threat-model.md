@@ -266,7 +266,26 @@ For T2, natural ending uses the worker jobs lock and the unit lock, rechecks
 state under that lock, and persists the marker with one scoped System audit
 record. The existing worker owns this transition and cannot reopen or
 terminate a lease. The backend/domain owner maintains the guard and
-the UTC boundary; this evidence does not establish tenant reminder delivery.
+the UTC boundary.
+
+**M3-06 recipient extension (2026-12-17, T2/I1, F6):** expiry notices also
+target enabled accounts for non-deleted people with the lease building's
+Resident role and household membership overlapping the remaining lease
+interval. Current and upcoming tenants qualify; former members, owners
+without tenant membership, unrelated technicians and other-building grants
+do not. The manager/admin audience is unchanged. The union and existing
+per-lease/account outbox key prevent dual-role or repeat-run duplicates;
+outbox/inbox writes and natural ending still commit or roll back together.
+The focused `LeaseExpiry` SQL/API cases in
+[ApiTests](../../backend.Tests/ApiTests.cs) exercise audience exclusions,
+private inbox/read actions, concurrent retries and notification failure.
+Payloads remain content-free metadata; no contacts, notes or termination
+reasons are copied. The backend/domain owner maintains recipient scope.
+Eligibility is checked at enqueue time, not retroactively on retained inbox
+history; opening a lease still requires resource authorization. Accountless
+tenants have no inbox, and external transport/provisioning remains out of
+scope. This is local implementation/test coverage, not hosted verification
+or completion of all BE-C08 job-health criteria.
 
 | ID / priority / target | Abuse and current controls | Residual risk / disposition and proposed owner |
 | --- | --- | --- |

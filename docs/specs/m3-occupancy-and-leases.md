@@ -294,3 +294,94 @@ terminal exclusions, concurrent and repeated runs, the System audit event,
 and renewal as the next allowed action. The browser case waits for the real
 worker, reloads the history, and sees Ended with the renewal action but no
 amendment control. API compatibility and migration policy passed.
+
+### M3-06: tenant expiry reminders (2026-12-17)
+
+This update supersedes the earlier manager-only reminder limitation, not
+its historical verification claims. Checked Preview
+`81d2feeb016f1ad74cacd0cbe845114d8d7802cd` and Main
+`d6d2cd42d320769a2423d2a514f62be58f082e39`. The existing natural Ended
+transition, SQL jobs/unit locks, audit, and transactional outbox are reused.
+
+The worker selects non-cancelled, not-yet-ended effective leases with
+`today UTC < Until <= today UTC + 30 days`. A lease whose exclusive end
+is today is no longer upcoming; the existing ending job handles it.
+Drafts never produce reminders. A scheduled early termination uses its
+recorded effective end while that end is still upcoming.
+
+Recipients are the existing enabled manager/admin audience plus enabled
+accounts for non-deleted people with the building's Resident role and a
+household membership overlapping the remaining lease interval. The approved
+policy includes current and upcoming tenants, but excludes former members,
+membership starting at or after the lease end, and membership ending at or
+before the lease start. Ownership alone, a technician role alone, or a
+Resident role for another building does not qualify.
+
+Delivery is **in-app only**, using the existing `lease.expiring` kind and
+`lease-expiry:{leaseId}:{accountId}` key. A manager who is also a tenant
+receives one notice. The key stays unchanged when the end date is amended,
+so existing manager notices are not resent and tenant notices are once per
+lease/account, not once per date or worker run. A newly eligible account can
+receive its first notice on a later run while the lease remains upcoming.
+People without accounts cannot receive an inbox notice; no account or role
+is automatically provisioned and no email/SMS delivery is added.
+
+Recipient eligibility is evaluated when enqueuing. Existing inbox history
+is not erased after membership or role changes; notifications carry only
+kind, resource ID and delivery metadata, and opening lease data still requires
+normal resource authorization. No new API schema, migration, service,
+transport, or ADR decision is introduced. See the updated
+[API conventions](../architecture/api-conventions.md),
+[model](../architecture/data-model.md), [dictionary](../architecture/data-dictionary.md)
+and [threat model](../architecture/threat-model.md).
+
+Focused SQL/API acceptance cases in [ApiTests](../../backend.Tests/ApiTests.cs)
+cover exact tenant/manager recipients, private inbox/read actions, the
+exclusive UTC window and day-30 inclusion, existing-key compatibility,
+concurrent/repeated runs, end-date amendment, and atomic rollback/retry of
+notification delivery and Ended state. Existing
+`ScheduledLeaseEndingUsesExclusiveUtcBoundaryAndIsFinal` covers the natural
+end transition, terminal exclusions, audit, and finality. These checks do
+not complete the separate BE-C08 workstream or certify a deployed Release.
+
+#### Local acceptance ledger (2026-12-17)
+
+| Criterion | Result and evidence |
+| --- | --- |
+| M3-04: clear overlap error, including racing activations | Verified on unchanged Preview `81d2fee`: 28/28 `LeaseIntegrity` SQL cases passed, including activation-vs-activation, activation-vs-create, all supported API writers, observed unit-lock contention and commit/rollback. No implementation change was needed. |
+| M3-06: upcoming window and manager/tenant delivery | Verified locally: exact eligible recipients, day 30 included, expired-on-today excluded, current/upcoming membership, disabled/deleted/wrong-role/wrong-building exclusions, and newly enabled recipients. |
+| M3-06: once per lease/account | Verified locally: dual-role recipients, duplicate membership, existing manager keys, date amendments, concurrent and repeated runs, and unchanged read state. |
+| M3-06: natural Ended transition | Existing UTC-boundary/finality test passed; a notification-write failure also rolls back the Ended transition and success audit, and a retry commits once. |
+| Inbox authorization and browser flow | SQL/API checks cover private reads and denied cross-account mutations. Chromium verified real manager/tenant worker delivery, one tenant reminder, mark-read, navigation to authorized leases, no later duplicates, and the existing renewal/cancellation/Ended flow. |
+| Publication and closure | The local verification above preceded PR publication. Hosted CI and merged-target results are tracked separately on the PR; these local results do not establish deployed Release verification or authorize closure. |
+
+Final focused SQL/API run: **28/28 passed**, including the three new
+`LeaseExpiry` cases, existing scheduler/ending regressions and API contract
+tests (including OpenAPI snapshot freshness). From the repository root,
+with the existing Rancher endpoint selected for this process:
+
+```powershell
+$env:DOCKER_CONTEXT = 'default'
+.\scripts\Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~LeaseExpiry|FullyQualifiedName~ScheduledLeaseEnding|FullyQualifiedName~AutoCloseExpiryLeaseReminderAndOverdueJobsAreRepeatable|FullyQualifiedName~ScheduledAuditUsesSystem|FullyQualifiedName~ScheduledJobsAreIdempotent|FullyQualifiedName~ApiContractTests'
+```
+
+The M3-04 baseline TRX is
+`artifacts/tests/_346578c30750_2026-12-17_19_25_16_net10.0.trx`;
+the final M3-06/contract TRX is
+`artifacts/tests/_a32b066ce06b_2026-12-17_19_39_18_net10.0.trx`.
+These ignored local results are not hosted artifacts.
+
+The extended [M3 browser scenario](../../frontend/e2e/signature-scenarios.spec.ts)
+passed **1/1** against current-source production images, isolated SQL and
+synthetic PX-08 data at `http://localhost:18096`, using
+`npm run test:e2e -- --grep 'M3: lease lifecycle' --reporter=list`.
+The [synthetic tenant reminder screenshot](../testing/evidence/m3-06-tenant-expiry/m3-06-tenant-expiry-reminder.png)
+shows the notification before the resident marked it read.
+The disposable project's containers, volumes and network were removed;
+retained application stacks were not changed. The unrelated repair and
+month-end browser scenarios were not rerun.
+
+Frontend lint, typecheck, format check and the production image build passed.
+All **39** API-convention checker tests passed, and the compatibility report
+against the checked Preview revision has zero failures. Its **40 existing
+success-metadata gaps** remain visible and are not credited as fixed.
