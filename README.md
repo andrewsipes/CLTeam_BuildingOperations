@@ -908,6 +908,9 @@ The earlier CRA lockfile required CFS-visible transitive versions. The merged
 Next.js lockfile is validated separately; installs must continue using the
 configured feed.
 
+The backend CI job checks whitespace formatting for changed C# files in
+`backend` and `backend.Tests`. It does not reformat untouched legacy files.
+
 Validate the local runtime guard without starting containers:
 
 ```powershell
