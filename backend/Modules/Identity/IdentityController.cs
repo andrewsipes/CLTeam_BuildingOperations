@@ -25,6 +25,9 @@ public sealed class IdentityController(OperationsDbContext db, Access access, Ch
 
     [HttpGet("me/profile")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<SelfProfileResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden, "application/problem+json")]
     public async Task<ActionResult<SelfProfileResponse>> SelfProfile(CancellationToken ct)
     {
         var account = await access.AccountAsync(ct);

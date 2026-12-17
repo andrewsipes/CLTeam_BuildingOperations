@@ -45,6 +45,11 @@ read-only `GET /api/v1/me/profile` derives the person solely from the current
 enabled account; no selection by person, building or account ID is supported.
 Its response contains only those three contact fields and is `no-store`.
 The browser does not place them in the workspace read cache or browser storage.
+The widget hides contacts on tab hiding and clears them before rechecking
+the current account on tab return, dashboard refresh, or a session-change
+notification from another tab. The uncached account checks before and after
+the contact request must both match the workspace account before rendering.
+Cross-tab notifications contain no account, token or contact data.
 Anonymous, unmapped, disabled or deleted accounts cannot use self-access.
 Building/user directories and staff notes retain their existing restrictions.
 Lease, statement and repair data remain in their normal scoped views; this

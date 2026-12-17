@@ -26,7 +26,7 @@ public sealed partial class ApiTests
 
         using var anonymous = factory.Client();
         using var denied = await anonymous.GetAsync(path);
-        Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+        await ReadProblemAsync(denied, HttpStatusCode.Unauthorized);
 
         using var client = factory.Client(ApiFactory.ResidentOid);
         using var response = await client.GetAsync($"{path}?personId={other.PersonId}");
@@ -42,7 +42,8 @@ public sealed partial class ApiTests
         resident.Enabled = false;
         await db.SaveChangesAsync();
         using var disabled = await client.GetAsync(path);
-        await ReadProblemAsync(disabled, HttpStatusCode.Forbidden);
+        var problem = await ReadProblemAsync(disabled, HttpStatusCode.Forbidden);
+        Assert.Equal("urn:building-operations:problem:forbidden", problem.GetProperty("type").GetString());
     }
 
     private static Task<HttpResponseMessage> DeleteContactAsync(HttpClient client, Guid id, object body, CancellationToken ct = default) =>

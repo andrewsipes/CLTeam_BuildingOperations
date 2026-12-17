@@ -282,6 +282,9 @@ to verify direct access, role-aware navigation, sign-in, and error states.
   a failed read is not cached. Sign-out, expiry and scope changes discard the
   cache. Session and access bootstrap, downloads, and writes are not cached.
   HTTP requests still use `no-store`, and nothing is added to browser storage.
+  The resident contact widget bypasses the cache for both account verification
+  and contact reads. It clears the contact view on tab/session changes and
+  waits for fresh account verification before displaying results again.
 - Paginated collections show loading, populated, empty, and error states.
   The inbox demonstrates all four with synthetic data:
   [loading](../images/fe-c04-inbox-loading.png),

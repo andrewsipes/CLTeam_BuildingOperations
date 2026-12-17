@@ -16,8 +16,8 @@ export function createWorkspaceCache() {
   function forScope(scope: string, transport: Api): Api {
     return async <T>(path: string, method = 'GET', body?: unknown): Promise<T> => {
       if (activeScope !== scope) return transport<T>(path, method, body);
-      // Do not retain personal contacts or reuse stale availability versions during conflict recovery.
-      if (method === 'GET' && (/^\/me\/profile(?:\?|$)/.test(path) ||
+      // Session and contact verification must always use the current cookie.
+      if (method === 'GET' && (/^\/me(?:\/profile)?(?:\?|$)/.test(path) ||
         /^\/buildings\/[^/]+\/units\/[^/]+\/availability$/.test(path)))
         return transport<T>(path);
       if (method !== 'GET') {

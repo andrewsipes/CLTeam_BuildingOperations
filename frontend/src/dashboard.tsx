@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { all, permits, useApplication } from './context';
 import { Role, WorkOrder } from './types';
@@ -10,6 +10,7 @@ import { workOrdersHref } from './work-order-navigation';
 import { workStatusLabel } from './maintenance';
 import { DashboardLayout } from './dashboard-layout';
 import { read, type ReadPath } from './workspace-api';
+import { openSessionChangeChannel } from './auth';
 
 const dashboards: { role: Role; title: string; description: string }[] = [
   { role: 'Administrator', title: 'Platform dashboard', description: 'Access, buildings, configuration, and measured worker health.' },
@@ -79,7 +80,35 @@ function DashboardContent() {
 
 function PersonalContact() {
   const { api, profile, revision } = useApplication();
-  const { data, error, loading } = useLoad(() => read(api, '/me/profile'), [api, profile.id, revision]);
+  const accountId = profile.id;
+  const [sessionView, setSessionView] = useState(() => ({ visible: !document.hidden, generation: 0 }));
+  useEffect(() => {
+    const invalidate = () => setSessionView(current => ({
+      visible: !document.hidden, generation: current.generation + 1,
+    }));
+    const channel = openSessionChangeChannel();
+    channel?.addEventListener('message', invalidate);
+    document.addEventListener('visibilitychange', invalidate);
+    window.addEventListener('focus', invalidate);
+    return () => {
+      channel?.close();
+      document.removeEventListener('visibilitychange', invalidate);
+      window.removeEventListener('focus', invalidate);
+    };
+  }, []);
+  const { data, error, loading } = useLoad(async () => {
+    if (!sessionView.visible) return;
+    async function verifyAccount() {
+      if ((await read(api, '/me')).id !== accountId)
+        throw new Error('Your signed-in account changed. Refresh the dashboard to continue.');
+    }
+    // The cookie is shared across tabs and can change between the two reads.
+    await verifyAccount();
+    const contact = await read(api, '/me/profile');
+    await verifyAccount();
+    return contact;
+  }, [api, accountId, revision, sessionView]);
+  if (!sessionView.visible) return null;
   return <>
     {loading && <p role="status">Loading your contact details...</p>}
     <ErrorMessage error={error} />

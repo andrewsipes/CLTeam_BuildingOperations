@@ -98,6 +98,18 @@ internal static class ApiContract
                     Schema = new OpenApiSchema { Type = JsonSchemaType.String }
                 };
             }
+            if (context.Description.RelativePath == "api/v1/me/profile" &&
+                operation.Responses?.TryGetValue("200", out var profileResponse) == true &&
+                profileResponse is OpenApiResponse profile)
+            {
+                profile.Headers ??= new Dictionary<string, IOpenApiHeader>();
+                profile.Headers["Cache-Control"] = new OpenApiHeader
+                {
+                    Required = true,
+                    Description = "Personal contact details are not cacheable (no-store).",
+                    Schema = new OpenApiSchema { Type = JsonSchemaType.String }
+                };
+            }
             return Task.CompletedTask;
         });
 

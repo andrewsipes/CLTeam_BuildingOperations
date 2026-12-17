@@ -2672,12 +2672,32 @@ export interface paths {
                 /** @description OK */
                 200: {
                     headers: {
+                        /** @description Personal contact details are not cacheable (no-store). */
+                        "Cache-Control": string;
                         [name: string]: unknown;
                     };
                     content: {
                         "text/plain": components["schemas"]["SelfProfileResponse"];
                         "application/json": components["schemas"]["SelfProfileResponse"];
                         "text/json": components["schemas"]["SelfProfileResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
                     };
                 };
             };

@@ -353,6 +353,7 @@ read. It accepts no person or building selector. A successful response contains
 only `displayName`, `email` and `phone`, with `Cache-Control` including `no-store`.
 Anonymous requests are denied with 401; an authenticated caller without an
 enabled account and active contact is denied with 403 at account resolution.
+OpenAPI declares both ProblemDetails responses and the success cache header.
 Existing session validation may reject a revoked or disabled account's cookie
 before the action. `/me`, contact administration and mutations are unchanged.
 See the [identity spec](../specs/m1-identity-and-sessions.md#sec-13-contact-self-access)

@@ -71,16 +71,20 @@ test('only successful writes invalidate cached data and pre-write responses cann
   expect(fetchMock.mock.calls.filter(([path]) => path.endsWith('unread-count'))).toHaveLength(2);
 });
 
-test('reads personal contact details fresh instead of retaining them in the workspace cache', async () => {
+test('reads workspace identity and contact details fresh instead of caching them', async () => {
   const first = { displayName: 'Synthetic resident', email: 'before@example.invalid', phone: '+1 202-555-0101' };
   const second = { ...first, email: 'after@example.invalid' };
   vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(Response.json({ id: 'before' }))
     .mockResolvedValueOnce(Response.json(first))
+    .mockResolvedValueOnce(Response.json({ id: 'after' }))
     .mockResolvedValueOnce(Response.json(second)));
   const cache = createWorkspaceCache();
   cache.activate('resident');
   const api = cache.forScope('resident', request);
+  expect((await read(api, '/me')).id).toBe('before');
   expect(await read(api, '/me/profile')).toEqual(first);
+  expect((await read(api, '/me')).id).toBe('after');
   expect(await read(api, '/me/profile')).toEqual(second);
 });
 
