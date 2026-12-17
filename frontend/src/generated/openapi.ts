@@ -1602,6 +1602,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/leases/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["LeaseReminderTarget"];
+                        "application/json": components["schemas"]["LeaseReminderTarget"];
+                        "text/json": components["schemas"]["LeaseReminderTarget"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LeaseUpdateRequest"];
+                    "text/json": components["schemas"]["LeaseUpdateRequest"];
+                    "application/*+json": components["schemas"]["LeaseUpdateRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["Lease"];
+                        "application/json": components["schemas"]["Lease"];
+                        "text/json": components["schemas"]["Lease"];
+                    };
+                };
+                /** @description Lease amendment conflict, including lease_ended, lease_terminated, issued_period, lease_overlap, occupancy_outside_lease, or concurrent_change. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/leases/{id}/occupancy": {
         parameters: {
             query?: never;
@@ -1722,60 +1808,6 @@ export interface paths {
             };
         };
         put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/leases/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["LeaseUpdateRequest"];
-                    "text/json": components["schemas"]["LeaseUpdateRequest"];
-                    "application/*+json": components["schemas"]["LeaseUpdateRequest"];
-                };
-            };
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "text/plain": components["schemas"]["Lease"];
-                        "application/json": components["schemas"]["Lease"];
-                        "text/json": components["schemas"]["Lease"];
-                    };
-                };
-                /** @description Lease amendment conflict, including lease_ended, lease_terminated, issued_period, lease_overlap, occupancy_outside_lease, or concurrent_change. */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["ProblemDetails"];
-                    };
-                };
-            };
-        };
         post?: never;
         delete?: never;
         options?: never;
@@ -3399,6 +3431,7 @@ export interface paths {
                     next?: string;
                     repair?: string;
                     buildingId?: string;
+                    leaseId?: string;
                 };
                 header?: never;
                 path?: never;
@@ -5124,6 +5157,17 @@ export interface components {
             /** Format: int32 */
             within90Days: number | string;
             upcoming: components["schemas"]["LeaseSnapshot"][];
+        };
+        LeaseReminderTarget: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            buildingId: string;
+            unitNumber: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            until: string;
         };
         LeaseRenewalRequest: {
             /** Format: date */

@@ -91,8 +91,13 @@ period, including upcoming tenants. Existing manager/admin recipients remain.
 Only non-cancelled, not-yet-ended leases with
 `today UTC < Until <= today UTC + 30 days` qualify. The outbox deduplicates
 per lease/account, including dual-role recipients and end-date amendments.
-This changes recipient behavior, not routes, JSON schemas, pagination,
-status codes, headers or authentication; OpenAPI/client types are unchanged.
+`GET /leases/{id}` resolves the reminder's lease independently of the current
+workspace building, returning only `id`, `buildingId`, `unitNumber`, `from`,
+and `until` (the exclusive end). The read uses the same building staff or
+household membership authorization as unit lease history; missing and
+out-of-scope leases both return `404`. The existing inbox wire shape is unchanged.
+`GET /auth/microsoft` accepts an optional `leaseId` return hint only with
+`next=residents` and a valid GUID. It does not grant lease access.
 No email/SMS or account provisioning is implied.
 
 Evidence: [controllers](../../backend/Modules/Properties/PropertiesController.cs),

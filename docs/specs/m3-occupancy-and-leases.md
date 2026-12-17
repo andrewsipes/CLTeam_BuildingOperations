@@ -329,8 +329,19 @@ is automatically provisioned and no email/SMS delivery is added.
 Recipient eligibility is evaluated when enqueuing. Existing inbox history
 is not erased after membership or role changes; notifications carry only
 kind, resource ID and delivery metadata, and opening lease data still requires
-normal resource authorization. No new API schema, migration, service,
-transport, or ADR decision is introduced. See the updated
+normal resource authorization. The review follow-up holds the building guard
+before the unit guard and rereads the candidate lease while both are held.
+It checks existing keys in one query per eligible lease and still notifies
+newly eligible recipients. A concurrent extension outside the window must not
+consume the original lease's reminder key.
+
+The inbox link opens the exact lease at `/residents?leaseId={id}`. The
+authorized `GET /leases/{id}` response supplies the building, unit and
+recorded dates; the building selected in the inbox is not used to resolve
+the lease. Inaccessible and unknown leases return the same not-found response.
+Local and Microsoft sign-in can return to this link without granting access.
+The existing notification schema, database, service and transport are unchanged.
+See the updated
 [API conventions](../architecture/api-conventions.md),
 [model](../architecture/data-model.md), [dictionary](../architecture/data-dictionary.md)
 and [threat model](../architecture/threat-model.md).
@@ -385,3 +396,25 @@ Frontend lint, typecheck, format check and the production image build passed.
 All **39** API-convention checker tests passed, and the compatibility report
 against the checked Preview revision has zero failures. Its **40 existing
 success-metadata gaps** remain visible and are not credited as fixed.
+
+### PR #355 review follow-up
+
+The hosted combined scenario reached the reminder, then timed out after a
+session request was rate-limited. The Playwright lifecycle and cross-building
+reminder checks are now separate cases so the existing disposable runner
+restarts the backend between them. The reminder case starts with Aurora
+selected and opens the exact Cedar 1A lease, checks the recorded end date,
+and verifies the resident can mark the notice read. Production throttles,
+test timeouts, and the per-scenario restart policy are unchanged.
+
+On the review revision, all **8/8** browser scenarios passed using the
+same restart-per-scenario runner as hosted CI against isolated Rancher
+Compose and synthetic PX-08 SQL. The [inbox reminder](../testing/evidence/m3-06-tenant-expiry/m3-06-cedar-reminder.png)
+and [Cedar lease details](../testing/evidence/m3-06-tenant-expiry/m3-06-scoped-lease.png)
+are from this run. The two focused SQL/API runs passed **44/44**, including
+observed worker lock contention during an amendment, the former-tenant
+boundary, the redacted lease detail, safe Microsoft return destinations,
+and regenerated OpenAPI freshness. Frontend lint, typecheck, formatting,
+client freshness, and **37/37** workspace tests passed. The API compatibility
+report still has zero failures and 40 existing metadata gaps. This does
+not replace hosted CI or deployed Release evidence.

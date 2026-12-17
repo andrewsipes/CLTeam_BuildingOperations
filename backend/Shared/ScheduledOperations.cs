@@ -54,16 +54,6 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
             Audit("work_order.auto_closed", work.Id, work.BuildingId, now);
             await NotifyAsync($"auto-close:{work.Id}", "work_order.closed", work.Id, work.ReportedBy, now, ct);
         }
-        var leases = await db.Leases.AsNoTracking().Where(l => !l.Cancelled && l.EndedAt == null &&
-                l.Until > today && l.Until <= today.AddDays(30))
-            .OrderBy(l => l.Until).ToListAsync(ct);
-        foreach (var lease in leases)
-        {
-            var building = await db.Units.Where(u => u.Id == lease.UnitId).Select(u => u.BuildingId).SingleAsync(ct);
-            var recipients = await ManagerIds(building).Union(LeaseTenantIds(lease, building, today)).ToListAsync(ct);
-            foreach (var recipient in recipients)
-                await NotifyAsync($"lease-expiry:{lease.Id}:{recipient}", "lease.expiring", lease.Id, recipient, now, ct);
-        }
         var overdue = await db.Statements.Where(s => !s.Overdue &&
             db.BillingRuns.Any(r => r.Id == s.BillingRunId && r.DueDate < today) &&
             (db.Payments.Where(p => p.StatementId == s.Id).Sum(p => (decimal?)p.Amount) ?? 0) < s.Total)
@@ -93,7 +83,7 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
             announcement.Expired = true;
             Audit("announcement.expired", announcement.Id, announcement.BuildingId, now);
         }
-        await EndExpiredLeasesAsync(today, now, ct);
+        await ProcessLeasesAsync(today, now, ct);
         await db.SaveChangesAsync(ct);
         var outbox = await db.Outbox.Where(o => o.DeliveredAt == null).OrderBy(o => o.CreatedAt).Take(500).ToListAsync(ct);
         foreach (var message in outbox)
@@ -113,23 +103,54 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
         cache.Invalidate();
     }
 
-    private async Task EndExpiredLeasesAsync(DateOnly today, DateTimeOffset now, CancellationToken ct)
+    private async Task ProcessLeasesAsync(DateOnly today, DateTimeOffset now, CancellationToken ct)
     {
-        var eligible = db.Leases.Where(l => l.EndedAt == null && !l.Cancelled &&
-            l.OriginalUntil == null && l.Until <= today);
-        var candidates = await (from lease in eligible
-                                join unit in db.Units on lease.UnitId equals unit.Id
-                                orderby lease.Until, lease.Id
-                                select new { lease.Id, lease.UnitId, unit.BuildingId }).Take(100).ToListAsync(ct);
-        foreach (var unit in candidates.GroupBy(l => l.UnitId).OrderBy(g => g.Key))
+        var cutoff = today.AddDays(30);
+        var eligible = db.Leases.Where(l => l.EndedAt == null && !l.Cancelled);
+        var candidates = from lease in eligible
+                         join unit in db.Units on lease.UnitId equals unit.Id
+                         select new { lease.Id, lease.UnitId, unit.BuildingId, lease.Until, lease.OriginalUntil };
+        var reminders = await candidates.Where(l => l.Until > today && l.Until <= cutoff).ToListAsync(ct);
+        var endings = await candidates.Where(l => l.OriginalUntil == null && l.Until <= today)
+            .OrderBy(l => l.Until).ThenBy(l => l.Id).Take(100).ToListAsync(ct);
+        var remindersByUnit = reminders.ToLookup(l => l.UnitId, l => l.Id);
+        var endingsByUnit = endings.ToLookup(l => l.UnitId, l => l.Id);
+
+        // Membership writers take the building guard; lease writers may also take the unit guard.
+        foreach (var building in reminders.Select(l => l.BuildingId).Distinct().Order())
+            await LeaseRules.LockBuildingAsync(db, building, ct);
+        foreach (var unit in reminders.Concat(endings).GroupBy(l => l.UnitId).OrderBy(g => g.Key))
         {
             await LeaseRules.LockUnitAsync(db, unit.Key, ct);
-            var ids = unit.Select(l => l.Id).ToArray();
-            var leases = await eligible.Where(l => ids.Contains(l.Id)).ToListAsync(ct);
-            foreach (var lease in leases)
+            var building = unit.First().BuildingId;
+            if (endingsByUnit.Contains(unit.Key))
             {
-                lease.EndedAt = now;
-                Audit("lease.ended", lease.Id, unit.First().BuildingId, now);
+                var ids = endingsByUnit[unit.Key].ToArray();
+                var leases = await eligible.Where(l => ids.Contains(l.Id) && l.OriginalUntil == null &&
+                    l.Until <= today).ToListAsync(ct);
+                foreach (var lease in leases)
+                {
+                    lease.EndedAt = now;
+                    Audit("lease.ended", lease.Id, building, now);
+                }
+            }
+            if (remindersByUnit.Contains(unit.Key))
+            {
+                var ids = remindersByUnit[unit.Key].ToArray();
+                var leases = await eligible.AsNoTracking().Where(l => ids.Contains(l.Id) &&
+                    l.Until > today && l.Until <= cutoff).ToListAsync(ct);
+                foreach (var lease in leases)
+                {
+                    var recipients = await ManagerIds(building).Union(LeaseTenantIds(lease, building, today)).ToListAsync(ct);
+                    var prefix = $"lease-expiry:{lease.Id}:";
+                    var keys = (await db.Outbox.Where(o => o.Key.StartsWith(prefix)).Select(o => o.Key).ToListAsync(ct))
+                        .ToHashSet(StringComparer.Ordinal);
+                    foreach (var recipient in recipients)
+                    {
+                        var key = $"{prefix}{recipient}";
+                        if (!keys.Contains(key)) EnqueueNotification(key, "lease.expiring", lease.Id, recipient, now);
+                    }
+                }
             }
         }
     }
@@ -159,8 +180,11 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
     private async Task NotifyAsync(string key, string kind, Guid resource, Guid recipient, DateTimeOffset now, CancellationToken ct)
     {
         if (!await db.Outbox.AnyAsync(o => o.Key == key, ct))
-            db.Outbox.Add(new OutboxMessage { Key = key, Kind = kind, ResourceId = resource, RecipientId = recipient, CreatedAt = now });
+            EnqueueNotification(key, kind, resource, recipient, now);
     }
+
+    private void EnqueueNotification(string key, string kind, Guid resource, Guid recipient, DateTimeOffset now) =>
+        db.Outbox.Add(new OutboxMessage { Key = key, Kind = kind, ResourceId = resource, RecipientId = recipient, CreatedAt = now });
 
     private void Audit(string action, Guid resource, Guid building, DateTimeOffset now) =>
         db.Audit.Add(new AuditEntry { ActorType = "System", Action = action, ResourceId = resource,

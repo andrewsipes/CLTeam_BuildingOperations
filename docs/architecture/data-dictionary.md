@@ -653,7 +653,9 @@ non-deleted same-building resident whose membership overlaps the remaining
 lease period, including upcoming membership. It is an application query
 rule, not a new SQL constraint. The date is not part of the key, so changing
 the end date does not resend a notice to the same account. Enqueueing and
-inbox delivery retain the existing worker transaction; no columns change.
+inbox delivery retain the existing worker transaction; the worker reads
+existing keys by lease prefix once per eligible lease using the existing
+key column. No columns change.
 
 ### Notifications (Notification)
 

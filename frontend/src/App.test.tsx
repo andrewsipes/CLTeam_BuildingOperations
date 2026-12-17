@@ -271,7 +271,8 @@ test.each(['/', '/notifications'])('keeps inbox and destination links working fr
   const notifications = { items: [
     { id: 'notice-1', kind: 'work_order.created', resourceId: repairId, read: false, at: '2026-12-01T10:00:00Z' },
     { id: 'notice-2', kind: 'statement.issued', resourceId: 'statement', read: true, at: '2026-12-01T10:00:00Z' },
-  ], total: 2, page: 1, pageSize: 25 };
+    { id: 'notice-3', kind: 'lease.expiring', resourceId: repairId, read: true, at: '2026-12-01T10:00:00Z' },
+  ], total: 3, page: 1, pageSize: 25 };
   fetchMock.mockImplementation(async (url: string) => Response.json(url.endsWith('/me') ?
     { id: 'resident', personId: 'person', roles: [] } : url.endsWith('/notifications/unread-count') ?
       { count: 1 } : url.startsWith('/api/v1/notifications?') ? notifications :
@@ -286,6 +287,51 @@ test.each(['/', '/notifications'])('keeps inbox and destination links working fr
   expect(inbox).toHaveAttribute('aria-current', 'page');
   expect(await screen.findByRole('link', { name: 'Open repair' })).toHaveAttribute('href', `/work-orders/${repairId}`);
   expect(screen.getByRole('link', { name: 'View statements' })).toHaveAttribute('href', '/billing');
+  expect(screen.getByRole('link', { name: 'View lease' })).toHaveAttribute('href', `/residents?leaseId=${repairId}`);
+});
+
+test.each([true, false])('opens exact lease details only when authorized (%s)', async authorized => {
+  const pending = Promise.withResolvers<Response>();
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url.endsWith(`/leases/${repairId}`)) return pending.promise;
+    if (url.endsWith('/me')) return Response.json({ id: 'resident', roles: [
+      { role: 'Resident', buildingId: 'one' }, { role: 'Resident', buildingId: 'two' },
+    ] });
+    if (url.includes('/buildings?')) return Response.json({
+      items: [{ id: 'one', name: 'One' }, { id: 'two', name: 'Two' }], total: 2,
+    });
+    return Response.json({ count: 0 });
+  });
+  initialize.mockResolvedValue({ signedIn: true, name: 'Resident', signIn: vi.fn(), signOut: vi.fn() });
+  render(await WorkspacePage({ params: Promise.resolve({ surface: 'residents' }),
+    searchParams: Promise.resolve({ buildingId: 'one', leaseId: repairId }) }));
+  expect(await screen.findByText('Loading lease...')).toBeVisible();
+  pending.resolve(authorized ? Response.json({
+    id: repairId, buildingId: 'two', unitNumber: '1A', from: '2026-12-01', until: '2027-01-01',
+  }) : Response.json({ title: 'Not found' }, { status: 404 }));
+  if (authorized) {
+    expect(await screen.findByRole('heading', { name: 'Lease for unit 1A' })).toBeVisible();
+    expect(screen.getByLabelText('Selected building')).toHaveValue('two');
+    expect(screen.getByText('2027-01-01')).toBeVisible();
+  } else {
+    expect(await screen.findByRole('heading', { name: /404.*Page not found/ })).toBeVisible();
+    expect(screen.queryByText('Building: Two')).not.toBeInTheDocument();
+  }
+});
+
+test('preserves the lease-detail destination through local sign-in', async () => {
+  const signIn = vi.fn().mockResolvedValue({ name: 'resident' });
+  fetchMock.mockImplementation(async () => Response.json({ mode: 'Local' }));
+  initialize.mockResolvedValue({ mode: 'Local', signedIn: false, name: '', signIn, signOut: vi.fn() });
+  const detail = render(await WorkspacePage({ params: Promise.resolve({ surface: 'residents' }),
+    searchParams: Promise.resolve({ leaseId: repairId }) }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith(`/sign-in?next=residents&leaseId=${repairId}`));
+  detail.unmount();
+  render(await SignInPage({ params: Promise.resolve({}),
+    searchParams: Promise.resolve({ next: 'residents', leaseId: repairId }) }));
+  fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'synthetic-password' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  await waitFor(() => expect(navigate).toHaveBeenLastCalledWith(`/residents?leaseId=${repairId}`));
 });
 
 test('shows inbox loading and errors, then retries into the empty state', async () => {

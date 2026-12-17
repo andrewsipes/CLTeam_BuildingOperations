@@ -678,48 +678,6 @@ test("M3: lease lifecycle preserves renewal, cancellation, and scheduled ending"
       sourceRow.getByText(`Original end: ${seed.until}`),
     ).toBeVisible();
 
-    for (const account of [manager, resident]) {
-      await expectNotifications(account.page, account.id, [
-        { kind: "lease.expiring", resourceId: seed.id, minimum: 1 },
-      ]);
-    }
-    await openBuildingPage(resident.page, "/notifications");
-    const reminder = resident.page
-      .getByRole("article")
-      .filter({
-        has: resident.page.getByRole("heading", {
-          name: "lease expiring",
-          exact: true,
-        }),
-      })
-      .filter({ hasText: seed.id });
-    await expect(reminder).toHaveCount(1);
-    await reminder.screenshot({
-      path: evidence.outputPath("m3-06-tenant-expiry-reminder.png"),
-    });
-    const inbox = await readNotifications(resident.page);
-    const notice = inbox.find(
-      (item) => item.kind === "lease.expiring" && item.resourceId === seed.id,
-    );
-    if (!notice) throw new Error("The tenant's lease reminder is missing.");
-    await write(
-      resident.page,
-      "POST",
-      `notifications/${notice.id}/read`,
-      () =>
-        reminder
-          .getByRole("button", { name: "Mark as read", exact: true })
-          .click(),
-      204,
-    );
-    await expect(
-      reminder.getByRole("button", { name: "Mark as unread", exact: true }),
-    ).toBeVisible();
-    await reminder.getByRole("link", { name: "View leases" }).click();
-    await expect(
-      resident.page.getByRole("heading", { name: "Residents & leases" }),
-    ).toBeVisible();
-
     async function saveDraft(rent: string, draftStart = start, draftEnd = end) {
       await form.getByLabel("Residential unit").selectOption(unit);
       await form.getByLabel("Household to lease to").selectOption(householdId);
@@ -925,16 +883,137 @@ test("M3: lease lifecycle preserves renewal, cancellation, and scheduled ending"
     await expect(
       resident.page.getByRole("region", { name: "Lease drafts" }),
     ).toHaveCount(0);
-    for (const account of [manager, resident]) {
-      const finalInbox = await readNotifications(account.page);
-      expect(
-        finalInbox.filter(
-          (item) =>
-            item.kind === "lease.expiring" && item.resourceId === seed.id,
-        ),
-      ).toHaveLength(1);
-    }
   } finally {
     await Promise.all([manager, resident].map(({ page }) => page.close()));
+  }
+});
+
+test("M3-06: expiry reminder opens the exact lease in another building", async ({
+  browser,
+}, evidence) => {
+  const settings = fixture();
+  const cedar = "53000000-0000-0000-0000-000000000002";
+  const admin = await signIn(browser, settings, "radu", "Administrator");
+  const manager = await signIn(browser, settings, "mihai", "BuildingManager");
+  const resident = await signIn(browser, settings, "ana", "Resident");
+  try {
+    async function setupPost(
+      page: Page,
+      path: string,
+      data: object,
+      status: number,
+    ) {
+      const { token } = await readJson<{ token: string }>(page, "auth/csrf");
+      const response = await page.request.post(`/api/v1/${path}`, {
+        data,
+        headers: { "X-CSRF-TOKEN": token },
+      });
+      expect(response.status(), `POST ${path}`).toBe(status);
+    }
+
+    await setupPost(
+      admin.page,
+      `accounts/${resident.id}/roles`,
+      { role: "Resident", buildingId: cedar },
+      201,
+    );
+    const { personId } = await readJson<{ personId: string }>(
+      resident.page,
+      "me",
+    );
+    const leases = await readJson<{
+      items: {
+        id: string;
+        householdId: string;
+        unitNumber: string;
+        from: string;
+        version: string;
+      }[];
+    }>(manager.page, `buildings/${cedar}/leases?pageSize=100`);
+    const lease = leases.items.find(({ unitNumber }) => unitNumber === "1A");
+    if (!lease) throw new Error("Cedar 1A is missing its seeded lease.");
+    await setupPost(
+      manager.page,
+      `households/${lease.householdId}/members`,
+      { personId, from: lease.from },
+      201,
+    );
+    const boundary = new Date();
+    boundary.setUTCDate(boundary.getUTCDate() + 7);
+    const effectiveOn = boundary.toISOString().slice(0, 10);
+    await setupPost(
+      manager.page,
+      `leases/${lease.id}/terminate`,
+      {
+        effectiveOn,
+        reason: "Synthetic Cedar move-out",
+        version: lease.version,
+      },
+      200,
+    );
+    await Promise.all(
+      [manager, resident].map(({ page, id }) =>
+        expectNotifications(page, id, [
+          { kind: "lease.expiring", resourceId: lease.id, minimum: 1 },
+        ]),
+      ),
+    );
+    const [managerNotices, residentNotices] = await Promise.all(
+      [manager, resident].map(async ({ page }) =>
+        (await readNotifications(page)).filter(
+          (n) => n.kind === "lease.expiring" && n.resourceId === lease.id,
+        ),
+      ),
+    );
+    expect(managerNotices).toHaveLength(1);
+    expect(residentNotices).toHaveLength(1);
+
+    const { page } = resident;
+    await openBuildingPage(page, "/notifications");
+    await expect(
+      page.getByRole("option", { name: "Cedar Residence" }),
+    ).toHaveCount(1);
+    const reminder = page
+      .getByRole("article")
+      .filter({
+        has: page.getByRole("heading", { name: "lease expiring", exact: true }),
+      })
+      .filter({ hasText: lease.id });
+    await expect(reminder).toHaveCount(1);
+    await reminder.screenshot({
+      path: evidence.outputPath("m3-06-tenant-expiry-reminder.png"),
+    });
+    await write(
+      page,
+      "POST",
+      `notifications/${residentNotices[0].id}/read`,
+      () =>
+        reminder
+          .getByRole("button", { name: "Mark as read", exact: true })
+          .click(),
+      204,
+    );
+    await expect(
+      reminder.getByRole("button", { name: "Mark as unread", exact: true }),
+    ).toBeVisible();
+    await reminder.getByRole("link", { name: "View lease" }).click();
+    await expect(page).toHaveURL(
+      `${settings.origin}/residents?leaseId=${lease.id}`,
+    );
+    await expect(
+      page.getByRole("heading", { name: "Lease for unit 1A" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("combobox", { name: "Selected building" }),
+    ).toHaveValue(cedar);
+    await expect(page.getByText("Building: Cedar Residence")).toBeVisible();
+    await expect(page.getByText(effectiveOn, { exact: true })).toBeVisible();
+    await page
+      .getByRole("main")
+      .screenshot({ path: evidence.outputPath("m3-06-scoped-lease.png") });
+  } finally {
+    await Promise.all(
+      [admin, manager, resident].map(({ page }) => page.close()),
+    );
   }
 });

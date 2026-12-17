@@ -14,20 +14,26 @@ export function isWorkspaceScreen(value: unknown): value is WorkspaceScreen {
   return typeof value === 'string' && Object.hasOwn(workspaceScreens, value);
 }
 
-export function workspaceUrl(path: WorkspacePath, buildingId?: string, repairId?: string) {
+export const isLeaseId = isWorkOrderId;
+
+export function workspaceUrl(path: WorkspacePath, buildingId?: string, repairId?: string, leaseId?: string) {
   if (path === '/work-orders') return workOrdersHref(buildingId ?? '', repairId);
-  return buildingId ? `${path}?${new URLSearchParams({ buildingId })}` : path;
+  const query = new URLSearchParams();
+  if (buildingId) query.set('buildingId', buildingId);
+  if (path === '/residents' && leaseId) query.set('leaseId', leaseId);
+  return query.size ? `${path}?${query}` : path;
 }
 
-export function signInQuery(path: WorkspacePath, buildingId?: string, repairId?: string) {
+export function signInQuery(path: WorkspacePath, buildingId?: string, repairId?: string, leaseId?: string) {
   const query = new URLSearchParams();
   if (path !== '/') query.set('next', path.slice(1));
   if (repairId) query.set('repair', repairId);
   if (buildingId) query.set('buildingId', buildingId);
+  if (path === '/residents' && leaseId) query.set('leaseId', leaseId);
   return query;
 }
 
-export function microsoftReturnQuery(path: WorkspacePath, buildingId?: string, repairId?: string, fragment = '') {
+export function microsoftReturnQuery(path: WorkspacePath, buildingId?: string, repairId?: string, fragment = '', leaseId?: string) {
   if (path === '/' || (path === '/work-orders' && !repairId)) {
     const [screen, id, ...extra] = fragment.slice(1).split('/');
     if (isWorkspaceScreen(screen) && (path === '/' || screen === 'work-orders') && !extra.length &&
@@ -35,5 +41,5 @@ export function microsoftReturnQuery(path: WorkspacePath, buildingId?: string, r
       return signInQuery(`/${screen}`, buildingId, id);
     }
   }
-  return signInQuery(path, buildingId, repairId);
+  return signInQuery(path, buildingId, repairId, leaseId);
 }

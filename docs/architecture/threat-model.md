@@ -281,8 +281,14 @@ The focused `LeaseExpiry` SQL/API cases in
 private inbox/read actions, concurrent retries and notification failure.
 Payloads remain content-free metadata; no contacts, notes or termination
 reasons are copied. The backend/domain owner maintains recipient scope.
+The worker holds the building and unit guards in that order and rechecks the
+date window before selecting recipients. This prevents a concurrent
+amendment from consuming a future reminder's key against an obsolete end date.
 Eligibility is checked at enqueue time, not retroactively on retained inbox
-history; opening a lease still requires resource authorization. Accountless
+history. The ID in the inbox is not an access grant: the lease detail endpoint
+rechecks the unit lease-history policy and does not distinguish inaccessible
+lease IDs from unknown IDs. The UI derives building scope from that authorized
+response, not the current selection or a return URL. Accountless
 tenants have no inbox, and external transport/provisioning remains out of
 scope. This is local implementation/test coverage, not hosted verification
 or completion of all BE-C08 job-health criteria.
