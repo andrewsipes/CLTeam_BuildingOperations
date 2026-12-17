@@ -34,6 +34,8 @@ COPY . .
 RUN npm run build && mkdir -p .next/standalone/.next/cache
 
 FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:205ca5a5517c7c6177471aa27774daa918e87e291796688877eded3b01e3f8b6 AS runtime
+ARG DELIVERY_BUILD_ID
+ENV DELIVERY_BUILD_ID=${DELIVERY_BUILD_ID}
 COPY --from=runtime-libc /runtime-libc/rootfs/ /
 WORKDIR /app
 ENV NODE_ENV=production \

@@ -13,7 +13,29 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "X-Backend-Build": {
+                "description": "Opaque delivery build ID, present on CI-published backend images.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Liveness is not cacheable (no-store).",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LivenessResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -8702,6 +8724,17 @@
           "version": {
             "type": "string",
             "format": "byte"
+          }
+        }
+      },
+      "LivenessResponse": {
+        "required": [
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
           }
         }
       },

@@ -53,3 +53,23 @@ contract, isolated smoke script, tests, and scan policy. Check valid and invalid
 tags, off-main and side-branch commits, the publish gate, and Preview
 regression. A real GitHub run from an approved `main` tag is required before
 claiming Release acceptance. Do not create or move a release tag to test this PR.
+
+## Hosted delivery follow-up (2026-12-16)
+
+Checked Preview at `399da098e18461547de1dc9d7ea4ab209e7ac1d0` and Main at
+`d6d2cd42d320769a2423d2a514f62be58f082e39`. Extend the publication workflow
+without changing its scan, isolated smoke, or optional SQL probe gates.
+After a successful publish, the Preview path updates only staging
+and the approved Release path updates only production. Use the exact
+verified registry digest pair, preserve runtime settings, and fail the run
+if digest readback or hosted health checks fail. Both serving containers
+must report the build ID read from the verified images before smoke passes.
+Check deployment authentication and both destination configurations before
+SQL access. Check the source ref before admitting the SQL step, not again
+after a schema change. Report firewall cleanup failures without blocking the
+matching rollout after successful SQL. Before either image changes,
+verify the target's EF history or apply the reviewed forward delta using the
+separate federated migrator. Applying migrations requires explicit target
+opt-in; pending migrations otherwise block rollout. Both deploy paths are
+on by default and independently pausable. See the
+[runbook](../operations/app-service-delivery.md).

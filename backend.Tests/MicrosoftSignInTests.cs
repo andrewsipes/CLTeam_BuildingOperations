@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -29,6 +30,7 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
     private const string Tenant = "20000000-0000-0000-0000-000000000001";
     private const string Issuer = $"https://login.microsoftonline.com/{Tenant}/v2.0";
     private const string ClientId = "20000000-0000-0000-0000-000000000002";
+    private const string PublicOrigin = "https://localhost";
     private readonly RSA rsa = RSA.Create(2048);
     private SignInFactory factory = null!;
 
@@ -62,21 +64,7 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
     }
 
     private HttpClient Client() => factory.CreateClient(new WebApplicationFactoryClientOptions
-    { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
-
-    private async Task<HttpResponseMessage> SignInAsync(HttpClient client, string queryString = "")
-    {
-        var challenge = await client.GetAsync("/api/v1/auth/microsoft" + queryString);
-        Assert.Equal(HttpStatusCode.Redirect, challenge.StatusCode);
-        var query = QueryHelpers.ParseQuery(challenge.Headers.Location!.Query);
-        factory.Nonce = query["nonce"].ToString();
-        Assert.Equal("code", query["response_type"]);
-        Assert.Equal("S256", query["code_challenge_method"]);
-        Assert.Equal("https://localhost/api/v1/auth/microsoft/callback", query["redirect_uri"]);
-        Assert.DoesNotContain("offline_access", query["scope"].ToString());
-        return await client.GetAsync(QueryHelpers.AddQueryString("/api/v1/auth/microsoft/callback",
-            new Dictionary<string, string?> { ["code"] = "synthetic-authorization-code", ["state"] = query["state"] }));
-    }
+    { BaseAddress = new Uri(PublicOrigin), AllowAutoRedirect = false });
 
     [Theory]
     [InlineData("wrong-audience")]
@@ -99,7 +87,7 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
             await disabledDb.SaveChangesAsync();
         }
         using var client = Client();
-        var result = await SignInAsync(client);
+        var result = await factory.SignInAsync(client);
         Assert.Equal(HttpStatusCode.Unauthorized, result.StatusCode);
         Assert.Equal("application/problem+json", result.Content.Headers.ContentType?.MediaType);
         Assert.True(result.Headers.CacheControl?.NoStore);
@@ -135,7 +123,7 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
         factory.Defect = defect;
         using var client = Client();
         client.DefaultRequestHeaders.Accept.ParseAdd("text/plain");
-        using var result = await SignInAsync(client);
+        using var result = await factory.SignInAsync(client);
         Assert.Equal(HttpStatusCode.Unauthorized, result.StatusCode);
         Assert.Empty(await result.Content.ReadAsStringAsync());
         Assert.False(string.IsNullOrWhiteSpace(result.Headers.GetValues("X-Correlation-ID").Single()));
@@ -146,7 +134,7 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
     public async Task ValidServerSideCodeFlowIssuesTokenFreeCookieAndRequiresCsrfAndLogoutRevocation()
     {
         using var client = Client();
-        var result = await SignInAsync(client);
+        var result = await factory.SignInAsync(client);
         Assert.Equal(HttpStatusCode.Redirect, result.StatusCode);
         Assert.Equal("/", result.Headers.Location!.ToString());
         var cookieHeader = result.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith(SessionAuthentication.CookieName + "=", StringComparison.Ordinal));
@@ -181,6 +169,54 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Unauthorized, (await replay.GetAsync("/openapi/v1.json")).StatusCode);
     }
 
+    [Fact]
+    public async Task AppServiceEntraWriteRequiresCsrfTokenAndAllowedOriginOverContainerHttp()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        await using var hosted = new SignInFactory(db.Database.GetConnectionString()!,
+            new RsaSecurityKey(rsa) { KeyId = "synthetic-validation-key" }, appServiceHttpsOnly: true);
+        // The cookie jar sees public HTTPS, while TestServer sends HTTP to the application.
+        using var client = new HttpClient(new CookieContainerHandler
+        {
+            InnerHandler = hosted.Server.CreateHandler(context => context.Request.Scheme = Uri.UriSchemeHttp)
+        }) { BaseAddress = new Uri(PublicOrigin) };
+
+        using var signIn = await hosted.SignInAsync(client);
+        Assert.Equal(HttpStatusCode.Redirect, signIn.StatusCode);
+        using var session = await client.GetAsync("/api/v1/me");
+        Assert.Equal(HttpStatusCode.OK, session.StatusCode);
+        var csrf = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/csrf");
+        var token = csrf.GetProperty("token").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(token));
+
+        using var missingToken = await CreatePersonAsync(PublicOrigin, token: null);
+        using var untrustedOrigin = await CreatePersonAsync("https://untrusted.example", token);
+        foreach (var rejected in new[] { missingToken, untrustedOrigin })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+            var problem = await rejected.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("urn:building-operations:problem:invalid_csrf", problem.GetProperty("type").GetString());
+        }
+
+        using var created = await CreatePersonAsync(PublicOrigin, token);
+        Assert.True(created.StatusCode == HttpStatusCode.Created,
+            $"Expected 201 Created, got {(int)created.StatusCode}: {await created.Content.ReadAsStringAsync()}");
+        Assert.Single(await db.People.Where(p => p.Email == "appservice-write@example.invalid").ToListAsync());
+
+        async Task<HttpResponseMessage> CreatePersonAsync(string origin, string? token)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/people")
+            {
+                Content = JsonContent.Create(new { displayName = "Synthetic App Service write",
+                    email = "appservice-write@example.invalid", phone = SyntheticContacts.Phone })
+            };
+            request.Headers.Add("Origin", origin);
+            if (token is not null) request.Headers.Add("X-CSRF-TOKEN", token);
+            return await client.SendAsync(request);
+        }
+    }
+
     [Theory]
     [InlineData("?next=notifications", "/notifications")]
     [InlineData("?next=work-orders&repair=20000000-0000-0000-0000-000000000001&buildingId=20000000-0000-0000-0000-000000000002",
@@ -190,34 +226,54 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
     public async Task MicrosoftSignInReturnsOnlyToKnownWorkspaceRoutes(string query, string destination)
     {
         using var client = Client();
-        using var result = await SignInAsync(client, query);
+        using var result = await factory.SignInAsync(client, query);
         Assert.Equal(HttpStatusCode.Redirect, result.StatusCode);
         Assert.Equal(destination, result.Headers.Location!.ToString());
     }
 
-    private sealed class SignInFactory(string connection, SecurityKey key) : WebApplicationFactory<Program>
+    private sealed class SignInFactory(string connection, SecurityKey key, bool appServiceHttpsOnly = false)
+        : WebApplicationFactory<Program>
     {
         public string Defect { get; set; } = "";
-        public string Nonce { get; set; } = "";
+        private string Nonce { get; set; } = "";
+
+        public async Task<HttpResponseMessage> SignInAsync(HttpClient client, string queryString = "")
+        {
+            using var challenge = await client.GetAsync("/api/v1/auth/microsoft" + queryString);
+            Assert.Equal(HttpStatusCode.Redirect, challenge.StatusCode);
+            var query = QueryHelpers.ParseQuery(challenge.Headers.Location!.Query);
+            Nonce = query["nonce"].ToString();
+            Assert.Equal("code", query["response_type"]);
+            Assert.Equal("S256", query["code_challenge_method"]);
+            Assert.Equal($"{PublicOrigin}/api/v1/auth/microsoft/callback", query["redirect_uri"]);
+            Assert.DoesNotContain("offline_access", query["scope"].ToString());
+            return await client.GetAsync(QueryHelpers.AddQueryString("/api/v1/auth/microsoft/callback",
+                new Dictionary<string, string?> { ["code"] = "synthetic-authorization-code", ["state"] = query["state"] }));
+        }
+
         protected override IHost CreateHost(IHostBuilder builder)
         {
-            builder.ConfigureHostConfiguration(config => config.AddInMemoryCollection(new Dictionary<string, string?>
+            var settings = new Dictionary<string, string?>
             {
                 ["Auth:Mode"] = "Entra",
-                ["Auth:PublicOrigin"] = "https://localhost",
+                ["Auth:PublicOrigin"] = PublicOrigin,
+                ["Hosting:AppServiceHttpsOnly"] = appServiceHttpsOnly.ToString(),
+                ["WEBSITE_INSTANCE_ID"] = appServiceHttpsOnly ? "test-worker" : null,
                 ["Entra:TenantId"] = Tenant,
                 ["Entra:ClientId"] = ClientId,
                 ["Entra:ClientSecret"] = "synthetic-server-secret"
-            }));
+            };
+            if (appServiceHttpsOnly) settings["Cors:Origins:0"] = PublicOrigin;
+            builder.ConfigureHostConfiguration(config => config.AddInMemoryCollection(settings));
             return base.CreateHost(builder);
         }
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
-            builder.UseEnvironment("Development");
+            builder.UseEnvironment(appServiceHttpsOnly ? Environments.Production : Environments.Development);
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Auth:Mode"] = "Entra",
-                ["Auth:PublicOrigin"] = "https://localhost",
+                ["Auth:PublicOrigin"] = PublicOrigin,
                 ["Entra:TenantId"] = Tenant,
                 ["Entra:ClientId"] = ClientId,
                 ["Entra:ClientSecret"] = "synthetic-server-secret",

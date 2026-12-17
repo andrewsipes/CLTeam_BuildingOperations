@@ -23,9 +23,15 @@ export interface paths {
                 /** @description OK */
                 200: {
                     headers: {
+                        /** @description Opaque delivery build ID, present on CI-published backend images. */
+                        "X-Backend-Build"?: string;
+                        /** @description Liveness is not cacheable (no-store). */
+                        "Cache-Control": string;
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["LivenessResponse"];
+                    };
                 };
             };
         };
@@ -5219,6 +5225,9 @@ export interface components {
             cancelled: boolean;
             /** Format: byte */
             version: string;
+        };
+        LivenessResponse: {
+            status: string;
         };
         LocalAccountCreatedResponse: {
             /** Format: uuid */

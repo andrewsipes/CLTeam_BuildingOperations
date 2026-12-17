@@ -26,7 +26,7 @@ function cleanHeaders(headers) {
   const excluded = new Set([...hopByHop, ...(headers.connection || '').toLowerCase().split(',').map(s => s.trim())]);
   return Object.fromEntries(Object.entries(headers).filter(([name]) => !excluded.has(name.toLowerCase())));
 }
-function createServer({ root = '.', backend, config, nextOrigin }) {
+function createServer({ root = '.', backend, config, nextOrigin, buildId = process.env.DELIVERY_BUILD_ID }) {
   const base = path.resolve(root);
   const target = new URL(backend);
   if (!['http:', 'https:'].includes(target.protocol) || target.pathname !== '/' || target.username || target.password)
@@ -40,6 +40,8 @@ function createServer({ root = '.', backend, config, nextOrigin }) {
     let pathname, incoming;
     try { incoming = new URL(request.url, 'http://localhost'); pathname = decodeURIComponent(incoming.pathname); }
     catch { end(response, 400, 'Invalid request path.'); return; }
+    if (pathname === '/health/live' && buildId)
+      response.setHeader('X-Frontend-Build', buildId);
     if (nextOrigin) {
       const destination = new URL(nextOrigin);
       destination.pathname = incoming.pathname;

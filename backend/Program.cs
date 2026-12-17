@@ -1,4 +1,3 @@
-using System.Net;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using BuildingOperations.Shared;
@@ -7,7 +6,6 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.AspNetCore.Antiforgery;
-using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 
 static string? NormalizeOrigin(string origin)
@@ -17,6 +15,12 @@ static string? NormalizeOrigin(string origin)
         uri.UserInfo.Length > 0 || uri.AbsolutePath != "/" || uri.Query.Length > 0 || uri.Fragment.Length > 0)
         return null;
     return uri.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped);
+}
+
+if (args.FirstOrDefault() == "--migrate-hosted")
+{
+    await HostedMigrations.RunAsync(args);
+    return;
 }
 
 if (args.Contains("--health-check"))
@@ -33,21 +37,14 @@ if (args.Contains("--health-check"))
 }
 
 var builder = WebApplication.CreateBuilder(args);
+if (builder.Configuration.GetSection("Hosting:TrustedProxyAddresses").Exists())
+    throw new InvalidOperationException("Hosting:TrustedProxyAddresses has been removed. Remove the setting and see OPS-C04 for supported HTTP hosting.");
 if (builder.Configuration.GetValue<bool>("ForwardedHeaders_Enabled"))
-    throw new InvalidOperationException("Disable ASPNETCORE_FORWARDEDHEADERS_ENABLED and configure Hosting:TrustedProxyAddresses instead.");
-var forwardedScheme = new ForwardedHeadersOptions
-{
-    ForwardedHeaders = ForwardedHeaders.XForwardedProto,
-    ForwardLimit = 1,
-};
-forwardedScheme.KnownIPNetworks.Clear();
-forwardedScheme.KnownProxies.Clear();
-foreach (var entry in builder.Configuration.GetSection("Hosting:TrustedProxyAddresses").GetChildren())
-{
-    if (!IPAddress.TryParse(entry.Value, out var address) || address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any))
-        throw new InvalidOperationException("Hosting:TrustedProxyAddresses must contain individual proxy IP addresses.");
-    forwardedScheme.KnownProxies.Add(address);
-}
+    throw new InvalidOperationException("Disable ASPNETCORE_FORWARDEDHEADERS_ENABLED; client forwarding headers are not trusted.");
+var appServiceHttpsOnly = builder.Configuration.GetValue<bool>("Hosting:AppServiceHttpsOnly");
+if (appServiceHttpsOnly && (string.IsNullOrWhiteSpace(builder.Configuration["WEBSITE_INSTANCE_ID"]) ||
+    (builder.Configuration["Auth:Mode"] ?? "Entra") != "Entra"))
+    throw new InvalidOperationException("Hosting:AppServiceHttpsOnly requires Azure App Service and Entra authentication.");
 builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole();
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
@@ -121,11 +118,14 @@ builder.Services.AddRateLimiter(options =>
 });
 
 var app = builder.Build();
-if (forwardedScheme.KnownProxies.Count > 0)
+if (appServiceHttpsOnly)
 {
-    // The framework can accept forwarded headers when the connection has no peer address.
-    app.UseWhen(context => context.Connection.RemoteIpAddress is not null,
-        branch => branch.UseForwardedHeaders(forwardedScheme));
+    // HTTPS Only at App Service ingress is the trust boundary, not a request header.
+    app.Use((context, next) =>
+    {
+        context.Request.Scheme = Uri.UriSchemeHttps;
+        return next(context);
+    });
 }
 app.Use(async (context, next) =>
 {
@@ -179,7 +179,13 @@ if (app.Environment.IsDevelopment())
 }
 app.MapControllers();
 app.MapHealthChecks("/health/ready").AllowAnonymous();
-app.MapGet("/health/live", () => Results.Ok(new { status = "live" })).AllowAnonymous();
+app.MapGet("/health/live", (HttpContext context) =>
+{
+    if (Environment.GetEnvironmentVariable("DELIVERY_BUILD_ID") is { Length: > 0 } build)
+        context.Response.Headers["X-Backend-Build"] = build;
+    context.Response.Headers.CacheControl = "no-store";
+    return TypedResults.Ok(new LivenessResponse("live"));
+}).AllowAnonymous();
 app.MapOpenApi().RequireAuthorization();
 
 var bootstrap = args.Contains("--bootstrap");
@@ -235,3 +241,5 @@ if (args.Contains("--migrate") || args.Contains("--seed") || args.Contains("--pr
 if (!args.Contains("--exit")) await app.RunAsync();
 
 public partial class Program;
+
+internal sealed record LivenessResponse(string Status);

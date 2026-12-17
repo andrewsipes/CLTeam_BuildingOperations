@@ -81,6 +81,23 @@ internal static class ApiContract
                 conflict is OpenApiResponse amendmentConflict)
                 amendmentConflict.Description = "Lease amendment conflict, including lease_ended, lease_terminated, " +
                     "issued_period, lease_overlap, occupancy_outside_lease, or concurrent_change.";
+            if (context.Description.RelativePath == "health/live" &&
+                operation.Responses?.TryGetValue("200", out var liveResponse) == true &&
+                liveResponse is OpenApiResponse live)
+            {
+                live.Headers ??= new Dictionary<string, IOpenApiHeader>();
+                live.Headers["X-Backend-Build"] = new OpenApiHeader
+                {
+                    Description = "Opaque delivery build ID, present on CI-published backend images.",
+                    Schema = new OpenApiSchema { Type = JsonSchemaType.String }
+                };
+                live.Headers["Cache-Control"] = new OpenApiHeader
+                {
+                    Required = true,
+                    Description = "Liveness is not cacheable (no-store).",
+                    Schema = new OpenApiSchema { Type = JsonSchemaType.String }
+                };
+            }
             return Task.CompletedTask;
         });
 
