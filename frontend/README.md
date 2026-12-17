@@ -112,7 +112,13 @@ policy; do not enable `Auth__AllowLocalHttp` there.
 For separate App Services, enable **HTTPS Only** on both apps. The frontend
 uses `BACKEND_BASE_URL` for the backend App Service's public `https://`
 origin. Set `ALLOW_INSECURE_HTTP=true` on the frontend so it listens over
-HTTP behind the TLS-terminating edge.
+HTTP behind the TLS-terminating edge. After verifying HTTPS Only and that
+the frontend container is not directly reachable, set the sticky frontend
+setting `Hosting__AppServiceHttpsOnly=true`. This opts the public frontend
+origin into HSTS (`max-age=2592000`, exact host only, no preload), not HTTP
+redirection. The frontend requires App Service, Entra mode and an HTTPS
+`BACKEND_BASE_URL` for this setting; it does not rely on forwarded headers
+to decide when to send HSTS. Leave it unset for local Compose.
 
 On the backend, set `Auth__PublicOrigin` to the frontend's public HTTPS
 origin and leave `Auth__AllowLocalHttp` unset. Once **HTTPS Only** is
@@ -142,6 +148,8 @@ until the previous image and its matching configuration are restored.
 Before restoring user traffic, verify on the destination that HTTP redirects to HTTPS,
 HTTPS `/api/v1/auth/csrf` returns `200` with a Secure antiforgery cookie, and
 a fresh Entra sign-in and authenticated write succeed through the frontend.
+Verify the [SEC-06 transport and header checks](../docs/operations/app-service-delivery.md#sec-06-transport-and-header-checks)
+on the serving image pair.
 Do not enable `ASPNETCORE_FORWARDEDHEADERS_ENABLED`. Local Compose does not
 use this hosting opt-in. See [OPS-C04](../docs/specs/ops-c04-deployment-and-bootstrap.md#hosted-tls-and-retirement-of-proxy-ip-settings-2026-12-16)
 for migration from other hosts.

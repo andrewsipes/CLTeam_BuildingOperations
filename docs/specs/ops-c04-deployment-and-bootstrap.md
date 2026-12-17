@@ -145,6 +145,14 @@ ingress before upgrading, or stay on the previous image until migration.
 Do not enable broad forwarded-header handling or the local HTTP auth
 override as a substitute.
 
+For [SEC-06 (#211)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/211),
+enable the same sticky opt-in on the frontend after separately verifying its
+HTTPS Only ingress. The frontend and HTTPS backend emit host-only, 30-day
+HSTS; App Service, not the containers, enforces public HTTP-to-HTTPS
+redirection. Local Compose remains HTTP without HSTS. Frontend HTML retains
+its nonce-based CSP with `frame-ancestors 'none'`. Verify the exact serving
+revision against the [transport and header checklist](../operations/app-service-delivery.md#sec-06-transport-and-header-checks).
+
 For this cutover, deploy directly to each destination slot without swapping.
 Follow the [slot cutover and rollback steps](../../frontend/README.md#frontend-https-and-cookie-sessions).
 Before restoring traffic on the destination, verify HTTPS enforcement, the

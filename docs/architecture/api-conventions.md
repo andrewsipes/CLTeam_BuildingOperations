@@ -200,6 +200,18 @@ The OpenAPI snapshot and generated client types therefore remain unchanged.
 See the [identity spec](../specs/m1-identity-and-sessions.md) and
 [frontend hosting guide](../../frontend/README.md).
 
+### HTTPS transport headers (SEC-06)
+
+The public frontend sets HSTS for verified App Service HTTPS Only hosting;
+it does not adopt an upstream's HSTS policy for its own origin. Outside
+Development, the API sets HSTS on HTTPS requests. The API also sends
+`X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. The
+frontend's nonce CSP applies to HTML documents, not the JSON API.
+These are middleware/ingress policies, not operation-specific headers
+consumed by the generated client. Routes, business response schemas,
+status codes and authentication/CSRF contracts are unchanged.
+See the [hosted checks](../operations/app-service-delivery.md#sec-06-transport-and-header-checks).
+
 ### CSRF and browser origins (SEC-05, 2026-12-15)
 
 Unsafe requests require the existing antiforgery token. If an unsafe request

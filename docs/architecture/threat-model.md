@@ -232,6 +232,15 @@ remediate it; linking an existing task does not complete or reassign that task.
 | S1 / High / A1, B1/B3 | Forged provider identity or replayed/stolen session impersonates a user. [Entra configuration](../../backend/Shared/MicrosoftAuthentication.cs) enables code/PKCE and token/tenant checks, saves no tokens, and checks enabled-account mapping. [Session validation](../../backend/Shared/SessionAuthentication.cs) checks SQL revocation, enabled account and idle/absolute expiry on requests; cookies are Secure/HttpOnly/SameSite Strict. E1/E2. | Cookie theft remains useful until expiry/revocation; host/key compromise defeats ticket protection. Real-tenant browser behavior, Entra tenant policies and deployed key management need environment evidence. Backend + identity/deployment owners; [SEC-02 #131](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/131), [SEC-08 #212](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/212). |
 | S2 / High / A1/A6, B1/B2/B5 | Spoofed forwarded scheme or an unintended local-auth deployment weakens transport/identity assumptions. The backend ignores client forwarding headers, and [startup](../../backend/Program.cs) rejects both the broad forwarded-headers switch and the retired proxy IP configuration. An explicit [App Service opt-in](../../frontend/README.md#frontend-https-and-cookie-sessions) relies on HTTPS Only ingress and requires an App Service instance and Entra mode. The local HTTP-CSRF exception still requires Development, Local mode and a localhost public origin. E3. | The backend cannot attest the slot's HTTPS Only setting or that clients cannot reach the container directly. The deployment owner must verify both before enabling this profile, then verify HSTS, the Secure CSRF cookie and hosted writes before routing traffic. Local Compose SQL trusts its server certificate; verify hosted SQL certificate validation separately. [SEC-05 #136](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/136), [SEC-06 #211](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/211). |
 
+**S2 transport follow-up (SEC-06):** Frontend HSTS is scoped to the public
+frontend origin and requires an explicit App Service HTTPS Only opt-in; its
+value cannot be supplied by an upstream response or a forwarded request
+header. The API adds HSTS after resolving the trusted HTTPS scheme. These
+are source and local-test controls, not Azure configuration evidence.
+Deployment owners must verify both HTTPS Only settings, absence of direct
+container exposure, headers on the serving image pair and the hosted CSRF
+and Entra write flow using the [SEC-06 checklist](../operations/app-service-delivery.md#sec-06-transport-and-header-checks).
+
 ### Tampering
 
 Lease drafts are building-scoped and separate from effective leases. For T2,
