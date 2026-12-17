@@ -85,6 +85,9 @@ aside .muted { color: #b9cdd5; font-size: .8rem; padding: 1rem .7rem; }
 .dashboard-card dl { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); max-width: none; }
 .dashboard-card dt { color: var(--muted); padding-left: 0; }
 .dashboard-card dd { text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; padding-right: 0; }
+.dashboard-card .profile-contact dl { grid-template-columns: minmax(0, 1fr); }
+.dashboard-card .profile-contact dt { border-bottom: 0; padding-bottom: 0; }
+.dashboard-card .profile-contact dd { padding-top: .15rem; text-align: left; }
 .dashboard-card .table-scroll { margin-bottom: 1rem; overflow-wrap: normal; }
 .dashboard-card table { min-width: 32rem; }
 .dashboard-actions button { white-space: nowrap; }

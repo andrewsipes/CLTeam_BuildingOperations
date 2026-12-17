@@ -52,3 +52,11 @@ must configure the public frontend origin in that list. CORS preflight and
 mutation tests cover configured and untrusted origins. This documents an
 implementation control; it does not select a new frontend or identity
 architecture, and this ADR remains Proposed.
+
+## SEC-13 self-profile read
+
+The resident profile widget reads the signed-in person's contact details
+separately from session bootstrap. This response is `no-store` and bypasses
+the app's in-memory workspace cache. The existing session boundary and
+dashboard rendering model stay in place. See the [rendering strategy](../architecture/frontend-rendering-strategy.md)
+and [privacy and retention design](../operations/privacy-and-retention.md).

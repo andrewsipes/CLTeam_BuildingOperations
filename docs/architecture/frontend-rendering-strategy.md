@@ -61,6 +61,13 @@ The [SEC-11 boundary contract](api-conventions.md#authentication-and-frontend-bo
 adds safe correlated ProblemDetails for frontend-generated errors without changing
 rendering, session handling, data access, or the boundaries in ADR 006.
 
+The resident dashboard fetches [self-profile contact details](api-conventions.md#sec-13-self-service-contact-details)
+in the browser, separately from session bootstrap and building summaries. The
+response is not shared or stored in the workspace read cache or browser storage.
+The existing profile widget handles loading, failure, and refresh without
+replacing role information or the rest of the dashboard. No rendering or
+hosting decision in ADR 006 changes.
+
 ### SEC-04: Plain-text output and Content Security Policy
 
 [SEC-04 (#135)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/135)

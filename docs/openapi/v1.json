@@ -4077,6 +4077,40 @@
         ]
       }
     },
+    "/api/v1/me/profile": {
+      "get": {
+        "tags": [
+          "Identity"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SelfProfileResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SelfProfileResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SelfProfileResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Session": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/people": {
       "post": {
         "tags": [
@@ -10439,6 +10473,25 @@
               "string"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "SelfProfileResponse": {
+        "required": [
+          "displayName",
+          "email",
+          "phone"
+        ],
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
           }
         }
       },

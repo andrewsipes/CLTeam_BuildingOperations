@@ -10,6 +10,41 @@ namespace BuildingOperations.Tests;
 
 public sealed partial class ApiTests
 {
+    [Fact]
+    public async Task SelfProfileReturnsOnlyTheSignedInPersonsContactAndDisablesCaching()
+    {
+        const string path = "/api/v1/me/profile";
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var resident = await db.Accounts.SingleAsync(a => a.Id == factory.ResidentId);
+        var other = await db.Accounts.SingleAsync(a => a.Id == factory.TechnicianId);
+        var person = await db.People.SingleAsync(p => p.Id == resident.PersonId);
+        person.DisplayName = "Synthetic resident profile";
+        person.Email = "resident-profile@example.invalid";
+        person.Phone = "+1 202-555-0101";
+        await db.SaveChangesAsync();
+
+        using var anonymous = factory.Client();
+        using var denied = await anonymous.GetAsync(path);
+        Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+
+        using var client = factory.Client(ApiFactory.ResidentOid);
+        using var response = await client.GetAsync($"{path}?personId={other.PersonId}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore == true);
+        var data = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(new[] { "displayName", "email", "phone" },
+            data.EnumerateObject().Select(field => field.Name).Order().ToArray());
+        Assert.Equal(person.DisplayName, data.GetProperty("displayName").GetString());
+        Assert.Equal(person.Email, data.GetProperty("email").GetString());
+        Assert.Equal(person.Phone, data.GetProperty("phone").GetString());
+
+        resident.Enabled = false;
+        await db.SaveChangesAsync();
+        using var disabled = await client.GetAsync(path);
+        await ReadProblemAsync(disabled, HttpStatusCode.Forbidden);
+    }
+
     private static Task<HttpResponseMessage> DeleteContactAsync(HttpClient client, Guid id, object body, CancellationToken ct = default) =>
         client.SendAsync(new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/people/{id}")
         { Content = JsonContent.Create(body) }, ct);

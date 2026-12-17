@@ -127,6 +127,9 @@ no relationship rows or credentials are erased. Account versions are advanced
 even if already disabled, so stale re-enable attempts fail. This cross-table
 policy is application-only, not a SQL CHECK, trigger, global query filter or
 changed FK. Audit retains DeletedAt while continuing to redact contact values.
+SEC-13 adds a read-only projection of `DisplayName`, `Email`, and `Phone`
+for the signed-in person's own account. No column, constraint, index, or
+relationship changes. See [field purposes and retention](../operations/privacy-and-retention.md).
 
 ### Accounts (UserAccount)
 

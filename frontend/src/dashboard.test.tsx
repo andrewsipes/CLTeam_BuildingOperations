@@ -10,6 +10,7 @@ beforeEach(() => window.localStorage.clear());
 const grant = (role: Role, buildingId = 'building') => ({
   id: `${role}-${buildingId}`, role, buildingId: role === 'Administrator' ? null : buildingId,
 });
+const contact = { displayName: 'Synthetic resident', email: 'resident@example.invalid', phone: '+1 202-555-0101' };
 const repair = (id: string, changes: Partial<WorkOrder> = {}): WorkOrder => ({
   id, version: 'v1', buildingId: 'building', unitId: 'unit', title: id, description: '',
   status: 'Assigned', priority: 'Normal', dueAt: '2026-12-04T10:00:00Z',
@@ -20,6 +21,7 @@ function setup(roles: Profile['roles'], work: WorkOrder[] = [], responses: Recor
   const layouts = new Map<string, unknown>();
   const api = vi.fn().mockImplementation(async (path: string, method?: string, body?: { layout: unknown }) => {
     if (path in responses) return responses[path];
+    if (path === '/me/profile') return contact;
     if (path === '/me/dashboard-layout') {
       if (method === 'PUT') layouts.set(userId, { layout: structuredClone(body!.layout), version: `v${++layoutVersion}` });
       return layouts.get(userId) || { layout: { order: [], sizes: {}, hidden: [] }, version: null };
@@ -73,7 +75,30 @@ test('resident home shows personal requests and relevant destinations without st
   expect(screen.queryByText('Unit Lobby')).not.toBeInTheDocument();
   expect(screen.getByText('No announcements available.')).toBeInTheDocument();
   expect(screen.queryByRole('link', { name: /audit|assign|configuration/i })).not.toBeInTheDocument();
-  expect(api.mock.calls.every(([path]) => /^\/(me\/dashboard-layout|dashboard|work-orders|announcements|notifications)/.test(path))).toBe(true);
+  expect(api.mock.calls.every(([path]) => /^\/(me\/(?:dashboard-layout|profile)|dashboard|work-orders|announcements|notifications)/.test(path))).toBe(true);
+});
+
+test('resident contact details recover independently and disappear when the account changes', async () => {
+  const first = Promise.withResolvers<typeof contact>();
+  const responses: Record<string, unknown> = { '/me/profile': first.promise };
+  const { rerender, View } = setup([grant('Resident')], [], responses);
+  const widget = () => within(screen.getByRole('region', { name: 'My profile & access' }));
+  expect(widget().getByRole('status')).toHaveTextContent('Loading your contact details');
+  first.reject(new Error('Synthetic contact read failed'));
+  expect(await widget().findByRole('alert')).toHaveTextContent('Synthetic contact read failed');
+  expect(widget().getByText(/current role assignments/)).toBeVisible();
+  responses['/me/profile'] = contact;
+  rerender(<View revision={1} />);
+  expect(await widget().findByText(contact.email)).toBeVisible();
+  expect(widget().getByText(contact.displayName)).toBeVisible();
+  expect(widget().getByText(contact.phone)).toBeVisible();
+
+  const next = Promise.withResolvers<typeof contact>();
+  responses['/me/profile'] = next.promise;
+  rerender(<View revision={1} userId="second-user" />);
+  expect(widget().queryByText(contact.email)).not.toBeInTheDocument();
+  next.resolve({ ...contact, email: 'second-resident@example.invalid' });
+  expect(await widget().findByText('second-resident@example.invalid')).toBeVisible();
 });
 test('technician map reports pending assignments after floor geometry is ready', async () => {
   const work = Promise.withResolvers<{ items: WorkOrder[]; total: number }>();

@@ -23,6 +23,18 @@ public sealed class IdentityController(OperationsDbContext db, Access access, Ch
         });
     }
 
+    [HttpGet("me/profile")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<ActionResult<SelfProfileResponse>> SelfProfile(CancellationToken ct)
+    {
+        var account = await access.AccountAsync(ct);
+        var profile = await db.People.AsNoTracking()
+            .Where(p => p.Id == account.PersonId && p.DeletedAt == null)
+            .Select(p => new SelfProfileResponse(p.DisplayName, p.Email, p.Phone))
+            .SingleOrDefaultAsync(ct) ?? throw DomainException.Forbidden();
+        return Ok(profile);
+    }
+
     [HttpPost("people")]
     [ProducesResponseType<PersonCreatedResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> CreatePerson(PersonRequest request, CancellationToken ct)
@@ -314,6 +326,7 @@ public sealed record PersonCreatedResponse(Guid Id, string DisplayName, string E
 public sealed record PersonDirectoryResponse(Guid Id, string DisplayName, string Email, string Phone, byte[] Version,
     bool IsOwner, bool IsResident, DirectoryAccountResponse? Account);
 public sealed record DirectoryAccountResponse(Guid Id, bool Enabled, byte[] Version, string? UserName);
+public sealed record SelfProfileResponse(string DisplayName, string Email, string Phone);
 public sealed record AccountCreatedResponse(Guid Id, Guid PersonId);
 public sealed record ResidentInvitationResponse(Guid Id, Role Role, Guid BuildingId, bool EmailSent);
 public sealed record RoleGrantedResponse(Guid Id, Role Role, Guid? BuildingId);

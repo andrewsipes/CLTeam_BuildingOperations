@@ -755,6 +755,13 @@ in the resident-facing detail response.
   `/health/live` checks the process; `/health/ready` checks SQL connectivity.
 - Authorized CSV export is bounded to 10,000 rows and escapes spreadsheet formulas.
 
+### Privacy and retention
+
+Use synthetic data only. Residents can read their own stored contact details in
+**My profile & access**. See [SEC-13 privacy and retention](docs/operations/privacy-and-retention.md)
+for field purposes, lifecycle rules and the erasure design. Logical deletion is
+not erasure, and no automated retention or erasure job is provided.
+
 ### Architecture decisions
 
 | ADR | Decision | Rationale and trade-off |

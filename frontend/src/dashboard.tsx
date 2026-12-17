@@ -65,6 +65,7 @@ function DashboardContent() {
       {(administrator || manager) && <AuditWidget key="Recent audit activity" platform={administrator} />}
       <NotificationsWidget key="My notifications" />
       <Widget title="My profile & access">
+        {permits(profile, 'Resident') && <PersonalContact />}
         <p>Your current role assignments are managed by an administrator.</p>
         <ul>{profile.roles.map(grant => <li key={grant.id}>
           {grant.role === 'BuildingManager' ? 'Building manager' : grant.role}
@@ -73,6 +74,19 @@ function DashboardContent() {
         </li>)}</ul>
       </Widget>
     </DashboardLayout></section>
+  </>;
+}
+
+function PersonalContact() {
+  const { api, profile, revision } = useApplication();
+  const { data, error, loading } = useLoad(() => read(api, '/me/profile'), [api, profile.id, revision]);
+  return <>
+    {loading && <p role="status">Loading your contact details...</p>}
+    <ErrorMessage error={error} />
+    {!!error && <p>Use Refresh dashboard to try again.</p>}
+    {data && <div className="profile-contact"><Facts values={[
+      ['Name', data.displayName], ['Email', data.email], ['Phone', data.phone],
+    ]} /></div>}
   </>;
 }
 
