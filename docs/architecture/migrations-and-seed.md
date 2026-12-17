@@ -1,5 +1,10 @@
 # DB-C04: migrations and reproducible synthetic seed
 
+Hosted App Service delivery uses a separate, one-shot migration command
+with federated SQL authentication, not runtime API database permissions.
+See the [hosted deployment runbook](../operations/app-service-delivery.md)
+for the approved migration boundary, opt-in and recovery checks.
+
 Part of [DB-C04 (#111)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/111)
 and [PX-08 (#198)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/198).
 See the [spec](../specs/db-c04-migrations-and-seed.md) and

@@ -500,3 +500,28 @@ target isolation, rule cleanup and token cleanup. They do not prove hosted
 authentication, data grants or cleanup after a runner loss. Deployment
 owners must verify those controls in Preview before enabling the Production
 probe. No risk acceptance is implied.
+
+**OPS-C05 follow-up (2026-12-16; E2, I3, F7/F10/F11, B7):**
+[Hosted CD](../operations/app-service-delivery.md) adds two paths from the
+GitHub environment trust boundary: the runner obtains a SQL token for a
+dedicated migrator and connects over certificate-validated TLS for EF
+history and explicitly enabled, reviewed forward DDL; a separate deploy
+identity updates App Service container configuration at its assigned apps
+or slots. The registry publisher and temporary firewall authority remain
+separate. One authorized workflow can request any identity bound to the
+same environment; distinct identities do not isolate jobs in it.
+
+| Threat / impact | Safeguard and evidence | Residual risk owner |
+|---|---|---|
+| E2: a compromised workflow changes the database or app configuration | Scope DDL to the matching database, admit the current ref before SQL and require write opt-in and exact EF history. Disposable SQL tests cover rejection without writes and forward apply/resume. | DB owner verifies runner federation, live grants, recovery and cleanup. Release captain owns deferred tag protection and admin-bypass controls; independent approval is configured but bypass remains possible. |
+| E2: stale or mismatched images leave a broken mixed-version rollout | Verify digest pair, serialize each target, finish an admitted migration with its matching pair, and verify both serving build headers before smoke. Tests reject stale admission and old serving revisions even when HTTP is 200. | Deployment owner verifies real slot behavior, ingress, authenticated writes and any scaled-out instances; updates are not atomic. |
+| I3: runner token or firewall rule outlives the job | Private read-only token mount and exact single-IP rule cleanup use separate migration and firewall credentials. Shell tests exercise token removal and rule namespaces. | Deployment owner checks for stale rules after runner interruption; SQL Entra authentication alone does not close the endpoint. |
+
+These are local or mocked control checks, not evidence that hosted
+deployment, schema writes, recovery, or release approval has run.
+
+The App Service preflight checks authentication and configuration reads
+before migration; it does not prove subsequent write access. After
+successful SQL, the job still attempts the matching rollout if firewall
+cleanup fails, so a failed run may have deployed. The deployment owner
+verifies both serving builds and removes the exact stale rule if needed.

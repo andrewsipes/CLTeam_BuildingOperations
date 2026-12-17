@@ -28,6 +28,8 @@ FROM build AS publish
 RUN dotnet publish "backend.csproj" -c Release --no-restore -o /app/publish && mkdir -p /app/keys
 
 FROM base AS final
+ARG DELIVERY_BUILD_ID
+ENV DELIVERY_BUILD_ID=${DELIVERY_BUILD_ID}
 COPY --from=runtime-libc /runtime-libc/rootfs/ /
 WORKDIR /app
 COPY --from=publish /app/publish .

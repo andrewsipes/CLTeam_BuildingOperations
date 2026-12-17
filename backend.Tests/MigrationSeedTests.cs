@@ -45,6 +45,50 @@ public sealed class MigrationSeedTests : IAsyncLifetime
             ["Demo:ReferenceDate"] = date, ["Demo:RandomSeed"] = seed
         }).Build();
 
+    [Theory]
+    [InlineData("below")]
+    [InlineData("diverged")]
+    [InlineData("check")]
+    [InlineData("unreviewed")]
+    public async Task HostedGateRejectsUnsafeHistoryWithoutChangingIt(string scenario)
+    {
+        const string baseline = "20261213200857_BuildingStatusOptions";
+        const string unreviewed = "20990101000000_Unreviewed";
+        await db.GetService<IMigrator>().MigrateAsync(scenario == "below"
+            ? "20261213172625_PropertyInventory" : baseline);
+        if (scenario == "diverged")
+            await db.Database.ExecuteSqlRawAsync(
+                "INSERT INTO dbo.__EFMigrationsHistory (MigrationId, ProductVersion) VALUES ('20990101000000_Unreviewed','10.0.12')");
+        var before = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
+        if (scenario == "unreviewed")
+        {
+            var changed = db.Database.GetMigrations().Append(unreviewed).ToArray();
+            var error = Assert.Throws<InvalidOperationException>(() => HostedMigrations.RequiresMigration(changed, before, apply: true));
+            Assert.Contains("exceed the authorized batch", error.Message);
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(
+                () => HostedMigrations.VerifyAsync(db, apply: scenario != "check"));
+            Assert.Contains(scenario == "check" ? "Pending hosted migrations" : "reviewed baseline", error.Message);
+        }
+        Assert.Equal(before, await db.Database.GetAppliedMigrationsAsync());
+        Assert.Equal(0, await db.Database.SqlQueryRaw<int>(
+            "SELECT COUNT(*) AS [Value] FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.People') AND name = N'Email'").SingleAsync());
+    }
+
+    [Theory]
+    [InlineData("20261213200857_BuildingStatusOptions")]
+    [InlineData("20261215191500_UnitAvailability")]
+    public async Task HostedGateAppliesOrResumesReviewedBatch(string startingMigration)
+    {
+        await db.GetService<IMigrator>().MigrateAsync(startingMigration);
+        const string latest = "20261216170931_LeaseRenewalMemberships";
+        Assert.Equal(latest, await HostedMigrations.VerifyAsync(db, apply: true));
+        Assert.Equal(db.Database.GetMigrations(), await db.Database.GetAppliedMigrationsAsync());
+        Assert.Equal(latest, await HostedMigrations.VerifyAsync(db, apply: false));
+    }
+
     [Fact]
     public async Task EmptyDatabaseMigratesAndSeedMeetsPx08WithoutResettingDemoProgress()
     {

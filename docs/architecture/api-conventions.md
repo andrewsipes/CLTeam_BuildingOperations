@@ -12,7 +12,11 @@ plural collections, GUID identifiers, and nesting where the parent defines
 scope. Named projections/commands such as `/dashboard`, `/audit`,
 `/billing-runs/preview`, and authentication routes are intentional exceptions
 to plural collections, not a second naming system. `/health/live` and
-`/health/ready` are unversioned infrastructure endpoints. CSV exports retain
+`/health/ready` are unversioned infrastructure endpoints. `/health/live`
+returns `{ "status": "live" }` with `Cache-Control: no-store`; CI-published
+images include the opaque `X-Backend-Build` header. The public frontend adds
+its own `X-Frontend-Build` header when proxying liveness. Neither header is
+an ETag, a credential, or a substitute for SQL readiness. CSV exports retain
 their documented `.csv` suffix, for example `/buildings/{id}/work-orders.csv`.
 
 Use GET for reads, POST for creates/commands, PUT for named updates, and DELETE

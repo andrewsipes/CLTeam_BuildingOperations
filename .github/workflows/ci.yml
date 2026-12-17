@@ -200,6 +200,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Image secret archive tests failed.' }
           ./scripts/Test-ImageSecrets.Tests.ps1
           ./scripts/Test-SecretBuildContexts.ps1
+      - name: Test App Service image deployment without Azure writes
+        shell: pwsh
+        run: ./scripts/Test-AppServiceDeployment.ps1
       - name: Build and start the Compose stack
         id: compose-up
         run: docker compose up --build --wait --wait-timeout 180

@@ -66,9 +66,12 @@ jobs:
       - name: Build app images from the checked-out commit
         id: build-images
         run: |
+          build_id="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           docker build --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+            --build-arg "DELIVERY_BUILD_ID=$build_id" \
             --tag "building-operations-frontend:$TAG" frontend
           docker build --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+            --build-arg "DELIVERY_BUILD_ID=$build_id" \
             --tag "building-operations-backend:$TAG" backend
       - name: Require zero image secrets at every severity
         shell: pwsh
@@ -149,6 +152,10 @@ jobs:
       (github.ref_type == 'tag' && needs.release-ci.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    outputs:
+      frontend: ${{ steps.verified-images.outputs.frontend }}
+      backend: ${{ steps.verified-images.outputs.backend }}
+      build_id: ${{ steps.verified-images.outputs.build_id }}
     environment: ${{ github.ref == 'refs/heads/preview' && 'acr-preview' || 'acr-release' }}
     permissions:
       contents: read
@@ -205,8 +212,11 @@ jobs:
           path: artifacts/playwright/**/*.png
           if-no-files-found: ignore
       - name: Record verified image digests
+        id: verified-images
         shell: bash
         run: |
+          set -euo pipefail
+          build_id=
           for service in frontend backend; do
             built="$(docker image inspect --format '{{.Id}}' "building-operations-$service:$TAG")"
             pulled="$(docker image inspect --format '{{.Id}}' "$IMAGE_PREFIX-$service:$TAG")"
@@ -214,7 +224,23 @@ jobs:
               echo "::error::The pulled $service image does not match the scanned build."
               exit 1
             fi
+            ref="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE_PREFIX-$service:$TAG" |
+              awk -v prefix="$IMAGE_PREFIX-$service@sha256:" 'index($0, prefix) == 1')"
+            digest="${ref#"$IMAGE_PREFIX-$service@sha256:"}"
+            if [[ ! "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "::error::Expected one verified registry digest for $service."
+              exit 1
+            fi
+            printf '%s=%s\n' "$service" "$ref" >> "$GITHUB_OUTPUT"
+            marker="$(docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$IMAGE_PREFIX-$service:$TAG" |
+              sed -n 's/^DELIVERY_BUILD_ID=//p')"
+            if [[ ! "$marker" =~ ^[0-9]+-[0-9]+$ || ( -n "$build_id" && "$marker" != "$build_id" ) ]]; then
+              echo "::error::The verified images must share a delivery build ID."
+              exit 1
+            fi
+            build_id="$marker"
           done
+          printf 'build_id=%s\n' "$build_id" >> "$GITHUB_OUTPUT"
           {
             echo "### Verified image pair ($TAG)"
             echo '```'
@@ -222,6 +248,100 @@ jobs:
               "$IMAGE_PREFIX-frontend:$TAG" "$IMAGE_PREFIX-backend:$TAG"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-app-service:
+    name: Verify hosted migrations and deploy to App Service
+    needs: publish
+    if: >-
+      ${{ !cancelled() && needs.publish.result == 'success' &&
+      ((github.ref == 'refs/heads/preview' && vars.ENABLE_PREVIEW_APP_DEPLOY != 'false') ||
+      (github.ref_type == 'tag' && vars.ENABLE_PRODUCTION_APP_DEPLOY != 'false')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    environment: ${{ github.ref == 'refs/heads/preview' && 'acr-preview' || 'acr-release' }}
+    concurrency:
+      group: app-service-deploy-${{ github.ref_type == 'tag' && 'production' || 'staging' }}
+      queue: max
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SQL_PROBE_TARGET: ${{ github.ref_type == 'tag' && 'release' || 'preview' }}
+      SQL_FIREWALL_PURPOSE: migrate
+      SQL_RESOURCE_GROUP: ${{ vars.SQL_RESOURCE_GROUP }}
+      SQL_SERVER: ${{ vars.SQL_SERVER }}
+      SQL_DATABASE: ${{ vars.SQL_DATABASE }}
+      APPLY_HOSTED_MIGRATIONS: ${{ github.ref_type == 'tag' && vars.APPLY_PRODUCTION_SQL_MIGRATIONS || github.ref == 'refs/heads/preview' && vars.APPLY_PREVIEW_SQL_MIGRATIONS || 'false' }}
+      FRONTEND_IMAGE: ${{ needs.publish.outputs.frontend }}
+      BACKEND_IMAGE: ${{ needs.publish.outputs.backend }}
+      EXPECTED_BUILD_ID: ${{ needs.publish.outputs.build_id }}
+      AZURE_SUBSCRIPTION: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Preflight the App Service deploy identity
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+        with:
+          client-id: ${{ vars.APP_DEPLOY_AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Verify both App Service targets before SQL access
+        shell: pwsh
+        run: ./scripts/Deploy-AppServiceImages.ps1 -PreflightOnly
+      - name: Sign in with the registry publisher
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Pull the verified backend image before allowing SQL access
+        run: |
+          [[ "$BACKEND_IMAGE" =~ ^clteambuildgoperationscontainerregistry\.azurecr\.io/building-operations-backend@sha256:[0-9a-f]{64}$ ]]
+          az acr login --name clteambuildgoperationscontainerregistry
+          docker pull "$BACKEND_IMAGE"
+      - name: Sign in with the existing SQL firewall identity
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+        with:
+          client-id: ${{ vars.SQL_AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Allow this runner's IPv4 only
+        id: open-migration-firewall
+        run: bash scripts/hosted-sql-probe.sh open
+      - name: Sign in with the hosted SQL migration identity
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+        with:
+          client-id: ${{ vars.SQL_MIGRATION_AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Verify or apply the reviewed forward migrations
+        id: hosted-migrations
+        timeout-minutes: 14
+        run: bash scripts/hosted-sql-probe.sh migrate
+      - name: Restore firewall identity for cleanup
+        id: migration-cleanup-login
+        if: always() && steps.open-migration-firewall.outcome != 'skipped' && steps.open-migration-firewall.outcome != ''
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+        with:
+          client-id: ${{ vars.SQL_AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Remove the migration firewall rule
+        if: always() && steps.migration-cleanup-login.outcome == 'success'
+        run: bash scripts/hosted-sql-probe.sh cleanup
+      - name: Sign in with the App Service deploy identity
+        id: app-deploy-login
+        if: ${{ !cancelled() && steps.hosted-migrations.outcome == 'success' }}
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+        with:
+          client-id: ${{ vars.APP_DEPLOY_AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy the digest pair and verify hosted health
+        if: ${{ !cancelled() && steps.hosted-migrations.outcome == 'success' && steps.app-deploy-login.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/Deploy-AppServiceImages.ps1
 
   hosted-sql-probe:
     name: Verify hosted SQL connectivity

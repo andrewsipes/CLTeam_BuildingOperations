@@ -3,7 +3,7 @@ set -euo pipefail
 
 probe="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/hosted-sql-probe.sh"
 scratch=$(mktemp -d)
-trap 'rm -f -- "$scratch/az" "$scratch/curl" "$scratch/docker" "$scratch/sleep" "$scratch/calls" "$scratch/delays" "$scratch/attempts"; rmdir -- "$scratch"' EXIT
+trap 'rm -f -- "$scratch/az" "$scratch/curl" "$scratch/docker" "$scratch/git" "$scratch/sleep" "$scratch/calls" "$scratch/delays" "$scratch/attempts"; rmdir -- "$scratch"' EXIT
 
 cat > "$scratch/az" <<'STUB'
 #!/usr/bin/env bash
@@ -118,4 +118,61 @@ test ! -e "$(dirname -- "$token_path")/passwd"
 if NON_FIREWALL_FAILURE=1 bash "$probe" probe; then exit 1; fi
 test "$(wc -l < "$ATTEMPTS")" -eq 1
 test ! -s "$DELAYS"
+
+: > "$CALLS"
+export SQL_FIREWALL_PURPOSE=migrate
+bash "$probe" open
+grep -q -- '--name gha-release-migrate-90-2 --start-ip-address 8.8.8.8 --end-ip-address 8.8.8.8' "$CALLS"
+if grep -q 'gha-release-probe-' "$CALLS"; then exit 1; fi
+export BACKEND_IMAGE="clteambuildgoperationscontainerregistry.azurecr.io/building-operations-backend@sha256:$(printf 'a%.0s' {1..64})"
+export GITHUB_REF=refs/tags/v0.3.0
+cat > "$scratch/git" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in
+  ls-remote)
+    if [[ $GITHUB_REF == refs/heads/preview ]]; then
+      printf '%s\t%s\n' "${REMOTE_HEAD:-sourceHead}" "$GITHUB_REF"
+    else
+      printf 'tagObject\t%s\n%s\t%s^{}\n' "$GITHUB_REF" "${REMOTE_HEAD:-sourceHead}" "$GITHUB_REF"
+    fi ;;
+  rev-parse) echo sourceHead;;
+  *) exit 99;;
+esac
+STUB
+chmod +x "$scratch/git"
+cat > "$scratch/docker" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+[[ $* == *' --pull never '* && $* == *' --user '"$(id -u):$(id -g)"* ]]
+token=
+for arg in "$@"; do
+  case "$arg" in
+    type=bind,src=*,dst=/run/sql-token,readonly)
+      token=${arg#type=bind,src=}; token=${token%,dst=/run/sql-token,readonly};;
+  esac
+done
+[[ -n $token && $(stat -c '%a' "$token") == 600 && $(cat "$token") == mock-token ]]
+printf '%s\n' "$token" "${*: -3}" >> "$CALLS"
+STUB
+: > "$CALLS"
+if REMOTE_HEAD=moved bash "$probe" migrate; then exit 1; fi
+test ! -s "$CALLS"
+bash "$probe" migrate
+APPLY_HOSTED_MIGRATIONS=true bash "$probe" migrate
+grep -Fxq -- '--migrate-hosted release check' "$CALLS"
+grep -Fxq -- '--migrate-hosted release apply' "$CALLS"
+while IFS= read -r token_path; do test ! -e "$token_path"; done < <(grep -v '^--' "$CALLS")
+if BACKEND_IMAGE="${BACKEND_IMAGE%@*}:latest" bash "$probe" migrate; then exit 1; fi
+: > "$CALLS"
+if GITHUB_REF=refs/heads/preview bash "$probe" migrate; then exit 1; fi
+if GITHUB_REF=refs/tags/v01.3.0 bash "$probe" migrate; then exit 1; fi
+test ! -s "$CALLS"
+
+export SQL_PROBE_TARGET=preview SQL_SERVER=cltteam-building-operations-sql-server SQL_DATABASE=cltteam-building-operations-sql
+if GITHUB_REF=refs/tags/v0.3.0 bash "$probe" migrate; then exit 1; fi
+if GITHUB_REF=refs/heads/main bash "$probe" migrate; then exit 1; fi
+test ! -s "$CALLS"
+GITHUB_REF=refs/heads/preview APPLY_HOSTED_MIGRATIONS=true bash "$probe" migrate
+grep -Fxq -- '--migrate-hosted preview apply' "$CALLS"
+while IFS= read -r token_path; do test ! -e "$token_path"; done < <(grep -v '^--' "$CALLS")
 echo 'Hosted SQL environment guards, firewall scope and token lifecycle tests passed.'

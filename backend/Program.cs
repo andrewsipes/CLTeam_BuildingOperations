@@ -17,6 +17,12 @@ static string? NormalizeOrigin(string origin)
     return uri.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped);
 }
 
+if (args.FirstOrDefault() == "--migrate-hosted")
+{
+    await HostedMigrations.RunAsync(args);
+    return;
+}
+
 if (args.Contains("--health-check"))
 {
     using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(4) };
@@ -173,7 +179,13 @@ if (app.Environment.IsDevelopment())
 }
 app.MapControllers();
 app.MapHealthChecks("/health/ready").AllowAnonymous();
-app.MapGet("/health/live", () => Results.Ok(new { status = "live" })).AllowAnonymous();
+app.MapGet("/health/live", (HttpContext context) =>
+{
+    if (Environment.GetEnvironmentVariable("DELIVERY_BUILD_ID") is { Length: > 0 } build)
+        context.Response.Headers["X-Backend-Build"] = build;
+    context.Response.Headers.CacheControl = "no-store";
+    return TypedResults.Ok(new LivenessResponse("live"));
+}).AllowAnonymous();
 app.MapOpenApi().RequireAuthorization();
 
 var bootstrap = args.Contains("--bootstrap");
@@ -229,3 +241,5 @@ if (args.Contains("--migrate") || args.Contains("--seed") || args.Contains("--pr
 if (!args.Contains("--exit")) await app.RunAsync();
 
 public partial class Program;
+
+internal sealed record LivenessResponse(string Status);

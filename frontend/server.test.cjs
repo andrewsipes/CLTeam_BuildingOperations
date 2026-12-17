@@ -14,6 +14,22 @@ async function close(server) {
   server.closeAllConnections();
   await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
 }
+test('liveness carries both serving build IDs through the public frontend', async t => {
+  const next = http.createServer((request, response) => {
+    response.writeHead(200, { 'X-Backend-Build': '123-2', 'Cache-Control': 'no-store' });
+    response.end();
+  });
+  const nextOrigin = await listen(next);
+  const front = createServer({ backend: nextOrigin, nextOrigin, buildId: '123-1' });
+  const origin = await listen(front);
+  t.after(async () => { await close(front); await close(next); });
+  const live = await fetch(`${origin}/health/live`);
+  assert.equal(live.headers.get('x-frontend-build'), '123-1');
+  assert.equal(live.headers.get('x-backend-build'), '123-2');
+  assert.equal(live.headers.get('cache-control'), 'no-store');
+  assert.equal((await fetch(`${origin}/sign-in`)).headers.get('x-frontend-build'), null);
+});
+
 test('static hosting, public runtime configuration, and authenticated proxy use one origin', async t => {
   const directory = await fs.mkdtemp(path.join(__dirname, '.server-test-'));
   const root = path.join(directory, 'build');
