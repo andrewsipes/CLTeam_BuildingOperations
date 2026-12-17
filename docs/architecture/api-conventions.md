@@ -204,7 +204,8 @@ See the [identity spec](../specs/m1-identity-and-sessions.md) and
 
 The public frontend sets HSTS for verified App Service HTTPS Only hosting;
 it does not adopt an upstream's HSTS policy for its own origin. Outside
-Development, the API sets HSTS on HTTPS requests. The API also sends
+Development, the API sets HSTS on HTTPS requests, including handled exception
+responses. The API also sends
 `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. The
 frontend's nonce CSP applies to HTML documents, not the JSON API.
 These are middleware/ingress policies, not operation-specific headers

@@ -172,34 +172,39 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
     [Fact]
     public async Task AppServiceEntraWriteRequiresCsrfTokenAndAllowedOriginOverContainerHttp()
     {
+        const string hostedOrigin = "https://frontend.example.test";
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
         await using var hosted = new SignInFactory(db.Database.GetConnectionString()!,
-            new RsaSecurityKey(rsa) { KeyId = "synthetic-validation-key" }, appServiceHttpsOnly: true);
+            new RsaSecurityKey(rsa) { KeyId = "synthetic-validation-key" },
+            appServiceHttpsOnly: true, publicOrigin: hostedOrigin);
         // The cookie jar sees public HTTPS, while TestServer sends HTTP to the application.
         using var client = new HttpClient(new CookieContainerHandler
         {
             InnerHandler = hosted.Server.CreateHandler(context => context.Request.Scheme = Uri.UriSchemeHttp)
-        }) { BaseAddress = new Uri(PublicOrigin) };
+        }) { BaseAddress = new Uri(hostedOrigin) };
 
         using var signIn = await hosted.SignInAsync(client);
         Assert.Equal(HttpStatusCode.Redirect, signIn.StatusCode);
         using var session = await client.GetAsync("/api/v1/me");
         Assert.Equal(HttpStatusCode.OK, session.StatusCode);
+        Assert.Equal("max-age=2592000", Assert.Single(session.Headers.GetValues("Strict-Transport-Security")));
         var csrf = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/csrf");
         var token = csrf.GetProperty("token").GetString();
         Assert.False(string.IsNullOrWhiteSpace(token));
 
-        using var missingToken = await CreatePersonAsync(PublicOrigin, token: null);
+        using var missingToken = await CreatePersonAsync(hostedOrigin, token: null);
         using var untrustedOrigin = await CreatePersonAsync("https://untrusted.example", token);
         foreach (var rejected in new[] { missingToken, untrustedOrigin })
         {
             Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+            Assert.True(rejected.Headers.Contains("Strict-Transport-Security"), "Hosted HTTPS errors must retain HSTS.");
+            Assert.Equal("max-age=2592000", Assert.Single(rejected.Headers.GetValues("Strict-Transport-Security")));
             var problem = await rejected.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal("urn:building-operations:problem:invalid_csrf", problem.GetProperty("type").GetString());
         }
 
-        using var created = await CreatePersonAsync(PublicOrigin, token);
+        using var created = await CreatePersonAsync(hostedOrigin, token);
         Assert.True(created.StatusCode == HttpStatusCode.Created,
             $"Expected 201 Created, got {(int)created.StatusCode}: {await created.Content.ReadAsStringAsync()}");
         Assert.Single(await db.People.Where(p => p.Email == "appservice-write@example.invalid").ToListAsync());
@@ -231,7 +236,8 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
         Assert.Equal(destination, result.Headers.Location!.ToString());
     }
 
-    private sealed class SignInFactory(string connection, SecurityKey key, bool appServiceHttpsOnly = false)
+    private sealed class SignInFactory(string connection, SecurityKey key, bool appServiceHttpsOnly = false,
+        string publicOrigin = PublicOrigin)
         : WebApplicationFactory<Program>
     {
         public string Defect { get; set; } = "";
@@ -245,7 +251,7 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
             Nonce = query["nonce"].ToString();
             Assert.Equal("code", query["response_type"]);
             Assert.Equal("S256", query["code_challenge_method"]);
-            Assert.Equal($"{PublicOrigin}/api/v1/auth/microsoft/callback", query["redirect_uri"]);
+            Assert.Equal($"{publicOrigin}/api/v1/auth/microsoft/callback", query["redirect_uri"]);
             Assert.DoesNotContain("offline_access", query["scope"].ToString());
             return await client.GetAsync(QueryHelpers.AddQueryString("/api/v1/auth/microsoft/callback",
                 new Dictionary<string, string?> { ["code"] = "synthetic-authorization-code", ["state"] = query["state"] }));
@@ -256,14 +262,14 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
             var settings = new Dictionary<string, string?>
             {
                 ["Auth:Mode"] = "Entra",
-                ["Auth:PublicOrigin"] = PublicOrigin,
+                ["Auth:PublicOrigin"] = publicOrigin,
                 ["Hosting:AppServiceHttpsOnly"] = appServiceHttpsOnly.ToString(),
                 ["WEBSITE_INSTANCE_ID"] = appServiceHttpsOnly ? "test-worker" : null,
                 ["Entra:TenantId"] = Tenant,
                 ["Entra:ClientId"] = ClientId,
                 ["Entra:ClientSecret"] = "synthetic-server-secret"
             };
-            if (appServiceHttpsOnly) settings["Cors:Origins:0"] = PublicOrigin;
+            if (appServiceHttpsOnly) settings["Cors:Origins:0"] = publicOrigin;
             builder.ConfigureHostConfiguration(config => config.AddInMemoryCollection(settings));
             return base.CreateHost(builder);
         }
@@ -273,7 +279,7 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Auth:Mode"] = "Entra",
-                ["Auth:PublicOrigin"] = PublicOrigin,
+                ["Auth:PublicOrigin"] = publicOrigin,
                 ["Entra:TenantId"] = Tenant,
                 ["Entra:ClientId"] = ClientId,
                 ["Entra:ClientSecret"] = "synthetic-server-secret",
