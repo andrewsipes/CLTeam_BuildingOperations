@@ -43,8 +43,12 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
         await db.Database.MigrateAsync();
-        var person = new Person { DisplayName = "Synthetic Microsoft user",
-            Email = "synthetic-microsoft@example.invalid", Phone = SyntheticContacts.Phone };
+        var person = new Person
+        {
+            DisplayName = "Synthetic Microsoft user",
+            Email = "synthetic-microsoft@example.invalid",
+            Phone = SyntheticContacts.Phone
+        };
         var account = new UserAccount { PersonId = person.Id, ObjectId = ApiFactory.AdminOid };
         db.People.Add(person);
         db.Accounts.Add(account);
@@ -182,7 +186,8 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
         using var client = new HttpClient(new CookieContainerHandler
         {
             InnerHandler = hosted.Server.CreateHandler(context => context.Request.Scheme = Uri.UriSchemeHttp)
-        }) { BaseAddress = new Uri(hostedOrigin) };
+        })
+        { BaseAddress = new Uri(hostedOrigin) };
 
         using var signIn = await hosted.SignInAsync(client);
         Assert.Equal(HttpStatusCode.Redirect, signIn.StatusCode);
@@ -213,8 +218,12 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/people")
             {
-                Content = JsonContent.Create(new { displayName = "Synthetic App Service write",
-                    email = "appservice-write@example.invalid", phone = SyntheticContacts.Phone })
+                Content = JsonContent.Create(new
+                {
+                    displayName = "Synthetic App Service write",
+                    email = "appservice-write@example.invalid",
+                    phone = SyntheticContacts.Phone
+                })
             };
             request.Headers.Add("Origin", origin);
             if (token is not null) request.Headers.Add("X-CSRF-TOKEN", token);
@@ -228,6 +237,10 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
         "/work-orders/20000000-0000-0000-0000-000000000001?buildingId=20000000-0000-0000-0000-000000000002")]
     [InlineData("?next=%2F%2Fexample.test", "/")]
     [InlineData("?next=work-orders&repair=invalid&buildingId=invalid", "/work-orders")]
+    [InlineData("?next=residents&leaseId=20000000-0000-0000-0000-000000000001",
+        "/residents?leaseId=20000000-0000-0000-0000-000000000001")]
+    [InlineData("?next=residents&leaseId=%2F%2Fexample.test", "/residents")]
+    [InlineData("?next=billing&leaseId=20000000-0000-0000-0000-000000000001", "/billing")]
     public async Task MicrosoftSignInReturnsOnlyToKnownWorkspaceRoutes(string query, string destination)
     {
         using var client = Client();

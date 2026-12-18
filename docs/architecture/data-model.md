@@ -167,6 +167,20 @@ Implementation paths: [access](../../backend/Shared/Access.cs),
 [dashboards](../../backend/Modules/Dashboards/DashboardController.cs), and
 [worker](../../backend/Shared/ScheduledOperations.cs).
 
+**M3-06 recipient update (2026-12-17):** expiry reminders join the effective
+lease's household membership to enabled accounts, non-deleted people and
+the unit building's Resident role. Membership must overlap the remaining
+lease interval; current and upcoming tenants qualify, former tenants do not.
+The existing manager/admin query is unioned with this audience before
+enqueuing one event per lease/account. The worker prefilters reminder
+candidates without pending recipients, locks the remaining buildings before
+units, and rechecks the date window, recipients and outbox under the guards.
+The reminder link resolves `Lease.Id` through the same unit lease-history
+authorization rather than deriving scope from the inbox's selected building.
+Existing relational tables, indexes,
+outbox/inbox storage and transaction boundaries are unchanged; there is no
+new tenant list, expiry flag, message-body copy, ERD column or migration.
+
 ## ERD conventions
 
 GitHub renders these Mermaid ER diagrams directly. They use **physical table

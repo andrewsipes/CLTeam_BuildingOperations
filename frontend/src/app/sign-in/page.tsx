@@ -1,13 +1,13 @@
 import { connection } from "next/server";
 import App from "../../App";
 import { isWorkOrderId } from "../../work-order-navigation";
-import { isWorkspaceScreen } from "../../workspace-navigation";
+import { isLeaseId, isWorkspaceScreen } from "../../workspace-navigation";
 
 export default async function SignInPage({
   searchParams,
 }: PageProps<"/sign-in">) {
   await connection();
-  const { next, expired, repair, buildingId } = await searchParams;
+  const { next, expired, repair, buildingId, leaseId } = await searchParams;
   return (
     <App
       signInPage
@@ -16,6 +16,7 @@ export default async function SignInPage({
       workOrderId={
         next === "work-orders" && isWorkOrderId(repair) ? repair : undefined
       }
+      leaseId={next === "residents" && isLeaseId(leaseId) ? leaseId : undefined}
       initialBuildingId={
         isWorkspaceScreen(next) && typeof buildingId === "string"
           ? buildingId
