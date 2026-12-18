@@ -332,6 +332,8 @@ kind, resource ID and delivery metadata, and opening lease data still requires
 normal resource authorization. The review follow-up holds the building guard
 before the unit guard and rereads the candidate lease while both are held.
 It skips reminder locks when no eligible recipient lacks an outbox key.
+One set-based SQL query discovers the pending leases regardless of how many
+upcoming leases are already settled.
 For the remaining candidates it rechecks the recipient set and existing
 keys under the guards, so newly eligible tenants can receive their first
 notice on a later run. A concurrent extension outside the window must not
@@ -432,3 +434,10 @@ and Chromium verifies that the Cedar 1A lease still appears after following
 the list link. **8/8** focused SQL tests, **38/38** workspace tests, **8/8**
 Chromium scenarios, and the new Preview C# whitespace gate passed locally.
 No additional API or database contract changes were needed.
+
+The final review follow-up replaces the per-lease prefilter with one SQL
+query and reuses the same recipient and outbox-key predicates for the
+guarded unit recheck. On isolated SQL Server, the new regression measured
+the same number of reads in a settled worker run with one and five upcoming
+leases. All **10/10** focused SQL cases passed, including lock avoidance,
+the amendment race, and delivery to newly eligible tenants.

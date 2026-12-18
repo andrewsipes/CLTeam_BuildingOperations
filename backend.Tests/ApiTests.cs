@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
@@ -7,6 +8,7 @@ using BuildingOperations.Modules.Occupancy;
 using BuildingOperations.Shared;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Xunit;
@@ -980,6 +982,58 @@ public sealed partial class ApiTests : IAsyncLifetime
         await RunLeaseJobsAtAsync(now.AddMinutes(1), timeout.Token);
 
         Assert.Equal(3, await db.Outbox.CountAsync(o => o.ResourceId == lease.Id && o.Kind == "lease.expiring"));
+    }
+
+    [Fact]
+    public async Task SettledLeaseReminderScanUsesAConstantNumberOfSqlReads()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var db = services.GetRequiredService<OperationsDbContext>();
+        var now = new DateTimeOffset(2035, 2, 2, 1, 0, 0, TimeSpan.Zero);
+        var today = DateOnly.FromDateTime(now.UtcDateTime);
+        var lease = await db.Leases.SingleAsync(l => l.UnitId == factory.UnitId);
+        lease.From = today.AddDays(-10);
+        lease.Until = today.AddDays(7);
+        await db.SaveChangesAsync();
+        await RunLeaseJobsAtAsync(now);
+        var oneLease = await CountWorkerReads();
+
+        for (var i = 0; i < 4; i++)
+            db.Leases.Add(new Lease
+            {
+                UnitId = (await IntegrityUnitAsync()).Id,
+                HouseholdId = lease.HouseholdId,
+                From = lease.From,
+                Until = lease.Until
+            });
+        await db.SaveChangesAsync();
+        await RunLeaseJobsAtAsync(now);
+        Assert.Equal(15, await db.Notifications.CountAsync(n => n.Kind == "lease.expiring"));
+        Assert.Equal(oneLease, await CountWorkerReads());
+
+        async Task<int> CountWorkerReads()
+        {
+            var counter = new WorkerReadCounter();
+            var options = new DbContextOptionsBuilder<OperationsDbContext>()
+                .UseSqlServer(db.Database.GetConnectionString()).AddInterceptors(counter).Options;
+            await using var workerDb = new OperationsDbContext(options);
+            await new ScheduledOperations(workerDb, new WorkOrderClock(now), services.GetRequiredService<ReadCache>(),
+                services.GetRequiredService<AuditFailureWriter>()).RunAsync(default);
+            return counter.Reads;
+        }
+    }
+
+    private sealed class WorkerReadCounter : DbCommandInterceptor
+    {
+        public int Reads { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Reads++;
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 
     [Fact]

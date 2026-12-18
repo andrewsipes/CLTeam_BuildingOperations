@@ -107,20 +107,14 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
     {
         var cutoff = today.AddDays(30);
         var eligible = db.Leases.Where(l => l.EndedAt == null && !l.Cancelled);
-        var candidates = from lease in eligible
-                         join unit in db.Units on lease.UnitId equals unit.Id
-                         select new { lease.Id, lease.UnitId, unit.BuildingId, lease.HouseholdId, lease.From, lease.Until, lease.OriginalUntil };
-        var upcoming = await candidates.Where(l => l.Until > today && l.Until <= cutoff).ToListAsync(ct);
-        var pendingIds = new HashSet<Guid>();
-        foreach (var candidate in upcoming)
-        {
-            if (await PendingLeaseRecipients(candidate.Id, candidate.BuildingId, candidate.HouseholdId,
-                candidate.From, candidate.Until, today).AnyAsync(ct))
-                pendingIds.Add(candidate.Id);
-        }
-        var reminders = upcoming.Where(l => pendingIds.Contains(l.Id)).ToArray();
-        var endings = await candidates.Where(l => l.OriginalUntil == null && l.Until <= today)
-            .OrderBy(l => l.Until).ThenBy(l => l.Id).Take(100).ToListAsync(ct);
+        var upcoming = eligible.Where(l => l.Until > today && l.Until <= cutoff);
+        var reminders = await PendingLeaseReminders(upcoming, today)
+            .Select(r => new { Id = r.LeaseId, r.UnitId, r.BuildingId }).Distinct().ToListAsync(ct);
+        var endings = await (from lease in eligible
+                             join unit in db.Units on lease.UnitId equals unit.Id
+                             where lease.OriginalUntil == null && lease.Until <= today
+                             orderby lease.Until, lease.Id
+                             select new { lease.Id, lease.UnitId, unit.BuildingId }).Take(100).ToListAsync(ct);
         var remindersByUnit = reminders.ToLookup(l => l.UnitId, l => l.Id);
         var endingsByUnit = endings.ToLookup(l => l.UnitId, l => l.Id);
 
@@ -145,15 +139,10 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
             if (remindersByUnit.Contains(unit.Key))
             {
                 var ids = remindersByUnit[unit.Key].ToArray();
-                var leases = await eligible.AsNoTracking().Where(l => ids.Contains(l.Id) &&
-                    l.Until > today && l.Until <= cutoff).ToListAsync(ct);
-                foreach (var lease in leases)
-                {
-                    var recipients = await PendingLeaseRecipients(lease.Id, building, lease.HouseholdId,
-                        lease.From, lease.Until, today).ToListAsync(ct);
-                    foreach (var recipient in recipients)
-                        EnqueueNotification($"lease-expiry:{lease.Id}:{recipient}", "lease.expiring", lease.Id, recipient, now);
-                }
+                var pending = await PendingLeaseReminders(upcoming.Where(l => ids.Contains(l.Id)), today).Distinct().ToListAsync(ct);
+                foreach (var reminder in pending)
+                    EnqueueNotification($"lease-expiry:{reminder.LeaseId}:{reminder.RecipientId}", "lease.expiring",
+                        reminder.LeaseId, reminder.RecipientId, now);
             }
         }
     }
@@ -162,19 +151,21 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
         db.Roles.Where(r => r.Role == Role.Administrator || (r.Role == Role.BuildingManager && r.BuildingId == building))
             .Where(r => db.Accounts.Any(a => a.Id == r.UserAccountId && a.Enabled)).Select(r => r.UserAccountId).Distinct();
 
-    private IQueryable<Guid> PendingLeaseRecipients(Guid id, Guid building, Guid household, DateOnly from, DateOnly until, DateOnly today)
-    {
-        var prefix = $"lease-expiry:{id}:";
-        var alreadyQueued = db.Outbox.Where(o => o.Key.StartsWith(prefix)).Select(o => o.RecipientId);
-        return ManagerIds(building).Union(LeaseTenantIds(building, household, from, until, today)).Except(alreadyQueued);
-    }
+    private IQueryable<PendingLeaseReminder> PendingLeaseReminders(IQueryable<Lease> leases, DateOnly today) =>
+        from lease in leases
+        join unit in db.Units on lease.UnitId equals unit.Id
+        from grant in db.Roles.Where(r => r.Role == Role.Administrator || r.BuildingId == unit.BuildingId)
+        join account in db.Accounts on grant.UserAccountId equals account.Id
+        where account.Enabled &&
+                   (grant.Role == Role.Administrator || grant.Role == Role.BuildingManager ||
+                    grant.Role == Role.Resident &&
+                    db.People.Any(p => p.Id == account.PersonId && p.DeletedAt == null) &&
+                    db.Members.Any(m => m.PersonId == account.PersonId && m.HouseholdId == lease.HouseholdId &&
+                        m.From < lease.Until && (m.Until == null || m.Until > today && m.Until > lease.From))) &&
+                   !db.Outbox.Any(o => o.Key == "lease-expiry:" + lease.Id.ToString().ToLower() + ":" + account.Id.ToString().ToLower())
+        select new PendingLeaseReminder(lease.Id, lease.UnitId, unit.BuildingId, account.Id);
 
-    private IQueryable<Guid> LeaseTenantIds(Guid building, Guid household, DateOnly from, DateOnly until, DateOnly today) =>
-        db.Accounts.Where(a => a.Enabled && db.People.Any(p => p.Id == a.PersonId && p.DeletedAt == null) &&
-            db.Roles.Any(r => r.UserAccountId == a.Id && r.Role == Role.Resident && r.BuildingId == building) &&
-            db.Members.Any(m => m.PersonId == a.PersonId && m.HouseholdId == household &&
-                m.From < until && (m.Until == null || m.Until > today && m.Until > from)))
-            .Select(a => a.Id);
+    private sealed record PendingLeaseReminder(Guid LeaseId, Guid UnitId, Guid BuildingId, Guid RecipientId);
 
     private IQueryable<Guid> AnnouncementRecipients(Announcement a, DateOnly today) =>
         db.Roles.Where(r => r.BuildingId == a.BuildingId && (a.TargetRole == null || r.Role == a.TargetRole) &&
