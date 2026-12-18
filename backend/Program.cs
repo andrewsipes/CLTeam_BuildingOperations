@@ -127,12 +127,17 @@ if (appServiceHttpsOnly)
         return next(context);
     });
 }
+if (!app.Environment.IsDevelopment()) app.UseHsts();
 app.Use(async (context, next) =>
 {
+    // The exception handler clears headers; retain the value selected by UseHsts.
+    var hsts = context.Response.Headers.StrictTransportSecurity;
     context.Response.OnStarting(() =>
     {
+        if (hsts.Count > 0) context.Response.Headers.StrictTransportSecurity = hsts;
         context.Response.Headers["X-Correlation-ID"] = context.TraceIdentifier;
         context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        context.Response.Headers["Referrer-Policy"] = "no-referrer";
         return Task.CompletedTask;
     });
     using var scope = app.Logger.BeginScope(new Dictionary<string, object>

@@ -137,9 +137,12 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
             if (proto is not null) request.Request.Headers["X-Forwarded-Proto"] = proto;
         });
 
+        Assert.Equal("nosniff", context.Response.Headers["X-Content-Type-Options"].ToString());
+        Assert.Equal("no-referrer", context.Response.Headers["Referrer-Policy"].ToString());
         if (appServiceHttpsOnly)
         {
             Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+            Assert.Equal("max-age=2592000", Assert.Single(context.Response.Headers["Strict-Transport-Security"]));
             var cookie = Assert.Single(context.Response.Headers.SetCookie)!;
             Assert.StartsWith("__Host-buildingops.csrf=", cookie, StringComparison.Ordinal);
             Assert.Contains("; secure", cookie, StringComparison.OrdinalIgnoreCase);
@@ -149,6 +152,7 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
         else
         {
             Assert.Equal(StatusCodes.Status500InternalServerError, context.Response.StatusCode);
+            Assert.False(context.Response.Headers.ContainsKey("Strict-Transport-Security"));
             Assert.False(context.Response.Headers.ContainsKey("Set-Cookie"));
         }
     }

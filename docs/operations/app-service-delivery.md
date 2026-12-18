@@ -106,7 +106,7 @@ contact requirements or invent defaults to make the old image writable.
 3. Verify **HTTPS Only** on both target apps and that backend traffic enters
    exclusively through App Service HTTPS ingress. Follow the
    [frontend hosting guide](../../frontend/README.md#frontend-https-and-cookie-sessions):
-   set sticky `Hosting__AppServiceHttpsOnly=true`, remove
+   set sticky `Hosting__AppServiceHttpsOnly=true` on both apps and remove
    `Hosting__TrustedProxyAddresses` and every indexed entry, and leave
    `Auth__AllowLocalHttp` and `ASPNETCORE_FORWARDEDHEADERS_ENABLED` unset.
    Configure each API's exact frontend HTTPS origin in a slot-sticky
@@ -114,9 +114,10 @@ contact requirements or invent defaults to make the old image writable.
    `Auth__PublicOrigin` alone does not satisfy the CSRF origin check.
    Apply the reviewed migrations and deploy the matching frontend and API
    digests while traffic remains restricted. In addition to HTTP health
-   checks, use an authorized test account to create a contact with email
-   and phone, read it back, and confirm missing required fields are rejected
-   without a write. Reopen traffic only after these checks pass. On failure,
+   checks, complete the SEC-06 checklist below and use an authorized test
+   account to create a contact with email and phone, read it back, and confirm
+   missing required fields are rejected without a write. Reopen traffic only
+   after these checks pass. On failure,
    keep traffic restricted and fix forward or restore SQL to a new database
    at the recorded point, verify it, and repoint the prior pair. Account for
    any writes made after that point.
@@ -147,6 +148,36 @@ failed all seven browser scenarios. With the disposable frontend origin
 set to its actual port and the existing per-scenario restart enabled, the
 published-image smoke passed all seven locally using that same ACR pair.
 The fixes still need reviewed GitHub CI evidence before a live cutover.
+
+## SEC-06 transport and header checks
+
+On each approved target, record the UTC time, both image digests, and the
+serving build IDs from the frontend's `/health/live`. Do not infer this
+evidence from a successful image publish.
+
+1. Read back **HTTPS Only** on both apps or slots and verify that neither
+   container is directly exposed. Verify HTTP to `/sign-in` redirects to the
+   same frontend HTTPS host and path without following the redirect. Check
+   API ingress through an approved path if normal direct access is restricted;
+   a `403` outside that path proves neither a redirect nor the API headers.
+   Do not relax access restrictions to perform the check.
+2. Verify HTTPS `/sign-in` returns `200` with a single HSTS header
+   `max-age=2592000`, an enforced nonce CSP with `frame-ancestors 'none'`,
+   `X-Content-Type-Options: nosniff`, and `Referrer-Policy: no-referrer`.
+   Check HSTS on a same-origin API response too. From an approved path,
+   verify HTTPS API ingress returns HSTS, nosniff, and no-referrer. Do not
+   require an HTML document CSP on JSON responses.
+3. Use a fresh approved synthetic account for the existing Secure CSRF cookie,
+   Entra sign-in and authorized write checks. Record only outcomes, never
+   cookie values, tokens or personal data. Keep HTTPS Only enabled during
+   rollback: a browser may retain HSTS for up to 30 days.
+
+Baseline on 2026-12-17: staging served both containers from
+[Preview build `50113355313-1`](https://github.com/andrewsipes/CLTeam_BuildingOperations/actions/runs/50113355313).
+The frontend redirected HTTP `/sign-in` to HTTPS; the HTTPS response included
+the required CSP, nosniff and referrer policy but no HSTS. The direct staging
+API returned `403 Ip Forbidden` from the checking network. This is baseline
+evidence, not verification of the new policy or the authenticated hosted flow.
 
 ## Migration identity setup (2026-12-16)
 
