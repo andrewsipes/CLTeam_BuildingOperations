@@ -10,6 +10,68 @@ namespace BuildingOperations.Tests;
 
 public sealed partial class ApiTests
 {
+    [Fact]
+    public async Task SelfProfileReturnsOnlyTheSignedInPersonsContactAndDisablesCaching()
+    {
+        const string endpoint = "/api/v1/me/profile";
+        var path = $"{endpoint}?expectedAccountId={factory.ResidentId}";
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var resident = await db.Accounts.SingleAsync(a => a.Id == factory.ResidentId);
+        var other = await db.Accounts.SingleAsync(a => a.Id == factory.TechnicianId);
+        var person = await db.People.SingleAsync(p => p.Id == resident.PersonId);
+        person.DisplayName = "Synthetic resident profile";
+        person.Email = "resident-profile@example.invalid";
+        person.Phone = "+1 202-555-0101";
+        await db.SaveChangesAsync();
+
+        using var anonymous = factory.Client();
+        using var denied = await anonymous.GetAsync(path);
+        await ReadProblemAsync(denied, HttpStatusCode.Unauthorized);
+
+        using var client = factory.Client(ApiFactory.ResidentOid);
+        using var missing = await client.GetAsync(endpoint);
+        using var malformed = await client.GetAsync($"{endpoint}?expectedAccountId=invalid");
+        await ReadProblemAsync(missing, HttpStatusCode.BadRequest);
+        await ReadProblemAsync(malformed, HttpStatusCode.BadRequest);
+
+        using var response = await client.GetAsync($"{path}&personId={other.PersonId}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore == true);
+        var data = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(new[] { "displayName", "email", "phone" },
+            data.EnumerateObject().Select(field => field.Name).Order().ToArray());
+        Assert.Equal(person.DisplayName, data.GetProperty("displayName").GetString());
+        Assert.Equal(person.Email, data.GetProperty("email").GetString());
+        Assert.Equal(person.Phone, data.GetProperty("phone").GetString());
+
+        // A's workspace expects A, but the profile request arrives with B's session.
+        using var otherClient = factory.Client(ApiFactory.TechnicianOid);
+        using var switched = await otherClient.GetAsync(path);
+        await AssertForbidden(switched);
+
+        resident.Enabled = false;
+        await db.SaveChangesAsync();
+        using var disabled = await client.GetAsync(path);
+        await AssertForbidden(disabled);
+
+        resident.Enabled = true;
+        person.DeletedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+        using var deleted = await client.GetAsync(path);
+        await AssertForbidden(deleted);
+
+        using var unprovisioned = factory.Client(Guid.NewGuid());
+        using var unmapped = await unprovisioned.GetAsync(path);
+        await AssertForbidden(unmapped);
+
+        static async Task AssertForbidden(HttpResponseMessage deniedResponse)
+        {
+            var problem = await ReadProblemAsync(deniedResponse, HttpStatusCode.Forbidden);
+            Assert.Equal("urn:building-operations:problem:forbidden", problem.GetProperty("type").GetString());
+        }
+    }
+
     private static Task<HttpResponseMessage> DeleteContactAsync(HttpClient client, Guid id, object body, CancellationToken ct = default) =>
         client.SendAsync(new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/people/{id}")
         { Content = JsonContent.Create(body) }, ct);
@@ -24,8 +86,12 @@ public sealed partial class ApiTests
         await using var observerScope = factory.Services.CreateAsyncScope();
         var first = firstScope.ServiceProvider.GetRequiredService<OperationsDbContext>();
         var observer = observerScope.ServiceProvider.GetRequiredService<OperationsDbContext>();
-        var person = new Person { DisplayName = "Concurrent contact",
-            Email = "concurrent-contact@example.invalid", Phone = SyntheticContacts.Phone };
+        var person = new Person
+        {
+            DisplayName = "Concurrent contact",
+            Email = "concurrent-contact@example.invalid",
+            Phone = SyntheticContacts.Phone
+        };
         first.People.Add(person);
         await first.SaveChangesAsync();
         var account = new UserAccount { PersonId = person.Id, ObjectId = Guid.NewGuid() };
@@ -75,15 +141,30 @@ public sealed partial class ApiTests
         using var admin = factory.Client(ApiFactory.AdminOid);
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
-        var person = new Person { DisplayName = $"Deleted-{Guid.NewGuid():N}",
-            Email = "deleted@example.invalid", Phone = SyntheticContacts.Phone };
+        var person = new Person
+        {
+            DisplayName = $"Deleted-{Guid.NewGuid():N}",
+            Email = "deleted@example.invalid",
+            Phone = SyntheticContacts.Phone
+        };
         var account = new UserAccount { PersonId = person.Id, ObjectId = Guid.NewGuid() };
         var member = new HouseholdMember { PersonId = person.Id, HouseholdId = factory.HouseholdId, From = new DateOnly(2020, 1, 1) };
         var owner = new UnitOwnership { PersonId = person.Id, UnitId = factory.UnitId, From = new DateOnly(2020, 1, 1) };
-        var session = new UserSession { UserAccountId = account.Id, CreatedAt = DateTimeOffset.UtcNow,
-            LastSeenAt = DateTimeOffset.UtcNow, ExpiresAt = DateTimeOffset.UtcNow.AddHours(1) };
-        var work = new WorkOrder { BuildingId = factory.BuildingId, UnitId = factory.UnitId,
-            ReportedBy = account.Id, Title = "Retained contact history", Description = "Synthetic history" };
+        var session = new UserSession
+        {
+            UserAccountId = account.Id,
+            CreatedAt = DateTimeOffset.UtcNow,
+            LastSeenAt = DateTimeOffset.UtcNow,
+            ExpiresAt = DateTimeOffset.UtcNow.AddHours(1)
+        };
+        var work = new WorkOrder
+        {
+            BuildingId = factory.BuildingId,
+            UnitId = factory.UnitId,
+            ReportedBy = account.Id,
+            Title = "Retained contact history",
+            Description = "Synthetic history"
+        };
         db.People.Add(person);
         db.Accounts.Add(account);
         db.Members.Add(member);
@@ -104,8 +185,13 @@ public sealed partial class ApiTests
             Assert.True(await ContainsDirectoryEntityAsync(directory.Path, directory.Id));
         using var login = factory.Client(account.ObjectId);
         (await login.GetAsync("/api/v1/me")).EnsureSuccessStatusCode();
-        (await admin.PutAsJsonAsync($"/api/v1/people/{person.Id}", new { person.DisplayName, person.Email, person.Phone,
-            version = originalVersion })).EnsureSuccessStatusCode();
+        (await admin.PutAsJsonAsync($"/api/v1/people/{person.Id}", new
+        {
+            person.DisplayName,
+            person.Email,
+            person.Phone,
+            version = originalVersion
+        })).EnsureSuccessStatusCode();
         using (var stale = await DeleteContactAsync(admin, person.Id, new { version = originalVersion }))
             Assert.Equal("concurrent_change", (await ReadProblemAsync(stale, HttpStatusCode.Conflict)).GetProperty("title").GetString());
         db.ChangeTracker.Clear();
@@ -151,8 +237,13 @@ public sealed partial class ApiTests
         using var roles = await admin.PostAsJsonAsync($"/api/v1/accounts/{account.Id}/roles",
             new { role = "Technician", buildingId = factory.BuildingId });
         await ReadProblemAsync(roles, HttpStatusCode.NotFound);
-        using var edit = await admin.PutAsJsonAsync($"/api/v1/people/{person.Id}", new {
-            person.DisplayName, person.Email, person.Phone, version = current.GetProperty("version").GetString() });
+        using var edit = await admin.PutAsJsonAsync($"/api/v1/people/{person.Id}", new
+        {
+            person.DisplayName,
+            person.Email,
+            person.Phone,
+            version = current.GetProperty("version").GetString()
+        });
         await ReadProblemAsync(edit, HttpStatusCode.NotFound);
 
         async Task<bool> ContainsDirectoryEntityAsync(string path, Guid target)
@@ -199,8 +290,12 @@ public sealed partial class ApiTests
     {
         using var admin = factory.Client(ApiFactory.AdminOid);
         using var manager = factory.Client(ApiFactory.ManagerOid);
-        var created = await manager.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/people", new { displayName = "Deleted accountless contact",
-            email = "accountless@example.invalid", phone = SyntheticContacts.Phone });
+        var created = await manager.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/people", new
+        {
+            displayName = "Deleted accountless contact",
+            email = "accountless@example.invalid",
+            phone = SyntheticContacts.Phone
+        });
         var person = await created.Content.ReadFromJsonAsync<JsonElement>();
         var id = person.GetProperty("id").GetGuid();
         using (var deleted = await DeleteContactAsync(admin, id, new { version = person.GetProperty("version").GetString() }))
@@ -248,14 +343,23 @@ public sealed partial class ApiTests
                 var account = new UserAccount { PersonId = person.Id, ObjectId = Guid.NewGuid(), Enabled = item.Enabled };
                 db.Accounts.Add(account);
                 foreach (var role in item.Roles)
-                    db.Roles.Add(new RoleAssignment { UserAccountId = account.Id, Role = role,
-                        BuildingId = role == Role.Administrator ? null : factory.BuildingId });
+                    db.Roles.Add(new RoleAssignment
+                    {
+                        UserAccountId = account.Id,
+                        Role = role,
+                        BuildingId = role == Role.Administrator ? null : factory.BuildingId
+                    });
             }
             if (item.OwnershipOffset is { } offset)
             {
                 var from = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(offset);
-                db.Ownerships.Add(new UnitOwnership { PersonId = person.Id, UnitId = factory.UnitId, From = from,
-                    Until = offset < 0 ? from.AddDays(1) : null });
+                db.Ownerships.Add(new UnitOwnership
+                {
+                    PersonId = person.Id,
+                    UnitId = factory.UnitId,
+                    From = from,
+                    Until = offset < 0 ? from.AddDays(1) : null
+                });
             }
             if (item.Member)
                 db.Members.Add(new HouseholdMember { PersonId = person.Id, HouseholdId = factory.HouseholdId, From = new DateOnly(2020, 1, 1) });
@@ -302,14 +406,23 @@ public sealed partial class ApiTests
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
         var prefix = $"lookup-{Guid.NewGuid():N}";
-        var people = Enumerable.Range(0, 7).Select(i => new Person { DisplayName = prefix,
-            Email = $"{prefix}+{i}@example.invalid", Phone = $"+1202555010{i}" }).ToArray();
+        var people = Enumerable.Range(0, 7).Select(i => new Person
+        {
+            DisplayName = prefix,
+            Email = $"{prefix}+{i}@example.invalid",
+            Phone = $"+1202555010{i}"
+        }).ToArray();
         people[6].Email = new string('x', 238) + "@example.invalid";
         db.People.AddRange(people);
         var account = new UserAccount { PersonId = people[6].Id, ObjectId = Guid.NewGuid() };
         db.Accounts.Add(account);
-        db.LocalCredentials.Add(new LocalCredential { UserAccountId = account.Id, UserName = $"{prefix}-login",
-            NormalizedUserName = $"{prefix}-login".ToUpperInvariant(), PasswordHash = "not-used-for-authentication" });
+        db.LocalCredentials.Add(new LocalCredential
+        {
+            UserAccountId = account.Id,
+            UserName = $"{prefix}-login",
+            NormalizedUserName = $"{prefix}-login".ToUpperInvariant(),
+            PasswordHash = "not-used-for-authentication"
+        });
         await db.SaveChangesAsync();
         var expected = people.Select(p => p.Id).Order().ToArray();
         var found = new List<Guid>();
@@ -332,8 +445,11 @@ public sealed partial class ApiTests
         var literal = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/people?q={Uri.EscapeDataString(prefix + "%_")}");
         Assert.Equal(0, literal.GetProperty("total").GetInt32());
         var current = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/people/{people[6].Id}");
-        (await admin.PutAsJsonAsync($"/api/v1/people/{people[6].Id}", new {
-            displayName = prefix, email = $"{prefix}@example.invalid", phone = "+12025550199",
+        (await admin.PutAsJsonAsync($"/api/v1/people/{people[6].Id}", new
+        {
+            displayName = prefix,
+            email = $"{prefix}@example.invalid",
+            phone = "+12025550199",
             version = current.GetProperty("version").GetString()
         })).EnsureSuccessStatusCode();
         var refreshed = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/people/{people[6].Id}");
@@ -347,8 +463,12 @@ public sealed partial class ApiTests
         using var admin = factory.Client(ApiFactory.AdminOid);
         using var manager = factory.Client(ApiFactory.ManagerOid);
         var peoplePath = $"/api/v1/buildings/{factory.BuildingId}/people";
-        var contact = new { displayName = "  Synthetic household member  ",
-            email = "household@example.invalid", phone = SyntheticContacts.Phone };
+        var contact = new
+        {
+            displayName = "  Synthetic household member  ",
+            email = "household@example.invalid",
+            phone = SyntheticContacts.Phone
+        };
         var created = await manager.PostAsJsonAsync(peoplePath, contact);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var person = await created.Content.ReadFromJsonAsync<JsonElement>();
@@ -376,8 +496,13 @@ public sealed partial class ApiTests
         var me = await personLogin.GetFromJsonAsync<JsonElement>("/api/v1/me");
         Assert.Equal(2, me.GetProperty("roles").GetArrayLength());
 
-        var update = new { displayName = "Updated household member", email = "updated@example.invalid",
-            phone = "+44 (20) 7946 0958", version = person.GetProperty("version").GetString() };
+        var update = new
+        {
+            displayName = "Updated household member",
+            email = "updated@example.invalid",
+            phone = "+44 (20) 7946 0958",
+            version = person.GetProperty("version").GetString()
+        };
         var saved = await manager.PutAsJsonAsync($"{peoplePath}/{personId}", update);
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
         Assert.Equal(update.email, (await saved.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("email").GetString());
@@ -433,10 +558,14 @@ public sealed partial class ApiTests
             {
                 var body = new Dictionary<string, object?>
                 {
-                    ["displayName"] = "Validation example", ["email"] = "valid@example.invalid",
-                    ["phone"] = SyntheticContacts.Phone, ["unitId"] = factory.UnitId,
-                    ["householdName"] = "Validation household", ["from"] = "2090-01-01",
-                    ["until"] = "2091-01-01", ["monthlyRent"] = 100
+                    ["displayName"] = "Validation example",
+                    ["email"] = "valid@example.invalid",
+                    ["phone"] = SyntheticContacts.Phone,
+                    ["unitId"] = factory.UnitId,
+                    ["householdName"] = "Validation household",
+                    ["from"] = "2090-01-01",
+                    ["until"] = "2091-01-01",
+                    ["monthlyRent"] = 100
                 };
                 if (invalid is null) body.Remove(field);
                 else body[field] = invalid;
@@ -457,8 +586,12 @@ public sealed partial class ApiTests
         var ids = new List<Guid>();
         for (var index = 0; index < 3; index++)
         {
-            var response = await admin.PostAsJsonAsync("/api/v1/people", new { displayName = "Shared contact",
-                email = "shared@example.invalid", phone = SyntheticContacts.Phone });
+            var response = await admin.PostAsJsonAsync("/api/v1/people", new
+            {
+                displayName = "Shared contact",
+                email = "shared@example.invalid",
+                phone = SyntheticContacts.Phone
+            });
             Assert.Equal(HttpStatusCode.Created, response.StatusCode);
             ids.Add((await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
         }
@@ -498,8 +631,13 @@ public sealed partial class ApiTests
         {
             foreach (var invalidVersion in new[] { null, "", "not base64", Convert.ToBase64String(new byte[7]), Convert.ToBase64String(new byte[9]) })
             {
-                var invalid = await client.PutAsJsonAsync(path, new { displayName = "Invalid version",
-                    email = "valid@example.invalid", phone = SyntheticContacts.Phone, version = invalidVersion });
+                var invalid = await client.PutAsJsonAsync(path, new
+                {
+                    displayName = "Invalid version",
+                    email = "valid@example.invalid",
+                    phone = SyntheticContacts.Phone,
+                    version = invalidVersion
+                });
                 await ReadProblemAsync(invalid, HttpStatusCode.BadRequest);
             }
         }
@@ -528,8 +666,13 @@ public sealed partial class ApiTests
         var person = Assert.Single(own.GetProperty("items").EnumerateArray());
         Assert.False(string.IsNullOrWhiteSpace(person.GetProperty("email").GetString()));
         Assert.False(string.IsNullOrWhiteSpace(person.GetProperty("phone").GetString()));
-        var body = new { displayName = "Authorized edit", email = "authorized@example.invalid",
-            phone = SyntheticContacts.Phone, version = person.GetProperty("version").GetString() };
+        var body = new
+        {
+            displayName = "Authorized edit",
+            email = "authorized@example.invalid",
+            phone = SyntheticContacts.Phone,
+            version = person.GetProperty("version").GetString()
+        };
         var id = person.GetProperty("id").GetGuid();
         foreach (var denied in new[] { resident, technician, outsider })
         {

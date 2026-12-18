@@ -299,6 +299,20 @@ the UTC boundary; this evidence does not establish tenant reminder delivery.
 | I2 / High / A1/A3/A5, B6 | Exceptions, logs or audit serialize credentials, personal/free text or file bytes. SEC-11 uses safe correlated ProblemDetails; SQL diagnostics omit raw exception messages/submitted values; frontend diagnostics use fixed classifications/allow-listed network codes. Audit uses field allowlists and redacted text. E1/E4. | Tested event families do not prove every framework/identity log category is redacted. Keep token/PII debugging off; audit all important security event families and sink access. Backend + frontend/operations owners; [SEC-10 #214](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/214) remains separate from closed SEC-11. |
 | I3 / High / A1-A6, B5/B6 | SQL backups, key/secret files, downloads or snapshots expose data outside API checks. Compose does not publish SQL; separate runtime/initializer secrets limit routine exposure. DPAPI/ACL helpers protect the local credential file, not live processes. Authorized CSV/download endpoints restrict application access. E5/E7. | No production at-rest encryption, backup custody/retention, erasure or key-recovery process was verified. Synthetic-only data is required; immutable financial/audit history constrains deletion design. Deployment + privacy owners; [SEC-08 #212](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/212), [SEC-13 #139](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/139). |
 
+**SEC-13 (I1-I3):** The authenticated self-profile read derives its person
+from the enabled session account, projects only name, email and phone, and
+disables response and workspace caching. The API rejects a mismatched expected
+account even if the cookie changes and changes back between identity checks.
+The dashboard clears the contact view on session changes, or on blur when
+cross-tab messaging is unavailable. It renders values as text and does not
+persist them in browser storage.
+The [privacy design](../operations/privacy-and-retention.md) inventories
+identifying fields and secondary copies, defines synthetic-data retention
+and separates logical deletion from future anonymization. Tests cover caller
+isolation and view-state changes. Operators still own cleanup, retention
+configuration and copy custody; no real-data approval, live erasure, or
+automated retention is claimed.
+
 ### Denial of service
 
 | ID / priority / target | Abuse and current controls | Residual risk / disposition and proposed owner |

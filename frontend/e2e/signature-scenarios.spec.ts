@@ -231,6 +231,77 @@ async function replay(page: Page, response: Response) {
   );
 }
 
+test("SEC-13: residents can read their own contact details", async ({
+  browser,
+}, testInfo) => {
+  const { page } = await signIn(browser, fixture(), "ana", "Resident");
+  try {
+    const contact = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/v1/me/profile" &&
+        response.request().method() === "GET",
+    );
+    await page.goto(`/dashboard?buildingId=${building}`);
+    const response = await contact;
+    expect(
+      new URL(response.url()).searchParams.get("expectedAccountId"),
+    ).toMatch(/^[\da-f-]{36}$/i);
+    expect(response.status()).toBe(200);
+    expect(await response.headerValue("cache-control")).toContain("no-store");
+    const widget = page.getByRole("region", { name: "My profile & access" });
+    await expect(widget.getByText("Ana", { exact: true })).toBeVisible();
+    await expect(
+      widget.getByText(
+        "person-530000000000000000000000000007f0@example.invalid",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(widget.getByText("+1 202-555-0100")).toBeVisible();
+    await expect(widget.getByText(/Resident · Aurora/)).toBeVisible();
+    await expectPageFits(page, phone.width, "Resident contact details");
+    await widget.screenshot({
+      path: testInfo.outputPath("sec-13-resident-profile.png"),
+    });
+
+    const simulatedFailure = Promise.withResolvers<void>();
+    await page.route(
+      (url) => url.pathname === "/api/v1/me/profile",
+      async (route) => {
+        await simulatedFailure.promise;
+        await route.fulfill({
+          status: 503,
+          contentType: "application/problem+json",
+          json: { title: "Contact details temporarily unavailable." },
+        });
+      },
+      { times: 1 },
+    );
+    const refresh = page.getByRole("button", { name: "Refresh dashboard" });
+    try {
+      await refresh.click();
+      await expect(widget.getByRole("status")).toHaveText(
+        "Loading your contact details...",
+      );
+      await widget.screenshot({
+        path: testInfo.outputPath("sec-13-resident-profile-loading.png"),
+      });
+    } finally {
+      simulatedFailure.resolve();
+    }
+    await expect(widget.getByRole("alert")).toHaveText(
+      "Contact details temporarily unavailable.",
+    );
+    await expect(widget.getByText(/Resident · Aurora/)).toBeVisible();
+    await widget.screenshot({
+      path: testInfo.outputPath("sec-13-resident-profile-error.png"),
+    });
+    await refresh.click();
+    await expect(widget.getByText("+1 202-555-0100")).toBeVisible();
+  } finally {
+    await page.close();
+  }
+});
+
 test("Scenario A: Aurora 4B leak from resident report to closure", async ({
   browser,
 }, evidence) => {
