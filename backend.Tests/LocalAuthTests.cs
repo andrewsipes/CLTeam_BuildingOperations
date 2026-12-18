@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace BuildingOperations.Tests;
@@ -208,6 +209,38 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task FailedLocalSignInLogsOnlySafeMetadataAndReusesTheExistingAudit()
+    {
+        using var client = Client();
+        await CsrfAsync(client);
+        var logs = new ApiTests.FailureLogCapture(LogLevel.Trace);
+        factory.Services.GetRequiredService<ILoggerFactory>().AddProvider(logs);
+        const string personal = "synthetic-private-user@example.invalid";
+        const string sensitive = "synthetic-private-payload";
+        client.DefaultRequestHeaders.Add("Authorization", "Bearer " + sensitive);
+        using var response = await client.PostAsJsonAsync("/api/v1/auth/login?token=" + sensitive,
+            new { userName = personal, password = sensitive, fileContents = sensitive });
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        var correlation = Assert.Single(response.Headers.GetValues("X-Correlation-ID"));
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("invalid_credentials", problem.GetProperty("title").GetString());
+        Assert.Equal(correlation, problem.GetProperty("traceId").GetString());
+        var log = Assert.Single(logs.Entries, entry => entry.State.Contains(new("CorrelationId", correlation)) &&
+            entry.State.Contains(new("SecurityEvent", "sign_in.failed")));
+        Assert.False(log.HasException);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var audit = await db.Audit.SingleAsync(a => a.CorrelationId == correlation);
+        Assert.Equal("session.signed_in", audit.Action);
+        Assert.Equal("Anonymous", audit.ActorType);
+        Assert.Null(audit.ActorId);
+        Assert.Equal("Failure", audit.Outcome);
+        var captured = logs.Serialized + audit.ChangesJson;
+        Assert.DoesNotContain(personal, captured);
+        Assert.DoesNotContain(sensitive, captured);
+    }
+
+    [Fact]
     public async Task LocalAdminRequiresPasswordAndCsrfAndCanLogOut()
     {
         await BootstrapAsync();
@@ -292,7 +325,8 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
         using var body = new MemoryStream();
         var context = new DefaultHttpContext
         {
-            RequestServices = services, TraceIdentifier = $"local-after-commit-{Guid.NewGuid():N}"
+            RequestServices = services,
+            TraceIdentifier = $"local-after-commit-{Guid.NewGuid():N}"
         };
         context.Request.Scheme = "https";
         context.Response.Body = body;
@@ -494,8 +528,12 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
         using var admin = Client();
         await LoginForProvisioning(admin, "admin", password);
         Assert.True((await admin.GetFromJsonAsync<JsonElement>("/api/v1/me")).GetProperty("localAccountsEnabled").GetBoolean());
-        var personResponse = await admin.PostAsJsonAsync("/api/v1/people", new { displayName = "Local login test",
-            email = "local-login@example.invalid", phone = SyntheticContacts.Phone });
+        var personResponse = await admin.PostAsJsonAsync("/api/v1/people", new
+        {
+            displayName = "Local login test",
+            email = "local-login@example.invalid",
+            phone = SyntheticContacts.Phone
+        });
         personResponse.EnsureSuccessStatusCode();
         var personId = (await personResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var body = new { personId, userName = "newlocal", password = "password" };
@@ -532,8 +570,12 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
         Assert.True((await admin.GetFromJsonAsync<JsonElement>("/api/v1/me")).GetProperty("localAccountsEnabled").GetBoolean());
         foreach (var withLogin in new[] { true, false })
         {
-            using var created = await admin.PostAsJsonAsync("/api/v1/people", new { displayName = "Deleted local contact",
-                email = "deleted-local@example.invalid", phone = SyntheticContacts.Phone });
+            using var created = await admin.PostAsJsonAsync("/api/v1/people", new
+            {
+                displayName = "Deleted local contact",
+                email = "deleted-local@example.invalid",
+                phone = SyntheticContacts.Phone
+            });
             created.EnsureSuccessStatusCode();
             var person = await created.Content.ReadFromJsonAsync<JsonElement>();
             var personId = person.GetProperty("id").GetGuid();

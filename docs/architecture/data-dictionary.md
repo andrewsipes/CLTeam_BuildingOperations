@@ -685,6 +685,13 @@ managers require their explicit building. Actor display names are joined from
 current Accounts/People, not persisted in audit. Metadata search excludes
 ChangesJson. See [audit architecture](audit-capture.md).
 
+**SEC-10 context (2026-12-18):** `access.denied` classifies previously unannotated
+401/403 failures as `OperationAttempt`; annotated failures retain their action.
+`ChangesJson.endpoint` is the developer-defined route template, not a concrete
+path, query string or body. Existing status/code/committed fields remain.
+No new column, key, index, SQL constraint or field containing personal data is
+added; these JSON/action rules are application enforcement, not SQL checks.
+
 Dashboards use DashboardPreferences for presentation and derived SQL
 aggregates for data. There is no separate dashboard-balance, CSV-export,
 audit-filter-option or report table.

@@ -47,6 +47,7 @@ if (appServiceHttpsOnly && (string.IsNullOrWhiteSpace(builder.Configuration["WEB
     throw new InvalidOperationException("Hosting:AppServiceHttpsOnly requires Azure App Service and Entra authentication.");
 builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole();
+SecurityLogging.Configure(builder.Logging);
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
 {
     context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier;
@@ -78,6 +79,7 @@ builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<ReadCache>();
 builder.Services.AddScoped<Changes>();
 builder.Services.AddSingleton<AuditFailureWriter>();
+builder.Services.AddSingleton<SecurityEventLog>();
 builder.Services.AddScoped<ScheduledOperations>();
 builder.Services.AddSingleton<JobHealth>();
 builder.Services.AddHostedService<OperationsWorker>();
@@ -143,8 +145,10 @@ app.Use(async (context, next) =>
     using var scope = app.Logger.BeginScope(new Dictionary<string, object>
     { ["CorrelationId"] = context.TraceIdentifier });
     await next();
+    var method = context.Request.Method is "GET" or "HEAD" or "POST" or "PUT" or "PATCH" or "DELETE" or
+        "OPTIONS" or "CONNECT" or "TRACE" ? context.Request.Method : "OTHER";
     app.Logger.LogInformation("HTTP {Method} completed {StatusCode} ({CorrelationId})",
-        context.Request.Method, context.Response.StatusCode, context.TraceIdentifier);
+        method, context.Response.StatusCode, context.TraceIdentifier);
 });
 app.UseExceptionHandler();
 app.UseStatusCodePages();

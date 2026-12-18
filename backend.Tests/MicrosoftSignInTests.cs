@@ -17,6 +17,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
@@ -43,8 +44,12 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
         await db.Database.MigrateAsync();
-        var person = new Person { DisplayName = "Synthetic Microsoft user",
-            Email = "synthetic-microsoft@example.invalid", Phone = SyntheticContacts.Phone };
+        var person = new Person
+        {
+            DisplayName = "Synthetic Microsoft user",
+            Email = "synthetic-microsoft@example.invalid",
+            Phone = SyntheticContacts.Phone
+        };
         var account = new UserAccount { PersonId = person.Id, ObjectId = ApiFactory.AdminOid };
         db.People.Add(person);
         db.Accounts.Add(account);
@@ -86,6 +91,8 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
             (await disabledDb.Accounts.SingleAsync()).Enabled = false;
             await disabledDb.SaveChangesAsync();
         }
+        var logs = new ApiTests.FailureLogCapture(LogLevel.Trace);
+        factory.Services.GetRequiredService<ILoggerFactory>().AddProvider(logs);
         using var client = Client();
         var result = await factory.SignInAsync(client);
         Assert.Equal(HttpStatusCode.Unauthorized, result.StatusCode);
@@ -113,6 +120,13 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
         Assert.Null(failure.ActorId);
         Assert.Equal(result.Headers.GetValues("X-Correlation-ID").Single(), failure.CorrelationId);
         Assert.DoesNotContain("synthetic-authorization-code", failure.ChangesJson);
+        Assert.Single(logs.Entries, entry => entry.State.Contains(new("CorrelationId", failure.CorrelationId)) &&
+            entry.State.Contains(new("SecurityEvent", "sign_in.failed")));
+        Assert.Single(await db.Audit.Where(a => a.CorrelationId == failure.CorrelationId).ToListAsync());
+        var captured = logs.Serialized;
+        foreach (var sensitive in new[] { "synthetic-authorization-code", "synthetic-unused-access-token",
+            "synthetic-server-secret", "synthetic-subject", "synthetic-validation-key" })
+            Assert.DoesNotContain(sensitive, captured);
     }
 
     [Theory]
@@ -182,7 +196,8 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
         using var client = new HttpClient(new CookieContainerHandler
         {
             InnerHandler = hosted.Server.CreateHandler(context => context.Request.Scheme = Uri.UriSchemeHttp)
-        }) { BaseAddress = new Uri(hostedOrigin) };
+        })
+        { BaseAddress = new Uri(hostedOrigin) };
 
         using var signIn = await hosted.SignInAsync(client);
         Assert.Equal(HttpStatusCode.Redirect, signIn.StatusCode);
@@ -213,8 +228,12 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/people")
             {
-                Content = JsonContent.Create(new { displayName = "Synthetic App Service write",
-                    email = "appservice-write@example.invalid", phone = SyntheticContacts.Phone })
+                Content = JsonContent.Create(new
+                {
+                    displayName = "Synthetic App Service write",
+                    email = "appservice-write@example.invalid",
+                    phone = SyntheticContacts.Phone
+                })
             };
             request.Headers.Add("Origin", origin);
             if (token is not null) request.Headers.Add("X-CSRF-TOKEN", token);

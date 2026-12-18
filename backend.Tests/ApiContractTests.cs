@@ -98,39 +98,6 @@ public sealed class ApiContractTests
         Assert.DoesNotContain("synthetic-input", error.ToString());
     }
 
-    [Fact]
-    public async Task OpenApiRequiresAuthenticationAndDoesNotAcceptBearerTokens()
-    {
-        using var factory = new ContractFactory();
-        using var client = Client(factory);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/openapi/v1.json")).StatusCode);
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "synthetic-token");
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/openapi/v1.json")).StatusCode);
-        Authenticate(client);
-        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/openapi/v1.json")).StatusCode);
-    }
-
-    [Fact]
-    public async Task DevelopmentSwaggerUiAndItsDocumentRequireAuthentication()
-    {
-        using var factory = new ContractFactory("Development");
-        using var client = Client(factory);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/swagger/index.html")).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/swagger/swagger-ui-bundle.js")).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/openapi/v1.json")).StatusCode);
-
-        Authenticate(client);
-        var redirect = await client.GetAsync("/swagger");
-        Assert.Equal(HttpStatusCode.MovedPermanently, redirect.StatusCode);
-        var page = await client.GetAsync(redirect.Headers.Location);
-        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
-        Assert.Equal("text/html", page.Content.Headers.ContentType?.MediaType);
-        Assert.Contains("index.js", await page.Content.ReadAsStringAsync());
-        Assert.Contains("../openapi/v1.json", await client.GetStringAsync("/swagger/index.js"));
-        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/swagger/swagger-ui-bundle.js")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/openapi/v1.json")).StatusCode);
-    }
-
     [Theory]
     [InlineData("Production")]
     [InlineData("Release")]
@@ -282,13 +249,13 @@ public sealed class ApiContractTests
         Assert.Contains("lease_terminated", (string?)conflict["description"]);
     }
 
-    private static HttpClient Client(ContractFactory factory) => factory.CreateClient(
+    internal static HttpClient Client(ContractFactory factory) => factory.CreateClient(
         new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
 
-    private static void Authenticate(HttpClient client) =>
+    internal static void Authenticate(HttpClient client) =>
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Test", ApiFactory.AdminOid.ToString());
 
-    private sealed class ContractFactory(string environment = "Testing",
+    internal sealed class ContractFactory(string environment = "Testing",
         string connection = "Server=unused;Database=unused;Integrated Security=true", bool useAzureSql = false) : WebApplicationFactory<Program>
     {
         protected override IHost CreateHost(IHostBuilder builder)
@@ -320,5 +287,43 @@ public sealed class ApiContractTests
                 options.DefaultChallengeScheme = "Test";
             }).AddScheme<AuthenticationSchemeOptions, TestAuthHandler>("Test", _ => { }));
         }
+    }
+
+}
+
+public sealed partial class ApiTests
+{
+    [Fact]
+    public async Task OpenApiRequiresAuthenticationAndDoesNotAcceptBearerTokens()
+    {
+        using var client = factory.Client();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/openapi/v1.json")).StatusCode);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "synthetic-token");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/openapi/v1.json")).StatusCode);
+        ApiContractTests.Authenticate(client);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/openapi/v1.json")).StatusCode);
+    }
+
+    [Fact]
+    public async Task DevelopmentSwaggerUiAndItsDocumentRequireAuthentication()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        using var development = new ApiContractTests.ContractFactory("Development", db.Database.GetConnectionString()!);
+        using var client = ApiContractTests.Client(development);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/swagger/index.html")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/swagger/swagger-ui-bundle.js")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/openapi/v1.json")).StatusCode);
+
+        ApiContractTests.Authenticate(client);
+        var redirect = await client.GetAsync("/swagger");
+        Assert.Equal(HttpStatusCode.MovedPermanently, redirect.StatusCode);
+        var page = await client.GetAsync(redirect.Headers.Location);
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        Assert.Equal("text/html", page.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("index.js", await page.Content.ReadAsStringAsync());
+        Assert.Contains("../openapi/v1.json", await client.GetStringAsync("/swagger/index.js"));
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/swagger/swagger-ui-bundle.js")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/openapi/v1.json")).StatusCode);
     }
 }
