@@ -21,7 +21,8 @@ Both legacy repair bookmarks still work. Links from the maintenance list
 carry the selected building as a navigation hint, not an authorization grant.
 Lease reminders link to `/residents?leaseId={id}` in the existing workspace
 shell. After session initialization, the browser resolves the authorized
-lease by ID and uses its building for the detail view. Missing or inaccessible
+lease by ID and saves its building as the workspace selection, so returning
+to the building's lease list retains the authorized scope. Missing or inaccessible
 leases show not found; unexpected errors offer a retry. The inbox selection
 does not determine the target. Local and Microsoft sign-in preserve the
 validated lease ID as a return hint without granting resource access.

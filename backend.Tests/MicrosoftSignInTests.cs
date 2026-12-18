@@ -43,8 +43,12 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
         await db.Database.MigrateAsync();
-        var person = new Person { DisplayName = "Synthetic Microsoft user",
-            Email = "synthetic-microsoft@example.invalid", Phone = SyntheticContacts.Phone };
+        var person = new Person
+        {
+            DisplayName = "Synthetic Microsoft user",
+            Email = "synthetic-microsoft@example.invalid",
+            Phone = SyntheticContacts.Phone
+        };
         var account = new UserAccount { PersonId = person.Id, ObjectId = ApiFactory.AdminOid };
         db.People.Add(person);
         db.Accounts.Add(account);
@@ -180,7 +184,8 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
         using var client = new HttpClient(new CookieContainerHandler
         {
             InnerHandler = hosted.Server.CreateHandler(context => context.Request.Scheme = Uri.UriSchemeHttp)
-        }) { BaseAddress = new Uri(PublicOrigin) };
+        })
+        { BaseAddress = new Uri(PublicOrigin) };
 
         using var signIn = await hosted.SignInAsync(client);
         Assert.Equal(HttpStatusCode.Redirect, signIn.StatusCode);
@@ -208,8 +213,12 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/people")
             {
-                Content = JsonContent.Create(new { displayName = "Synthetic App Service write",
-                    email = "appservice-write@example.invalid", phone = SyntheticContacts.Phone })
+                Content = JsonContent.Create(new
+                {
+                    displayName = "Synthetic App Service write",
+                    email = "appservice-write@example.invalid",
+                    phone = SyntheticContacts.Phone
+                })
             };
             request.Headers.Add("Origin", origin);
             if (token is not null) request.Headers.Add("X-CSRF-TOKEN", token);

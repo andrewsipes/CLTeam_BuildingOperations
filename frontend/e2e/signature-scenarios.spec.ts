@@ -1011,6 +1011,22 @@ test("M3-06: expiry reminder opens the exact lease in another building", async (
     await page
       .getByRole("main")
       .screenshot({ path: evidence.outputPath("m3-06-scoped-lease.png") });
+    await page
+      .getByRole("link", { name: "View all leases in this building" })
+      .click();
+    await expect(page).toHaveURL(
+      `${settings.origin}/residents?buildingId=${cedar}`,
+    );
+    await expect(
+      page.getByRole("combobox", { name: "Selected building" }),
+    ).toHaveValue(cedar);
+    const unitHistory = page.getByRole("combobox", {
+      name: "View history for unit",
+    });
+    await unitHistory.selectOption({ label: "1A" });
+    await expect(
+      page.getByRole("row").filter({ hasText: effectiveOn }),
+    ).toBeVisible();
   } finally {
     await Promise.all(
       [admin, manager, resident].map(({ page }) => page.close()),

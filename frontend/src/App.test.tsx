@@ -319,6 +319,33 @@ test.each([true, false])('opens exact lease details only when authorized (%s)', 
   }
 });
 
+test('retains the authorized lease building when navigating to its list in the mounted workspace', async () => {
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url.endsWith(`/leases/${repairId}`)) return Response.json({
+      id: repairId, buildingId: 'two', unitNumber: '1A', from: '2026-12-01', until: '2027-01-01',
+    });
+    if (url.endsWith('/me')) return Response.json({ id: 'resident', roles: [
+      { role: 'Resident', buildingId: 'one' }, { role: 'Resident', buildingId: 'two' },
+    ] });
+    if (url.includes('/buildings?')) return Response.json({
+      items: [{ id: 'one', name: 'One' }, { id: 'two', name: 'Two' }], total: 2,
+    });
+    if (url.endsWith('/map')) return Response.json({ floors: [], units: [] });
+    return Response.json({ items: [], total: 0, count: 0 });
+  });
+  initialize.mockResolvedValue({ signedIn: true, name: 'Resident', signIn: vi.fn(), signOut: vi.fn() });
+  const params = Promise.resolve({ surface: 'residents' });
+  const { rerender } = render(await WorkspacePage({ params,
+    searchParams: Promise.resolve({ buildingId: 'one', leaseId: repairId }) }));
+  const list = await screen.findByRole('link', { name: 'View all leases in this building' });
+  expect(list).toHaveAttribute('href', '/residents?buildingId=two');
+  rerender(await WorkspacePage({ params, searchParams: Promise.resolve({ buildingId: 'two' }) }));
+  expect(await screen.findByRole('heading', { name: 'Residents & leases' })).toBeVisible();
+  expect(screen.getByLabelText('Selected building')).toHaveValue('two');
+  await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url.includes('/buildings/two/residents?'))).toBe(true));
+  expect(fetchMock.mock.calls.some(([url]) => url.includes('/buildings/one/residents?'))).toBe(false);
+});
+
 test('preserves the lease-detail destination through local sign-in', async () => {
   const signIn = vi.fn().mockResolvedValue({ name: 'resident' });
   fetchMock.mockImplementation(async () => Response.json({ mode: 'Local' }));

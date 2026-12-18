@@ -109,8 +109,16 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
         var eligible = db.Leases.Where(l => l.EndedAt == null && !l.Cancelled);
         var candidates = from lease in eligible
                          join unit in db.Units on lease.UnitId equals unit.Id
-                         select new { lease.Id, lease.UnitId, unit.BuildingId, lease.Until, lease.OriginalUntil };
-        var reminders = await candidates.Where(l => l.Until > today && l.Until <= cutoff).ToListAsync(ct);
+                         select new { lease.Id, lease.UnitId, unit.BuildingId, lease.HouseholdId, lease.From, lease.Until, lease.OriginalUntil };
+        var upcoming = await candidates.Where(l => l.Until > today && l.Until <= cutoff).ToListAsync(ct);
+        var pendingIds = new HashSet<Guid>();
+        foreach (var candidate in upcoming)
+        {
+            if (await PendingLeaseRecipients(candidate.Id, candidate.BuildingId, candidate.HouseholdId,
+                candidate.From, candidate.Until, today).AnyAsync(ct))
+                pendingIds.Add(candidate.Id);
+        }
+        var reminders = upcoming.Where(l => pendingIds.Contains(l.Id)).ToArray();
         var endings = await candidates.Where(l => l.OriginalUntil == null && l.Until <= today)
             .OrderBy(l => l.Until).ThenBy(l => l.Id).Take(100).ToListAsync(ct);
         var remindersByUnit = reminders.ToLookup(l => l.UnitId, l => l.Id);
@@ -141,15 +149,10 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
                     l.Until > today && l.Until <= cutoff).ToListAsync(ct);
                 foreach (var lease in leases)
                 {
-                    var recipients = await ManagerIds(building).Union(LeaseTenantIds(lease, building, today)).ToListAsync(ct);
-                    var prefix = $"lease-expiry:{lease.Id}:";
-                    var keys = (await db.Outbox.Where(o => o.Key.StartsWith(prefix)).Select(o => o.Key).ToListAsync(ct))
-                        .ToHashSet(StringComparer.Ordinal);
+                    var recipients = await PendingLeaseRecipients(lease.Id, building, lease.HouseholdId,
+                        lease.From, lease.Until, today).ToListAsync(ct);
                     foreach (var recipient in recipients)
-                    {
-                        var key = $"{prefix}{recipient}";
-                        if (!keys.Contains(key)) EnqueueNotification(key, "lease.expiring", lease.Id, recipient, now);
-                    }
+                        EnqueueNotification($"lease-expiry:{lease.Id}:{recipient}", "lease.expiring", lease.Id, recipient, now);
                 }
             }
         }
@@ -159,11 +162,18 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
         db.Roles.Where(r => r.Role == Role.Administrator || (r.Role == Role.BuildingManager && r.BuildingId == building))
             .Where(r => db.Accounts.Any(a => a.Id == r.UserAccountId && a.Enabled)).Select(r => r.UserAccountId).Distinct();
 
-    private IQueryable<Guid> LeaseTenantIds(Lease lease, Guid building, DateOnly today) =>
+    private IQueryable<Guid> PendingLeaseRecipients(Guid id, Guid building, Guid household, DateOnly from, DateOnly until, DateOnly today)
+    {
+        var prefix = $"lease-expiry:{id}:";
+        var alreadyQueued = db.Outbox.Where(o => o.Key.StartsWith(prefix)).Select(o => o.RecipientId);
+        return ManagerIds(building).Union(LeaseTenantIds(building, household, from, until, today)).Except(alreadyQueued);
+    }
+
+    private IQueryable<Guid> LeaseTenantIds(Guid building, Guid household, DateOnly from, DateOnly until, DateOnly today) =>
         db.Accounts.Where(a => a.Enabled && db.People.Any(p => p.Id == a.PersonId && p.DeletedAt == null) &&
             db.Roles.Any(r => r.UserAccountId == a.Id && r.Role == Role.Resident && r.BuildingId == building) &&
-            db.Members.Any(m => m.PersonId == a.PersonId && m.HouseholdId == lease.HouseholdId &&
-                m.From < lease.Until && (m.Until == null || m.Until > today && m.Until > lease.From)))
+            db.Members.Any(m => m.PersonId == a.PersonId && m.HouseholdId == household &&
+                m.From < until && (m.Until == null || m.Until > today && m.Until > from)))
             .Select(a => a.Id);
 
     private IQueryable<Guid> AnnouncementRecipients(Announcement a, DateOnly today) =>
@@ -187,8 +197,15 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
         db.Outbox.Add(new OutboxMessage { Key = key, Kind = kind, ResourceId = resource, RecipientId = recipient, CreatedAt = now });
 
     private void Audit(string action, Guid resource, Guid building, DateTimeOffset now) =>
-        db.Audit.Add(new AuditEntry { ActorType = "System", Action = action, ResourceId = resource,
-            BuildingId = building, At = now, CorrelationId = correlationId });
+        db.Audit.Add(new AuditEntry
+        {
+            ActorType = "System",
+            Action = action,
+            ResourceId = resource,
+            BuildingId = building,
+            At = now,
+            CorrelationId = correlationId
+        });
 }
 
 public sealed class OperationsWorker(IServiceScopeFactory scopes, IConfiguration configuration,

@@ -342,8 +342,17 @@ public sealed partial class ApiTests : IAsyncLifetime
         using var lease = await client.PostAsJsonAsync($"/api/v1/units/{unit.Id}/leases",
             new { householdId = factory.HouseholdId, from, until, monthlyRent = 1000 });
         using var moveIn = await client.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/residents",
-            new { unitId = unit.Id, displayName = "Synthetic resident", householdName = "Synthetic household",
-                email = "resident@example.invalid", phone = SyntheticContacts.Phone, from, until, monthlyRent = 1000 });
+            new
+            {
+                unitId = unit.Id,
+                displayName = "Synthetic resident",
+                householdName = "Synthetic household",
+                email = "resident@example.invalid",
+                phone = SyntheticContacts.Phone,
+                from,
+                until,
+                monthlyRent = 1000
+            });
         foreach (var response in new[] { lease, moveIn })
         {
             var problem = await ReadProblemAsync(response, HttpStatusCode.Conflict);
@@ -481,23 +490,35 @@ public sealed partial class ApiTests : IAsyncLifetime
         var now = DateTimeOffset.UtcNow;
         var first = new Notification
         {
-            UserAccountId = factory.ResidentId, Kind = "work_order.updated",
-            ResourceId = Guid.NewGuid(), At = now, Read = false
+            UserAccountId = factory.ResidentId,
+            Kind = "work_order.updated",
+            ResourceId = Guid.NewGuid(),
+            At = now,
+            Read = false
         };
         var second = new Notification
         {
-            UserAccountId = factory.ResidentId, Kind = "statement.issued",
-            ResourceId = Guid.NewGuid(), At = now.AddMinutes(1), Read = true
+            UserAccountId = factory.ResidentId,
+            Kind = "statement.issued",
+            ResourceId = Guid.NewGuid(),
+            At = now.AddMinutes(1),
+            Read = true
         };
         var third = new Notification
         {
-            UserAccountId = factory.ResidentId, Kind = "announcement.published",
-            ResourceId = Guid.NewGuid(), At = now.AddMinutes(2), Read = false
+            UserAccountId = factory.ResidentId,
+            Kind = "announcement.published",
+            ResourceId = Guid.NewGuid(),
+            At = now.AddMinutes(2),
+            Read = false
         };
         var otherUser = new Notification
         {
-            UserAccountId = factory.TechnicianId, Kind = "work_order.assigned",
-            ResourceId = Guid.NewGuid(), At = now, Read = false
+            UserAccountId = factory.TechnicianId,
+            Kind = "work_order.assigned",
+            ResourceId = Guid.NewGuid(),
+            At = now,
+            Read = false
         };
         await using (var scope = factory.Services.CreateAsyncScope())
         {
@@ -658,7 +679,8 @@ public sealed partial class ApiTests : IAsyncLifetime
         {
             unitId = unit.GetProperty("id").GetGuid(),
             displayName = "Synthetic moved-in resident",
-            email = "moved-in@example.invalid", phone = SyntheticContacts.Phone,
+            email = "moved-in@example.invalid",
+            phone = SyntheticContacts.Phone,
             householdName = "Synthetic moved-in household",
             from = today,
             until = today.AddMonths(3),
@@ -692,7 +714,8 @@ public sealed partial class ApiTests : IAsyncLifetime
         {
             unitId = factory.UnitId,
             displayName = "Synthetic new resident",
-            email = "new-resident@example.invalid", phone = SyntheticContacts.Phone,
+            email = "new-resident@example.invalid",
+            phone = SyntheticContacts.Phone,
             householdName = "Synthetic new household",
             from = today,
             until = today.AddMonths(3),
@@ -776,11 +799,15 @@ public sealed partial class ApiTests : IAsyncLifetime
         db.Accounts.Remove(unprovisioned);
         db.Members.Add(new HouseholdMember
         {
-            PersonId = companion.PersonId, HouseholdId = lease.HouseholdId, From = today.AddDays(1)
+            PersonId = companion.PersonId,
+            HouseholdId = lease.HouseholdId,
+            From = today.AddDays(1)
         });
         db.Roles.Add(new RoleAssignment
         {
-            UserAccountId = factory.ResidentId, Role = Role.BuildingManager, BuildingId = factory.BuildingId
+            UserAccountId = factory.ResidentId,
+            Role = Role.BuildingManager,
+            BuildingId = factory.BuildingId
         });
         await db.SaveChangesAsync();
 
@@ -835,7 +862,9 @@ public sealed partial class ApiTests : IAsyncLifetime
         {
             var person = new Person
             {
-                DisplayName = $"Synthetic {name}", Email = "lease-tenant@example.invalid", Phone = SyntheticContacts.Phone
+                DisplayName = $"Synthetic {name}",
+                Email = "lease-tenant@example.invalid",
+                Phone = SyntheticContacts.Phone
             };
             var account = new UserAccount { PersonId = person.Id, ObjectId = Guid.NewGuid() };
             db.AddRange(person, account,
@@ -866,23 +895,30 @@ public sealed partial class ApiTests : IAsyncLifetime
         {
             var other = new Lease
             {
-                UnitId = (await IntegrityUnitAsync()).Id, HouseholdId = lease.HouseholdId,
-                From = today.AddDays(-10), Until = today.AddDays(days)
+                UnitId = (await IntegrityUnitAsync()).Id,
+                HouseholdId = lease.HouseholdId,
+                From = today.AddDays(-10),
+                Until = today.AddDays(days)
             };
             db.Leases.Add(other);
             (days == 1 ? eligible : excluded).Add(other.Id);
         }
         var cancelled = new Lease
         {
-            UnitId = (await IntegrityUnitAsync()).Id, HouseholdId = lease.HouseholdId,
-            From = today.AddDays(-10), Until = today.AddDays(10), Cancelled = true
+            UnitId = (await IntegrityUnitAsync()).Id,
+            HouseholdId = lease.HouseholdId,
+            From = today.AddDays(-10),
+            Until = today.AddDays(10),
+            Cancelled = true
         };
         db.Leases.Add(cancelled);
         excluded.Add(cancelled.Id);
         var draft = new LeaseDraft
         {
-            UnitId = lease.UnitId, HouseholdId = lease.HouseholdId,
-            From = today, Until = today.AddDays(10)
+            UnitId = lease.UnitId,
+            HouseholdId = lease.HouseholdId,
+            From = today,
+            Until = today.AddDays(10)
         };
         db.LeaseDrafts.Add(draft);
         excluded.Add(draft.Id);
@@ -891,13 +927,21 @@ public sealed partial class ApiTests : IAsyncLifetime
         var admin = await db.Accounts.Where(a => a.ObjectId == ApiFactory.AdminOid).Select(a => a.Id).SingleAsync();
         var existing = new OutboxMessage
         {
-            Key = $"lease-expiry:{lease.Id}:{manager}", Kind = "lease.expiring",
-            ResourceId = lease.Id, RecipientId = manager, CreatedAt = now.AddDays(-1), DeliveredAt = now.AddDays(-1)
+            Key = $"lease-expiry:{lease.Id}:{manager}",
+            Kind = "lease.expiring",
+            ResourceId = lease.Id,
+            RecipientId = manager,
+            CreatedAt = now.AddDays(-1),
+            DeliveredAt = now.AddDays(-1)
         };
         db.Outbox.Add(existing);
         db.Notifications.Add(new Notification
         {
-            Id = existing.Id, UserAccountId = manager, Kind = existing.Kind, ResourceId = lease.Id, At = now.AddDays(-1)
+            Id = existing.Id,
+            UserAccountId = manager,
+            Kind = existing.Kind,
+            ResourceId = lease.Id,
+            At = now.AddDays(-1)
         });
         await db.SaveChangesAsync();
 
@@ -913,6 +957,29 @@ public sealed partial class ApiTests : IAsyncLifetime
         Assert.DoesNotContain(notices, n => excluded.Contains(n.ResourceId));
         Assert.Contains(notices, n => n.Id == existing.Id && n.At == now.AddDays(-1));
         Assert.Equal(notices.Count, await db.Outbox.CountAsync(o => o.Kind == "lease.expiring"));
+    }
+
+    [Fact]
+    public async Task LeaseExpiryRemindersSkipTheBuildingLockWhenEveryRecipientHasBeenNotified()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var now = new DateTimeOffset(2035, 2, 2, 1, 0, 0, TimeSpan.Zero);
+        var today = DateOnly.FromDateTime(now.UtcDateTime);
+        var lease = await db.Leases.SingleAsync(l => l.UnitId == factory.UnitId);
+        lease.From = today.AddDays(-10);
+        lease.Until = today.AddDays(7);
+        await db.SaveChangesAsync();
+        await RunLeaseJobsAtAsync(now);
+        Assert.Equal(3, await db.Notifications.CountAsync(n => n.ResourceId == lease.Id && n.Kind == "lease.expiring"));
+
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT [Id] FROM [Buildings] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {factory.BuildingId}");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await RunLeaseJobsAtAsync(now.AddMinutes(1), timeout.Token);
+
+        Assert.Equal(3, await db.Outbox.CountAsync(o => o.ResourceId == lease.Id && o.Kind == "lease.expiring"));
     }
 
     [Fact]
@@ -985,8 +1052,10 @@ public sealed partial class ApiTests : IAsyncLifetime
         lease.Until = today.AddDays(10);
         var expired = new Lease
         {
-            UnitId = (await IntegrityUnitAsync()).Id, HouseholdId = lease.HouseholdId,
-            From = today.AddDays(-10), Until = today
+            UnitId = (await IntegrityUnitAsync()).Id,
+            HouseholdId = lease.HouseholdId,
+            From = today.AddDays(-10),
+            Until = today
         };
         db.Leases.Add(expired);
         await db.SaveChangesAsync();
@@ -1082,13 +1151,23 @@ public sealed partial class ApiTests : IAsyncLifetime
         existing.Title = search;
         var matching = new WorkOrder
         {
-            BuildingId = existing.BuildingId, UnitId = existing.UnitId, ReportedBy = existing.ReportedBy,
-            Title = search, Status = existing.Status, CreatedAt = existing.CreatedAt.AddDays(1), DueAt = existing.DueAt
+            BuildingId = existing.BuildingId,
+            UnitId = existing.UnitId,
+            ReportedBy = existing.ReportedBy,
+            Title = search,
+            Status = existing.Status,
+            CreatedAt = existing.CreatedAt.AddDays(1),
+            DueAt = existing.DueAt
         };
         var nonMatching = new WorkOrder
         {
-            BuildingId = existing.BuildingId, UnitId = existing.UnitId, ReportedBy = existing.ReportedBy,
-            Title = "O'Brien's 25X estimate", Status = existing.Status, CreatedAt = existing.CreatedAt.AddDays(-1), DueAt = existing.DueAt
+            BuildingId = existing.BuildingId,
+            UnitId = existing.UnitId,
+            ReportedBy = existing.ReportedBy,
+            Title = "O'Brien's 25X estimate",
+            Status = existing.Status,
+            CreatedAt = existing.CreatedAt.AddDays(-1),
+            DueAt = existing.DueAt
         };
         db.WorkOrders.AddRange(matching, nonMatching);
         await db.SaveChangesAsync();

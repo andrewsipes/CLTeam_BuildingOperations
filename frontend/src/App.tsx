@@ -138,15 +138,16 @@ function Workspace({ auth, onSignedOut, workspacePath, workOrderId, initialBuild
   }, [accountId, currentUnreadCount, setBadge]);
   const badge = sharedLayout?.badge;
   const unreadCount = currentUnreadCount ?? (badge?.accountId === accountId ? badge?.count : undefined) ?? 0;
-  let buildingId = selection.id;
-  if (profile.data && selection.buildings !== buildings.data) {
-    if (buildings.data && !(buildingId === '' && profile.data && permits(profile.data, 'Administrator')) &&
-        !buildings.data.some(b => b.id === buildingId)) {
-      buildingId = buildings.data[0]?.id ?? '';
+  const leaseBuildingId = leaseId ? lease.data?.buildingId : undefined;
+  let selectedBuildingId = leaseBuildingId ?? selection.id;
+  if (profile.data && (selection.buildings !== buildings.data || selectedBuildingId !== selection.id)) {
+    if (!leaseBuildingId && buildings.data && !(selectedBuildingId === '' && permits(profile.data, 'Administrator')) &&
+        !buildings.data.some(b => b.id === selectedBuildingId)) {
+      selectedBuildingId = buildings.data[0]?.id ?? '';
     }
-    setSelection({ buildings: buildings.data, id: buildingId });
+    setSelection({ buildings: buildings.data, id: selectedBuildingId });
   }
-  if (leaseId) buildingId = lease.data?.buildingId ?? '';
+  const buildingId = leaseId ? leaseBuildingId ?? '' : selectedBuildingId;
   useEffect(() => {
     if ((workspacePath !== '/' && workspacePath !== '/work-orders') || workOrderId) return;
     const change = () => setLegacyRoute(window.location.hash.slice(1) || 'dashboard');

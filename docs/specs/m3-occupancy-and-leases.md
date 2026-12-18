@@ -331,14 +331,18 @@ is not erased after membership or role changes; notifications carry only
 kind, resource ID and delivery metadata, and opening lease data still requires
 normal resource authorization. The review follow-up holds the building guard
 before the unit guard and rereads the candidate lease while both are held.
-It checks existing keys in one query per eligible lease and still notifies
-newly eligible recipients. A concurrent extension outside the window must not
+It skips reminder locks when no eligible recipient lacks an outbox key.
+For the remaining candidates it rechecks the recipient set and existing
+keys under the guards, so newly eligible tenants can receive their first
+notice on a later run. A concurrent extension outside the window must not
 consume the original lease's reminder key.
 
 The inbox link opens the exact lease at `/residents?leaseId={id}`. The
 authorized `GET /leases/{id}` response supplies the building, unit and
 recorded dates; the building selected in the inbox is not used to resolve
-the lease. Inaccessible and unknown leases return the same not-found response.
+the lease. The authorized building becomes the workspace selection and is
+retained when following the link to its lease list. Inaccessible and unknown
+leases return the same not-found response.
 Local and Microsoft sign-in can return to this link without granting access.
 The existing notification schema, database, service and transport are unchanged.
 See the updated
@@ -418,3 +422,13 @@ and regenerated OpenAPI freshness. Frontend lint, typecheck, formatting,
 client freshness, and **37/37** workspace tests passed. The API compatibility
 report still has zero failures and 40 existing metadata gaps. This does
 not replace hosted CI or deployed Release evidence.
+
+The second review follow-up was checked against Preview `0a6f632` and
+Main `d6d2cd4`. A SQL regression holds the candidate building's write guard
+while the worker completes a run with no pending reminders. The existing
+amendment race still verifies the guarded recheck. The workspace regression
+keeps the same mounted component across the detail-to-list transition,
+and Chromium verifies that the Cedar 1A lease still appears after following
+the list link. **8/8** focused SQL tests, **38/38** workspace tests, **8/8**
+Chromium scenarios, and the new Preview C# whitespace gate passed locally.
+No additional API or database contract changes were needed.
