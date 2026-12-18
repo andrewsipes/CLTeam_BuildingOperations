@@ -7,6 +7,16 @@ export function validateConfig(value: RuntimeConfig): void {
     throw new Error('Deployment configuration must select Local or Entra cookie authentication.');
 }
 let startup: { key: string; promise: Promise<Auth> } | undefined;
+export function openSessionChangeChannel(): BroadcastChannel | undefined {
+  if (typeof BroadcastChannel !== 'undefined') return new BroadcastChannel('buildingops:session-change');
+}
+
+function notifySessionChange() {
+  const channel = openSessionChangeChannel();
+  channel?.postMessage(null);
+  channel?.close();
+}
+
 export function initializeAuth(config: RuntimeConfig): Promise<Auth> {
   validateConfig(config);
   const key = JSON.stringify(config);
@@ -20,6 +30,7 @@ export function initializeAuth(config: RuntimeConfig): Promise<Auth> {
 }
 async function createAuth(config: RuntimeConfig): Promise<Auth> {
   const session = await read(request, '/auth/session');
+  if (config.mode === 'Entra' && session.signedIn) notifySessionChange();
   return {
     mode: config.mode, signedIn: session.signedIn, name: session.name,
     signIn: async (userName, password, returnQuery) => {
@@ -32,11 +43,13 @@ async function createAuth(config: RuntimeConfig): Promise<Auth> {
       if (!userName || !password) throw new Error('Username and password are required.');
       const result = await post(request, '/auth/login', { userName, password });
       resetCsrfToken();
+      notifySessionChange();
       return result;
     },
     signOut: async () => {
       await post(request, '/auth/logout');
       resetCsrfToken(); clearSessionExpiry();
+      notifySessionChange();
     },
   };
 }

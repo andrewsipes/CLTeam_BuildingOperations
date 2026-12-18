@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using BuildingOperations.Shared;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.EntityFrameworkCore;
 
 namespace BuildingOperations.Modules.Identity;
@@ -23,13 +24,35 @@ public sealed class IdentityController(OperationsDbContext db, Access access, Ch
         });
     }
 
+    [HttpGet("me/profile")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<SelfProfileResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden, "application/problem+json")]
+    public async Task<ActionResult<SelfProfileResponse>> SelfProfile(
+        [FromQuery, BindRequired] Guid expectedAccountId, CancellationToken ct)
+    {
+        var account = await access.AccountAsync(ct);
+        if (account.Id != expectedAccountId) throw DomainException.Forbidden();
+        var profile = await db.People.AsNoTracking()
+            .Where(p => p.Id == account.PersonId && p.DeletedAt == null)
+            .Select(p => new SelfProfileResponse(p.DisplayName, p.Email, p.Phone))
+            .SingleOrDefaultAsync(ct) ?? throw DomainException.Forbidden();
+        return Ok(profile);
+    }
+
     [HttpPost("people")]
     [ProducesResponseType<PersonCreatedResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> CreatePerson(PersonRequest request, CancellationToken ct)
     {
         await access.RequireAdminAsync(ct);
-        var person = new Person { DisplayName = request.DisplayName.Trim(),
-            Email = request.Email.Trim(), Phone = request.Phone.Trim() };
+        var person = new Person
+        {
+            DisplayName = request.DisplayName.Trim(),
+            Email = request.Email.Trim(),
+            Phone = request.Phone.Trim()
+        };
         db.People.Add(person);
         await changes.RecordAsync("person.created", person.Id, null, ct);
         await changes.SaveAsync(ct);
@@ -314,6 +337,7 @@ public sealed record PersonCreatedResponse(Guid Id, string DisplayName, string E
 public sealed record PersonDirectoryResponse(Guid Id, string DisplayName, string Email, string Phone, byte[] Version,
     bool IsOwner, bool IsResident, DirectoryAccountResponse? Account);
 public sealed record DirectoryAccountResponse(Guid Id, bool Enabled, byte[] Version, string? UserName);
+public sealed record SelfProfileResponse(string DisplayName, string Email, string Phone);
 public sealed record AccountCreatedResponse(Guid Id, Guid PersonId);
 public sealed record ResidentInvitationResponse(Guid Id, Role Role, Guid BuildingId, bool EmailSent);
 public sealed record RoleGrantedResponse(Guid Id, Role Role, Guid? BuildingId);

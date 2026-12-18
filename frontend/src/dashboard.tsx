@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { all, permits, useApplication } from './context';
 import { Role, WorkOrder } from './types';
@@ -10,6 +10,7 @@ import { workOrdersHref } from './work-order-navigation';
 import { workStatusLabel } from './maintenance';
 import { DashboardLayout } from './dashboard-layout';
 import { read, type ReadPath } from './workspace-api';
+import { openSessionChangeChannel } from './auth';
 
 const dashboards: { role: Role; title: string; description: string }[] = [
   { role: 'Administrator', title: 'Platform dashboard', description: 'Access, buildings, configuration, and measured worker health.' },
@@ -65,6 +66,7 @@ function DashboardContent() {
       {(administrator || manager) && <AuditWidget key="Recent audit activity" platform={administrator} />}
       <NotificationsWidget key="My notifications" />
       <Widget title="My profile & access">
+        {permits(profile, 'Resident') && <PersonalContact />}
         <p>Your current role assignments are managed by an administrator.</p>
         <ul>{profile.roles.map(grant => <li key={grant.id}>
           {grant.role === 'BuildingManager' ? 'Building manager' : grant.role}
@@ -73,6 +75,52 @@ function DashboardContent() {
         </li>)}</ul>
       </Widget>
     </DashboardLayout></section>
+  </>;
+}
+
+function PersonalContact() {
+  const { api, profile, revision } = useApplication();
+  const accountId = profile.id;
+  const [sessionView, setSessionView] = useState(() => ({
+    visible: !document.hidden && (typeof BroadcastChannel !== 'undefined' || document.hasFocus()), generation: 0,
+  }));
+  useEffect(() => {
+    const channel = openSessionChangeChannel();
+    const invalidate = () => setSessionView(current => ({
+      visible: !document.hidden && (channel !== undefined || document.hasFocus()), generation: current.generation + 1,
+    }));
+    const hide = () => setSessionView(current => ({ ...current, visible: false }));
+    channel?.addEventListener('message', invalidate);
+    document.addEventListener('visibilitychange', invalidate);
+    window.addEventListener('focus', invalidate);
+    if (!channel) window.addEventListener('blur', hide);
+    return () => {
+      channel?.close();
+      document.removeEventListener('visibilitychange', invalidate);
+      window.removeEventListener('focus', invalidate);
+      window.removeEventListener('blur', hide);
+    };
+  }, []);
+  const { data, error, loading } = useLoad(async () => {
+    if (!sessionView.visible) return;
+    async function verifyAccount() {
+      if ((await read(api, '/me')).id !== accountId)
+        throw new Error('Your signed-in account changed. Refresh the dashboard to continue.');
+    }
+    await verifyAccount();
+    // Both account checks could see A while the shared cookie is briefly B.
+    const contact = await read(api, `/me/profile?expectedAccountId=${encodeURIComponent(accountId)}`);
+    await verifyAccount();
+    return contact;
+  }, [api, accountId, revision, sessionView]);
+  if (!sessionView.visible) return null;
+  return <>
+    {loading && <p role="status">Loading your contact details...</p>}
+    <ErrorMessage error={error} />
+    {!!error && <p>Use Refresh dashboard to try again.</p>}
+    {data && <div className="profile-contact"><Facts values={[
+      ['Name', data.displayName], ['Email', data.email], ['Phone', data.phone],
+    ]} /></div>}
   </>;
 }
 

@@ -161,6 +161,20 @@ and assignment. The same access rules and HTTP error contracts apply in local
 cookie and Entra modes. This does not change identity/session configuration,
 the role model, or the database schema.
 
+### SEC-13 contact self-access
+
+The resident dashboard's **My profile & access** widget displays the signed-in
+person's stored name, email and phone, alongside existing role assignments.
+The [self-profile API](../architecture/api-conventions.md#sec-13-self-service-contact-details)
+is read-only and does not change `/me`, person deletion, role scopes or session
+handling. The widget shows loading and contact-read failure independently of
+the role list and other dashboard modules. Refresh retries the read; switching
+accounts discards the previous view state. The API rejects a request when its
+expected account differs from the signed-in account. Without cross-tab
+messaging, the widget clears contacts on window blur and rechecks on focus.
+Contact values are not stored in
+browser storage or the workspace cache. See the [privacy and retention design](../operations/privacy-and-retention.md).
+
 **SEC-11 boundary update (2026-12-14):** Microsoft callback rejections now use
 generic 401 `microsoft_sign_in_failed` ProblemDetails with the request `traceId`
 matching `X-Correlation-ID` and the existing failure audit. Sign-in recovery

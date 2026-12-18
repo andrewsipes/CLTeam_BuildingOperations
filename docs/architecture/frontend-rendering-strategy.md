@@ -68,6 +68,13 @@ The [SEC-11 boundary contract](api-conventions.md#authentication-and-frontend-bo
 adds safe correlated ProblemDetails for frontend-generated errors without changing
 rendering, session handling, data access, or the boundaries in ADR 006.
 
+The resident dashboard fetches [self-profile contact details](api-conventions.md#sec-13-self-service-contact-details)
+in the browser, separately from session bootstrap and building summaries. The
+response is not shared or stored in the workspace read cache or browser storage.
+The existing profile widget handles loading, failure, and refresh without
+replacing role information or the rest of the dashboard. No rendering or
+hosting decision in ADR 006 changes.
+
 ### SEC-04: Plain-text output and Content Security Policy
 
 [SEC-04 (#135)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/135)
@@ -282,6 +289,11 @@ to verify direct access, role-aware navigation, sign-in, and error states.
   a failed read is not cached. Sign-out, expiry and scope changes discard the
   cache. Session and access bootstrap, downloads, and writes are not cached.
   HTTP requests still use `no-store`, and nothing is added to browser storage.
+  The resident contact widget bypasses the cache for both account verification
+  and contact reads. It clears on tab/session changes (or window blur if
+  cross-tab messaging is unavailable) and rechecks before rendering. The API
+  binds the contact request to the account expected by the widget even if
+  the shared session cookie switches again during the surrounding reads.
 - Paginated collections show loading, populated, empty, and error states.
   The inbox demonstrates all four with synthetic data:
   [loading](../images/fe-c04-inbox-loading.png),

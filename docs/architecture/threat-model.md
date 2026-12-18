@@ -232,6 +232,15 @@ remediate it; linking an existing task does not complete or reassign that task.
 | S1 / High / A1, B1/B3 | Forged provider identity or replayed/stolen session impersonates a user. [Entra configuration](../../backend/Shared/MicrosoftAuthentication.cs) enables code/PKCE and token/tenant checks, saves no tokens, and checks enabled-account mapping. [Session validation](../../backend/Shared/SessionAuthentication.cs) checks SQL revocation, enabled account and idle/absolute expiry on requests; cookies are Secure/HttpOnly/SameSite Strict. E1/E2. | Cookie theft remains useful until expiry/revocation; host/key compromise defeats ticket protection. Real-tenant browser behavior, Entra tenant policies and deployed key management need environment evidence. Backend + identity/deployment owners; [SEC-02 #131](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/131), [SEC-08 #212](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/212). |
 | S2 / High / A1/A6, B1/B2/B5 | Spoofed forwarded scheme or an unintended local-auth deployment weakens transport/identity assumptions. The backend ignores client forwarding headers, and [startup](../../backend/Program.cs) rejects both the broad forwarded-headers switch and the retired proxy IP configuration. An explicit [App Service opt-in](../../frontend/README.md#frontend-https-and-cookie-sessions) relies on HTTPS Only ingress and requires an App Service instance and Entra mode. The local HTTP-CSRF exception still requires Development, Local mode and a localhost public origin. E3. | The backend cannot attest the slot's HTTPS Only setting or that clients cannot reach the container directly. The deployment owner must verify both before enabling this profile, then verify HSTS, the Secure CSRF cookie and hosted writes before routing traffic. Local Compose SQL trusts its server certificate; verify hosted SQL certificate validation separately. [SEC-05 #136](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/136), [SEC-06 #211](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/211). |
 
+**S2 transport follow-up (SEC-06):** Frontend HSTS is scoped to the public
+frontend origin and requires an explicit App Service HTTPS Only opt-in; its
+value cannot be supplied by an upstream response or a forwarded request
+header. The API adds HSTS after resolving the trusted HTTPS scheme. These
+are source and local-test controls, not Azure configuration evidence.
+Deployment owners must verify both HTTPS Only settings, absence of direct
+container exposure, headers on the serving image pair and the hosted CSRF
+and Entra write flow using the [SEC-06 checklist](../operations/app-service-delivery.md#sec-06-transport-and-header-checks).
+
 ### Tampering
 
 Lease drafts are building-scoped and separate from effective leases. For T2,
@@ -314,6 +323,20 @@ or completion of all BE-C08 job-health criteria.
 | I1 / High / A2-A4, B1/B4 | A user guesses another building, repair, statement, ownership, attachment, audit or inbox ID, or learns data through lists/totals/cache. Fallback authentication, stored-grant building policies and relationship-filtered queries gate access; private notes have a separate staff endpoint. Cache authorization precedes lookup; caller/building keys constrain reuse. E3/E6. | Representative permission tests are not proof for every operation. Changes to time-based ownership/membership and new projections must be checked against the route/permissions inventory, including totals and denied-write side effects. Backend owner; [SEC-03 #210](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/210), [M1-05 #6](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/6). |
 | I2 / High / A1/A3/A5, B6 | Exceptions, logs or audit serialize credentials, personal/free text or file bytes. SEC-11 uses safe correlated ProblemDetails; SQL diagnostics omit raw exception messages/submitted values; frontend diagnostics use fixed classifications/allow-listed network codes. Audit uses field allowlists and redacted text. E1/E4. | Tested event families do not prove every framework/identity log category is redacted. Keep token/PII debugging off; audit all important security event families and sink access. Backend + frontend/operations owners; [SEC-10 #214](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/214) remains separate from closed SEC-11. |
 | I3 / High / A1-A6, B5/B6 | SQL backups, key/secret files, downloads or snapshots expose data outside API checks. Compose does not publish SQL; separate runtime/initializer secrets limit routine exposure. DPAPI/ACL helpers protect the local credential file, not live processes. Authorized CSV/download endpoints restrict application access. E5/E7. | No production at-rest encryption, backup custody/retention, erasure or key-recovery process was verified. Synthetic-only data is required; immutable financial/audit history constrains deletion design. Deployment + privacy owners; [SEC-08 #212](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/212), [SEC-13 #139](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/139). |
+
+**SEC-13 (I1-I3):** The authenticated self-profile read derives its person
+from the enabled session account, projects only name, email and phone, and
+disables response and workspace caching. The API rejects a mismatched expected
+account even if the cookie changes and changes back between identity checks.
+The dashboard clears the contact view on session changes, or on blur when
+cross-tab messaging is unavailable. It renders values as text and does not
+persist them in browser storage.
+The [privacy design](../operations/privacy-and-retention.md) inventories
+identifying fields and secondary copies, defines synthetic-data retention
+and separates logical deletion from future anonymization. Tests cover caller
+isolation and view-state changes. Operators still own cleanup, retention
+configuration and copy custody; no real-data approval, live erasure, or
+automated retention is claimed.
 
 ### Denial of service
 

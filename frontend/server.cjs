@@ -26,13 +26,26 @@ function cleanHeaders(headers) {
   const excluded = new Set([...hopByHop, ...(headers.connection || '').toLowerCase().split(',').map(s => s.trim())]);
   return Object.fromEntries(Object.entries(headers).filter(([name]) => !excluded.has(name.toLowerCase())));
 }
-function createServer({ root = '.', backend, config, nextOrigin, buildId = process.env.DELIVERY_BUILD_ID }) {
+function upstreamResponseHeaders(headers) {
+  const result = cleanHeaders(headers);
+  // The public frontend, not the upstream, owns its origin's HSTS policy.
+  delete result['strict-transport-security'];
+  return result;
+}
+function createServer({ root = '.', backend, config, nextOrigin, env = process.env, buildId = env.DELIVERY_BUILD_ID }) {
   const base = path.resolve(root);
   const target = new URL(backend);
   if (!['http:', 'https:'].includes(target.protocol) || target.pathname !== '/' || target.username || target.password)
     throw new Error('BACKEND_BASE_URL must be an HTTP(S) origin without credentials or a path.');
+  const { mode } = environmentConfig(env);
+  const httpsOnly = env.Hosting__AppServiceHttpsOnly?.trim().toLowerCase();
+  if (httpsOnly !== undefined && httpsOnly !== 'true' && httpsOnly !== 'false')
+    throw new Error('Hosting__AppServiceHttpsOnly must be true or false.');
+  if (httpsOnly === 'true' && (!env.WEBSITE_INSTANCE_ID?.trim() || mode !== 'Entra' || target.protocol !== 'https:'))
+    throw new Error('Hosting__AppServiceHttpsOnly requires Azure App Service, Entra authentication, and an HTTPS BACKEND_BASE_URL.');
   const transport = target.protocol === 'https:' ? https : http;
   return http.createServer({ requestTimeout: 120000, headersTimeout: 15000 }, async (request, response) => {
+    if (httpsOnly === 'true') response.setHeader('Strict-Transport-Security', 'max-age=2592000');
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Referrer-Policy', 'no-referrer');
     response.setHeader('X-Frame-Options', 'DENY');
@@ -52,7 +65,7 @@ function createServer({ root = '.', backend, config, nextOrigin, buildId = proce
           'x-forwarded-host': request.headers.host,
           'x-forwarded-proto': 'http' },
       }, result => {
-        response.writeHead(result.statusCode, cleanHeaders(result.headers));
+        response.writeHead(result.statusCode, upstreamResponseHeaders(result.headers));
         pipeline(result, response, error => { if (error) logFailure('frontend', error, responseTrace(response)); });
       });
       upstream.on('error', error => {
@@ -72,7 +85,7 @@ function createServer({ root = '.', backend, config, nextOrigin, buildId = proce
       const upstream = transport.request(upstreamUrl, {
         method: request.method, headers: { ...cleanHeaders(request.headers), host: target.host },
       }, result => {
-        response.writeHead(result.statusCode, { ...cleanHeaders(result.headers), 'cache-control': 'no-store' });
+        response.writeHead(result.statusCode, { ...upstreamResponseHeaders(result.headers), 'cache-control': 'no-store' });
         pipeline(result, response, error => { if (error) logFailure('api', error, responseTrace(response)); });
       });
       upstream.setTimeout(30000, () => upstream.destroy(new Error('API request timeout')));
@@ -122,15 +135,14 @@ if (require.main === module) {
       .then(result => { process.exitCode = result.ok ? 0 : 1; })
       .catch(() => { process.exitCode = 1; });
   } else {
-    environmentConfig(process.env);
     const { spawn } = require('node:child_process');
     const nextPort = Number(process.env.NEXT_INTERNAL_PORT || 3000);
+    const server = createServer({ backend: process.env.BACKEND_BASE_URL || 'http://localhost:8080',
+      nextOrigin: `http://127.0.0.1:${nextPort}` });
     const next = spawn(process.execPath, [path.join(__dirname, 'server.js')], {
       env: { ...process.env, HOSTNAME: '127.0.0.1', PORT: String(nextPort) },
       stdio: 'inherit',
     });
-    const server = createServer({ backend: process.env.BACKEND_BASE_URL || 'http://localhost:8080',
-      nextOrigin: `http://127.0.0.1:${nextPort}` });
     server.listen(port, '0.0.0.0', () =>
       console.log(`Building Operations HTTP frontend listening on port ${port} (Next.js upstream 127.0.0.1:${nextPort} is internal)`));
     const stop = () => { next.kill('SIGTERM'); server.close(() => process.exit(0)); };

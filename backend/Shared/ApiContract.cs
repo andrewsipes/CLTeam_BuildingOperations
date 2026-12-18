@@ -33,12 +33,16 @@ internal static class ApiContract
             {
                 [Cookie] = new OpenApiSecurityScheme
                 {
-                    Type = SecuritySchemeType.ApiKey, In = ParameterLocation.Cookie, Name = SessionAuthentication.CookieName,
+                    Type = SecuritySchemeType.ApiKey,
+                    In = ParameterLocation.Cookie,
+                    Name = SessionAuthentication.CookieName,
                     Description = "HttpOnly, Secure, SameSite=Strict cookie issued by local login or server-side Microsoft sign-in."
                 },
                 [Csrf] = new OpenApiSecurityScheme
                 {
-                    Type = SecuritySchemeType.ApiKey, In = ParameterLocation.Header, Name = SessionAuthentication.CsrfHeader,
+                    Type = SecuritySchemeType.ApiKey,
+                    In = ParameterLocation.Header,
+                    Name = SessionAuthentication.CsrfHeader,
                     Description = "In either sign-in mode, get a request token from GET /api/v1/auth/csrf and send it with "
                         + "the antiforgery cookie from that response. Get a fresh token after signing in."
                 }
@@ -95,6 +99,18 @@ internal static class ApiContract
                 {
                     Required = true,
                     Description = "Liveness is not cacheable (no-store).",
+                    Schema = new OpenApiSchema { Type = JsonSchemaType.String }
+                };
+            }
+            if (context.Description.RelativePath == "api/v1/me/profile" &&
+                operation.Responses?.TryGetValue("200", out var profileResponse) == true &&
+                profileResponse is OpenApiResponse profile)
+            {
+                profile.Headers ??= new Dictionary<string, IOpenApiHeader>();
+                profile.Headers["Cache-Control"] = new OpenApiHeader
+                {
+                    Required = true,
+                    Description = "Personal contact details are not cacheable (no-store).",
                     Schema = new OpenApiSchema { Type = JsonSchemaType.String }
                 };
             }

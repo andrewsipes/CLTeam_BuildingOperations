@@ -30,6 +30,53 @@ test('liveness carries both serving build IDs through the public frontend', asyn
   assert.equal((await fetch(`${origin}/sign-in`)).headers.get('x-frontend-build'), null);
 });
 
+test('only the verified App Service profile sets the frontend HSTS policy', async t => {
+  const policy = "script-src 'nonce-synthetic'; frame-ancestors 'none'";
+  const next = http.createServer((request, response) => {
+    response.writeHead(request.url === '/sign-in' ? 200 : 401, {
+      'Strict-Transport-Security': 'max-age=0',
+      ...(request.url === '/sign-in' && { 'Content-Security-Policy': policy }),
+    });
+    response.end();
+  });
+  const nextOrigin = await listen(next);
+  const hosted = createServer({ backend: 'https://backend.example.test', nextOrigin,
+    env: { WEBSITE_INSTANCE_ID: 'test-worker', Hosting__AppServiceHttpsOnly: 'true' } });
+  const local = createServer({ backend: nextOrigin, nextOrigin, env: { AUTH_MODE: 'Local' } });
+  const hostedOrigin = await listen(hosted);
+  const localOrigin = await listen(local);
+  t.after(async () => { await close(hosted); await close(local); await close(next); });
+  for (const [origin, forwarded, hsts] of [
+    [hostedOrigin, 'http', 'max-age=2592000'],
+    [localOrigin, 'https', null],
+  ]) {
+    const headers = { 'X-Forwarded-Proto': forwarded };
+    const page = await fetch(`${origin}/sign-in`, { headers });
+    assert.equal(page.status, 200);
+    assert.equal(page.headers.get('strict-transport-security'), hsts);
+    assert.equal(page.headers.get('content-security-policy'), policy);
+    assert.equal(page.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
+    const api = await fetch(`${origin}/api/v1/me`, { headers });
+    assert.equal(api.status, 401);
+    assert.equal(api.headers.get('strict-transport-security'), hsts);
+    assert.equal(api.headers.get('content-security-policy'), null);
+  }
+});
+
+test('the frontend App Service opt-in rejects an invalid or insecure hosting configuration', () => {
+  const env = { WEBSITE_INSTANCE_ID: 'test-worker', Hosting__AppServiceHttpsOnly: 'true' };
+  const https = 'https://backend.example.test';
+  for (const [backend, settings] of [
+    [https, { ...env, Hosting__AppServiceHttpsOnly: 'invalid' }],
+    [https, { ...env, WEBSITE_INSTANCE_ID: '' }],
+    [https, { ...env, AUTH_MODE: 'Local' }],
+    ['http://backend.example.test', env],
+  ]) {
+    assert.throws(() => createServer({ backend, env: settings }), /Hosting__AppServiceHttpsOnly/);
+  }
+});
+
 test('static hosting, public runtime configuration, and authenticated proxy use one origin', async t => {
   const directory = await fs.mkdtemp(path.join(__dirname, '.server-test-'));
   const root = path.join(directory, 'build');

@@ -225,6 +225,11 @@ headers. Follow the [slot configuration and upgrade order](../../frontend/README
 and verify that application traffic cannot reach the container directly.
 This does not change the database decision or the ADR's Proposed status.
 
+**SEC-06 transport policy follow-up:** The public frontend opts into HSTS
+under the same verified ingress assumption. HTTPS backend responses also
+carry HSTS outside Development. HSTS is host-only and does not replace
+HTTPS Only or prove the edge settings. See the [hosted acceptance checks](../operations/app-service-delivery.md#sec-06-transport-and-header-checks).
+
 ### Local browser transport update (2026-12-09; superseded by the update above)
 
 At this revision, the default local Compose frontend served the browser over

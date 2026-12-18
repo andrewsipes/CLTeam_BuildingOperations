@@ -216,6 +216,19 @@ The OpenAPI snapshot and generated client types therefore remain unchanged.
 See the [identity spec](../specs/m1-identity-and-sessions.md) and
 [frontend hosting guide](../../frontend/README.md).
 
+### HTTPS transport headers (SEC-06)
+
+The public frontend sets HSTS for verified App Service HTTPS Only hosting;
+it does not adopt an upstream's HSTS policy for its own origin. Outside
+Development, the API sets HSTS on HTTPS requests, including handled exception
+responses. The API also sends
+`X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. The
+frontend's nonce CSP applies to HTML documents, not the JSON API.
+These are middleware/ingress policies, not operation-specific headers
+consumed by the generated client. Routes, business response schemas,
+status codes and authentication/CSRF contracts are unchanged.
+See the [hosted checks](../operations/app-service-delivery.md#sec-06-transport-and-header-checks).
+
 ### CSRF and browser origins (SEC-05, 2026-12-15)
 
 Unsafe requests require the existing antiforgery token. If an unsafe request
@@ -361,6 +374,23 @@ metadata. New gaps fail the check; existing gaps remain visible until fixed.
 The checker conservatively flags declared compatibility risks, including
 referenced schemas; it cannot prove all semantic compatibility or runtime
 behavior. Existing generator/client drift and SQL tests remain necessary.
+
+### SEC-13 self-service contact details
+
+`GET /api/v1/me/profile?expectedAccountId=<uuid>` is a session-authenticated,
+account-scoped read. The required query value is a precondition: the server
+compares it with the authenticated account and never uses it to select another
+person. A missing or malformed value returns 400 for an authenticated request.
+A successful response contains
+only `displayName`, `email` and `phone`, with `Cache-Control` including `no-store`.
+Anonymous requests are denied with 401; an authenticated caller without an
+enabled account and active contact, or with a mismatched account, is denied
+with 403 (`forbidden`). OpenAPI declares the 400 validation problem, 401/403
+ProblemDetails and the success cache header.
+Existing session validation may reject a revoked or disabled account's cookie
+before the action. `/me`, contact administration and mutations are unchanged.
+See the [identity spec](../specs/m1-identity-and-sessions.md#sec-13-contact-self-access)
+and [OpenAPI](../openapi/v1.json).
 
 ### Week 2 release transition (2026-12-14)
 
