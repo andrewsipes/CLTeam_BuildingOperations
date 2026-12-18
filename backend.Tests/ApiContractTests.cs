@@ -220,10 +220,17 @@ public sealed class ApiContractTests
         var document = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"))!;
         var paths = document["paths"]!;
         const string schemaRoot = "#/components/schemas/";
-        var selfProfile = paths["/api/v1/me/profile"]!["get"]!["responses"]!;
+        var selfProfileOperation = paths["/api/v1/me/profile"]!["get"]!;
+        var expectedAccount = Assert.Single(selfProfileOperation["parameters"]!.AsArray());
+        Assert.Equal("expectedAccountId", (string?)expectedAccount!["name"]);
+        Assert.Equal("query", (string?)expectedAccount["in"]);
+        Assert.Equal(true, (bool?)expectedAccount["required"]);
+        Assert.Equal("uuid", (string?)expectedAccount["schema"]!["format"]);
+        var selfProfile = selfProfileOperation["responses"]!;
         Assert.Equal(schemaRoot + "SelfProfileResponse", (string?)selfProfile["200"]!["content"]!["application/json"]!["schema"]!["$ref"]);
         Assert.True((bool?)selfProfile["200"]!["headers"]!["Cache-Control"]!["required"]);
         Assert.Contains("no-store", (string?)selfProfile["200"]!["headers"]!["Cache-Control"]!["description"]);
+        Assert.Equal(schemaRoot + "ValidationProblemDetails", (string?)selfProfile["400"]!["content"]!["application/problem+json"]!["schema"]!["$ref"]);
         Assert.Equal(schemaRoot + "ProblemDetails", (string?)selfProfile["401"]!["content"]!["application/problem+json"]!["schema"]!["$ref"]);
         Assert.Equal(schemaRoot + "ProblemDetails", (string?)selfProfile["403"]!["content"]!["application/problem+json"]!["schema"]!["$ref"]);
         Assert.Equal(schemaRoot + "SessionResponse", (string?)paths["/api/v1/auth/session"]!["get"]!["responses"]!["200"]!["content"]!["application/json"]!["schema"]!["$ref"]);

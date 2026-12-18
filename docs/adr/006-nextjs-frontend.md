@@ -57,6 +57,9 @@ architecture, and this ADR remains Proposed.
 
 The resident profile widget reads the signed-in person's contact details
 separately from session bootstrap. This response is `no-store` and bypasses
-the app's in-memory workspace cache. The existing session boundary and
-dashboard rendering model stay in place. See the [rendering strategy](../architecture/frontend-rendering-strategy.md)
+the app's in-memory workspace cache. The backend compares the widget's
+expected account with the authenticated account; cross-tab notifications
+invalidate the view but are not the authorization boundary. The existing
+session boundary and dashboard rendering model stay in place. See the
+[rendering strategy](../architecture/frontend-rendering-strategy.md)
 and [privacy and retention design](../operations/privacy-and-retention.md).

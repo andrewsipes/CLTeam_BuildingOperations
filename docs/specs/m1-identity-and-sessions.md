@@ -169,7 +169,10 @@ The [self-profile API](../architecture/api-conventions.md#sec-13-self-service-co
 is read-only and does not change `/me`, person deletion, role scopes or session
 handling. The widget shows loading and contact-read failure independently of
 the role list and other dashboard modules. Refresh retries the read; switching
-accounts discards the previous view state. Contact values are not stored in
+accounts discards the previous view state. The API rejects a request when its
+expected account differs from the signed-in account. Without cross-tab
+messaging, the widget clears contacts on window blur and rechecks on focus.
+Contact values are not stored in
 browser storage or the workspace cache. See the [privacy and retention design](../operations/privacy-and-retention.md).
 
 **SEC-11 boundary update (2026-12-14):** Microsoft callback rejections now use

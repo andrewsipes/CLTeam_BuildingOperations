@@ -4104,6 +4104,17 @@
         "tags": [
           "Identity"
         ],
+        "parameters": [
+          {
+            "name": "expectedAccountId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -4130,6 +4141,16 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SelfProfileResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemDetails"
                 }
               }
             }

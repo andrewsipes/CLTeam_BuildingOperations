@@ -283,8 +283,10 @@ to verify direct access, role-aware navigation, sign-in, and error states.
   cache. Session and access bootstrap, downloads, and writes are not cached.
   HTTP requests still use `no-store`, and nothing is added to browser storage.
   The resident contact widget bypasses the cache for both account verification
-  and contact reads. It clears the contact view on tab/session changes and
-  waits for fresh account verification before displaying results again.
+  and contact reads. It clears on tab/session changes (or window blur if
+  cross-tab messaging is unavailable) and rechecks before rendering. The API
+  binds the contact request to the account expected by the widget even if
+  the shared session cookie switches again during the surrounding reads.
 - Paginated collections show loading, populated, empty, and error states.
   The inbox demonstrates all four with synthetic data:
   [loading](../images/fe-c04-inbox-loading.png),

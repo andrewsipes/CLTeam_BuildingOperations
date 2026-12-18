@@ -243,6 +243,9 @@ test("SEC-13: residents can read their own contact details", async ({
     );
     await page.goto(`/dashboard?buildingId=${building}`);
     const response = await contact;
+    expect(
+      new URL(response.url()).searchParams.get("expectedAccountId"),
+    ).toMatch(/^[\da-f-]{36}$/i);
     expect(response.status()).toBe(200);
     expect(await response.headerValue("cache-control")).toContain("no-store");
     const widget = page.getByRole("region", { name: "My profile & access" });
@@ -262,7 +265,7 @@ test("SEC-13: residents can read their own contact details", async ({
 
     const simulatedFailure = Promise.withResolvers<void>();
     await page.route(
-      "**/api/v1/me/profile",
+      (url) => url.pathname === "/api/v1/me/profile",
       async (route) => {
         await simulatedFailure.promise;
         await route.fulfill({

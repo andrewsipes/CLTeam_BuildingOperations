@@ -33,12 +33,16 @@ internal static class ApiContract
             {
                 [Cookie] = new OpenApiSecurityScheme
                 {
-                    Type = SecuritySchemeType.ApiKey, In = ParameterLocation.Cookie, Name = SessionAuthentication.CookieName,
+                    Type = SecuritySchemeType.ApiKey,
+                    In = ParameterLocation.Cookie,
+                    Name = SessionAuthentication.CookieName,
                     Description = "HttpOnly, Secure, SameSite=Strict cookie issued by local login or server-side Microsoft sign-in."
                 },
                 [Csrf] = new OpenApiSecurityScheme
                 {
-                    Type = SecuritySchemeType.ApiKey, In = ParameterLocation.Header, Name = SessionAuthentication.CsrfHeader,
+                    Type = SecuritySchemeType.ApiKey,
+                    In = ParameterLocation.Header,
+                    Name = SessionAuthentication.CsrfHeader,
                     Description = "In either sign-in mode, get a request token from GET /api/v1/auth/csrf and send it with "
                         + "the antiforgery cookie from that response. Get a fresh token after signing in."
                 }

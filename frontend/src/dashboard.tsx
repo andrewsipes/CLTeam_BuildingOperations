@@ -81,19 +81,24 @@ function DashboardContent() {
 function PersonalContact() {
   const { api, profile, revision } = useApplication();
   const accountId = profile.id;
-  const [sessionView, setSessionView] = useState(() => ({ visible: !document.hidden, generation: 0 }));
+  const [sessionView, setSessionView] = useState(() => ({
+    visible: !document.hidden && (typeof BroadcastChannel !== 'undefined' || document.hasFocus()), generation: 0,
+  }));
   useEffect(() => {
-    const invalidate = () => setSessionView(current => ({
-      visible: !document.hidden, generation: current.generation + 1,
-    }));
     const channel = openSessionChangeChannel();
+    const invalidate = () => setSessionView(current => ({
+      visible: !document.hidden && (channel !== undefined || document.hasFocus()), generation: current.generation + 1,
+    }));
+    const hide = () => setSessionView(current => ({ ...current, visible: false }));
     channel?.addEventListener('message', invalidate);
     document.addEventListener('visibilitychange', invalidate);
     window.addEventListener('focus', invalidate);
+    if (!channel) window.addEventListener('blur', hide);
     return () => {
       channel?.close();
       document.removeEventListener('visibilitychange', invalidate);
       window.removeEventListener('focus', invalidate);
+      window.removeEventListener('blur', hide);
     };
   }, []);
   const { data, error, loading } = useLoad(async () => {
@@ -102,9 +107,9 @@ function PersonalContact() {
       if ((await read(api, '/me')).id !== accountId)
         throw new Error('Your signed-in account changed. Refresh the dashboard to continue.');
     }
-    // The cookie is shared across tabs and can change between the two reads.
     await verifyAccount();
-    const contact = await read(api, '/me/profile');
+    // Both account checks could see A while the shared cookie is briefly B.
+    const contact = await read(api, `/me/profile?expectedAccountId=${encodeURIComponent(accountId)}`);
     await verifyAccount();
     return contact;
   }, [api, accountId, revision, sessionView]);

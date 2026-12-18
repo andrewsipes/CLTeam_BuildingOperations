@@ -2662,7 +2662,9 @@ export interface paths {
         };
         get: {
             parameters: {
-                query?: never;
+                query: {
+                    expectedAccountId: string;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -2680,6 +2682,15 @@ export interface paths {
                         "text/plain": components["schemas"]["SelfProfileResponse"];
                         "application/json": components["schemas"]["SelfProfileResponse"];
                         "text/json": components["schemas"]["SelfProfileResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ValidationProblemDetails"];
                     };
                 };
                 /** @description Unauthorized */

@@ -292,8 +292,11 @@ the UTC boundary; this evidence does not establish tenant reminder delivery.
 
 **SEC-13 (I1-I3):** The authenticated self-profile read derives its person
 from the enabled session account, projects only name, email and phone, and
-disables response and workspace caching. The dashboard renders the values as
-text in the resident's own view; it does not persist them in browser storage.
+disables response and workspace caching. The API rejects a mismatched expected
+account even if the cookie changes and changes back between identity checks.
+The dashboard clears the contact view on session changes, or on blur when
+cross-tab messaging is unavailable. It renders values as text and does not
+persist them in browser storage.
 The [privacy design](../operations/privacy-and-retention.md) inventories
 identifying fields and secondary copies, defines synthetic-data retention
 and separates logical deletion from future anonymization. Tests cover caller
