@@ -196,6 +196,18 @@ stream and log the available upstream correlation instead.
 
 The callback is handled by authentication middleware, not a new MVC operation.
 Frontend-generated problems likewise add no backend operation or success schema.
+
+### Security-event evidence (SEC-10, 2026-12-18)
+
+Permission denials on previously unannotated operations now append
+`access.denied`/`OperationAttempt` audit data; annotated failures retain their
+existing action. Failure JSON includes only the developer-defined route
+template, never actual paths, queries, submitted identities or bodies.
+The existing audit JSON/action fields are extensible: no endpoint, typed
+response field, error status/code or header changes. Failed sign-ins and
+permission denials emit safe operational metadata; role success logs follow
+commit. See [capture and logging limits](audit-capture.md#sec-10-security-event-coverage-2026-12-18).
+No ETag or idempotency-header support is introduced.
 The OpenAPI snapshot and generated client types therefore remain unchanged.
 See the [identity spec](../specs/m1-identity-and-sessions.md) and
 [frontend hosting guide](../../frontend/README.md).
