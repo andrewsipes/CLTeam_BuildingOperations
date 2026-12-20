@@ -615,6 +615,14 @@ limits and the updated write/read access pattern.
 
 ### Transactions and immutable history
 
+**SEC-10 (2026-12-18):** unannotated permission denials reuse Audit with
+`access.denied`/`OperationAttempt`, null building scope and existing actor
+soft references. The embedded failure context adds a developer-defined route
+template, never raw request values. Existing semantic role/sign-in records
+also supply safe operational logs; no second event store is introduced.
+Tables, columns, ERDs, indexes, relationships, access patterns and deliberate
+JSON embedding are unchanged. Failure rows remain administrator-only.
+
 Use the [ADR 002 invariant table](../adr/002-database-engine-and-hosting.md#how-the-current-implementation-enforces-correctness)
 and [audit architecture](audit-capture.md) with this model:
 

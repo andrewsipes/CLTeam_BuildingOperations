@@ -73,3 +73,26 @@ The schema retains the existing tables/columns and polymorphic soft references.
 EF SQL OUTPUT is disabled on newly triggered tables; other immutable-table
 settings remain. This extension does not accept this Proposed ADR, change viewer
 authorization, deploy migrations, or certify parent billing acceptance.
+
+## SEC-10 extension proposed, 2026-12-18
+
+Reuse BE-C09 rather than introducing a second audit pipeline. Extend its
+request-failure boundary to previously unannotated permission denials, retain
+existing semantic actions for annotated failures, and suppress duplicate
+callback failure records within a request. Unscoped denials remain
+administrator-only. The existing JSON context gains the trusted route template,
+not the actual path/query, submitted personal data or authentication material.
+
+Emit operational security metadata from persisted failure records and committed
+semantic role-change records. Preserve transaction/rollback behavior and the
+existing failure-store timeout/error handling. No trigger, table, column,
+relationship or normalization decision changes.
+
+Restrict all configured logging rules to application and host-lifetime
+categories; do not allow framework debug configuration to expose raw identity,
+request, SQL or exception payloads. Safe application diagnostics replace those
+unreviewed categories. JSON console scopes stay disabled to exclude ambient
+request paths; safe correlation fields remain explicit. This intentionally reduces framework diagnostic detail;
+new application log sites still require review, and operations still owns
+protected collection and retention. See the [security-event boundary](../architecture/audit-capture.md#sec-10-security-event-coverage-2026-12-18).
+This addition remains Proposed and does not accept the ADR or close BE-C09.

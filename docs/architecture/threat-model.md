@@ -2,7 +2,7 @@
 
 - Requirement: [SEC-01 #134](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/134),
   capstone v1.4 section 8.
-- Version: **0.3, 2026-12-16; SEC-12 local-login throttle evidence for human review**, not accepted residual risk.
+- Version: **0.4, 2026-12-18; SEC-10 security-event coverage for human review**, not accepted residual risk.
 - Source reviewed: Preview
   [`1598640`](https://github.com/andrewsipes/CLTeam_BuildingOperations/commit/1598640e81ad795a824719251175946ed148a1aa).
   Main was checked at
@@ -19,6 +19,38 @@
   delivery mitigations/evidence; their residual-risk owners remain unchanged.
 
 ## 1. Method and acceptance boundary
+
+### SEC-10 security logging and denial coverage (2026-12-18)
+
+Checked Preview `3e373df3cd945a668c29893f4823f1226f2aefea` and Main
+`d6d2cd42d320769a2423d2a514f62be58f082e39`. This increment reuses BE-C09,
+not a second audit store, trigger implementation or claim that #105 is complete.
+
+- **R1/R2:** previously unannotated 401/403 denials use the existing independent
+  failure writer with anonymous/resolved account attribution, UTC and server
+  correlation. Annotated actions keep their existing semantic record; a
+  request-local marker prevents callback duplicates. Unverified building
+  references never grant failure visibility. Role success diagnostics are
+  emitted only after commit from existing semantic audit records.
+- **I2:** reviewed application logs use fixed classifications and IDs; personal
+  audit fields remain `[redacted]`. Framework HTTP/identity/EF/backchannel
+  categories are excluded even under provider-specific Trace overrides.
+  Logs do not copy request URLs/queries, bodies, headers, submitted identities,
+  exception messages or file bytes. Failure context retains only the trusted
+  route template. JSON console scopes stay disabled to exclude ambient
+  request paths even when configuration enables scopes.
+  See [the exact logging boundary](audit-capture.md#sec-10-security-event-coverage-2026-12-18).
+- **Evidence:** `SecurityLoggingTests` covers denial capture, committed/rejected
+  role logs and configuration overrides; `LocalAuthTests` and
+  `MicrosoftSignInTests` exercise safe local/synthetic-provider failure logs.
+  Execution results must be recorded separately; test source alone is not
+  proof of passing or live Entra behavior.
+- **Residual:** an audit-store outage can leave only sanitized Critical logs
+  and fails the affected request. New application log sites require review;
+  the category policy is not a universal message sanitizer. Operations still
+  owns protected sink access/retention, and privileged SQL writers remain
+  outside failure-capture guarantees. Existing backend/operations owners and
+  stable threat IDs remain unchanged; no residual-risk acceptance is claimed.
 
 ### Manager repair override assessment (2026-12-15)
 

@@ -116,3 +116,44 @@ the scoped audit read contract, every covered table, direct SQL multi-row
 changes, zero-row statements, rollback, redaction, invalid metadata, connection
 context cleanup and migration upgrade/downgrade. Existing application regression
 assertions continue to check business events separately from database events.
+
+## SEC-10 coverage increment (2026-12-18)
+
+Work item: [SEC-10 #214](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/214).
+Checked Preview `3e373df3cd945a668c29893f4823f1226f2aefea` and Main
+`d6d2cd42d320769a2423d2a514f62be58f082e39`. The engineer requested that
+this increment not duplicate #105: retain its writer, semantic capture,
+complementary SQL triggers, redaction allowlists and viewer authorization.
+
+Capture and log previously unannotated 401/403 permission denials through the
+existing failure writer. Retain the existing action for annotated operations
+and produce exactly one failure record per request, including Microsoft
+callback rejection. Unannotated denials use `access.denied`/`OperationAttempt`;
+never derive building visibility or authenticated identity from submitted data.
+
+Log failed sign-ins, permission denials and role changes using safe
+event/action/outcome/status, account/resource GUIDs and server correlation.
+Role success logs must follow successful commit, not SaveChanges in a
+transaction that may roll back. Never log passwords, tokens, cookies,
+submitted identities, full contact data, raw URLs/query strings, bodies,
+exception messages or file bytes. Continue marking personal/free-text changes
+`[redacted]` in the existing audit snapshots rather than adding partial-PII copies.
+Constrain configured logger rules to reviewed application/host-lifetime
+categories even when framework/provider Trace overrides are present.
+Keep JSON console scopes disabled even if configuration enables them, because
+ambient request scopes may contain concrete paths; use explicit safe
+correlation fields instead.
+
+Focused evidence must cover anonymous challenge and authenticated unannotated
+denial, unchanged annotated failures without duplicate rows, committed role
+grant/edit/revoke and rejected role writes, local and synthetic Microsoft
+failures, correlation/status preservation, and absence of synthetic sensitive
+markers from formatted logs, structured fields and audit context. Existing
+BE-C09 SQL-backed audit/rollback tests remain regression requirements, not
+reimplemented acceptance work.
+
+No endpoint/status/header, typed response schema, trigger or database schema
+change is intended. New action/context values are additive data in the
+existing extensible audit contract. See the [architecture boundary](../architecture/audit-capture.md#sec-10-security-event-coverage-2026-12-18)
+and Proposed ADR 007. Hosted Entra, central log custody/retention and arbitrary
+out-of-band SQL attempts remain outside this local implementation evidence.
