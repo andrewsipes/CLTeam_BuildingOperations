@@ -23,7 +23,7 @@ account cardinality or role scope.
 **M2-02 update (2026-12-15):** after the M3 draft table, `UnitAvailability`
 adds one nullable column: **34 application tables, 238 columns**.
 
-The 34 table headings below use physical table names, with the C# entity in parentheses.
+The 35 table headings below use physical table names, with the C# entity in parentheses.
 SQL types/nullability come from the
 [EF snapshot](../../backend/Migrations/OperationsDbContextModelSnapshot.cs);
 business meanings come from [entities](../../backend/Shared/Entities.cs) and
@@ -34,6 +34,25 @@ No sample customer values, credentials or runtime data are included.
 Every table **except DashboardPreferences** includes both common columns below.
 They are defined once rather than omitted implicitly from the inventory.
 DashboardPreferences has its own PK and explicitly repeats Version.
+
+### LayoutFeatures (LayoutFeature; M2-04, 2026-12-20)
+
+Includes the common Id/Version columns defined below.
+
+| Column | SQL type | Null | Meaning |
+|---|---|---|---|
+| BuildingId | uniqueidentifier | No | Scope repeated in the composite floor FK; not independent authorization. |
+| FloorId | uniqueidentifier | No | `(FloorId, BuildingId)` references Floors `(Id, BuildingId)`; restricted deletion. |
+| Kind | int | No | CHECK 0 Stairwell, 1 Elevator, 3 Corridor, 4 Wall; JSON uses names. Removed value 2 is not reused. |
+| Label | nvarchar(100) | No | Required trimmed display label; nonblank SQL CHECK; audit-redacted text. |
+| X, Y | decimal(18,4) | No | Nonnegative top-left SVG coordinates, each at most 1,000,000. |
+| Width, Height | decimal(18,4) | No | Positive bounds, each at most 1,000,000. |
+| QuarterTurns | int | No | CHECK 0-3; rotates the feature symbol within its saved bounds. |
+
+Nonunique index `(FloorId, BuildingId)` supports the FK. Features are shared
+building geometry, not account preferences or inventory Units. No status,
+occupancy or financial state is copied here. Feature writes use application
+audit capture; this migration does not add database audit triggers.
 
 | Common column | SQL type | Null | Meaning / generation |
 |---|---|---|---|

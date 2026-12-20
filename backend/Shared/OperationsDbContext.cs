@@ -13,6 +13,7 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
     public DbSet<Building> Buildings => Set<Building>();
     public DbSet<Floor> Floors => Set<Floor>();
     public DbSet<Unit> Units => Set<Unit>();
+    public DbSet<LayoutFeature> LayoutFeatures => Set<LayoutFeature>();
     public DbSet<Household> Households => Set<Household>();
     public DbSet<HouseholdMember> Members => Set<HouseholdMember>();
     public DbSet<UnitOwnership> Ownerships => Set<UnitOwnership>();
@@ -74,6 +75,16 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         b.Entity<Unit>().HasOne<Floor>().WithMany().HasForeignKey(x => new { x.FloorId, x.BuildingId })
             .HasPrincipalKey(x => new { x.Id, x.BuildingId }).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Unit>().HasAlternateKey(x => new { x.Id, x.BuildingId });
+        b.Entity<LayoutFeature>().HasOne<Floor>().WithMany().HasForeignKey(x => new { x.FloorId, x.BuildingId })
+            .HasPrincipalKey(x => new { x.Id, x.BuildingId }).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<LayoutFeature>().ToTable(t =>
+        {
+            t.HasCheckConstraint("CK_LayoutFeature_Kind", "[Kind] IN (0, 1, 3, 4)");
+            t.HasCheckConstraint("CK_LayoutFeature_Geometry",
+                "[X] BETWEEN 0 AND 1000000 AND [Y] BETWEEN 0 AND 1000000 AND " +
+                "[Width] > 0 AND [Width] <= 1000000 AND [Height] > 0 AND [Height] <= 1000000 AND [QuarterTurns] BETWEEN 0 AND 3");
+            t.HasCheckConstraint("CK_LayoutFeature_Label", "LEN(LTRIM(RTRIM([Label]))) > 0");
+        });
         b.Entity<Unit>().HasIndex(x => new { x.BuildingId, x.Number }).IsUnique();
         b.Entity<Unit>().ToTable(t => t.HasCheckConstraint("CK_Unit_Area", "[Area] > 0 AND [Width] > 0 AND [Height] > 0"));
         b.Entity<Unit>().ToTable(t => t.HasCheckConstraint("CK_Unit_Type", "[Type] IS NULL OR [Type] BETWEEN 0 AND 3"));

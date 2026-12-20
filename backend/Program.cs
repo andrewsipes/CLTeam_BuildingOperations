@@ -202,7 +202,7 @@ var ensureLocalAdmin = args.Contains("--ensure-local-admin");
 if (bootstrap && ensureLocalAdmin)
     throw new InvalidOperationException("Choose either --bootstrap or --ensure-local-admin, not both.");
 if (args.Contains("--migrate") || args.Contains("--seed") || args.Contains("--provision-app-login") || bootstrap || ensureLocalAdmin ||
-    args.Contains("--seed-role-tests") || args.Contains("--seed-dashboard-tests"))
+    args.Contains("--seed-role-tests") || args.Contains("--seed-dashboard-tests") || args.Contains("--seed-layout-features"))
 {
     try
     {
@@ -224,6 +224,13 @@ if (args.Contains("--migrate") || args.Contains("--seed") || args.Contains("--pr
                 app.Services.GetRequiredService<TimeProvider>());
             app.Logger.LogInformation(created ? "Created the PX-08 synthetic demo fixtures." :
                 "PX-08 demo fixtures already exist; passwords and workflow progress were preserved.");
+        }
+        if (args.Contains("--seed-layout-features"))
+        {
+            var created = await DemoLayoutFeatures.SeedAsync(db, app.Configuration, app.Environment,
+                app.Services.GetRequiredService<TimeProvider>());
+            app.Logger.LogInformation(created ? "Added synthetic structural layout features without changing units." :
+                "Structural layout examples were previously initialized; saved edits were preserved.");
         }
         if (args.Contains("--seed-role-tests"))
         {

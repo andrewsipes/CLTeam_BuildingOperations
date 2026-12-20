@@ -5,7 +5,11 @@ import { all, permits, readsBuilding, useApplication } from './context';
 import { workOrdersHref } from './work-order-navigation';
 import { workspaceUrl } from './workspace-navigation';
 import { UnitAvailabilityEditor } from './unit-availability';
-import { Account, Announcement, BuildingMap, BuildingStatus, CatalogEntry, Household, Role, RoleGrant, Unit } from './types';
+import { FloorMap } from './floor-map';
+import { UnitDetail } from './unit-detail';
+import { FloorLayoutEditor } from './floor-layout-editor';
+export { FloorMap } from './floor-map';
+import { Account, Announcement, BuildingStatus, CatalogEntry, Household, Role, RoleGrant, Unit } from './types';
 import { ActionForm, Collection, date, ErrorMessage, Field, number, optional, text, today, useLoad, VersionedRemoval } from './ui';
 
 export function useMap(retainOnRefresh = false) {
@@ -28,75 +32,21 @@ export function PropertiesPage() {
     <p role="alert">Your role does not have access to property management.</p>;
 }
 
-export function BuildingMapPage() {
-  const { buildingId, refresh } = useApplication();
-  const map = useMap();
-  return <><h1>Floor map</h1><ErrorMessage error={map.error} />
+export function BuildingMapPage({ unitId }: { unitId?: string } = {}) {
+  const { buildingId, buildings, refresh } = useApplication();
+  const map = useMap(true);
+  return <>{!unitId && <h1>Floor map</h1>}<ErrorMessage error={map.error} />
     {!buildingId && <p>Select a building to view its map.</p>}
     {buildingId && map.loading && <p role="status">Loading floor map...</p>}
     {!!map.error && <button onClick={refresh}>Retry loading floor map</button>}
-    {map.data && <FloorMap map={map.data} />}
+    {map.data && (unitId ? <UnitDetail map={map.data} id={unitId} /> :
+      <FloorLayoutEditor key={buildingId} map={map.data} buildingName={buildings.find(building => building.id === buildingId)?.name} />)}
   </>;
-}
-
-export function FloorMap({ map, inventory = false, embedded = false }: { map: BuildingMap; inventory?: boolean; embedded?: boolean }) {
-  return <section className={embedded ? 'dashboard-map' : 'card'}>
-    {!embedded && <h2>Building map</h2>}
-    <p className="muted">Red = unavailable; blue = under maintenance; orange = open issue;
-      {map.occupiedUnitIds !== null && ' green = occupied with normal operation; '} gray = no highlighted operational state.
-      {' '}Priority: Unavailable, then Under maintenance, then Open issue. Repair states reflect work visible to your role.</p>
-    {map.floors.length === 0 && <p>No floors configured.</p>}
-    {map.floors.map(floor => {
-      const units = map.units.filter(u => u.floorId === floor.id);
-      const width = Math.max(400, ...units.map(u => u.x + u.width + 10));
-      const height = Math.max(100, ...units.map(u => u.y + u.height + 10));
-      return <div key={floor.id}>{embedded ? <h4>{floor.name}</h4> : <h3>{floor.name}</h3>}
-        {units.length === 0 && <p>No units configured on this floor.</p>}
-        <svg className="floor-map" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${floor.name} unit layout`}>
-        {units.map(unit => {
-          const status = map.unitStatuses.find(s => s.unitId === unit.id);
-          const label = status ? `${unit.isCommonSpace ? 'Common area' : status.occupancy || 'Occupancy not shared'}; ${operationLabel(status.operationalState)}` : 'Status unavailable';
-          const color = status?.operationalState === 'Unavailable' ? '#f3a5a5' :
-            status?.operationalState === 'UnderMaintenance' ? '#a9cbea' : status?.operationalState === 'OpenIssue' ? '#f5be72' :
-              status?.occupancy === 'Occupied' ? '#a7d8c4' : '#e1e6eb';
-          return <g key={unit.id}>
-          <title>{unit.number}: {label}</title>
-          <rect x={unit.x} y={unit.y} width={unit.width} height={unit.height} rx="4"
-            fill={color} />
-          <text x={unit.x + unit.width / 2} y={unit.y + unit.height / 2} textAnchor="middle" dominantBaseline="middle">{unit.number}</text>
-          <text className="unit-operation" x={unit.x + unit.width / 2} y={unit.y + unit.height / 2 + 17} textAnchor="middle"
-            lengthAdjust="spacingAndGlyphs" ref={element => fitMapLabel(element, unit.width)}>
-            {status ? operationLabel(status.operationalState) : 'Status unavailable'}
-          </text>
-        </g>; })}
-      </svg></div>;
-    })}
-    {inventory && map.units.length > 0 && <div className="table-scroll"><table><thead><tr>
-      <th>Unit or common area</th><th>Area (m²)</th><th>Type</th><th>Rooms</th><th>Floor</th><th>Occupancy</th><th>Operation</th>
-    </tr></thead>
-      <tbody>{map.units.map(u => <tr key={u.id}><td>{u.number}</td><td>{u.area}</td>
-        <td>{u.isCommonSpace ? 'Common area' : u.type || 'Not recorded'}</td>
-        <td>{u.isCommonSpace ? 'Not applicable' : u.rooms ?? 'Not recorded'}</td>
-        <td>{map.floors.find(f => f.id === u.floorId)?.name || 'Not recorded'}</td>
-        <td>{u.isCommonSpace ? 'Not applicable' : map.unitStatuses.find(s => s.unitId === u.id)?.occupancy || 'Not shared'}</td>
-        <td>{operationLabel(map.unitStatuses.find(s => s.unitId === u.id)?.operationalState)}</td></tr>)}</tbody></table></div>}
-  </section>;
-}
-
-function fitMapLabel(element: SVGTextElement | null, width: number) {
-  if (!element || typeof element.getComputedTextLength !== 'function') return;
-  element.removeAttribute('textLength');
-  const available = Math.max(1, width - 8);
-  if (element.getComputedTextLength() > available) element.setAttribute('textLength', String(available));
-}
-
-function operationLabel(state?: BuildingMap['unitStatuses'][number]['operationalState']) {
-  return state === 'UnderMaintenance' ? 'Under maintenance' : state === 'OpenIssue' ? 'Open issue' : state || 'Status unavailable';
 }
 
 function PropertyManagementPage() {
   const { api, buildingId, buildings, profile, refresh } = useApplication();
-  const map = useMap();
+  const map = useMap(true);
   const manager = readsBuilding(profile, buildingId);
   const selected = buildings.find(b => b.id === buildingId);
   return <><h1>Properties</h1>{selected && <p>{selected.name} · {selected.address}</p>}
@@ -131,7 +81,7 @@ function PropertyManagementPage() {
           <Field label="Address"><input name="address" defaultValue={selected?.address} required maxLength={300} /></Field>
           <BuildingAttributes contact={selected?.contact} status={selected?.status} />
         </ActionForm>
-        <ActionForm title="Add floor" onSuccess={refresh} onSubmit={f =>
+        {permits(profile, 'BuildingManager', buildingId) && <><ActionForm title="Add floor" onSuccess={refresh} onSubmit={f =>
           post(api, `/buildings/${buildingId}/floors`, { name: text(f, 'name'), number: number(f, 'number') })}>
           <Field label="Floor name"><input name="name" required maxLength={100} /></Field>
           <Field label="Floor number"><input name="number" type="number" required /></Field>
@@ -150,7 +100,7 @@ function PropertyManagementPage() {
           <div className="inline-fields">{['x', 'y', 'width', 'height'].map((key, index) =>
             <Field label={`Map ${key}`} key={key}><input name={key} type="number" min={index < 2 ? 0 : '0.0001'} step="0.0001" max="1000000" defaultValue={index < 2 ? 0 : 90} required /></Field>)}</div>
         </ActionForm>
-        <LayoutEditor />
+        <LayoutEditor /></>}
       </>}
     </div></>;
 }

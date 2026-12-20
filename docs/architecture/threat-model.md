@@ -20,6 +20,38 @@
 
 ## 1. Method and acceptance boundary
 
+### M2-04 shared layout control update (2026-12-20)
+
+Structural geometry is building-scoped data, not a per-account preference.
+The subsequent door-removal migration targets only retired Kind 2 features,
+with no unit/lease cascade or wider data deletion. Retired kinds are rejected
+by both API validation and the SQL constraint; surviving IDs are not renumbered.
+The API requires a global Administrator grant or the exact building's explicit
+BuildingManager grant for new feature writes, geometry-only unit writes and
+legacy layout mutations, per the final permission clarification. Other
+manager-only operations retain their existing gates. Readers retain the existing
+building/map gate and caller-specific status projection. Client visibility,
+coordinates, building query parameters and feature IDs never grant access.
+
+SQL enforces feature floor/building agreement, bounded geometry and defined
+kinds. Eight-byte rowversions cover even no-op updates/deletes; successful writes
+reuse transactional audit capture and commit-time cache invalidation. Labels
+are rendered as text and audit-redacted. Feature removal has no operational-unit
+or financial-data cascade. Normal cookie/CSRF/origin transport remains in use.
+Application tests cover administrator/manager writes, unauthorized/cross-building denial, shared read geometry,
+cache refresh and stale writes; they are not a hosted security acceptance.
+The additive migration does not expand the previously authorized hosted batch.
+The explicit Development/Local-only synthetic initializer refuses unsafe merging
+and never resets existing records.
+
+This increment affects T1/T2 (validated concurrent geometry), I1/I2
+(building-scoped shared cache and safe label handling), R1 (application audit,
+not new SQL trigger coverage) and E1 (explicit administrator or scoped manager authority).
+Backend/frontend owners retain responsibility for these controls; operations
+retains privileged SQL/key access and hosted rollout responsibility. A permitted
+administrator or manager can still save an inaccurate plan, including intentional overlap.
+No new residual-risk acceptance or engineering-scale accuracy is claimed.
+
 ### SEC-10 security logging and denial coverage (2026-12-18)
 
 Checked Preview `3e373df3cd945a668c29893f4823f1226f2aefea` and Main
@@ -580,3 +612,18 @@ before migration; it does not prove subsequent write access. After
 successful SQL, the job still attempts the matching rollout if firewall
 cleanup fails, so a failed run may have deployed. The deployment owner
 verifies both serving builds and removes the exact stale rule if needed.
+
+**M2-04 follow-up (2026-12-20; I3, E2):** Native map links add a frontend unit
+destination, not an API authorization grant. The route validates UUID syntax,
+uses fixed workspace return destinations and reads only the selected building's
+existing authorized map response. No unscoped lookup, personal history endpoint,
+write capability, credential storage, upload/export or new external service is
+introduced. Missing/private occupancy is not converted to Vacant; common areas
+do not acquire apartment occupancy. React renders labels as text.
+
+The new browser scenarios exercise manager/resident/technician detail visits,
+scoped record-not-found, malformed IDs, hidden occupancy filters and a denied
+cross-building map API request. Existing SQL-backed map authorization remains
+the enforcement boundary. Human review must verify the navigation changes
+against concurrent workspace work before integration. These are local synthetic
+checks, not a claim of hosted authorization review or risk acceptance.

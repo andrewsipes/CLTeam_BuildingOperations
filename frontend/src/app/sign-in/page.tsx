@@ -7,7 +7,7 @@ export default async function SignInPage({
   searchParams,
 }: PageProps<"/sign-in">) {
   await connection();
-  const { next, expired, repair, buildingId } = await searchParams;
+  const { next, expired, repair, buildingId, unit } = await searchParams;
   return (
     <App
       signInPage
@@ -16,6 +16,7 @@ export default async function SignInPage({
       workOrderId={
         next === "work-orders" && isWorkOrderId(repair) ? repair : undefined
       }
+      unitId={next === "map" && isWorkOrderId(unit) ? unit : undefined}
       initialBuildingId={
         isWorkspaceScreen(next) && typeof buildingId === "string"
           ? buildingId

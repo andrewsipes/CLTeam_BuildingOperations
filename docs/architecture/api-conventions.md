@@ -7,6 +7,34 @@ This records existing behavior; it does not introduce headers or a new API versi
 
 ## URI naming and versioning
 
+### M2-04 shared layout (2026-12-20)
+
+`GET /api/v1/buildings/{id}/map` additionally returns `features`, containing
+saved structural geometry for that building. Its existing caller-sensitive
+occupancy/repair projection is unchanged. Authorized map readers share layout.
+Following the door-removal request, supported feature kinds are Stairwell,
+Elevator, Corridor and Wall. Door names and retired numeric value 2 are invalid
+on create/update (400); the matching SQL constraint also rejects value 2.
+
+`POST /api/v1/buildings/{id}/layout-features` accepts floorId, named kind,
+label, x/y/width/height and quarterTurns; it returns 201 with the feature and a
+GET-capable Location. GET/PUT/DELETE use
+`/api/v1/buildings/{id}/layout-features/{featureId}`; PUT returns 200 with the
+updated feature, DELETE returns bodyless 204. PUT/DELETE require the exact
+8-byte base64 rowversion. `PUT /api/v1/buildings/{id}/units/{unitId}/layout`
+accepts only geometry and version, returns 200 with the Unit and changes no
+other unit fields.
+
+All layout writes require a global Administrator grant or an explicit
+BuildingManager grant for the target building. Legacy floor creation,
+renaming/removal, unit creation/removal and edits to unit geometry, floor,
+label or common-space identity use that same gate. Unchanged non-layout unit
+attribute edits retain the existing property-editor rule. Invalid input returns
+400, missing/wrong-scope resources 404, unauthorized writes 403, stale versions
+409 and deleting a floor containing features 409. Even no-op updates check
+rowversion. Audit and cache invalidation occur through the existing committed
+change transaction; failures do not publish partial geometry.
+
 Application resources use `/api/v1`, lowercase kebab-case path segments,
 plural collections, GUID identifiers, and nesting where the parent defines
 scope. Named projections/commands such as `/dashboard`, `/audit`,

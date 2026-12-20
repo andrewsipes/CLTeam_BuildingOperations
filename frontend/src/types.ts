@@ -16,6 +16,12 @@ export interface Unit extends Entity {
 export interface BuildingMap {
   floors: Floor[]; units: Unit[]; occupiedUnitIds: string[] | null; openWorkOrderUnitIds: string[];
   unitStatuses: UnitStatus[];
+  features?: LayoutFeature[];
+}
+export type LayoutFeatureKind = 'Stairwell' | 'Elevator' | 'Corridor' | 'Wall';
+export interface LayoutFeature extends Entity {
+  buildingId: string; floorId: string; kind: LayoutFeatureKind; label: string;
+  x: number; y: number; width: number; height: number; quarterTurns: number;
 }
 export interface UnitStatus {
   unitId: string; occupancy: 'Occupied' | 'Vacant' | null;

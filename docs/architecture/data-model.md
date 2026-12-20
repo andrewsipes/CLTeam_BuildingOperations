@@ -10,9 +10,21 @@ see [integrity evidence and validation](data-integrity.md).
 ## Scope and sources
 
 This is the implemented SQL Server model, not a proposed NoSQL design or a
-claim that every M1-M7 feature has release acceptance. The 34 application
+claim that every M1-M7 feature has release acceptance. The 35 application
 tables are covered below and in the [column-level data dictionary](data-dictionary.md).
 EF's `__EFMigrationsHistory` is infrastructure bookkeeping, not a domain entity.
+
+**M2-04 shared-layout extension (2026-12-20):** `FloorLayoutFeatures` adds
+`LayoutFeatures` (11 columns including Id/Version), without changing existing
+records. A composite `(FloorId, BuildingId)` FK references Floors, with restricted
+deletion. Structural features have no lease, occupancy, ownership or billing
+relationships. Existing Units remain the operational/billable geometry.
+The geometry cache includes features; role-specific status remains a separate
+projection. Only the target building's explicit manager can mutate layout.
+The subsequent `RemoveDoorLayoutFeatures` migration removes only rows with
+retired Kind 2 and changes the allowed values to 0, 1, 3 and 4. Other feature
+IDs, rows and relationships are unchanged. Downgrading restores the former
+constraint but cannot recreate intentionally removed door data.
 DB-C02 introduced documentation only. The DB-C03 constraint migration retains
 the same 33 tables and 223 columns; it does not deploy or repair existing data.
 
@@ -193,6 +205,20 @@ erDiagram
     Buildings |o--o{ Roles : BuildingId
     Buildings ||--o{ Floors : BuildingId
     Floors ||--o{ Units : "FloorId_BuildingId"
+    Floors ||--o{ LayoutFeatures : "FloorId_BuildingId"
+    LayoutFeatures {
+        uniqueidentifier Id PK
+        uniqueidentifier FloorId FK
+        uniqueidentifier BuildingId FK
+        int Kind
+        string Label
+        decimal X
+        decimal Y
+        decimal Width
+        decimal Height
+        int QuarterTurns
+        rowversion Version
+    }
     Buildings |o--o{ Households : BuildingId
     Households ||--o{ Members : HouseholdId
     People ||--o{ Members : PersonId

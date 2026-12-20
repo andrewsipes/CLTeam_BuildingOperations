@@ -163,7 +163,7 @@ test('map labels shrink only when measured text exceeds the unit and reset after
   });
   try {
     const { rerender } = render(<FloorMap map={map} />);
-    const label = screen.getByRole('img').querySelector('.unit-operation');
+    const label = screen.getByRole('group').querySelector('.unit-operation');
     expect(label).toHaveAttribute('textLength', '82');
     expect(label).toHaveAttribute('lengthAdjust', 'spacingAndGlyphs');
     expect(label).toHaveTextContent('Normal');
@@ -268,7 +268,8 @@ test('administrator without a building-manager role cannot edit availability', a
   const api = vi.fn().mockResolvedValue(map);
   workspace(api, 'Administrator');
   await screen.findByRole('table');
-  fireEvent.change(screen.getByLabelText('Unit to edit'), { target: { value: 'unit' } });
+  expect(screen.queryByLabelText('Unit to edit')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Layout object')).not.toBeInTheDocument();
   expect(screen.queryByRole('form', { name: 'Set unit availability' })).not.toBeInTheDocument();
   expect(api.mock.calls.some(([path]) => path.endsWith('/availability'))).toBe(false);
 });

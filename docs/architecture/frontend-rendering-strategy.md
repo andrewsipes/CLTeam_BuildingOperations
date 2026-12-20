@@ -6,6 +6,45 @@
 
 ## Current behavior
 
+**M2-04 shared-layout editor (2026-12-20, latest review):** `/map` offers
+administrator or assigned-manager in-place editing of its standard map; the separate Properties
+placement editor is superseded. The shared map shell retains its horizontal
+legend and floor controls and hosts one editable drawing for the selected floor.
+Normal and editable unit drawings share the same renderer, status colors and
+labels. The selected floor and rendering scale carry across modes. Status
+filters temporarily show all objects during editing, then resume their prior value.
+The standalone desktop map uses 85% width and a 20rem height cap; small screens
+retain full width. This does not shrink or rewrite stored geometry.
+Drag, keyboard arrows and exact numeric controls edit a local draft; only Save
+writes the building-scoped versioned API. This local draft is not browser
+storage or a user-specific saved layout. All map consumers render the database
+feature collection. Corridors/walls sit below Units; stairs/elevators sit
+above. Saved full-floor bounds remain stable under status filters.
+Door-removal refinement (2026-12-20): doors are no longer supported in viewing
+maps, placement previews or feature choices. The API/model and seed also omit
+them; a follow-up migration removes previously stored door-feature rows.
+The Map entry point and editor appear only for the target building's manager;
+API enforcement remains independent of UI visibility. Neither real-time push
+nor the separate auto-refresh backlog is introduced.
+Editor interaction correction (2026-12-20): a first pointer gesture selects
+and moves any unit or structural feature; the root SVG remains mounted across
+selection so pointer capture is retained. An empty new-feature draft no longer
+covers existing objects. Hover and keyboard focus expose an adjacent, viewport-
+bounded details tooltip in the placement preview; Escape dismisses it.
+Focused objects can be selected and moved with the keyboard. Unsaved-selection
+confirmation, explicit Save/Cancel, versioned writes and role checks remain.
+Pointer movement also establishes hover when scrolling or rendering places an
+object beneath the pointer without a new enter event; it does not undo Escape
+dismissal. Selecting a structural feature preserves keyboard focus even when
+the feature moves to the selected drawing layer.
+This correction changes no API, database schema, cache, authentication or
+deployment boundary; the data model and dictionary remain accurate.
+The map read retains successfully loaded data during same-building refresh so a
+successful Save does not unmount Edit mode. Account/building changes still
+invalidate the scoped cache, and changing buildings remounts the map. Finish
+editing and floor changes protect unsaved drafts; pending writes disable those
+controls. Backend authorization and rowversion checks remain authoritative.
+
 [`/`](../../frontend/src/app/page.tsx),
 [`/sign-in`](../../frontend/src/app/sign-in/page.tsx),
 [`/notifications`](../../frontend/src/app/notifications/page.tsx), and
@@ -297,3 +336,33 @@ to verify direct access, role-aware navigation, sign-in, and error states.
   prerendered; compare server responses for two differently scoped accounts on
   the dashboard; and verify the map and its list remain in sync on scope changes
   and refresh. This PR records the strategy, not those runtime results.
+
+### M2-04 route extension (2026-12-20)
+
+The standalone floor map is an interactive client view inside the existing
+dynamic, authenticated workspace. Native SVG links navigate to the dynamic
+`/map/[id]` frontend route with the selected building. The route uses the existing
+App/role/building bootstrap and the same typed, scoped `/buildings/{id}/map`
+read as the map, not a new map-data API or unscoped unit lookup. Sign-in carries a
+validated unit ID and fixed `map` destination; the existing Microsoft challenge
+endpoint validates the optional unit parameter and preserves that destination.
+There is no arbitrary return URL.
+
+Only the interactive view receives floor/status controls and focusable links.
+Embedded dashboard and staff inventory maps keep their image semantics. Filters
+preserve full-floor coordinates; current response values drive geometry, labels,
+tooltips and details. No polling, persistent browser storage, cache policy,
+service boundary or delivery change is introduced. The existing ERD and data
+dictionary remain accurate: no columns, relationships, constraints or access
+patterns outside the existing authorized map read are added.
+
+Review refinement (2026-12-20): normal map activation now opens a native modal
+dialog, retaining filters and the current URL. The direct unit route remains a
+bookmark/modified-click fallback. Both reuse the same read-only detail fields
+and scoped map response; no new API, storage, cache or authorization boundary is
+introduced. A separate visual legend shares the drawing's palette. Hover
+tooltips render in a body portal with fixed, viewport-clamped positioning;
+keyboard tooltips anchor to the focused SVG unit. Native dialog modality, focus
+restoration and scroll locking follow the existing contact-dialog pattern.
+The previously assessed data model, dictionary and threat boundaries are
+unchanged by this presentation-only refinement.

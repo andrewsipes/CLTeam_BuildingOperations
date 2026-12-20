@@ -56,24 +56,25 @@ async function verifySvg(page: Page, map: BuildingMap) {
       exact: true,
     });
     const units = map.units.filter((unit) => unit.floorId === floor.id);
-    await expect(svg.locator("rect")).toHaveCount(units.length);
+    await expect(svg.locator("[data-unit-id] > rect")).toHaveCount(
+      units.length,
+    );
     for (const unit of units) {
-      const rect = svg
-        .locator("g")
-        .filter({
-          has: page.getByText(unit.number, { exact: true }),
-        })
-        .locator("rect");
+      const rect = svg.locator(`[data-unit-id="${unit.id}"] > rect`);
       for (const key of ["x", "y", "width", "height"] as const)
         await expect(rect).toHaveAttribute(key, String(unit[key]));
     }
+    const objects = [
+      ...units,
+      ...(map.features || []).filter((feature) => feature.floorId === floor.id),
+    ];
     const width = Math.max(
       400,
-      ...units.map((unit) => unit.x + unit.width + 10),
+      ...objects.map((unit) => unit.x + unit.width + 10),
     );
     const height = Math.max(
       100,
-      ...units.map((unit) => unit.y + unit.height + 10),
+      ...objects.map((unit) => unit.y + unit.height + 10),
     );
     await expect(svg).toHaveAttribute("viewBox", `0 0 ${width} ${height}`);
   }

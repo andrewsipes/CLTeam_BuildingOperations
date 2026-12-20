@@ -247,6 +247,11 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
         "/work-orders/20000000-0000-0000-0000-000000000001?buildingId=20000000-0000-0000-0000-000000000002")]
     [InlineData("?next=%2F%2Fexample.test", "/")]
     [InlineData("?next=work-orders&repair=invalid&buildingId=invalid", "/work-orders")]
+    [InlineData("?next=map&unit=20000000-0000-0000-0000-000000000001&buildingId=20000000-0000-0000-0000-000000000002",
+        "/map/20000000-0000-0000-0000-000000000001?buildingId=20000000-0000-0000-0000-000000000002")]
+    [InlineData("?next=map&unit=invalid&buildingId=invalid", "/map")]
+    [InlineData("?next=map&unit=%2F%2Fexample.test", "/map")]
+    [InlineData("?next=notifications&unit=20000000-0000-0000-0000-000000000001", "/notifications")]
     public async Task MicrosoftSignInReturnsOnlyToKnownWorkspaceRoutes(string query, string destination)
     {
         using var client = Client();

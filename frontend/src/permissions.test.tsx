@@ -736,7 +736,7 @@ test('resident floor map is read-only and excludes the property inventory and le
     unitStatuses: [{ unitId: 'unit', occupancy: null, operationalState: 'OpenIssue' }],
   });
   workspace(<BuildingMapPage />, api, 'Resident');
-  expect(await screen.findByRole('img', { name: 'First floor unit layout' })).toBeInTheDocument();
+  expect(await screen.findByRole('group', { name: 'First floor unit layout' })).toBeInTheDocument();
   expect(screen.getByText('101')).toBeInTheDocument();
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
   expect(screen.queryByRole('form')).not.toBeInTheDocument();

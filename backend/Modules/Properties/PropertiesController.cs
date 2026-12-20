@@ -26,8 +26,10 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
         await access.RequireAdminAsync(ct);
         var building = new Building
         {
-            Name = request.Name.Trim(), Address = request.Address.Trim(),
-            Contact = request.Contact?.Trim() ?? "", Status = request.Status ?? BuildingStatus.Active
+            Name = request.Name.Trim(),
+            Address = request.Address.Trim(),
+            Contact = request.Contact?.Trim() ?? "",
+            Status = request.Status ?? BuildingStatus.Active
         };
         db.Buildings.Add(building);
         await changes.RecordAsync("building.created", building.Id, building.Id, ct);
@@ -116,21 +118,33 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
             Units = await db.Units.AsNoTracking().Where(u => u.BuildingId == id)
                 .OrderBy(u => u.Number).Select(u => new Unit
                 {
-                    Id = u.Id, Version = u.Version, BuildingId = u.BuildingId, FloorId = u.FloorId,
-                    Number = u.Number, Area = u.Area, Type = u.Type, Rooms = u.Rooms,
-                    X = u.X, Y = u.Y, Width = u.Width, Height = u.Height, IsCommonSpace = u.IsCommonSpace
-                }).ToListAsync(ct)
+                    Id = u.Id,
+                    Version = u.Version,
+                    BuildingId = u.BuildingId,
+                    FloorId = u.FloorId,
+                    Number = u.Number,
+                    Area = u.Area,
+                    Type = u.Type,
+                    Rooms = u.Rooms,
+                    X = u.X,
+                    Y = u.Y,
+                    Width = u.Width,
+                    Height = u.Height,
+                    IsCommonSpace = u.IsCommonSpace
+                }).ToListAsync(ct),
+            Features = await db.LayoutFeatures.AsNoTracking().Where(f => f.BuildingId == id)
+                .OrderBy(f => f.Id).ToListAsync(ct)
         });
         var units = await db.Units.AsNoTracking().Where(u => u.BuildingId == id)
             .Select(u => new { u.Id, u.IsCommonSpace, Unavailable = u.UnavailableReason != null }).ToListAsync(ct);
         var today = access.Today;
         var occupied = staff ? await (from o in db.Occupancies
-                                     join l in db.Leases on o.LeaseId equals l.Id
-                                     join u in db.Units on l.UnitId equals u.Id
-                                     where u.BuildingId == id && !u.IsCommonSpace && !l.Cancelled &&
-                                         l.From <= today && l.Until > today && o.From <= today &&
-                                         (o.Until == null || o.Until > today)
-                                     select u.Id).Distinct().ToListAsync(ct) : [];
+                                      join l in db.Leases on o.LeaseId equals l.Id
+                                      join u in db.Units on l.UnitId equals u.Id
+                                      where u.BuildingId == id && !u.IsCommonSpace && !l.Cancelled &&
+                                          l.From <= today && l.Until > today && o.From <= today &&
+                                          (o.Until == null || o.Until > today)
+                                      select u.Id).Distinct().ToListAsync(ct) : [];
         var work = await visibleWork.Where(w => w.BuildingId == id && w.Status != WorkStatus.Resolved &&
             w.Status != WorkStatus.Closed && w.Status != WorkStatus.Cancelled)
             .Select(w => new { w.UnitId, w.Status }).Distinct().ToListAsync(ct);
@@ -141,7 +155,7 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
             staff && !u.IsCommonSpace ? occupiedIds.Contains(u.Id) ? UnitOccupancy.Occupied : UnitOccupancy.Vacant : null,
             u.Unavailable ? UnitOperation.Unavailable : maintenance.Contains(u.Id) ? UnitOperation.UnderMaintenance :
                 open.Contains(u.Id) ? UnitOperation.OpenIssue : UnitOperation.Normal)).ToList();
-        return Ok(new PropertyMap(geometry.Floors, geometry.Units, staff ? occupied : null, open.ToList(), statuses));
+        return Ok(new PropertyMap(geometry.Floors, geometry.Units, staff ? occupied : null, open.ToList(), statuses, geometry.Features));
     }
 
     [HttpGet("{id:guid}/units/{unitId:guid}/availability")]
@@ -262,8 +276,9 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
     {
         await access.RequirePropertyEditorAsync(id, ct);
         var floor = await db.Floors.SingleOrDefaultAsync(f => f.Id == floorId && f.BuildingId == id, ct) ?? throw DomainException.NotFound();
-        if (await db.Units.AnyAsync(u => u.FloorId == floorId, ct) || await db.Announcements.AnyAsync(a => a.FloorId == floorId, ct))
-            throw DomainException.Conflict("floor_in_use", "Only a floor without units or announcement history can be deleted.");
+        if (await db.Units.AnyAsync(u => u.FloorId == floorId, ct) || await db.Announcements.AnyAsync(a => a.FloorId == floorId, ct) ||
+            await db.LayoutFeatures.AnyAsync(f => f.FloorId == floorId, ct))
+            throw DomainException.Conflict("floor_in_use", "Only a floor without units, layout features or announcement history can be deleted.");
         db.Entry(floor).Property(f => f.Version).OriginalValue = request.Version;
         db.Floors.Remove(floor);
         await changes.RecordAsync("floor.deleted", floorId, id, ct);
@@ -291,7 +306,7 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
 
 public sealed record PropertyMap(IReadOnlyList<Floor> Floors, IReadOnlyList<Unit> Units,
     IReadOnlyList<Guid>? OccupiedUnitIds, IReadOnlyList<Guid> OpenWorkOrderUnitIds,
-    IReadOnlyList<UnitStatus> UnitStatuses);
+    IReadOnlyList<UnitStatus> UnitStatuses, IReadOnlyList<LayoutFeature> Features);
 public enum UnitOccupancy { Occupied, Vacant }
 public enum UnitOperation { Normal, OpenIssue, UnderMaintenance, Unavailable }
 public sealed record UnitStatus(Guid UnitId, UnitOccupancy? Occupancy, UnitOperation OperationalState);
