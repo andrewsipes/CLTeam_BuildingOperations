@@ -260,7 +260,7 @@ jobs:
     timeout-minutes: 35
     environment: ${{ github.ref == 'refs/heads/preview' && 'acr-preview' || 'acr-release' }}
     concurrency:
-      group: app-service-deploy-${{ github.ref_type == 'tag' && 'production' || 'staging' }}
+      group: app-service-deploy-shared
       queue: max
     permissions:
       contents: read

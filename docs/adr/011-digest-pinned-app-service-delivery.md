@@ -35,3 +35,14 @@ to verify and recover the exact pair. Resource provisioning and drift
 detection (#176) remain separate. Non-cacheable liveness responses from both
 containers identify the verified delivery build before smoke checks run.
 This adds operational response headers, not business API or data-model changes.
+
+## Shared Basic hosting follow-up (2026-12-19, proposed)
+
+For the capstone budget, retire the two staging slots and consolidate on
+one shared Basic Linux plan, the two existing main sites and the retained
+Preview SQL database. Both Preview pushes and approved Release tags can
+update these same sites; the main URL no longer implies Release-only
+content. Use one queue for both paths and retain their distinct OIDC
+identities and approval rules. Shared site and database scopes mean there
+is no Preview/Release runtime isolation. This decision does not alter the
+business API, schema, or application authorization model.

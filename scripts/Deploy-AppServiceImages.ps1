@@ -23,13 +23,8 @@ foreach ($target in $targets) {
     if ($target.Image -cnotmatch $pattern) { throw "Expected a verified $($target.Repository) registry digest." }
 }
 
-$slot = ''
-$hostSuffix = ''
-if ($Ref -ceq 'refs/heads/preview') {
-    $slot = '/slots/staging'
-    $hostSuffix = '-staging'
-}
-elseif ($Ref -cnotmatch '^refs/tags/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+if ($Ref -cne 'refs/heads/preview' -and
+    $Ref -cnotmatch '^refs/tags/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
     throw 'Deploy only Preview or a validated stable release tag.'
 }
 
@@ -43,9 +38,9 @@ function Read-Image([string]$Uri) {
 }
 
 $base = "https://management.azure.com/subscriptions/$Subscription/resourceGroups/CLTeam_BuildingOperations-rg/providers/Microsoft.Web/sites"
-$origin = "https://cltteam-building-operations-web$hostSuffix.azurewebsites.net"
+$origin = 'https://cltteam-building-operations-web.azurewebsites.net'
 foreach ($target in $targets) {
-    $target.Uri = "$base/cltteam-building-operations-$($target.App)$slot/config/web?api-version=2024-11-01"
+    $target.Uri = "$base/cltteam-building-operations-$($target.App)/config/web?api-version=2024-11-01"
     $target.Previous = Read-Image $target.Uri
     $message = "- $($target.Repository) at ${origin}: previous ``$($target.Previous)``; requested ``$($target.Image)``"
     if ($env:GITHUB_STEP_SUMMARY) { Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $message }

@@ -64,14 +64,14 @@ function Test-Preflight([switch]$FailFrontendRead) {
     catch {
         if (!$FailFrontendRead -or $_.Exception.Message -notlike '*Could not verify the current App Service container reference*') { throw }
     }
-    if ($state.Reads.Count -ne 2 -or $state.Reads[0] -notlike '*/cltteam-building-operations-api/slots/staging/config/web?*' -or
-        $state.Reads[1] -notlike '*/cltteam-building-operations-web/slots/staging/config/web?*' -or
+    if ($state.Reads.Count -ne 2 -or $state.Reads[0] -notlike '*/cltteam-building-operations-api/config/web?*' -or
+        $state.Reads[1] -notlike '*/cltteam-building-operations-web/config/web?*' -or
         $state.Writes.Count -ne 0 -or $state.Probes.Count -ne 0) {
-        throw 'Preflight must only read both target slot configurations.'
+        throw 'Preflight must only read both main site configurations.'
     }
 }
 
-function Test-Deployment([string]$Ref, [string]$Suffix, [string]$Failure, [switch]$OldFrontend, [switch]$OldBackend, [switch]$WrongDigest, [switch]$IgnorePatch, [switch]$Unhealthy) {
+function Test-Deployment([string]$Ref, [string]$Failure, [switch]$OldFrontend, [switch]$OldBackend, [switch]$WrongDigest, [switch]$IgnorePatch, [switch]$Unhealthy) {
     $state = @{
         OldFrontend = $OldFrontend
         OldBackend = $OldBackend
@@ -101,12 +101,11 @@ function Test-Deployment([string]$Ref, [string]$Suffix, [string]$Failure, [switc
         return
     }
     & $script @inputParams -Ref $Ref
-    $slot = if ($Suffix) { '/slots/staging' } else { '' }
     $base = "https://management.azure.com/subscriptions/$($parameters.Subscription)/resourceGroups/CLTeam_BuildingOperations-rg/providers/Microsoft.Web/sites"
-    $origin = "https://cltteam-building-operations-web$Suffix.azurewebsites.net"
+    $origin = 'https://cltteam-building-operations-web.azurewebsites.net'
     if ($state.Writes.Count -ne 2 -or
-        $state.Writes[0] -cne "$base/cltteam-building-operations-api$slot/config/web?api-version=2024-11-01" -or
-        $state.Writes[1] -cne "$base/cltteam-building-operations-web$slot/config/web?api-version=2024-11-01" -or
+        $state.Writes[0] -cne "$base/cltteam-building-operations-api/config/web?api-version=2024-11-01" -or
+        $state.Writes[1] -cne "$base/cltteam-building-operations-web/config/web?api-version=2024-11-01" -or
         $state.Images[$state.Writes[0]] -cne "DOCKER|$($parameters.BackendImage)" -or
         $state.Images[$state.Writes[1]] -cne "DOCKER|$($parameters.FrontendImage)" -or
         ($state.Probes -join ',') -cne "$origin/health/live,$origin/sign-in,$origin/health/ready") {
@@ -119,14 +118,14 @@ try {
     $env:GITHUB_STEP_SUMMARY = ''
     Test-Preflight
     Test-Preflight -FailFrontendRead
-    Test-Deployment 'refs/heads/preview' '-staging'
-    Test-Deployment 'refs/tags/v0.3.0' ''
-    Test-Deployment 'refs/heads/main' '' 'validated stable release tag'
-    Test-Deployment 'refs/heads/preview' '' 'Hosted smoke failed' -OldFrontend
-    Test-Deployment 'refs/heads/preview' '' 'Hosted smoke failed' -OldBackend
-    Test-Deployment 'refs/heads/preview' '' 'verified backend registry digest' -WrongDigest
-    Test-Deployment 'refs/heads/preview' '' 'Could not verify the backend update' -IgnorePatch
-    Test-Deployment 'refs/heads/preview' '' 'Hosted smoke failed' -Unhealthy
+    Test-Deployment 'refs/heads/preview'
+    Test-Deployment 'refs/tags/v0.3.0'
+    Test-Deployment 'refs/heads/main' 'validated stable release tag'
+    Test-Deployment 'refs/heads/preview' 'Hosted smoke failed' -OldFrontend
+    Test-Deployment 'refs/heads/preview' 'Hosted smoke failed' -OldBackend
+    Test-Deployment 'refs/heads/preview' 'verified backend registry digest' -WrongDigest
+    Test-Deployment 'refs/heads/preview' 'Could not verify the backend update' -IgnorePatch
+    Test-Deployment 'refs/heads/preview' 'Hosted smoke failed' -Unhealthy
 }
 finally {
     $env:GITHUB_STEP_SUMMARY = $summary
