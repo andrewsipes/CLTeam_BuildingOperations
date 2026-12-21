@@ -23,7 +23,7 @@ public sealed partial class ApiTests
                 new { removedUnits = new[] { new { id = unit.Id, version = unit.Version } } })
             : remover.SendAsync(new HttpRequestMessage(HttpMethod.Delete,
                 $"/api/v1/buildings/{unit.BuildingId}/units/{unit.Id}")
-                { Content = JsonContent.Create(new { version = unit.Version }) });
+            { Content = JsonContent.Create(new { version = unit.Version }) });
         var creation = creator.PostAsJsonAsync("/api/v1/work-orders",
             new { unitId = unit.Id, title = "Concurrent work", description = "Synthetic removal race" });
         var responses = await Task.WhenAll(removal, creation);
@@ -56,18 +56,44 @@ public sealed partial class ApiTests
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var lease = new Lease { UnitId = unit.Id, HouseholdId = factory.HouseholdId,
-            From = today.AddMonths(-2), Until = today.AddMonths(-1), MonthlyRent = 825 };
-        var run = new BillingRun { BuildingId = unit.BuildingId, From = lease.From, Until = lease.Until,
-            DueDate = today, IssuedAt = DateTimeOffset.UtcNow };
+        var lease = new Lease
+        {
+            UnitId = unit.Id,
+            HouseholdId = factory.HouseholdId,
+            From = today.AddMonths(-2),
+            Until = today.AddMonths(-1),
+            MonthlyRent = 825
+        };
+        var run = new BillingRun
+        {
+            BuildingId = unit.BuildingId,
+            From = lease.From,
+            Until = lease.Until,
+            DueDate = today,
+            IssuedAt = DateTimeOffset.UtcNow
+        };
         var statement = new Statement { BillingRunId = run.Id, UnitId = unit.Id, HouseholdId = lease.HouseholdId, Total = 825 };
-        var work = new WorkOrder { BuildingId = unit.BuildingId, UnitId = unit.Id, ReportedBy = factory.ResidentId,
-            Title = "Retained repair", Description = "Synthetic history", Status = WorkStatus.Closed,
-            CreatedAt = DateTimeOffset.UtcNow.AddMonths(-1), DueAt = DateTimeOffset.UtcNow };
+        var work = new WorkOrder
+        {
+            BuildingId = unit.BuildingId,
+            UnitId = unit.Id,
+            ReportedBy = factory.ResidentId,
+            Title = "Retained repair",
+            Description = "Synthetic history",
+            Status = WorkStatus.Closed,
+            CreatedAt = DateTimeOffset.UtcNow.AddMonths(-1),
+            DueAt = DateTimeOffset.UtcNow
+        };
         db.AddRange(lease, run, statement, work,
             new Occupancy { LeaseId = lease.Id, From = lease.From, Until = lease.Until },
-            new LeaseDraft { UnitId = unit.Id, HouseholdId = factory.HouseholdId, From = today, Until = today.AddMonths(1),
-                CancelledAt = DateTimeOffset.UtcNow });
+            new LeaseDraft
+            {
+                UnitId = unit.Id,
+                HouseholdId = factory.HouseholdId,
+                From = today,
+                Until = today.AddMonths(1),
+                CancelledAt = DateTimeOffset.UtcNow
+            });
         await db.SaveChangesAsync();
         var path = $"/api/v1/buildings/{unit.BuildingId}";
         var url = $"{path}/floors/{unit.FloorId}/layout";
@@ -95,10 +121,13 @@ public sealed partial class ApiTests
         };
         foreach (var response in blocked)
             Assert.Equal("unit_archived", (await ReadProblemAsync(response, HttpStatusCode.Conflict)).GetProperty("title").GetString());
-        var restoredResponse = await writer.PutAsJsonAsync(url, new { restoredUnits = new[]
+        var restoredResponse = await writer.PutAsJsonAsync(url, new
+        {
+            restoredUnits = new[]
         {
             new { id = unit.Id, layout = new { x = 5000, y = 0, width = 90, height = 80, version = archived.Version } }
-        } });
+        }
+        });
         restoredResponse.EnsureSuccessStatusCode();
         db.ChangeTracker.Clear();
         Assert.Null((await db.Units.SingleAsync(u => u.Id == unit.Id)).DeletedAt);
@@ -127,20 +156,45 @@ public sealed partial class ApiTests
         {
             case "lease":
             case "unbilled":
-                db.Leases.Add(new Lease { UnitId = unit.Id, HouseholdId = factory.HouseholdId,
-                    From = today.AddMonths(-2), Until = blocker == "lease" ? today.AddMonths(1) : today.AddMonths(-1), MonthlyRent = 825 });
+                db.Leases.Add(new Lease
+                {
+                    UnitId = unit.Id,
+                    HouseholdId = factory.HouseholdId,
+                    From = today.AddMonths(-2),
+                    Until = blocker == "lease" ? today.AddMonths(1) : today.AddMonths(-1),
+                    MonthlyRent = 825
+                });
                 break;
             case "draft":
-                db.LeaseDrafts.Add(new LeaseDraft { UnitId = unit.Id, HouseholdId = factory.HouseholdId,
-                    From = today, Until = today.AddMonths(1), MonthlyRent = 825 });
+                db.LeaseDrafts.Add(new LeaseDraft
+                {
+                    UnitId = unit.Id,
+                    HouseholdId = factory.HouseholdId,
+                    From = today,
+                    Until = today.AddMonths(1),
+                    MonthlyRent = 825
+                });
                 break;
             case "work":
-                db.WorkOrders.Add(new WorkOrder { UnitId = unit.Id, BuildingId = unit.BuildingId, ReportedBy = factory.ResidentId,
-                    Title = "Unclosed work", Status = WorkStatus.Resolved, CreatedAt = DateTimeOffset.UtcNow, DueAt = DateTimeOffset.UtcNow });
+                db.WorkOrders.Add(new WorkOrder
+                {
+                    UnitId = unit.Id,
+                    BuildingId = unit.BuildingId,
+                    ReportedBy = factory.ResidentId,
+                    Title = "Unclosed work",
+                    Status = WorkStatus.Resolved,
+                    CreatedAt = DateTimeOffset.UtcNow,
+                    DueAt = DateTimeOffset.UtcNow
+                });
                 break;
             case "ownership":
-                db.Ownerships.Add(new UnitOwnership { UnitId = unit.Id, PersonId = await db.Accounts
-                    .Where(a => a.Id == factory.ResidentId).Select(a => a.PersonId).SingleAsync(), From = today });
+                db.Ownerships.Add(new UnitOwnership
+                {
+                    UnitId = unit.Id,
+                    PersonId = await db.Accounts
+                    .Where(a => a.Id == factory.ResidentId).Select(a => a.PersonId).SingleAsync(),
+                    From = today
+                });
                 break;
             case "meter":
                 db.Meters.Add(new Meter { BuildingId = unit.BuildingId, UnitId = unit.Id, SerialNumber = "Archive blocker", Utility = "Water" });
@@ -149,7 +203,8 @@ public sealed partial class ApiTests
         await db.SaveChangesAsync();
         using var writer = factory.Client(ApiFactory.ManagerOid);
         var response = await writer.SendAsync(new HttpRequestMessage(HttpMethod.Delete,
-            $"/api/v1/buildings/{unit.BuildingId}/units/{unit.Id}") { Content = JsonContent.Create(new { version = unit.Version }) });
+            $"/api/v1/buildings/{unit.BuildingId}/units/{unit.Id}")
+        { Content = JsonContent.Create(new { version = unit.Version }) });
         Assert.Equal(blocker == "unbilled" ? "unit_unbilled" : "unit_in_use",
             (await ReadProblemAsync(response, HttpStatusCode.Conflict)).GetProperty("title").GetString());
         Assert.Null((await db.Units.AsNoTracking().SingleAsync(u => u.Id == unit.Id)).DeletedAt);
@@ -170,8 +225,11 @@ public sealed partial class ApiTests
         var move = new { id = unit.Id, layout = new { x = 5000, y = 0, width = 90, height = 80, version = archived.Version } };
         Assert.Equal(HttpStatusCode.BadRequest, (await writer.PutAsJsonAsync(url,
             new { restoredUnits = new[] { move, move } })).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await writer.PutAsJsonAsync(url, new { restoredUnits = new[]
-        { new { id = unit.Id, layout = new { x = 5000, y = 0, width = 90, height = 80, version = unit.Version } } } })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await writer.PutAsJsonAsync(url, new
+        {
+            restoredUnits = new[]
+        { new { id = unit.Id, layout = new { x = 5000, y = 0, width = 90, height = 80, version = unit.Version } } }
+        })).StatusCode);
         using var outsider = factory.Client(ApiFactory.OutsiderOid);
         Assert.Equal(HttpStatusCode.Forbidden, (await outsider.PutAsJsonAsync(url, new { restoredUnits = new[] { move } })).StatusCode);
         await AssertLayoutOverlap(await writer.PutAsJsonAsync(url, new
@@ -200,7 +258,16 @@ public sealed partial class ApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await writer.PutAsJsonAsync(path + "/" + id,
             LayoutFeatureBody(factory.FloorId, kind, 5010, width: 95, version: feature.GetProperty("version").GetString()))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await writer.PutAsJsonAsync(path + "/" + id, new
-        { floorId = factory.FloorId, kind, label = "Fixed core", x = 5010, y = 0, width = 90, height = 80, quarterTurns = 1,
-            version = feature.GetProperty("version").GetString() })).StatusCode);
+        {
+            floorId = factory.FloorId,
+            kind,
+            label = "Fixed core",
+            x = 5010,
+            y = 0,
+            width = 90,
+            height = 80,
+            quarterTurns = 1,
+            version = feature.GetProperty("version").GetString()
+        })).StatusCode);
     }
 }

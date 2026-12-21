@@ -1070,3 +1070,59 @@ rendering strategy, threat model and the still-Proposed database ADR were
 updated together. Repair detail now has a declared response contract,
 including the archived-unit indicator, rather than an undocumented client
 override. No commit, push, PR update or issue closure occurred.
+
+## 2026-12-21: CI formatting and browser-fixture remediation
+
+The subsequent [CI run 50833076659](https://github.com/andrewsipes/CLTeam_BuildingOperations/actions/runs/50833076659)
+passed all **469 SQL-backed tests** before failing its C# whitespace gate.
+This supersedes the earlier full-suite verification gap above. Formatting
+was applied with the pinned .NET 10.0.405 SDK to the changed backend and test
+files. Removing whitespace from each of the 15 changed C# files produces
+the same content as before formatting; no C# logic changed.
+
+The Compose job exposed browser fixtures and assertions that had not kept
+up with the reviewed editor:
+
+- Ordinary demo seeding creates units, but not structural layout features.
+  CI now invokes the existing, guarded `--seed-layout-features --exit`
+  initializer after ordinary seeding. Both commands have explicit failure
+  checks. The M2-04 drag test also reports a missing first-floor structural
+  fixture immediately instead of timing out on an absent object.
+- M2-03 now verifies that apartments and basement spaces remain resizable,
+  while stairs and elevators can move but have read-only dimensions.
+  Each geometry edit is checked after reload and restored afterward.
+- Resident Scenario A explicitly selects the affected fourth floor and
+  locates its interactive map by the accessible `group` role, not the
+  obsolete static `img` role.
+
+No product behavior, API contract, authorization boundary, schema, package,
+or lockfile changes in this follow-up. Existing overlap and fixed-size
+validation remain enforced. The structural initializer is applied only to
+the disposable CI fixture; neither retained local application is reseeded.
+
+### Executed follow-up checks
+
+| Exact command | Result |
+|---|---|
+| `.\scripts\Test-CSharpFormatting.ps1 -BaseRevision origin/preview` | Passed for both projects using the pinned SDK and existing CFS feed |
+| `.\scripts\Test-SignatureScenarios.Tests.ps1` | Passed orchestration, isolation, failure propagation and evidence-retention safeguards |
+| `npm run lint` | Passed |
+| `npm run typecheck` | Passed |
+| `npm run format:check` | Passed |
+| `m204-browser-validation.ps1 -Scenario '.*'` | Passed all 16 production Edge browser tests across 14 isolated source locations; zero failed, skipped or flaky tests |
+
+The local browser replay uses existing production images, a fresh synthetic
+SQL database, and the same per-source-location backend restarts as CI.
+An earlier non-isolated replay encountered SQL transport failures and left
+partial test data, so its downstream failures are not counted as passes.
+The final replay covers the entire committed browser suite, including both
+editor roles, fixed-core geometry, archive/restore, snapping, resident repair
+closure, billing/payment, lease lifecycle, privacy and unit status. The
+session-local helper and logs are not committed. All 14 JSON reports under
+`artifacts/m204-browser-report-__-*.json` were checked for failed, skipped,
+flaky and runner errors before reporting 16/16. The disposable containers,
+volumes and network were removed afterward.
+
+The existing PR description maintains the exact pushed commit, refreshed
+GitHub CI result/run link and task-hour allocation; a successful local
+browser replay alone is not represented as a green GitHub run.

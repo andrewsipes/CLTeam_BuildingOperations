@@ -130,7 +130,9 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
             From = request.From,
             Until = request.Until,
             MonthlyRent = request.MonthlyRent,
-            Currency = request.Terms?.CurrencyCode, Deposit = request.Terms?.StoredDeposit, Notes = request.Terms?.StoredNotes
+            Currency = request.Terms?.CurrencyCode,
+            Deposit = request.Terms?.StoredDeposit,
+            Notes = request.Terms?.StoredNotes
         };
         db.Leases.Add(lease);
         await changes.RecordAsync("lease.created", lease.Id, unit.BuildingId, ct);

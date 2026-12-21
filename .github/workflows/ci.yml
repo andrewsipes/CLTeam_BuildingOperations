@@ -229,6 +229,8 @@ jobs:
           ./scripts/Test-SignatureScenarios.Tests.ps1
           docker compose run --rm --no-deps backend --seed --exit
           if ($LASTEXITCODE -ne 0) { throw 'PX-08 seeding failed.' }
+          docker compose run --rm --no-deps backend --seed-layout-features --exit
+          if ($LASTEXITCODE -ne 0) { throw 'Layout feature seeding failed.' }
           ./scripts/Test-SignatureScenarios.ps1 -BaseUrl http://localhost:8090 -ComposeProjectName $env:COMPOSE_PROJECT_NAME
       - name: Retain browser evidence
         if: ${{ !cancelled() && steps.signature-scenarios.outcome != 'skipped' }}

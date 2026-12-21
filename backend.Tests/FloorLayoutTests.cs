@@ -21,8 +21,14 @@ public sealed partial class ApiTests
             new { number = 41, name = "Initial layout floor" }));
         var created = await LifecycleBody(await manager.PostAsJsonAsync(path + "/units", new
         {
-            floorId = sourceFloor.GetProperty("id").GetGuid(), number = "Layout shape", area = 42.5m,
-            x = 12.125m, y = 31.0625m, width = 87.5m, height = 68.25m, isCommonSpace = common
+            floorId = sourceFloor.GetProperty("id").GetGuid(),
+            number = "Layout shape",
+            area = 42.5m,
+            x = 12.125m,
+            y = 31.0625m,
+            width = 87.5m,
+            height = 68.25m,
+            isCommonSpace = common
         }));
         var id = created.GetProperty("id").GetGuid();
         var before = await manager.GetFromJsonAsync<JsonElement>(path + "/map");
@@ -40,8 +46,14 @@ public sealed partial class ApiTests
         (await manager.GetAsync(path + "/map")).EnsureSuccessStatusCode();
         (await manager.PutAsJsonAsync($"{path}/units/{id}", new
         {
-            floorId, number = "Layout shape", area = 42.5m,
-            x = 0m, y = 105.75m, width = 120.125m, height = 90.0625m, isCommonSpace = common
+            floorId,
+            number = "Layout shape",
+            area = 42.5m,
+            x = 0m,
+            y = 105.75m,
+            width = 120.125m,
+            height = 90.0625m,
+            isCommonSpace = common
         })).EnsureSuccessStatusCode();
         var after = await manager.GetFromJsonAsync<JsonElement>(path + "/map");
         var changed = Assert.Single(after.GetProperty("units").EnumerateArray(),

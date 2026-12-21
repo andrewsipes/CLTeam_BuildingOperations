@@ -152,8 +152,12 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
             throw DomainException.Conflict("reading_unchanged", "The correction must change the effective reading.");
         var correction = new MeterReadingCorrection
         {
-            ReadingId = id, Sequence = current.CorrectionSequence + 1, PreviousValue = current.Value,
-            Value = request.Value, Reason = request.Reason.Trim(), At = time.GetUtcNow()
+            ReadingId = id,
+            Sequence = current.CorrectionSequence + 1,
+            PreviousValue = current.Value,
+            Value = request.Value,
+            Reason = request.Reason.Trim(),
+            At = time.GetUtcNow()
         };
         db.ReadingCorrections.Add(correction);
         await changes.RecordAsync("meter.reading_corrected", correction.Id, meter.BuildingId, ct);
@@ -176,7 +180,10 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
     private IQueryable<ReadingView> EffectiveReadings(Guid meterId) =>
         db.Readings.AsNoTracking().Where(r => r.MeterId == meterId).Select(r => new ReadingView
         {
-            Id = r.Id, Version = r.Version, MeterId = r.MeterId, Date = r.Date,
+            Id = r.Id,
+            Version = r.Version,
+            MeterId = r.MeterId,
+            Date = r.Date,
             Value = db.ReadingCorrections.Where(c => c.ReadingId == r.Id).OrderByDescending(c => c.Sequence)
                 .Select(c => (decimal?)c.Value).FirstOrDefault() ?? r.Value,
             OriginalValue = r.Value,

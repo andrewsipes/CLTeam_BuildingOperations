@@ -89,8 +89,12 @@ public sealed class FloorLayoutController(OperationsDbContext db, Access access,
             LayoutRules.RequireSize(LayoutRules.HasFixedSize(value.IsCommonSpace, value.Number), value.Width, value.Height);
             var unit = new Unit
             {
-                Id = addition.Id, BuildingId = id, FloorId = floorId, Number = value.Number.Trim(),
-                Area = value.Area, IsCommonSpace = value.IsCommonSpace,
+                Id = addition.Id,
+                BuildingId = id,
+                FloorId = floorId,
+                Number = value.Number.Trim(),
+                Area = value.Area,
+                IsCommonSpace = value.IsCommonSpace,
                 Type = value.IsCommonSpace ? null : value.Type ?? UnitType.Apartment,
                 Rooms = value.IsCommonSpace ? null : value.Rooms ?? 0
             };
@@ -123,9 +127,19 @@ public sealed class FloorLayoutController(OperationsDbContext db, Access access,
         await changes.CommitAsync(tx, ct);
         return Ok(new FloorLayoutResult(changedUnits.Select(u => new Unit
         {
-            Id = u.Id, Version = u.Version, BuildingId = u.BuildingId, FloorId = u.FloorId,
-            Number = u.Number, Area = u.Area, IsCommonSpace = u.IsCommonSpace, Type = u.Type, Rooms = u.Rooms,
-            X = u.X, Y = u.Y, Width = u.Width, Height = u.Height
+            Id = u.Id,
+            Version = u.Version,
+            BuildingId = u.BuildingId,
+            FloorId = u.FloorId,
+            Number = u.Number,
+            Area = u.Area,
+            IsCommonSpace = u.IsCommonSpace,
+            Type = u.Type,
+            Rooms = u.Rooms,
+            X = u.X,
+            Y = u.Y,
+            Width = u.Width,
+            Height = u.Height
         }).ToList(), changedFeatures));
     }
 

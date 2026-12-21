@@ -367,6 +367,14 @@ for (const [role, username] of [
       await signIn(page, username);
       await page.goto(`/map?buildingId=${building}`);
       const mapBeforeEditing = await readMap(page, building);
+      expect(
+        mapBeforeEditing.features?.some(
+          (feature) =>
+            feature.floorId ===
+            mapBeforeEditing.floors.find((floor) => floor.number === 1)!.id,
+        ),
+        "The disposable browser fixture must include structural layout features.",
+      ).toBe(true);
       await page
         .getByRole("combobox", { name: "Floor", exact: true })
         .selectOption(

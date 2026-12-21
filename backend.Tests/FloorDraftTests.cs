@@ -12,8 +12,18 @@ namespace BuildingOperations.Tests;
 public sealed partial class ApiTests
 {
     private static object FloorMove(JsonElement unit, decimal x, decimal y = 0) =>
-        new { id = unit.GetProperty("id").GetGuid(), layout = new { x, y, width = 20, height = 20,
-            version = unit.GetProperty("version").GetString() } };
+        new
+        {
+            id = unit.GetProperty("id").GetGuid(),
+            layout = new
+            {
+                x,
+                y,
+                width = 20,
+                height = 20,
+                version = unit.GetProperty("version").GetString()
+            }
+        };
 
     [Theory]
     [InlineData(Role.BuildingManager)]
@@ -286,7 +296,7 @@ public sealed partial class ApiTests
             ? writer.PutAsJsonAsync($"{path}/floors/{unit.FloorId}/layout",
                 new { removedUnits = new[] { new { id = unit.Id, version = unit.Version } } }, ct)
             : writer.SendAsync(new HttpRequestMessage(HttpMethod.Delete, $"{path}/units/{unit.Id}")
-                { Content = JsonContent.Create(new { version = unit.Version }) }, ct);
+            { Content = JsonContent.Create(new { version = unit.Version }) }, ct);
         try
         {
             using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -306,8 +316,11 @@ public sealed partial class ApiTests
                 "Deletion must wait on the shared unit guard before checking history.");
             holderDb.LeaseDrafts.Add(new LeaseDraft
             {
-                UnitId = unit.Id, HouseholdId = factory.HouseholdId, From = new DateOnly(2035, 1, 1),
-                Until = new DateOnly(2035, 1, 6), MonthlyRent = 825m
+                UnitId = unit.Id,
+                HouseholdId = factory.HouseholdId,
+                From = new DateOnly(2035, 1, 1),
+                Until = new DateOnly(2035, 1, 6),
+                MonthlyRent = 825m
             });
             await holderDb.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);

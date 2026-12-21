@@ -183,17 +183,26 @@ public sealed partial class ApiTests
         lease.Until = date;
         var cancelled = new Lease
         {
-            UnitId = (await IntegrityUnitAsync()).Id, HouseholdId = lease.HouseholdId, From = date.AddDays(-10),
-            Until = date, Cancelled = true
+            UnitId = (await IntegrityUnitAsync()).Id,
+            HouseholdId = lease.HouseholdId,
+            From = date.AddDays(-10),
+            Until = date,
+            Cancelled = true
         };
         var terminated = new Lease
         {
-            UnitId = (await IntegrityUnitAsync()).Id, HouseholdId = lease.HouseholdId, From = date.AddDays(-10),
-            Until = date, OriginalUntil = date.AddDays(10), TerminationReason = "Synthetic early move-out"
+            UnitId = (await IntegrityUnitAsync()).Id,
+            HouseholdId = lease.HouseholdId,
+            From = date.AddDays(-10),
+            Until = date,
+            OriginalUntil = date.AddDays(10),
+            TerminationReason = "Synthetic early move-out"
         };
         var future = new Lease
         {
-            UnitId = (await IntegrityUnitAsync()).Id, HouseholdId = lease.HouseholdId, From = date.AddDays(-10),
+            UnitId = (await IntegrityUnitAsync()).Id,
+            HouseholdId = lease.HouseholdId,
+            From = date.AddDays(-10),
             Until = date.AddDays(1)
         };
         var occupancy = new Shared.Occupancy { LeaseId = lease.Id, From = lease.From };
@@ -339,8 +348,12 @@ public sealed partial class ApiTests
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         using var billing = await manager.PostAsJsonAsync("/api/v1/billing-runs", new
         {
-            buildingId = factory.BuildingId, from = today.AddMonths(-1), until = today,
-            dueDate = today, sharedCost = 0, allocation = "Equal"
+            buildingId = factory.BuildingId,
+            from = today.AddMonths(-1),
+            until = today,
+            dueDate = today,
+            sharedCost = 0,
+            allocation = "Equal"
         });
         billing.EnsureSuccessStatusCode();
         var statement = await db.Statements.AsNoTracking().SingleAsync(s => s.UnitId == lease.UnitId);
@@ -509,7 +522,10 @@ public sealed partial class ApiTests
         var id = notice.GetProperty("id").GetGuid();
         using var rejectedUpdate = await manager.PutAsJsonAsync($"/api/v1/announcements/{id}", new
         {
-            title = "Do not save", body = body.body, publishAt, expiresAt = publishAt.AddMinutes(-1),
+            title = "Do not save",
+            body = body.body,
+            publishAt,
+            expiresAt = publishAt.AddMinutes(-1),
             version = notice.GetProperty("version").GetString()
         });
         Assert.Equal("invalid_announcement",

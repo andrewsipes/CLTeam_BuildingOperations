@@ -16,9 +16,18 @@ public sealed partial class ApiTests
 
     private static object LayoutFeatureBody(Guid floorId, string kind, decimal x, decimal y = 0,
         decimal? width = null, decimal? height = null, string? version = null) =>
-        new { floorId, kind, label = "Synthetic obstacle", x, y,
+        new
+        {
+            floorId,
+            kind,
+            label = "Synthetic obstacle",
+            x,
+            y,
             width = width ?? (kind is "Stairwell" or "Elevator" ? 90 : 20),
-            height = height ?? (kind is "Stairwell" or "Elevator" ? 80 : 20), quarterTurns = 0, version };
+            height = height ?? (kind is "Stairwell" or "Elevator" ? 80 : 20),
+            quarterTurns = 0,
+            version
+        };
 
     private static async Task AssertLayoutOverlap(HttpResponseMessage response)
     {
@@ -102,8 +111,16 @@ public sealed partial class ApiTests
         await AssertLayoutOverlap(await writer.PostAsJsonAsync(path + "/units", LayoutUnit(floorId, "Too close", 9.99994m)));
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
-        db.LayoutFeatures.Add(new LayoutFeature { Id = unit.GetProperty("id").GetGuid(), BuildingId = factory.BuildingId,
-            FloorId = floorId, Kind = LayoutFeatureKind.Wall, Label = "Synthetic obstacle", Width = 10, Height = 20 });
+        db.LayoutFeatures.Add(new LayoutFeature
+        {
+            Id = unit.GetProperty("id").GetGuid(),
+            BuildingId = factory.BuildingId,
+            FloorId = floorId,
+            Kind = LayoutFeatureKind.Wall,
+            Label = "Synthetic obstacle",
+            Width = 10,
+            Height = 20
+        });
         await db.SaveChangesAsync();
         await AssertLayoutOverlap(await writer.PutAsJsonAsync($"{path}/units/{unit.GetProperty("id").GetGuid()}/layout",
             new { x = 0, y = 0, width = 10, height = 20, version = unit.GetProperty("version").GetString() }));

@@ -23,8 +23,17 @@ public sealed class DashboardController(OperationsDbContext db, Access access, T
                             join r in db.BillingRuns on s.BillingRunId equals r.Id
                             join u in db.Units on s.UnitId equals u.Id
                             orderby r.IssuedAt descending, r.Until descending, s.Id
-                            select new { s.Id, Unit = u.Number, r.From, r.Until, r.DueDate, r.IssuedAt, s.Total,
-                                Paid = db.Payments.Where(p => p.StatementId == s.Id).Sum(p => (decimal?)p.Amount) ?? 0m })
+                            select new
+                            {
+                                s.Id,
+                                Unit = u.Number,
+                                r.From,
+                                r.Until,
+                                r.DueDate,
+                                r.IssuedAt,
+                                s.Total,
+                                Paid = db.Payments.Where(p => p.StatementId == s.Id).Sum(p => (decimal?)p.Amount) ?? 0m
+                            })
             .FirstOrDefaultAsync(ct);
         var statement = latest is null ? null : new StatementSnapshot(latest.Id, latest.Unit, latest.From, latest.Until,
             latest.DueDate, latest.IssuedAt, latest.Total, latest.Paid, latest.Total - latest.Paid);

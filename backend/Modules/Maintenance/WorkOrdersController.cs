@@ -56,9 +56,9 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
                 work.AutoCloseAt, work.SlaBreached),
             unitArchived,
             await (from account in db.Accounts.AsNoTracking()
-                                       join person in db.People on account.PersonId equals person.Id
-                                       where account.Id == work.TechnicianId
-                                       select new WorkTechnician(account.Id, person.DisplayName)).FirstOrDefaultAsync(ct),
+                   join person in db.People on account.PersonId equals person.Id
+                   where account.Id == work.TechnicianId
+                   select new WorkTechnician(account.Id, person.DisplayName)).FirstOrDefaultAsync(ct),
             !unitArchived && await access.IsOwnRequestAsync(work, ct) && WorkOrderRules.CanReopen(work, time.GetUtcNow()),
             work.Status == WorkStatus.Resolved ? work.ResolvedAt?.Add(WorkOrderRules.ReopenWindow) : null,
             await db.History.AsNoTracking().Where(h => h.WorkOrderId == id).OrderBy(h => h.At)
@@ -213,7 +213,10 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
             work.Status = WorkStatus.Assigned;
             db.History.Add(new StatusHistory
             {
-                WorkOrderId = id, Status = work.Status, ActorId = user.Id, At = time.GetUtcNow()
+                WorkOrderId = id,
+                Status = work.Status,
+                ActorId = user.Id,
+                At = time.GetUtcNow()
             });
             await changes.RecordAsync("work_order.transitioned", id, work.BuildingId, ct);
             changes.Notify($"transition:{Guid.NewGuid()}:{user.Id}", "work_order.updated", id, work.ReportedBy);
@@ -276,7 +279,9 @@ public sealed class WorkOrdersController(OperationsDbContext db, Access access, 
         return Ok(await db.Notes.AsNoTracking().Where(n => n.WorkOrderId == id).OrderBy(n => n.At).ThenBy(n => n.Id)
             .Select(n => new
             {
-                n.Id, n.Text, n.At,
+                n.Id,
+                n.Text,
+                n.At,
                 AuthorName = db.Accounts.Where(a => a.Id == n.AuthorId)
                     .Join(db.People, a => a.PersonId, p => p.Id, (a, p) => p.DisplayName).FirstOrDefault()
             }).PageAsync(page, pageSize, ct));

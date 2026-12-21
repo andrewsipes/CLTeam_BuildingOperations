@@ -31,12 +31,23 @@ async function openEditor(page: Page, buildingId: string, unit: Unit) {
   return page.getByRole("form", { name: "Edit unit and layout" });
 }
 
-async function saveGeometry(page: Page, buildingId: string, unit: Unit) {
+async function saveGeometry(
+  page: Page,
+  buildingId: string,
+  unit: Unit,
+  resizable: boolean,
+) {
   const form = await openEditor(page, buildingId, unit);
-  for (const key of ["x", "y", "width", "height"] as const)
+  for (const key of ["x", "y", "width", "height"] as const) {
+    if (!resizable && (key === "width" || key === "height")) continue;
     await form
       .getByLabel(`Updated map ${key}`, { exact: true })
       .fill(String(unit[key]));
+  }
+  for (const key of ["width", "height"] as const)
+    await expect(
+      form.getByLabel(`Updated map ${key}`, { exact: true }),
+    ).toHaveJSProperty("readOnly", !resizable);
   const saved = page.waitForResponse(
     (response) =>
       response
@@ -132,7 +143,12 @@ test("M2-03: distinct SQL-backed floor layouts render and unit/common-area edits
         .getByRole("img", { name: "Floor 1 unit layout", exact: true })
         .screenshot({ path: testInfo.outputPath(`${name}-floor-1.png`) });
       if (name !== "cedar") continue;
-      for (const number of ["1A", "Elevator"]) {
+      for (const [number, resizable] of [
+        ["1A", true],
+        ["Basement", true],
+        ["Elevator", false],
+        ["Stairs", false],
+      ] as const) {
         const unit = map.units.find((candidate) => candidate.number === number);
         expect(unit).toBeDefined();
         if (!unit)
@@ -141,11 +157,11 @@ test("M2-03: distinct SQL-backed floor layouts render and unit/common-area edits
           ...unit,
           x: unit.x + 0.125,
           y: unit.y + 0.0625,
-          width: unit.width - 0.25,
-          height: unit.height - 0.125,
+          width: resizable ? unit.width - 0.25 : unit.width,
+          height: resizable ? unit.height - 0.125 : unit.height,
         };
         try {
-          await saveGeometry(page, id, edited);
+          await saveGeometry(page, id, edited, resizable);
           await page.reload();
           const persisted = await readMap(page, id);
           expect(
@@ -162,7 +178,7 @@ test("M2-03: distinct SQL-backed floor layouts render and unit/common-area edits
               form.getByLabel(`Updated map ${key}`, { exact: true }),
             ).toHaveValue(String(edited[key]));
         } finally {
-          await saveGeometry(page, id, unit);
+          await saveGeometry(page, id, unit, resizable);
           const restored = await readMap(page, id);
           expect(
             restored.units.find((candidate) => candidate.id === unit.id),

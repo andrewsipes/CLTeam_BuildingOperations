@@ -20,8 +20,10 @@ public sealed partial class ApiTests
         using var manager = factory.Client(ApiFactory.ManagerOid);
         var created = await LifecycleBody(await admin.PostAsJsonAsync("/api/v1/buildings", new
         {
-            name = " Synthetic property ", address = " 1 Example Lane ",
-            contact = " Synthetic office - office@example.invalid ", status
+            name = " Synthetic property ",
+            address = " 1 Example Lane ",
+            contact = " Synthetic office - office@example.invalid ",
+            status
         }));
         var id = created.GetProperty("id").GetGuid();
         var saved = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/buildings/{id}");
@@ -33,7 +35,10 @@ public sealed partial class ApiTests
         var mapBefore = await manager.GetFromJsonAsync<JsonElement>(path + "/map");
         (await manager.PutAsJsonAsync(path, new
         {
-            name = "Managed property", address = "2 Example Lane", contact = "Synthetic reception", status = "Inactive"
+            name = "Managed property",
+            address = "2 Example Lane",
+            contact = "Synthetic reception",
+            status = "Inactive"
         })).EnsureSuccessStatusCode();
         var mapAfter = await manager.GetFromJsonAsync<JsonElement>(path + "/map");
         Assert.Equal(mapBefore.GetProperty("occupiedUnitIds").GetRawText(), mapAfter.GetProperty("occupiedUnitIds").GetRawText());
@@ -196,7 +201,13 @@ public sealed partial class ApiTests
         var id = created.GetProperty("id").GetGuid();
         var updated = await LifecycleBody(await manager.PutAsJsonAsync($"{path}/{id}", new
         {
-            floorId = factory.FloorId, number = "Renamed store", area = 30, x = 800, y = 300, width = 90, height = 80
+            floorId = factory.FloorId,
+            number = "Renamed store",
+            area = 30,
+            x = 800,
+            y = 300,
+            width = 90,
+            height = 80
         }));
         Assert.Equal("Storage", updated.GetProperty("type").GetString());
         Assert.Equal(0, updated.GetProperty("rooms").GetInt32());
@@ -204,8 +215,10 @@ public sealed partial class ApiTests
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
         db.Ownerships.Add(new UnitOwnership
         {
-            UnitId = id, PersonId = await db.Accounts.Where(a => a.Id == factory.ResidentId)
-                .Select(a => a.PersonId).SingleAsync(), From = new DateOnly(2026, 1, 1)
+            UnitId = id,
+            PersonId = await db.Accounts.Where(a => a.Id == factory.ResidentId)
+                .Select(a => a.PersonId).SingleAsync(),
+            From = new DateOnly(2026, 1, 1)
         });
         await db.SaveChangesAsync();
         var denied = await manager.PutAsJsonAsync($"{path}/{id}",

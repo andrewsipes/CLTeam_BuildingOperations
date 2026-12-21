@@ -98,20 +98,47 @@ public sealed partial class ApiTests
         var lease = await db.Leases.SingleAsync(l => l.UnitId == factory.UnitId);
         var residentName = await db.People.Where(p => db.Accounts.Any(a =>
             a.Id == factory.ResidentId && a.PersonId == p.Id)).Select(p => p.DisplayName).SingleAsync();
-        var companion = new Person { DisplayName = "Synthetic companion",
-            Email = "companion@example.invalid", Phone = SyntheticContacts.Phone };
-        var outside = new Person { DisplayName = "Synthetic member outside lease dates",
-            Email = "outside@example.invalid", Phone = SyntheticContacts.Phone };
+        var companion = new Person
+        {
+            DisplayName = "Synthetic companion",
+            Email = "companion@example.invalid",
+            Phone = SyntheticContacts.Phone
+        };
+        var outside = new Person
+        {
+            DisplayName = "Synthetic member outside lease dates",
+            Email = "outside@example.invalid",
+            Phone = SyntheticContacts.Phone
+        };
         db.People.AddRange(companion, outside);
         db.Members.AddRange(
-            new HouseholdMember { PersonId = companion.Id, HouseholdId = lease.HouseholdId,
-                From = lease.From, Until = lease.From.AddDays(1) },
-            new HouseholdMember { PersonId = companion.Id, HouseholdId = lease.HouseholdId,
-                From = lease.From.AddDays(1), Until = lease.Until },
-            new HouseholdMember { PersonId = outside.Id, HouseholdId = lease.HouseholdId,
-                From = lease.From.AddDays(-2), Until = lease.From },
-            new HouseholdMember { PersonId = outside.Id, HouseholdId = lease.HouseholdId,
-                From = lease.Until });
+            new HouseholdMember
+            {
+                PersonId = companion.Id,
+                HouseholdId = lease.HouseholdId,
+                From = lease.From,
+                Until = lease.From.AddDays(1)
+            },
+            new HouseholdMember
+            {
+                PersonId = companion.Id,
+                HouseholdId = lease.HouseholdId,
+                From = lease.From.AddDays(1),
+                Until = lease.Until
+            },
+            new HouseholdMember
+            {
+                PersonId = outside.Id,
+                HouseholdId = lease.HouseholdId,
+                From = lease.From.AddDays(-2),
+                Until = lease.From
+            },
+            new HouseholdMember
+            {
+                PersonId = outside.Id,
+                HouseholdId = lease.HouseholdId,
+                From = lease.Until
+            });
         await db.SaveChangesAsync();
         foreach (var oid in new[] { ApiFactory.ManagerOid, ApiFactory.AdminOid })
         {
@@ -133,8 +160,10 @@ public sealed partial class ApiTests
     {
         var oid = role switch
         {
-            Role.Administrator => ApiFactory.AdminOid, Role.BuildingManager => ApiFactory.ManagerOid,
-            Role.Resident => ApiFactory.ResidentOid, _ => ApiFactory.TechnicianOid
+            Role.Administrator => ApiFactory.AdminOid,
+            Role.BuildingManager => ApiFactory.ManagerOid,
+            Role.Resident => ApiFactory.ResidentOid,
+            _ => ApiFactory.TechnicianOid
         };
         using var client = factory.Client(oid);
         var staff = role is Role.Administrator or Role.BuildingManager;
@@ -215,8 +244,15 @@ public sealed partial class ApiTests
         Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsJsonAsync($"/api/v1/units/{factory.UnitId}/owners",
             new { personId = Guid.NewGuid(), from = date })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsJsonAsync("/api/v1/billing-runs",
-            new { buildingId = factory.BuildingId, from = date.AddMonths(-1), until = date, dueDate = date.AddDays(10),
-                sharedCost = 0, allocation = "Equal" })).StatusCode);
+            new
+            {
+                buildingId = factory.BuildingId,
+                from = date.AddMonths(-1),
+                until = date,
+                dueDate = date.AddDays(10),
+                sharedCost = 0,
+                allocation = "Equal"
+            })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}",
             new { name = "Updated synthetic property", address = "Example" })).StatusCode);
     }
@@ -360,8 +396,13 @@ public sealed partial class ApiTests
         Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsJsonAsync($"/api/v1/households/{householdId}/members", member)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await outsider.PutAsJsonAsync(
             $"/api/v1/buildings/{factory.OtherBuildingId}/people/{personId}",
-            new { displayName = "Denied", email = "denied@example.invalid", phone = SyntheticContacts.Phone,
-                version = Convert.ToBase64String(new byte[8]) })).StatusCode);
+            new
+            {
+                displayName = "Denied",
+                email = "denied@example.invalid",
+                phone = SyntheticContacts.Phone,
+                version = Convert.ToBase64String(new byte[8])
+            })).StatusCode);
         var from = DateOnly.FromDateTime(DateTime.UtcNow).AddYears(2);
         Assert.Equal(HttpStatusCode.Forbidden, (await manager.PostAsJsonAsync($"/api/v1/units/{factory.UnitId}/leases", new
         { householdId = await OtherHouseholdAsync(), from, until = from.AddMonths(3), monthlyRent = 100m })).StatusCode);
@@ -412,9 +453,15 @@ public sealed partial class ApiTests
         (await db.WorkOrders.SingleAsync(w => w.Id == factory.WorkOrderId)).TechnicianId = factory.TechnicianId;
         await db.SaveChangesAsync();
         var response = await manager.PostAsJsonAsync("/api/v1/announcements", new
-        { buildingId = factory.BuildingId, floorId = factory.FloorId, targetRole = "Technician",
-            title = "Assigned floor inspection", body = "Synthetic notice",
-            publishAt = DateTimeOffset.UtcNow.AddMinutes(-1), expiresAt = DateTimeOffset.UtcNow.AddDays(1) });
+        {
+            buildingId = factory.BuildingId,
+            floorId = factory.FloorId,
+            targetRole = "Technician",
+            title = "Assigned floor inspection",
+            body = "Synthetic notice",
+            publishAt = DateTimeOffset.UtcNow.AddMinutes(-1),
+            expiresAt = DateTimeOffset.UtcNow.AddDays(1)
+        });
         response.EnsureSuccessStatusCode();
         await scope.ServiceProvider.GetRequiredService<ScheduledOperations>().RunAsync(default);
         var announcements = await technician.GetFromJsonAsync<JsonElement>("/api/v1/announcements");
@@ -441,13 +488,24 @@ public sealed partial class ApiTests
     {
         using var client = factory.Client(role switch
         {
-            Role.Administrator => ApiFactory.AdminOid, Role.BuildingManager => ApiFactory.ManagerOid,
-            Role.Resident => ApiFactory.ResidentOid, _ => ApiFactory.TechnicianOid
+            Role.Administrator => ApiFactory.AdminOid,
+            Role.BuildingManager => ApiFactory.ManagerOid,
+            Role.Resident => ApiFactory.ResidentOid,
+            _ => ApiFactory.TechnicianOid
         });
         var editor = role is Role.Administrator or Role.BuildingManager;
         var floor = new { name = "Updated synthetic floor", number = 4 };
-        var layout = new { floorId = factory.FloorId, number = "Updated unit", area = 70m,
-            x = 5m, y = 30m, width = 90m, height = 80m, isCommonSpace = false };
+        var layout = new
+        {
+            floorId = factory.FloorId,
+            number = "Updated unit",
+            area = 70m,
+            x = 5m,
+            y = 30m,
+            width = 90m,
+            height = 80m,
+            isCommonSpace = false
+        };
         Assert.Equal(editor ? HttpStatusCode.OK : HttpStatusCode.Forbidden,
             (await client.PutAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/floors/{factory.FloorId}", floor)).StatusCode);
         Assert.Equal(editor ? HttpStatusCode.OK : HttpStatusCode.Forbidden,
@@ -516,9 +574,16 @@ public sealed partial class ApiTests
         var unit = await unitResponse.Content.ReadFromJsonAsync<JsonElement>();
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var move = await manager.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/residents", new
-        { unitId = unit.GetProperty("id").GetGuid(), displayName = "Synthetic invited resident",
-            email = "invited@example.invalid", phone = SyntheticContacts.Phone,
-            householdName = "Synthetic invited household", from = today, until = today.AddMonths(3), monthlyRent = 100m });
+        {
+            unitId = unit.GetProperty("id").GetGuid(),
+            displayName = "Synthetic invited resident",
+            email = "invited@example.invalid",
+            phone = SyntheticContacts.Phone,
+            householdName = "Synthetic invited household",
+            from = today,
+            until = today.AddMonths(3),
+            monthlyRent = 100m
+        });
         move.EnsureSuccessStatusCode();
         var resident = await move.Content.ReadFromJsonAsync<JsonElement>();
         var personId = resident.GetProperty("personId").GetGuid();
