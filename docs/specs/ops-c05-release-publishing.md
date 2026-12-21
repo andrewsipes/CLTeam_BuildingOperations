@@ -42,6 +42,15 @@ Playwright scenarios, including accessibility assertions and financial replay
 checks. Both workflows retain synthetic screenshots. This does not change
 the deployment target, image scan policy, or the database startup contract.
 
+**2026-12-21 smoke-fixture correction:** the disposable pulled-image runner
+must invoke `--seed-layout-features --exit` after the existing PX-08
+`--seed --exit`, matching PR CI. The manager and administrator shared-map
+scenarios require those structural features and retain their fixture,
+persistence and resident read-only assertions. Reuse the existing explicit
+layout seeder; do not change default demo seeding or seed hosted/retained SQL.
+The isolated project, dynamic loopback port, least-privilege runtime,
+scan thresholds, approval gates and hosted-migration admission remain unchanged.
+
 **DB-C09 update (2026-12-15):** the publish workflow can run a read-only
 hosted SQL check after successful Preview or Release publication when enabled
 for that target. The check inherits the existing environment's gates, uses a

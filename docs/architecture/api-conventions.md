@@ -620,6 +620,32 @@ contacts with fabricated values. Regenerate consumer types, verify required
 fields and stale-edit handling, then deploy API/frontend together. Prefer
 a forward fix; a database downgrade discards new contact/deletion metadata.
 
+### Week 3 release transition (2026-12-21)
+
+For [release PR #362](https://github.com/andrewsipes/CLTeam_BuildingOperations/pull/362),
+the maintainer approved a separate exact transition record while preserving
+the required contact/version inputs and all 27 diagnostics above. Main
+`d6d2cd42d320769a2423d2a514f62be58f082e39` has the same parsed OpenAPI
+baseline as the original M1-03 target. Preview
+`b58ed9a8b3ca8b3a314b2ceeba3209e09b3a9a41` includes subsequent additions,
+but its incompatibility diagnostics are exactly the same 27 M1-03 differences.
+
+The additional record pins that full Main SHA, parsed release contract SHA-256
+`5c32450225a4cc68a13c95e66b5103c6a58974c0c1cbb2caf50c248515edc48d`
+and sorted diagnostics SHA-256
+`a05ead23556f76edee3dbe76a7f00934bcaf03c1157f49c04bc16c004f3400a3`,
+using the same `JSON.stringify` serialization. It does not replace either
+historical record or change the workflow's actual-target comparison.
+Another baseline, any document change or any additional diagnostic cannot
+reuse it. Policy failures, new metadata gaps and missing documentation still
+block. All 27 incompatible differences and 39 unresolved success-metadata gaps
+remain in the release report; the gap inventory is not proof of completeness.
+
+This records a deliberately incompatible rollout, not release acceptance.
+The M1-03 consumer/data migration and independent release review above remain
+required. Runtime routes, validation, errors, authorization, OpenAPI/client
+artifacts and supported headers do not change in this remediation.
+
 For every repository change assess API impact. When affected, update this
 reference, applicable specs, backend metadata, OpenAPI/client generation,
 and focused tests in the same change. Do not touch unrelated documentation

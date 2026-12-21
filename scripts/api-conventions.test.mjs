@@ -73,46 +73,51 @@ test('a reviewed transition matches only the pinned base, exact contract and exa
   assert.equal(matchesReviewedTransition(review, baseline, current, diagnostics), false);
 });
 
-function personContactsDocuments() {
-  const revision = '1598640e81ad795a824719251175946ed148a1aa';
+function personContactsDocuments(revision, currentRevision) {
   const contract = commit => JSON.parse(execFileSync('git', ['show', `${commit}:docs/openapi/v1.json`],
     { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }));
-  return { revision, before: contract(revision), current: contract('b2f31cab71956d1bd5f33a02fce8fd7648d628d5') };
+  return { before: contract(revision), current: contract(currentRevision) };
 }
 
-test('M1-03 transition retains all required-input diagnostics and legacy gaps for reporting', () => {
-  const { revision, before, current } = personContactsDocuments();
-  const result = inspectContract(current, before, revision);
-  assert.deepEqual(result.errors, []);
-  assert.equal(result.reviewedCompatibility.length, 27);
-  assert.deepEqual(result.reviewedCompatibility, compatibilityErrors(before, current));
-  assert.deepEqual(result.gaps, inspectContract(current).gaps);
-  assert.match(result.reviewedTransition.title, /M1-03/);
-  assert.match(result.reviewedTransition.description, /not a backward-compatible contract/);
-});
+for (const [name, revision, currentRevision] of [
+  ['M1-03', '1598640e81ad795a824719251175946ed148a1aa', 'b2f31cab71956d1bd5f33a02fce8fd7648d628d5'],
+  ['Week 3 M1-03', 'd6d2cd42d320769a2423d2a514f62be58f082e39', 'b58ed9a8b3ca8b3a314b2ceeba3209e09b3a9a41'],
+]) {
+  test(`${name} transition retains all required-input diagnostics and legacy gaps for reporting`, () => {
+    const { before, current } = personContactsDocuments(revision, currentRevision);
+    const result = inspectContract(current, before, revision);
+    assert.deepEqual(result.errors, []);
+    assert.equal(result.reviewedCompatibility.length, 27);
+    assert.deepEqual(result.reviewedCompatibility, compatibilityErrors(before, current));
+    assert.deepEqual(result.gaps, inspectContract(current).gaps);
+    assert.match(result.reviewedTransition.title, /M1-03/);
+    assert.match(result.reviewedTransition.description, /not a backward-compatible contract/);
+  });
 
-test('M1-03 transition cannot approve a different base, contract, new required field or security change', () => {
-  const { revision, before, current } = personContactsDocuments();
-  const differentBase = inspectContract(current, before, 'a'.repeat(40));
-  assert.equal(differentBase.reviewedCompatibility.length, 0);
-  assert.equal(differentBase.errors.length, 27);
-  for (const change of [
-    d => { d.info.description = 'Different document, same compatibility diagnostics'; },
-    d => {
-      d.paths['/api/v1/people'].post.parameters = [
-        { name: 'newInput', in: 'query', required: true, schema: { type: 'string' } },
-      ];
-    },
-    d => { d.paths['/api/v1/people'].post.security = [{ DifferentSecurity: [] }]; },
-  ]) {
-    const changed = structuredClone(current);
-    change(changed);
-    const result = inspectContract(changed, before, revision);
-    assert.equal(result.reviewedCompatibility.length, 0);
-    assert.match(result.errors.join('\n'), /new required input/);
-    assert.ok(result.errors.length >= 27);
-  }
-});
+  test(`${name} transition cannot approve a different base, contract, new required field or security change`, () => {
+    const { before, current } = personContactsDocuments(revision, currentRevision);
+    const differentBase = inspectContract(current, before, 'a'.repeat(40));
+    assert.equal(differentBase.reviewedCompatibility.length, 0);
+    assert.equal(differentBase.errors.length, 27);
+    for (const [change, expected] of [
+      [d => { d.info.description = 'Different document, same compatibility diagnostics'; }, /new required input/],
+      [d => {
+        d.paths['/api/v1/people'].post.parameters = [
+          { name: 'newInput', in: 'query', required: true, schema: { type: 'string' } },
+        ];
+      }, /required parameter/],
+      [d => { d.paths['/api/v1/people'].post.security = [{ DifferentSecurity: [] }]; }, /changed authentication\/security/],
+    ]) {
+      const changed = structuredClone(current);
+      change(changed);
+      const result = inspectContract(changed, before, revision);
+      assert.equal(result.reviewedCompatibility.length, 0);
+      assert.match(result.errors.join('\n'), /new required input/);
+      assert.match(result.errors.join('\n'), expected);
+      assert.ok(result.errors.length >= 27);
+    }
+  });
+}
 
 for (const [name, change, expected] of [
   ['removed operation', d => { delete d.paths['/api/v1/buildings'].get; }, /removed operation/],

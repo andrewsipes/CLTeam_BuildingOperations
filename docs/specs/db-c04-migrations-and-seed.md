@@ -84,6 +84,18 @@ exercises real cookie sessions through the website proxy.
 The billing workflow replays the exact issuance and payment inputs and
 checks idempotency within the browser run. Existing CI audit, image-scan
 and frontend gates are retained.
+
+**2026-12-21 release regression:** exercise both the v0.1.0
+`MeterRetirement` and v0.2.0 `BuildingStatusOptions` baselines, plus the
+previous release selected by CI through `MIGRATION_BASELINE`. Upgrade forward
+from each baseline without downgrading an already classified schema.
+The older baseline must still fail on unclassified retained building statuses
+before the test explicitly classifies its synthetic sentinel as Inactive.
+The v0.2.0 sentinel retains its original Active status. Both paths preserve
+the same inventory, household, lease and financial identities/values and
+insert no demo data. No migration, SQL constraint, runtime seed, data-model,
+dictionary or ADR decision changes.
+
 The approved cryptography/runtime patch restores normal audited builds rather
 than weakening a gate; its exact-version vetting is recorded in
 [dependency vetting](../dependency-vetting.md#db-c04-security-pin).
