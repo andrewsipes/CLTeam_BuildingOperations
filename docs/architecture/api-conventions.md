@@ -1,5 +1,48 @@
 # API conventions (ARC-08)
 
+### M2-07 scoped unit read projections (2026-12-21)
+
+All routes below are GET under `/api/v1/buildings/{buildingId}/units/{unitId}`.
+They are additive; existing list filters, ordering and JSON schemas do not change.
+Each authenticates the enabled account, checks the readable building and the exact
+unit/building pair, and applies the relevant domain scope before projecting,
+counting or paging. Missing/wrong-scope resources return 404 `not_found`;
+unauthenticated requests are 401 and private sections denied to an otherwise
+valid building reader return 403 `forbidden`. Existing safe ProblemDetails and
+`X-Correlation-ID` apply. There are no writes, ETags or idempotency headers.
+
+| Suffix | Typed success body and ordering |
+|---|---|
+| none | `UnitDetailResponse`: number/type/area/nullable rooms, building/floor names, archived flag, nullable actual occupancy, caller-visible repair state, nullable current lease terms, and section permission booleans. No household/person/contact data, private availability reason, lease notes or raw audit payload. |
+| `/work-orders` | `Page<UnitWorkOrder>`; `past=false` (default) includes nonterminal work, `past=true` includes Resolved/Closed/Cancelled; caller-authorized work only. CreatedAt descending, Id ascending. |
+| `/meters` | `Page<UnitMeter>`; serial ascending then Id, including retired unit meters. Each embeds at most five readings, Date descending then Id, using the latest correction sequence. Existing `/meters/{id}/readings` pages older effective readings. |
+| `/statements` | `Page<UnitStatement>`; issue timestamp descending then statement Id, with billed dates, due date, recorded total, payments and overdue flag. Membership must cover the billed period, not merely current residence or ownership. |
+| `/history` | `Page<UnitHistoryRecord>`; recorded lease/ownership/occupancy periods, From descending then kind and Id. Not a complete audit event log. |
+
+Collections accept `page` (default 1) and `pageSize` (default 25);
+the shared 1-100 page-size validation and 400
+`invalid_pagination` remain unchanged. The page displays five items per section.
+Dates are date-only ISO values with exclusive period ends; issue/work timestamps
+are UTC instants. Decimal money/readings remain JSON numbers. Lease currency is
+nullable; statement totals have no invented currency field.
+
+Administrator/exact-building manager may read all sections. Actual occupancy is
+also available to a current own-unit resident, not neighboring building readers.
+Lease terms reuse existing household-membership/lease-overlap access. Work
+reuses reporter/assigned-technician/building-manager scope. Meter reads reuse
+staff/current-resident-unit eligibility. Statements are readable when there are
+authorized historical statements or the caller is a current resident lease party;
+the latter receives an empty page before first issuance. Ownership alone grants
+neither other households' lease terms nor their statements. History exposes only
+readable leases, the caller's ownerships, and staff-only actual-occupancy periods.
+Counts include only authorized records. Additive roles retain their existing union.
+
+Archived identities remain readable to staff or a building reader with an
+authorized historical relationship/work/statement; unassociated building readers
+cannot discover archived inventory. Existing archived-write guards are unchanged.
+No new shared server cache contains these projections; normal session/building/
+unit-scoped workspace read caching and transport `no-store` apply.
+
 ### M2-04 archive/restore and fixed-size amendment (2026-12-21)
 
 This amendment supersedes unused-only physical unit deletion below.

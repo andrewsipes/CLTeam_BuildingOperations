@@ -321,6 +321,13 @@ writes and unit classification use the same unit-row lock.
 
 ## M3: households, ownership, leases and occupancy
 
+M2-07 read-projection note (2026-12-21): unit-detail occupancy, section permissions,
+current lease, effective reading values, payment totals and dated history are
+computed API fields, not database columns. History uses existing From/Until
+periods, including exclusive ends; it does not invent an event timestamp for
+cancellation or ownership changes. No stored type/nullability, key, index,
+denormalization, retention rule or constraint changes.
+
 ### Households (Household)
 
 | Column | SQL type | Null | Meaning / reference |

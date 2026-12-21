@@ -187,15 +187,8 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         int page = 1, int pageSize = 25)
     {
         var unit = await db.Units.FindAsync([id], ct) ?? throw DomainException.NotFound();
-        var query = db.Leases.AsNoTracking().Where(l => l.UnitId == id);
+        var query = await access.ReadableLeasesAsync(unit, ct);
         var manager = await access.IsManagerAsync(unit.BuildingId, ct);
-        if (!await access.IsPropertyEditorAsync(unit.BuildingId, ct))
-        {
-            var user = await access.AccountAsync(ct);
-            query = query.Where(l => db.Members.Any(m => m.HouseholdId == l.HouseholdId && m.PersonId == user.PersonId &&
-                m.From < l.Until && (m.Until == null || m.Until > l.From)) &&
-                db.Roles.Any(r => r.UserAccountId == user.Id && r.Role == Role.Resident && r.BuildingId == unit.BuildingId));
-        }
         return Ok(await query.OrderByDescending(l => l.From).ThenBy(l => l.Id).Select(l => new UnitLeaseTermsResponse(
             l.Id, l.UnitId, l.HouseholdId, l.From, l.Until, l.MonthlyRent, l.Cancelled, l.Version,
             db.Households.Where(h => h.Id == l.HouseholdId).Select(h => h.Name).First(),

@@ -440,6 +440,23 @@ automated retention is claimed.
 
 ### Denial of service
 
+**M2-07 I1/I2/D2 amendment (2026-12-21):** the new unit-detail projections check
+the readable building and exact building/unit pair before returning attributes,
+then independently recheck each requested domain. Lease scope is shared with the
+existing reader; statement scope retains billed-period membership; technicians
+receive assigned repairs, not tenancy or finance. Actual occupancy is limited to
+staff/current own-unit residents. Private section flags grant no authority.
+No person/household names, contact details, private notes/reasons or raw audit
+JSON enter the new summary/history DTOs. Counts and SQL pagination follow the
+authorized predicates; page size is bounded to 100 and each meter embeds at most
+five effective readings. Scope changes clear frontend data and ignore late
+settlements; server projections are not added to shared geometry caching.
+Evidence: `backend.Tests/UnitDetailsTests.cs` (real SQL) and
+`frontend/src/unit-detail.test.tsx`, with browser evidence recorded in the M2 spec.
+These checks do not establish production scale or concurrent role-revocation
+consistency beyond the existing per-request checks/cache lifetime. Backend and
+frontend owners retain the I1/I2/D2 residual-risk ownership above.
+
 | ID / priority / target | Abuse and current controls | Residual risk / disposition and proposed owner |
 | --- | --- | --- |
 | D1 / High / A1, B1/B3/B4 | Password guessing or repeated sign-in exhausts password hashing, SQL sessions or provider work. Local login has a named fixed-window limiter (10 requests per minute), generic failures/dummy hashing and five-failure/five-minute account lockout; a global per-principal/IP limiter also exists. E3; [login](../../backend/Modules/Identity/LocalAuthController.cs); [throttle test](../../backend.Tests/LocalAuthTests.cs). | The named limiter is attached to local login, not proof of dedicated Microsoft challenge throttling. Process-local budgets do not coordinate across instances and peer IPs may identify a proxy. Account lockout can itself deny a user. Identity/backend + deployment owners; [SEC-12 #138](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/138). |

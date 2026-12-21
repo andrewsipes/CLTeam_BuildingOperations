@@ -7,9 +7,8 @@ import { LayoutFeatureDrawing } from './layout-feature';
 import { positionTooltip, UnitTooltipFields } from './map-tooltip';
 export { operationLabel } from './floor-map-legend';
 
-export function unitHref(buildingId: string, unitId: string) {
-  return `/map/${encodeURIComponent(unitId)}?${new URLSearchParams({ buildingId })}`;
-}
+import { unitHref } from './unit-navigation';
+export { unitHref } from './unit-navigation';
 
 export function unitDescription(unit: Unit, status?: UnitStatus) {
   return `${unit.isCommonSpace ? 'Common area' : status?.occupancy || 'Occupancy not shared'}; ${operationLabel(status?.operationalState)}`;

@@ -178,18 +178,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
     }
 
     private IQueryable<ReadingView> EffectiveReadings(Guid meterId) =>
-        db.Readings.AsNoTracking().Where(r => r.MeterId == meterId).Select(r => new ReadingView
-        {
-            Id = r.Id,
-            Version = r.Version,
-            MeterId = r.MeterId,
-            Date = r.Date,
-            Value = db.ReadingCorrections.Where(c => c.ReadingId == r.Id).OrderByDescending(c => c.Sequence)
-                .Select(c => (decimal?)c.Value).FirstOrDefault() ?? r.Value,
-            OriginalValue = r.Value,
-            CorrectionSequence = db.ReadingCorrections.Where(c => c.ReadingId == r.Id).OrderByDescending(c => c.Sequence)
-                .Select(c => (int?)c.Sequence).FirstOrDefault() ?? 0
-        });
+        MeterReadQueries.EffectiveReadings(db).Where(r => r.MeterId == meterId);
 
     [HttpPost("tariffs")]
     [ProducesResponseType<Tariff>(StatusCodes.Status201Created)]

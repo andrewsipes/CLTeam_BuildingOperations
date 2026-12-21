@@ -5,6 +5,92 @@
 - Evidence: [property API](../../backend/Modules/Properties/PropertiesController.cs),
   [map and property UI](../../frontend/src/pages.tsx).
 
+## M2-07 unit details implementation plan (2026-12-21)
+
+Requirement: [M2-07 (#22)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/22).
+Implementation base: Preview `7ba2cc4ecb08db772916b60d4d0d9fb08cb4bf1a`;
+Main checked at `d6d2cd42d320769a2423d2a514f62be58f082e39`.
+This section is a pre-implementation contract, not execution evidence.
+
+Extend the existing `/map/[id]?buildingId=...` page with inventory attributes,
+authorized current lease and actual occupancy, independently paginated open and
+past repairs, meters with corrected recent readings, authorized statements, and
+dated lease/occupancy/ownership history. Retain the requested map summary popup
+and add a keyboard-accessible link to this full page. Direct URLs and sign-in
+return continue to work. A unit visible in shared map geometry does not grant
+access to its personal or financial records.
+
+Use read-only building/unit-scoped API projections. Every section independently
+checks the current account, building and relationship at the backend; client
+permission flags only control presentation. Reuse existing lease membership,
+resident-unit, repair and statement scopes, including additive roles. Technicians
+see assigned repair records, not leases or finance. Residents never inherit a
+previous or subsequent household's terms or statements. Missing units and
+wrong-building IDs are not found. Authorized retained history uses the original
+archived identity; no mutation control is introduced.
+
+Recent means the newest five readings per meter and the newest five statements
+on the first page. Meters, statements, repair lists and dated history have bounded,
+stable server pagination. Older meter readings remain available through their
+existing scoped reading endpoint. Corrected readings display the effective value,
+not an obsolete original. History means recorded lease, occupancy and ownership
+periods, rather than a fabricated complete audit of past physical events; repair
+status history remains on each linked repair page.
+
+Show loading, empty, restricted, not-found and error/retry states distinctly.
+Scope changes discard old data, late responses cannot replace another unit's
+view, and a failed optional section does not hide other successfully loaded data.
+Common areas have no invented rooms, occupancy or lease. Zero values remain
+visible. Unknown/private occupancy is not reported as vacant. Preserve archive
+and restore rules, map editing, status colors and shared geometry.
+
+Verification must cover the real SQL authorization boundary, dates/corrections,
+unit and building isolation, pagination and archived identity; component view
+states and stale responses; and production-browser popup-to-page and direct
+navigation for representative roles. No push, polling, writes, dependency,
+database migration or new persistent aggregate is part of this task.
+
+### M2-07 implementation and verification (2026-12-21)
+
+Implemented on `m2-07-unit-details`, based on the revisions above. Five typed
+GET projections serve the summary, work, meters, statements and recorded
+periods; existing lease eligibility and effective-reading queries are shared
+rather than reimplemented. Each collection defaults to 25 records at the API
+boundary; this page explicitly requests five. A current authorized tenant with
+no issued statements sees an empty section, not a misleading access denial.
+Calendar dates render unchanged as ISO dates, avoiding previous-day shifts in
+negative UTC offsets. Actual timestamps still use localized display.
+
+Before PR preparation, the branch was refreshed to Preview
+`4dfde0233a95a701066a940379b028f3367ab3f9`; Main remained
+`d6d2cd42d320769a2423d2a514f62be58f082e39`. The intervening shared-hosting
+change affects hosted migration target selection, not these read projections.
+Its threat-model additions were preserved alongside this feature's additions.
+API compatibility and all eight focused SQL integration tests passed again
+against that refreshed Preview revision.
+
+Verification completed locally using synthetic SQL fixtures and production
+Next.js/API images, not a deployed Preview environment:
+
+| Check | Result and evidence |
+|---|---|
+| Full backend regression | `scripts/Test-Backend.ps1 -KeepResults`: 477 passed, zero failures, using isolated SQL. Existing lease, billing, map, archival, authorization and sign-in regressions remain green. Final focused rerun below covers the subsequent pagination-default and empty-statement refinement. |
+| Focused SQL integration | `scripts/Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~UnitDetails'`: 8 passed. Covers exact unit/building scope, neighbor/technician restrictions, additive roles, current/exclusive-end/cancelled leases, actual occupancy, archived history, all work states, stable paging, 1-100 limits/overflow, correlated ProblemDetails, retired meters/latest corrections, historical billed membership and ownership/common-area boundaries. |
+| Frontend regression | `npm test`: 292 passed. After the calendar-date correction, `npm test -- src/unit-detail.test.tsx src/floor-map.test.tsx`: all 15 passed again. Covers zero values, populated/loading/empty/restricted/error/retry states, independent sections, stale responses, 403/404 and popup focus. |
+| Production front door | `npm run test:server`: 11 passed. |
+| Production browser | `unit-details.spec.ts`: 3 passed against a fresh disposable SQL/demo fixture. Mouse and keyboard popup-to-page, direct URL/sign-in return/reload, resident own versus neighboring data, technician restrictions and direct API 403s. Manager scenario also verifies statement/reading page two, date-only rendering in America/Los_Angeles, and a 390px mobile viewport with no horizontal overflow. |
+| Contract and build | API build/publish: zero warnings/errors. `npm run api:check`, `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run build`, and changed-C# whitespace checks passed. `node --test scripts/api-conventions.test.mjs`: 39 passed; changed-contract checker: zero failures. |
+
+Browser screenshots are local evidence under `artifacts/m207-browser`, including
+manager populated, resident restricted and mobile views. The disposable test
+stack was removed; existing local applications were not reset. The engineer
+subsequently requested a local redeployment: the tested frontend/API images
+replaced the old containers, both readiness endpoints returned HTTP 200, and
+the existing SQL container, data and sign-in key volume were retained. No schema
+migration or dependency was introduced. The API report retains
+39 pre-existing success-metadata gaps; they are not new failures or claimed fixes.
+The history projection describes recorded periods, not a complete audit trail.
+
 ## M2-04 fixed cores and reversible unit removal (2026-12-21)
 
 This supersedes the editable-size, unused-only deletion and no-migration

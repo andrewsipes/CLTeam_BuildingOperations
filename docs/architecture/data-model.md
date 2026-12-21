@@ -195,6 +195,15 @@ that the full PDF was independently retrieved.
 
 ## Module coverage and access patterns
 
+M2-07 (2026-12-21) adds read projections across the existing unit, lease,
+membership, ownership, occupancy, repair, meter/correction, statement/run and
+payment relationships. `UnitDetailsController` scopes the exact building/unit
+before domain filtering and bounded SQL pagination. History combines recorded
+periods; it is not a new audit store. Latest corrections and paid totals are
+computed, not persisted copies. Existing FK/date/unique indexes support the
+queries; no new covering-index or load-performance claim is made. There is no
+schema, key, relationship, ERD, SQL constraint or migration change.
+
 All queries below run behind backend role/resource authorization. Foreign
 keys establish existence, not permission. Indexes listed are existing, not
 claims that every predicate has a covering index or measured performance.
