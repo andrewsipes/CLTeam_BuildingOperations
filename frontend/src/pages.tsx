@@ -715,7 +715,7 @@ export function NotificationsPage() {
         return <article className={`card ${read ? '' : 'unread'}`}><h2>{n.kind.replaceAll('.', ' ')}</h2><p>{date(n.at)}</p>
           {n.kind.startsWith('work_order.') && <Link href={workOrdersHref(buildingId, n.resourceId)}>Open repair</Link>}
           {n.kind.startsWith('statement.') && <Link href={workspaceUrl('/billing', buildingId)}>View statements</Link>}
-          {n.kind === 'lease.expiring' && <Link href={workspaceUrl('/residents', buildingId)}>View leases</Link>}
+          {n.kind === 'lease.expiring' && <Link href={workspaceUrl('/residents', undefined, undefined, n.resourceId)}>View lease</Link>}
           {n.kind === 'announcement.published' && <Link href={workspaceUrl('/announcements', buildingId)}>View announcement</Link>}
           {n.kind === 'meter.reading_recorded' && <Link href={workspaceUrl('/billing', buildingId)}>Review meter readings</Link>}
           <p><small>Record: {n.resourceId}</small></p>

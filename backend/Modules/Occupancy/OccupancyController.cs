@@ -187,19 +187,35 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         int page = 1, int pageSize = 25)
     {
         var unit = await db.Units.FindAsync([id], ct) ?? throw DomainException.NotFound();
-        var query = db.Leases.AsNoTracking().Where(l => l.UnitId == id);
         var manager = await access.IsManagerAsync(unit.BuildingId, ct);
-        if (!await access.IsPropertyEditorAsync(unit.BuildingId, ct))
-        {
-            var user = await access.AccountAsync(ct);
-            query = query.Where(l => db.Members.Any(m => m.HouseholdId == l.HouseholdId && m.PersonId == user.PersonId &&
-                m.From < l.Until && (m.Until == null || m.Until > l.From)) &&
-                db.Roles.Any(r => r.UserAccountId == user.Id && r.Role == Role.Resident && r.BuildingId == unit.BuildingId));
-        }
+        var query = await ReadableUnitLeasesAsync(unit, ct);
         return Ok(await query.OrderByDescending(l => l.From).ThenBy(l => l.Id).Select(l => new UnitLeaseTermsResponse(
             l.Id, l.UnitId, l.HouseholdId, l.From, l.Until, l.MonthlyRent, l.Cancelled, l.Version,
             db.Households.Where(h => h.Id == l.HouseholdId).Select(h => h.Name).First(),
             l.Currency, l.Deposit, l.OriginalUntil, manager ? l.TerminationReason : null, l.EndedAt)).PageAsync(page, pageSize, ct));
+    }
+
+    [HttpGet("leases/{id:guid}")]
+    [ProducesResponseType<LeaseReminderTarget>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    public async Task<ActionResult<LeaseReminderTarget>> GetLease(Guid id, CancellationToken ct)
+    {
+        var unit = await db.Units.AsNoTracking().SingleOrDefaultAsync(u =>
+            db.Leases.Any(l => l.Id == id && l.UnitId == u.Id), ct) ?? throw DomainException.NotFound();
+        var query = await ReadableUnitLeasesAsync(unit, ct);
+        return Ok(await query.Where(l => l.Id == id)
+            .Select(l => new LeaseReminderTarget(l.Id, unit.BuildingId, unit.Number, l.From, l.Until))
+            .SingleOrDefaultAsync(ct) ?? throw DomainException.NotFound());
+    }
+
+    private async Task<IQueryable<Lease>> ReadableUnitLeasesAsync(Unit unit, CancellationToken ct)
+    {
+        var query = db.Leases.AsNoTracking().Where(l => l.UnitId == unit.Id);
+        if (await access.IsPropertyEditorAsync(unit.BuildingId, ct)) return query;
+        var user = await access.AccountAsync(ct);
+        return query.Where(l => db.Members.Any(m => m.HouseholdId == l.HouseholdId && m.PersonId == user.PersonId &&
+            m.From < l.Until && (m.Until == null || m.Until > l.From)) &&
+            db.Roles.Any(r => r.UserAccountId == user.Id && r.Role == Role.Resident && r.BuildingId == unit.BuildingId));
     }
 
     [HttpPost("leases/{id:guid}/occupancy")]
@@ -448,6 +464,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     }
 }
 
+public sealed record LeaseReminderTarget(Guid Id, Guid BuildingId, string UnitNumber, DateOnly From, DateOnly Until);
 public sealed record HouseholdRequest([Required, StringLength(120)] string Name, Guid? BuildingId = null);
 public sealed record HouseholdUpdateRequest([Required, StringLength(120)] string Name,
     [Required, MinLength(8), MaxLength(8)] byte[] Version);
