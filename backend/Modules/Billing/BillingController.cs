@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using BuildingOperations.Modules.Occupancy;
 using BuildingOperations.Shared;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +15,9 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
     {
         await access.RequireManagerAsync(request.BuildingId, ct);
         await RequireUtilityAsync(request.Utility, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockBuildingAsync(request.BuildingId, ct);
+        if (request.UnitId is { } unitId) await LeaseRules.LockUnitAsync(db, unitId, ct);
         if (!await db.Buildings.AnyAsync(b => b.Id == request.BuildingId, ct) ||
             request.UnitId is { } unit && !await db.Units.AnyAsync(u => u.Id == unit && u.BuildingId == request.BuildingId, ct))
             throw DomainException.NotFound();
@@ -21,13 +25,15 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         db.Meters.Add(meter);
         await changes.RecordAsync("meter.created", meter.Id, request.BuildingId, ct);
         await changes.SaveAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Created($"/api/v1/meters/{meter.Id}", meter);
     }
 
     [HttpGet("meters")]
     public async Task<IActionResult> Meters(Guid buildingId, CancellationToken ct, int page = 1, int pageSize = 25)
     {
-        var query = db.Meters.AsNoTracking().Where(m => m.BuildingId == buildingId);
+        var query = db.Meters.AsNoTracking().Where(m => m.BuildingId == buildingId &&
+            (m.UnitId == null || db.Units.Any(u => u.Id == m.UnitId && u.DeletedAt == null)));
         if (!await access.IsPropertyEditorAsync(buildingId, ct))
         {
             var units = (await access.ResidentUnitsAsync(ct)).Select(u => u.Id);
@@ -46,6 +52,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         await access.RequireManagerAsync(meter.BuildingId, ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await LockBuildingAsync(meter.BuildingId, ct);
+        if (request.UnitId is { } unitId) await LeaseRules.LockUnitAsync(db, unitId, ct);
         var utility = request.Utility.Trim().ToLowerInvariant();
         if (request.UnitId is { } unit && !await db.Units.AnyAsync(u => u.Id == unit && u.BuildingId == meter.BuildingId, ct))
             throw DomainException.NotFound();
@@ -145,8 +152,12 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
             throw DomainException.Conflict("reading_unchanged", "The correction must change the effective reading.");
         var correction = new MeterReadingCorrection
         {
-            ReadingId = id, Sequence = current.CorrectionSequence + 1, PreviousValue = current.Value,
-            Value = request.Value, Reason = request.Reason.Trim(), At = time.GetUtcNow()
+            ReadingId = id,
+            Sequence = current.CorrectionSequence + 1,
+            PreviousValue = current.Value,
+            Value = request.Value,
+            Reason = request.Reason.Trim(),
+            At = time.GetUtcNow()
         };
         db.ReadingCorrections.Add(correction);
         await changes.RecordAsync("meter.reading_corrected", correction.Id, meter.BuildingId, ct);
@@ -169,7 +180,10 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
     private IQueryable<ReadingView> EffectiveReadings(Guid meterId) =>
         db.Readings.AsNoTracking().Where(r => r.MeterId == meterId).Select(r => new ReadingView
         {
-            Id = r.Id, Version = r.Version, MeterId = r.MeterId, Date = r.Date,
+            Id = r.Id,
+            Version = r.Version,
+            MeterId = r.MeterId,
+            Date = r.Date,
             Value = db.ReadingCorrections.Where(c => c.ReadingId == r.Id).OrderByDescending(c => c.Sequence)
                 .Select(c => (decimal?)c.Value).FirstOrDefault() ?? r.Value,
             OriginalValue = r.Value,
@@ -354,7 +368,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
             request.DueDate < request.Until ||
             request.SharedCost != BillingCalculator.Money(request.SharedCost) || !Enum.IsDefined(request.Allocation))
             throw new DomainException(400, "invalid_billing_period", "Use a completed period, due date on/after its end, valid allocation and two-decimal shared cost.");
-        var units = await db.Units.Where(u => u.BuildingId == request.BuildingId && !u.IsCommonSpace).OrderBy(u => u.Id).ToListAsync(ct);
+        var units = await db.Units.Where(u => u.BuildingId == request.BuildingId && u.DeletedAt == null && !u.IsCommonSpace).OrderBy(u => u.Id).ToListAsync(ct);
         if (units.Count == 0) throw DomainException.Conflict("no_units", "The building has no residential units.");
         var leases = await db.Leases.Where(l => !l.Cancelled && units.Select(u => u.Id).Contains(l.UnitId) &&
             l.From <= request.From && l.Until >= request.Until).ToListAsync(ct);
@@ -368,6 +382,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
             new("Shared costs", shared[u.Id])
         });
         var meters = await db.Meters.Where(m => m.BuildingId == request.BuildingId &&
+            (m.UnitId == null || db.Units.Any(u => u.Id == m.UnitId && u.DeletedAt == null)) &&
             (m.RetiredOn == null || m.RetiredOn > request.From)).OrderBy(m => m.Id).ToListAsync(ct);
         foreach (var meter in meters)
         {

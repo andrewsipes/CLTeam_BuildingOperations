@@ -28,7 +28,6 @@ type UndocumentedReads = { [P in keyof UndocumentedPages]: Model.Page<Undocument
   '/settings/catalog': Model.CatalogEntry[];
   '/settings/sla': Model.Sla[];
   '/statements/{id}': Model.StatementDetail;
-  '/work-orders/{id}': Model.WorkDetail;
 };
 
 type UndocumentedPostResults = {

@@ -1,5 +1,23 @@
 # M1-M7 SQL data dictionary
 
+## M2-04 archive/restore amendment (2026-12-21)
+
+`Units.DeletedAt` is nullable SQL `datetimeoffset`: null means active,
+otherwise the UTC removal timestamp. The original primary key, floor/building
+FKs, rowversion and all historical relationships remain. There is deliberately
+no global EF filter: active views filter explicitly; authorized history can
+still join removed units. No new table, relationship or index is introduced.
+The model adds one column. Restore clears this marker under the existing
+building/unit locks with an explicit rowversion; it does not recreate children.
+
+`CK_LayoutFeature_FixedSize` enforces Width=90 and Height=80 for Kind 0/1
+in SQL. Recognized legacy common-area unit labels use the equivalent
+application rule, not a new SQL label-based constraint. The forward migration
+preflights final geometry and aborts on expansion overlap; generic Stairwell
+labels become Stairs. Positions, custom structural labels and histories remain.
+Active relationship and unissued-billing guards are transactional application
+rules, not cascading deletes or database-wide soft-delete filters.
+
 Part of [DB-C02 (#109)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/109).
 Read with the [ERDs, access patterns and normalization decisions](data-model.md).
 Reviewed 2026-12-09 at preview `1ad9bb440b74dcd7bd2741458db3f35855b49a1f`.
@@ -20,10 +38,22 @@ account cardinality or role scope.
 
 ## Reading the dictionary
 
+**M2-04 whole-floor transaction (2026-12-21):** no dictionary/schema change.
+The additional `removedUnits` transport collection carries existing Unit Id
+and Version values, not a new column. Draft-only removal lists are client memory.
+Deletion checks existing lease/draft/ownership/meter/repair/statement references;
+restrictive SQL foreign keys remain unchanged.
+The floor batch API reuses existing Unit/LayoutFeature Id, Version, floor and
+building keys and decimal geometry columns. Client-generated IDs apply only
+to new rows; existing versioned rows cannot be overwritten by creation.
+Final-arrangement overlap checks run under the existing building update lock,
+with audited all-or-nothing commit. Draft collections exist only in the API
+request/client memory, not in SQL or browser storage.
+
 **M2-02 update (2026-12-15):** after the M3 draft table, `UnitAvailability`
 adds one nullable column: **34 application tables, 238 columns**.
 
-The 34 table headings below use physical table names, with the C# entity in parentheses.
+The 35 table headings below use physical table names, with the C# entity in parentheses.
 SQL types/nullability come from the
 [EF snapshot](../../backend/Migrations/OperationsDbContextModelSnapshot.cs);
 business meanings come from [entities](../../backend/Shared/Entities.cs) and
@@ -34,6 +64,25 @@ No sample customer values, credentials or runtime data are included.
 Every table **except DashboardPreferences** includes both common columns below.
 They are defined once rather than omitted implicitly from the inventory.
 DashboardPreferences has its own PK and explicitly repeats Version.
+
+### LayoutFeatures (LayoutFeature; M2-04, 2026-12-20)
+
+Includes the common Id/Version columns defined below.
+
+| Column | SQL type | Null | Meaning |
+|---|---|---|---|
+| BuildingId | uniqueidentifier | No | Scope repeated in the composite floor FK; not independent authorization. |
+| FloorId | uniqueidentifier | No | `(FloorId, BuildingId)` references Floors `(Id, BuildingId)`; restricted deletion. |
+| Kind | int | No | CHECK 0 Stairwell, 1 Elevator, 3 Corridor, 4 Wall; JSON uses names. Removed value 2 is not reused. |
+| Label | nvarchar(100) | No | Required trimmed display label; nonblank SQL CHECK; audit-redacted text. |
+| X, Y | decimal(18,4) | No | Nonnegative top-left SVG coordinates, each at most 1,000,000. |
+| Width, Height | decimal(18,4) | No | Positive bounds, each at most 1,000,000. |
+| QuarterTurns | int | No | CHECK 0-3; rotates the feature symbol within its saved bounds. |
+
+Nonunique index `(FloorId, BuildingId)` supports the FK. Features are shared
+building geometry, not account preferences or inventory Units. No status,
+occupancy or financial state is copied here. Feature writes use application
+audit capture; this migration does not add database audit triggers.
 
 | Common column | SQL type | Null | Meaning / generation |
 |---|---|---|---|
@@ -249,6 +298,13 @@ Unique index `(BuildingId, Number)`; nonunique `(FloorId, BuildingId)`.
 Alternate key `(Id, BuildingId)` targets the composite work-order and meter FKs.
 `CK_Unit_Area`: `Area > 0 AND Width > 0 AND Height > 0`.
 No SQL bound on X/Y or map overlap. Occupied/open-repair indicators are derived.
+The M2-04 overlap clarification (2026-12-20) adds an application check against
+both Units/common areas and LayoutFeatures on the same floor, protected by
+the existing building SQL update lock through commit. Geometry is rounded
+to the existing four-decimal scale; touching edges/corners are permitted.
+Creates and changed geometry/floor cannot introduce overlap. Retained data
+is not repaired automatically; metadata-only legacy edits remain possible.
+Privileged direct SQL writes are not covered by this application check.
 `CK_Unit_UnavailableReason` permits null or a value with non-space content
 under SQL LTRIM/RTRIM/LEN semantics. MVC/domain validation additionally rejects
 all-whitespace reasons, trims accepted input and requires the marker/reason

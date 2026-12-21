@@ -1,5 +1,23 @@
 # Building Operations threat model (SEC-01)
 
+## M2-04 retained-history lifecycle amendment (2026-12-21)
+
+Incremental review, not acceptance of unrelated residual risks: removing
+a unit now retains its original identity and existing personal/financial
+history, under existing building/history permissions. Active-view filtering
+does not replace authorization. Explicit restore requires the same scoped
+property-editor permission, original ID, current rowversion and final-state
+overlap checks. A same-number new unit never inherits another record's history.
+Archive/restore, lease/ownership/meter writes and work creation/assignment/
+transitions serialize on the same SQL unit lock, preventing a stale tab
+from creating new operational work on an archived unit. Current relationships
+and uncovered billing prevent archive rather than orphaning active records.
+Historical annotations keep existing permissions; no claim of an immutable
+audit store or data-erasure workflow is made. Automated lifecycle and migration
+tests cover original-ID restoration, forbidden writes, scope, stale versions,
+atomic rollback and unsafe size-backfill rejection. Retention/erasure policy
+remains with the maintainer; this feature performs no history purge.
+
 - Requirement: [SEC-01 #134](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/134),
   capstone v1.4 section 8.
 - Version: **0.4, 2026-12-18; SEC-10 security-event coverage for human review**, not accepted residual risk.
@@ -19,6 +37,81 @@
   delivery mitigations/evidence; their residual-risk owners remain unchanged.
 
 ## 1. Method and acceptance boundary
+
+### M2-04 atomic floor-draft control update (2026-12-21)
+
+Toolbar follow-up adds confirmed, staged deletion of unused units only. The API
+reuses the inventory history guard, rowversion check and exact floor/building
+scope; the whole draft and audits roll back on rejection. Building/unit locks
+serialize lease-related deletion races, with restrictive FKs protecting other
+references. Cancel performs no write. Tooltip presentation separates occupancy
+and maintenance without adding data or bypassing caller-filtered map responses.
+Existing threat IDs and residual-risk ownership remain unchanged.
+
+The new floor batch endpoint extends the existing layout write flow, not
+its authority. Existing cookie/CSRF controls, Administrator/exact-building
+BuildingManager checks, central safe errors and scoped map reads still apply.
+Route floor ownership and every referenced row are verified under the building
+lock. Client IDs are untrusted: reject empty/duplicate IDs, reject creation
+over an existing ID, and require versions on updates/removals. Nested geometry
+and metadata use existing validation; reject null entries/collections and cap
+the entire request at 500 changes. One transaction validates final placement,
+checks rowversions and rolls back changes/audits together. Only committed
+changes invalidate cached geometry. Pending controls are UX protection, never
+authorization. No new trust boundary, secret, personal-data field, tenant
+connection, external destination or persistent store is introduced.
+The existing layout threats and residual-risk owners remain applicable:
+direct privileged SQL writers can bypass application overlap checks; existing
+legacy overlaps are retained rather than silently modified. Focused SQL
+regressions cover denied/scoped writes, stale rollback, races and atomic swaps;
+browser tests cover local draft versus persisted map behavior. This is bounded
+control maintenance, not a claim of a new full security review or accepted risk.
+
+### M2-04 shared layout control update (2026-12-20)
+
+In-map unit creation clarification (2026-12-20): the frontend exposes the
+existing unit-creation capability inside Edit floor layout and corrects
+administrator visibility of Properties creation forms. Creation still uses
+the existing building-scoped, CSRF-protected inventory endpoint and backend
+property-editor authorization. Draft changes do not write data. No new
+endpoint, identity, data store or privilege is introduced; manager-only
+availability controls remain separate.
+
+Structural geometry is building-scoped data, not a per-account preference.
+The subsequent door-removal migration targets only retired Kind 2 features,
+with no unit/lease cascade or wider data deletion. Retired kinds are rejected
+by both API validation and the SQL constraint; surviving IDs are not renumbered.
+The API requires a global Administrator grant or the exact building's explicit
+BuildingManager grant for new feature writes, geometry-only unit writes and
+legacy layout mutations, per the final permission clarification. Other
+manager-only operations retain their existing gates. Readers retain the existing
+building/map gate and caller-specific status projection. Client visibility,
+coordinates, building query parameters and feature IDs never grant access.
+
+SQL enforces feature floor/building agreement, bounded geometry and defined
+kinds. Eight-byte rowversions cover even no-op updates/deletes; successful writes
+reuse transactional audit capture and commit-time cache invalidation. Labels
+are rendered as text and audit-redacted. Feature removal has no operational-unit
+or financial-data cascade. Normal cookie/CSRF/origin transport remains in use.
+Application tests cover administrator/manager writes, unauthorized/cross-building denial, shared read geometry,
+cache refresh and stale writes; they are not a hosted security acceptance.
+The additive migration does not expand the previously authorized hosted batch.
+The explicit Development/Local-only synthetic initializer refuses unsafe merging
+and never resets existing records.
+
+This increment affects T1/T2 (validated concurrent geometry), I1/I2
+(building-scoped shared cache and safe label handling), R1 (application audit,
+not new SQL trigger coverage) and E1 (explicit administrator or scoped manager authority).
+Backend/frontend owners retain responsibility for these controls; operations
+retains privileged SQL/key access and hosted rollout responsibility. A permitted
+administrator or manager can still save an inaccurate plan. The subsequent
+all-object overlap check blocks positive-area intersections at application
+write boundaries, including concurrent writers, using the existing building
+SQL lock before validation through commit. Touching edges are intentional.
+Client-side warnings are usability feedback, not enforcement. There is no
+new SQL exclusion constraint; privileged direct SQL writes and existing
+saved overlaps are not automatically repaired.
+No new residual-risk acceptance or engineering-scale accuracy is claimed.
 
 ### SEC-10 security logging and denial coverage (2026-12-18)
 
@@ -580,3 +673,18 @@ before migration; it does not prove subsequent write access. After
 successful SQL, the job still attempts the matching rollout if firewall
 cleanup fails, so a failed run may have deployed. The deployment owner
 verifies both serving builds and removes the exact stale rule if needed.
+
+**M2-04 follow-up (2026-12-20; I3, E2):** Native map links add a frontend unit
+destination, not an API authorization grant. The route validates UUID syntax,
+uses fixed workspace return destinations and reads only the selected building's
+existing authorized map response. No unscoped lookup, personal history endpoint,
+write capability, credential storage, upload/export or new external service is
+introduced. Missing/private occupancy is not converted to Vacant; common areas
+do not acquire apartment occupancy. React renders labels as text.
+
+The new browser scenarios exercise manager/resident/technician detail visits,
+scoped record-not-found, malformed IDs, hidden occupancy filters and a denied
+cross-building map API request. Existing SQL-backed map authorization remains
+the enforcement boundary. Human review must verify the navigation changes
+against concurrent workspace work before integration. These are local synthetic
+checks, not a claim of hosted authorization review or risk acceptance.

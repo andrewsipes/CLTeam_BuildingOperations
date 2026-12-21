@@ -10,7 +10,7 @@ afterEach(() => {
 });
 
 test('the client binds detail and nested list routes to distinct responses and types mutation bodies', () => {
-  expectTypeOf<ReadResult<`/work-orders/${string}`>>().toEqualTypeOf<WorkDetail>();
+  expectTypeOf<ReadResult<`/work-orders/${string}`>>().toExtend<WorkDetail>();
   expectTypeOf<ReadResult<`/work-orders/${string}/internal-notes?pageSize=100`>>().toEqualTypeOf<Page<TextEntry>>();
   expectTypeOf<Parameters<typeof post<`/work-orders/${string}/comments`>>[2]>().toEqualTypeOf<{ text: string }>();
   expectTypeOf<Parameters<typeof post<`/work-orders/${string}/transitions`>>[2]>().toEqualTypeOf<{ status: WorkStatus; version: string }>();

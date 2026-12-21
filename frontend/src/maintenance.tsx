@@ -213,8 +213,9 @@ export function WorkOrderPage({ id, dedicatedRoute = false }: { id: string; dedi
     <a href="#work-orders">Back to maintenance</a>}
     <h1>{work.title}</h1>
     <ErrorMessage error={failure} />
-    <RepairManagement key={`${work.id}-${work.version}`} work={work}
-      canReopen={detail.data!.canReopen === true} commentPending={pendingComment !== null} />
+    {detail.data!.unitArchived ? <p>This unit was removed from active use. Its repair history is retained; new work and assignments require restoring the original unit.</p> :
+      <RepairManagement key={`${work.id}-${work.version}`} work={work}
+        canReopen={detail.data!.canReopen === true} commentPending={pendingComment !== null} />}
     <section className="card"><div className="section-heading"><span className="badge">Status: {workStatusLabel(work.status)}</span><strong>{work.priority} priority</strong></div>
       <p><strong>Assigned technician:</strong> {detail.data!.assignedTechnician?.displayName ||
         (work.technicianId ? 'Technician name unavailable' : 'Unassigned')}</p>
@@ -228,9 +229,9 @@ export function WorkOrderPage({ id, dedicatedRoute = false }: { id: string; dedi
         {detail.data!.reopenUntil && <p>Reopen deadline: {date(detail.data!.reopenUntil)}</p>}
         {own && !detail.data!.canReopen && <p>The seven-day reopen window has ended. You can confirm closure or submit a new request.</p>}
       </>}
-      {work.status === 'Closed' && <p>This repair is closed. A building manager can update its status if further work is needed.</p>}
+      {!detail.data!.unitArchived && work.status === 'Closed' && <p>This repair is closed. A building manager can update its status if further work is needed.</p>}
       {work.status === 'Cancelled' && <p>This repair was rejected.</p>}
-      {work.status === 'Triaged' && <p>{readsBuilding(profile, work.buildingId)
+      {!detail.data!.unitArchived && work.status === 'Triaged' && <p>{readsBuilding(profile, work.buildingId)
         ? 'Save Assign technician to set the assignee and move this repair to Assigned in one step.'
         : 'Waiting for a building manager or administrator to complete the technician assignment.'}</p>}
     </section>
