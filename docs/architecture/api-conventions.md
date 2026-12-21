@@ -237,6 +237,26 @@ returns the amended lease (`200`) or ProblemDetails (`409`) for conflicts,
 including `lease_ended` and `lease_terminated`; linked renewal
 remains available under its existing checks.
 
+**M3-06 reminder recipients (2026-12-17):** the existing caller-owned inbox
+also receives `lease.expiring` for enabled, non-deleted tenants with the
+building's Resident role and membership overlapping the remaining lease
+period, including upcoming tenants. Existing manager/admin recipients remain.
+Only non-cancelled, not-yet-ended leases with
+`today UTC < Until <= today UTC + 30 days` qualify. The outbox deduplicates
+per lease/account, including dual-role recipients and end-date amendments.
+`GET /leases/{id}` resolves the reminder's lease independently of the current
+workspace building, returning only `id`, `buildingId`, `unitNumber`, `from`,
+and `until` (the exclusive end). The read uses the same building staff or
+household membership authorization as unit lease history; missing and
+out-of-scope leases both return `404`. The existing inbox wire shape is unchanged.
+`GET /auth/microsoft` accepts an optional `leaseId` return hint only with
+`next=residents` and a valid GUID. The existing optional `unit` hint remains
+available only with `next=map` and a valid GUID, returning to `/map/{unit}`.
+Hints for other destinations are ignored, including when both are supplied.
+Neither hint grants resource access; the destination still requires its
+normal authorization.
+No email/SMS or account provisioning is implied.
+
 Evidence: [controllers](../../backend/Modules/Properties/PropertiesController.cs),
 [OpenAPI configuration](../../backend/Shared/ApiContract.cs), and
 [contract tests](../../backend.Tests/ApiContractTests.cs).

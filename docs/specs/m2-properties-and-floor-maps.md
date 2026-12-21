@@ -91,6 +91,22 @@ migration or dependency was introduced. The API report retains
 39 pre-existing success-metadata gaps; they are not new failures or claimed fixes.
 The history projection describes recorded periods, not a complete audit trail.
 
+### Integration with lease-expiry reminders (2026-12-21)
+
+Merged Preview `e7180655d584185d92ada07bb460ebb9a178a845`, including
+M3-06 tenant expiry reminders; Main remains
+`d6d2cd42d320769a2423d2a514f62be58f082e39`. The overlapping lease-list
+refactors retain `Access.ReadableLeasesAsync` as the shared eligibility
+query. The new reminder-target endpoint uses that same query, preserving
+its existing building-staff and overlapping household-membership rules.
+Reminder scheduling, lease-specific navigation and unit-detail navigation
+remain separate, with both sets of documentation and contracts retained.
+The generated frontend client was regenerated from the combined OpenAPI.
+On this integration, 34 focused SQL/API-contract tests passed, including
+unit-detail privacy, reminder recipient/link access and generator freshness.
+The compatibility check against this Preview revision passed with the same
+39 pre-existing metadata gaps retained.
+
 ## M2-04 fixed cores and reversible unit removal (2026-12-21)
 
 This supersedes the editable-size, unused-only deletion and no-migration

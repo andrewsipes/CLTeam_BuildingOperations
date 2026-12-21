@@ -195,6 +195,19 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
             l.Currency, l.Deposit, l.OriginalUntil, manager ? l.TerminationReason : null, l.EndedAt)).PageAsync(page, pageSize, ct));
     }
 
+    [HttpGet("leases/{id:guid}")]
+    [ProducesResponseType<LeaseReminderTarget>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    public async Task<ActionResult<LeaseReminderTarget>> GetLease(Guid id, CancellationToken ct)
+    {
+        var unit = await db.Units.AsNoTracking().SingleOrDefaultAsync(u =>
+            db.Leases.Any(l => l.Id == id && l.UnitId == u.Id), ct) ?? throw DomainException.NotFound();
+        var query = await access.ReadableLeasesAsync(unit, ct);
+        return Ok(await query.Where(l => l.Id == id)
+            .Select(l => new LeaseReminderTarget(l.Id, unit.BuildingId, unit.Number, l.From, l.Until))
+            .SingleOrDefaultAsync(ct) ?? throw DomainException.NotFound());
+    }
+
     [HttpPost("leases/{id:guid}/occupancy")]
     [ProducesResponseType<Shared.Occupancy>(StatusCodes.Status201Created)]
     public async Task<IActionResult> RecordOccupancy(Guid id, OccupancyRequest request, CancellationToken ct)
@@ -441,6 +454,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     }
 }
 
+public sealed record LeaseReminderTarget(Guid Id, Guid BuildingId, string UnitNumber, DateOnly From, DateOnly Until);
 public sealed record HouseholdRequest([Required, StringLength(120)] string Name, Guid? BuildingId = null);
 public sealed record HouseholdUpdateRequest([Required, StringLength(120)] string Name,
     [Required, MinLength(8), MaxLength(8)] byte[] Version);

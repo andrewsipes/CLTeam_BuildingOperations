@@ -145,6 +145,13 @@ checks and data loading. `/#notifications` and `/#work-orders` still work.
 the same request-time shell and browser data loading as the maintenance list.
 Both legacy repair bookmarks still work. Links from the maintenance list
 carry the selected building as a navigation hint, not an authorization grant.
+Lease reminders link to `/residents?leaseId={id}` in the existing workspace
+shell. After session initialization, the browser resolves the authorized
+lease by ID and saves its building as the workspace selection, so returning
+to the building's lease list retains the authorized scope. Missing or inaccessible
+leases show not found; unexpected errors offer a retry. The inbox selection
+does not determine the target. Local and Microsoft sign-in preserve the
+validated lease ID as a return hint without granting resource access.
 The other workspace screens are also available at their own paths: `/dashboard`,
 `/properties`, `/map`, `/residents`, `/billing`, `/announcements`, `/audit`,
 `/administration`, and `/settings`. They retain current client data loading.
