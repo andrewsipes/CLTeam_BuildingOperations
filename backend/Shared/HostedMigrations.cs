@@ -22,16 +22,12 @@ internal static class HostedMigrations
         if (args.Length != 3 || args[2] is not ("check" or "apply"))
             throw new InvalidOperationException("Usage: --migrate-hosted {preview|release} {check|apply}");
 
-        var (server, database) = args[1] switch
-        {
-            "preview" => ("cltteam-building-operations-sql-server", "cltteam-building-operations-sql"),
-            "release" => ("cltteam-building-operations-sql-prod-server", "cltteam-building-operations-prod"),
-            _ => throw new InvalidOperationException("Invalid hosted migration target.")
-        };
+        if (args[1] is not ("preview" or "release"))
+            throw new InvalidOperationException("Invalid hosted migration target.");
         var settings = new SqlConnectionStringBuilder
         {
-            DataSource = $"tcp:{server}.database.windows.net,1433",
-            InitialCatalog = database,
+            DataSource = "tcp:cltteam-building-operations-sql-server.database.windows.net,1433",
+            InitialCatalog = "cltteam-building-operations-sql",
             Encrypt = SqlConnectionEncryptOption.Mandatory,
             TrustServerCertificate = false,
             ConnectTimeout = 15,

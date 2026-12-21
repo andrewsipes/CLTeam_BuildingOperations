@@ -1,5 +1,22 @@
 # M1-M7 relational data model
 
+## M2-04 reversible removal amendment (2026-12-21)
+
+Units now retain nullable `DeletedAt` rather than physically deleting rows
+with completed history. Every existing FK keeps the original identity.
+Active inventory/map/selection/dashboard/future-billing queries filter the
+marker; historical lease, ownership, occupancy, statement and repair joins
+deliberately do not. `includeArchived` is explicit inventory/history discovery,
+not broader authorization. Restore reuses the same row and can place it on
+another floor in the same authorized building without reviving child states.
+The model adds one nullable column; table and relationship counts do not change.
+
+SQL additionally fixes LayoutFeature Kind 0/1 dimensions to 90 by 80.
+Application guards cover legacy common-area aliases and serialize archival
+against lease, ownership, meter, work-order and availability writers using
+the existing unit PK lock. Archive/restore reuse post-commit cache invalidation
+and audit records. No global query filter, new service or history purge is used.
+
 Requirement: [DB-C02 (#109)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/109).
 Reviewed 2026-12-09 against `preview` at
 `1ad9bb440b74dcd7bd2741458db3f35855b49a1f`; `main` was checked at
@@ -9,10 +26,44 @@ see [integrity evidence and validation](data-integrity.md).
 
 ## Scope and sources
 
+**M2-04 floor-draft access pattern (2026-12-21):** the additive batch writer
+uses the existing Buildings lock and floor-scoped Units/LayoutFeatures rows.
+One transaction validates final geometry, persists changed rows, checks each
+rowversion, writes existing Audit entries and invalidates the shared cache
+after commit. This permits swaps without temporary overlapping persisted states.
+The draft is transient client memory, not a document/table or per-user layout.
+No table, column, index, FK, ERD cardinality, migration or normalization change.
+Overlap remains an application invariant, not a SQL exclusion constraint.
+Staged unit deletion reuses the inventory history guard and existing restrictive
+FKs. Building then ordered unit locks serialize the batch with lease creation;
+the same unit guard is used by legacy inventory deletion. No history is cascaded.
+
 This is the implemented SQL Server model, not a proposed NoSQL design or a
-claim that every M1-M7 feature has release acceptance. The 34 application
+claim that every M1-M7 feature has release acceptance. The 35 application
 tables are covered below and in the [column-level data dictionary](data-dictionary.md).
 EF's `__EFMigrationsHistory` is infrastructure bookkeeping, not a domain entity.
+
+**M2-04 shared-layout extension (2026-12-20):** `FloorLayoutFeatures` adds
+`LayoutFeatures` (11 columns including Id/Version), without changing existing
+records. A composite `(FloorId, BuildingId)` FK references Floors, with restricted
+deletion. Structural features have no lease, occupancy, ownership or billing
+relationships. Existing Units remain the operational/billable geometry.
+The geometry cache includes features; role-specific status remains a separate
+projection. A global Administrator or the target building's explicit manager
+can mutate layout, per the final permission clarification. In-map unit creation
+reuses Units, its existing floor/building relationships and inventory endpoint;
+the follow-up adds no table, column, constraint or persistence technology.
+The all-object overlap clarification is application-only: every geometry
+writer holds the shared building SQL update lock through comparison, write
+and audited commit. Same-floor Units/common areas and all LayoutFeatures
+are checked at the existing four-decimal storage scale; touching edges are
+allowed. The lock also serializes concurrent inserts into an empty floor.
+No migration, index, relationship or SQL exclusion constraint is introduced.
+Privileged direct SQL writes remain outside this application invariant.
+The subsequent `RemoveDoorLayoutFeatures` migration removes only rows with
+retired Kind 2 and changes the allowed values to 0, 1, 3 and 4. Other feature
+IDs, rows and relationships are unchanged. Downgrading restores the former
+constraint but cannot recreate intentionally removed door data.
 DB-C02 introduced documentation only. The DB-C03 constraint migration retains
 the same 33 tables and 223 columns; it does not deploy or repair existing data.
 
@@ -207,6 +258,20 @@ erDiagram
     Buildings |o--o{ Roles : BuildingId
     Buildings ||--o{ Floors : BuildingId
     Floors ||--o{ Units : "FloorId_BuildingId"
+    Floors ||--o{ LayoutFeatures : "FloorId_BuildingId"
+    LayoutFeatures {
+        uniqueidentifier Id PK
+        uniqueidentifier FloorId FK
+        uniqueidentifier BuildingId FK
+        int Kind
+        string Label
+        decimal X
+        decimal Y
+        decimal Width
+        decimal Height
+        int QuarterTurns
+        rowversion Version
+    }
     Buildings |o--o{ Households : BuildingId
     Households ||--o{ Members : HouseholdId
     People ||--o{ Members : PersonId
@@ -271,6 +336,7 @@ erDiagram
         decimal Area "square metres"
         bool IsCommonSpace
         string UnavailableReason "nullable, private manual marker"
+        datetimeoffset DeletedAt "nullable, removed from active use"
     }
     Households {
         uuid Id PK
@@ -628,6 +694,14 @@ See the [capture architecture](audit-capture.md) for context cleanup, correlatio
 limits and the updated write/read access pattern.
 
 ### Transactions and immutable history
+
+**SEC-10 (2026-12-18):** unannotated permission denials reuse Audit with
+`access.denied`/`OperationAttempt`, null building scope and existing actor
+soft references. The embedded failure context adds a developer-defined route
+template, never raw request values. Existing semantic role/sign-in records
+also supply safe operational logs; no second event store is introduced.
+Tables, columns, ERDs, indexes, relationships, access patterns and deliberate
+JSON embedding are unchanged. Failure rows remain administrator-only.
 
 Use the [ADR 002 invariant table](../adr/002-database-engine-and-hosting.md#how-the-current-implementation-enforces-correctness)
 and [audit architecture](audit-capture.md) with this model:

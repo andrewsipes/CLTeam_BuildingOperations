@@ -5,7 +5,13 @@ import { all, permits, readsBuilding, useApplication } from './context';
 import { workOrdersHref } from './work-order-navigation';
 import { workspaceUrl } from './workspace-navigation';
 import { UnitAvailabilityEditor } from './unit-availability';
-import { Account, Announcement, BuildingMap, BuildingStatus, CatalogEntry, Household, Role, RoleGrant, Unit } from './types';
+import { FloorMap } from './floor-map';
+import { UnitDetail } from './unit-detail';
+import { FloorLayoutEditor } from './floor-layout-editor';
+import { UnitAttributes, unitAttributes } from './unit-form';
+import { hasFixedUnitSize } from './layout-kind';
+export { FloorMap } from './floor-map';
+import { Account, Announcement, BuildingStatus, CatalogEntry, Household, Role, RoleGrant } from './types';
 import { ActionForm, Collection, date, ErrorMessage, Field, number, optional, text, today, useLoad, VersionedRemoval } from './ui';
 
 export function useMap(retainOnRefresh = false) {
@@ -28,75 +34,21 @@ export function PropertiesPage() {
     <p role="alert">Your role does not have access to property management.</p>;
 }
 
-export function BuildingMapPage() {
-  const { buildingId, refresh } = useApplication();
-  const map = useMap();
-  return <><h1>Floor map</h1><ErrorMessage error={map.error} />
+export function BuildingMapPage({ unitId }: { unitId?: string } = {}) {
+  const { buildingId, buildings, refresh } = useApplication();
+  const map = useMap(true);
+  return <>{!unitId && <h1>Floor map</h1>}<ErrorMessage error={map.error} />
     {!buildingId && <p>Select a building to view its map.</p>}
     {buildingId && map.loading && <p role="status">Loading floor map...</p>}
     {!!map.error && <button onClick={refresh}>Retry loading floor map</button>}
-    {map.data && <FloorMap map={map.data} />}
+    {map.data && (unitId ? <UnitDetail map={map.data} id={unitId} /> :
+      <FloorLayoutEditor key={buildingId} map={map.data} buildingName={buildings.find(building => building.id === buildingId)?.name} />)}
   </>;
-}
-
-export function FloorMap({ map, inventory = false, embedded = false }: { map: BuildingMap; inventory?: boolean; embedded?: boolean }) {
-  return <section className={embedded ? 'dashboard-map' : 'card'}>
-    {!embedded && <h2>Building map</h2>}
-    <p className="muted">Red = unavailable; blue = under maintenance; orange = open issue;
-      {map.occupiedUnitIds !== null && ' green = occupied with normal operation; '} gray = no highlighted operational state.
-      {' '}Priority: Unavailable, then Under maintenance, then Open issue. Repair states reflect work visible to your role.</p>
-    {map.floors.length === 0 && <p>No floors configured.</p>}
-    {map.floors.map(floor => {
-      const units = map.units.filter(u => u.floorId === floor.id);
-      const width = Math.max(400, ...units.map(u => u.x + u.width + 10));
-      const height = Math.max(100, ...units.map(u => u.y + u.height + 10));
-      return <div key={floor.id}>{embedded ? <h4>{floor.name}</h4> : <h3>{floor.name}</h3>}
-        {units.length === 0 && <p>No units configured on this floor.</p>}
-        <svg className="floor-map" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${floor.name} unit layout`}>
-        {units.map(unit => {
-          const status = map.unitStatuses.find(s => s.unitId === unit.id);
-          const label = status ? `${unit.isCommonSpace ? 'Common area' : status.occupancy || 'Occupancy not shared'}; ${operationLabel(status.operationalState)}` : 'Status unavailable';
-          const color = status?.operationalState === 'Unavailable' ? '#f3a5a5' :
-            status?.operationalState === 'UnderMaintenance' ? '#a9cbea' : status?.operationalState === 'OpenIssue' ? '#f5be72' :
-              status?.occupancy === 'Occupied' ? '#a7d8c4' : '#e1e6eb';
-          return <g key={unit.id}>
-          <title>{unit.number}: {label}</title>
-          <rect x={unit.x} y={unit.y} width={unit.width} height={unit.height} rx="4"
-            fill={color} />
-          <text x={unit.x + unit.width / 2} y={unit.y + unit.height / 2} textAnchor="middle" dominantBaseline="middle">{unit.number}</text>
-          <text className="unit-operation" x={unit.x + unit.width / 2} y={unit.y + unit.height / 2 + 17} textAnchor="middle"
-            lengthAdjust="spacingAndGlyphs" ref={element => fitMapLabel(element, unit.width)}>
-            {status ? operationLabel(status.operationalState) : 'Status unavailable'}
-          </text>
-        </g>; })}
-      </svg></div>;
-    })}
-    {inventory && map.units.length > 0 && <div className="table-scroll"><table><thead><tr>
-      <th>Unit or common area</th><th>Area (m²)</th><th>Type</th><th>Rooms</th><th>Floor</th><th>Occupancy</th><th>Operation</th>
-    </tr></thead>
-      <tbody>{map.units.map(u => <tr key={u.id}><td>{u.number}</td><td>{u.area}</td>
-        <td>{u.isCommonSpace ? 'Common area' : u.type || 'Not recorded'}</td>
-        <td>{u.isCommonSpace ? 'Not applicable' : u.rooms ?? 'Not recorded'}</td>
-        <td>{map.floors.find(f => f.id === u.floorId)?.name || 'Not recorded'}</td>
-        <td>{u.isCommonSpace ? 'Not applicable' : map.unitStatuses.find(s => s.unitId === u.id)?.occupancy || 'Not shared'}</td>
-        <td>{operationLabel(map.unitStatuses.find(s => s.unitId === u.id)?.operationalState)}</td></tr>)}</tbody></table></div>}
-  </section>;
-}
-
-function fitMapLabel(element: SVGTextElement | null, width: number) {
-  if (!element || typeof element.getComputedTextLength !== 'function') return;
-  element.removeAttribute('textLength');
-  const available = Math.max(1, width - 8);
-  if (element.getComputedTextLength() > available) element.setAttribute('textLength', String(available));
-}
-
-function operationLabel(state?: BuildingMap['unitStatuses'][number]['operationalState']) {
-  return state === 'UnderMaintenance' ? 'Under maintenance' : state === 'OpenIssue' ? 'Open issue' : state || 'Status unavailable';
 }
 
 function PropertyManagementPage() {
   const { api, buildingId, buildings, profile, refresh } = useApplication();
-  const map = useMap();
+  const map = useMap(true);
   const manager = readsBuilding(profile, buildingId);
   const selected = buildings.find(b => b.id === buildingId);
   return <><h1>Properties</h1>{selected && <p>{selected.name} · {selected.address}</p>}
@@ -172,33 +124,6 @@ function BuildingAttributes({ contact = '', status = 'Active' }: { contact?: str
   </>;
 }
 
-const unitTypes = ['Apartment', 'Commercial', 'Storage', 'Parking'] as const;
-function unitAttributes(form: FormData) {
-  if (form.get('shared') === 'on') return { isCommonSpace: true, type: null, rooms: null };
-  const type = unitTypes.find(value => value === text(form, 'type'));
-  if (!type) throw new Error('Select a unit type.');
-  return { isCommonSpace: false, type, rooms: number(form, 'rooms') };
-}
-
-function UnitAttributes({ unit }: { unit?: Unit }) {
-  const [shared, setShared] = useState(unit?.isCommonSpace ?? false);
-  return <>
-    <Field label={unit ? 'Updated shared space' : 'Shared space'} errorKey="isCommonSpace">
-      <input name="shared" type="checkbox" checked={shared} onChange={event => setShared(event.target.checked)} />
-    </Field>
-    {shared ? <p>Enter a common-area label such as Stairwell, Basement, Elevator or Roof. Type and rooms do not apply.</p> : <>
-      <Field label={unit ? 'Updated unit type' : 'Unit type'} errorKey="type">
-        <select name="type" defaultValue={unit ? unit.type || '' : 'Apartment'} required>
-          <option value="">Select a unit type</option>{unitTypes.map(type => <option key={type}>{type}</option>)}
-        </select>
-      </Field>
-      <Field label={unit ? 'Updated room count' : 'Room count'} errorKey="rooms">
-        <input name="rooms" type="number" defaultValue={unit ? unit.rooms ?? '' : 0} min="0" max="1000" step="1" required />
-      </Field>
-    </>}
-  </>;
-}
-
 function LayoutEditor() {
   const { api, buildingId, profile, refresh } = useApplication();
   const map = useMap();
@@ -231,25 +156,42 @@ function LayoutEditor() {
       <Field label="Updated unit area (m²)" errorKey="area"><input name="area" type="number" defaultValue={unit.area} min="0.0001" step="0.0001" max="1000000" required /></Field>
       {(['x', 'y', 'width', 'height'] as const).map((key, index) =>
         <Field label={`Updated map ${key}`} key={key}><input name={key} type="number" defaultValue={unit[key]}
-          min={index < 2 ? 0 : '0.0001'} step="0.0001" max="1000000" required /></Field>)}
+          min={index < 2 ? 0 : '0.0001'} step="0.0001" max="1000000"
+          readOnly={index >= 2 && hasFixedUnitSize(unit)} required /></Field>)}
     </ActionForm>}
     {unit && permits(profile, 'BuildingManager', buildingId) &&
       <UnitAvailabilityEditor key={`${buildingId}-${unit.id}`} buildingId={buildingId} unitId={unit.id} />}
     {unit && <VersionedRemoval key={`delete-${unit.id}`} api={api} path={`/buildings/${buildingId}/units/${unit.id}`}
-      version={unit.version} title={`Delete unused unit ${unit.number}`} onSuccess={refresh}
-      explanation="Only units without lease, ownership, meter, repair, or billing history can be deleted." />}
+      version={unit.version} title={`Delete unit ${unit.number}`} onSuccess={refresh}
+      explanation="Remove this unit from the layout and the rest of the active app. Lease and other history is kept. New work orders and assignments are blocked until you restore the original unit. Resolve active records and unissued lease billing first." />}
   </section>;
 }
 
 function LeaseHistory() {
   const { api, revision, buildingId, profile } = useApplication();
   const [unit, setUnit] = useState('');
+  const [includeArchived, setIncludeArchived] = useState(false);
+  const [historyAttempt, setHistoryAttempt] = useState(0);
   const map = useMap(true);
-  const safeUnit = map.data?.units.some(u => u.id === unit) ? unit : '';
-  const residential = map.data?.units.some(u => u.id === safeUnit && !u.isCommonSpace);
-  const manager = permits(profile, 'BuildingManager', buildingId);
+  const history = useLoad(() => buildingId && includeArchived ?
+    all(api, `/buildings/${buildingId}/units?includeArchived=true`) : Promise.resolve([]), [api, buildingId, revision, includeArchived, historyAttempt]);
+  const units = includeArchived ? history.data : map.data?.units;
+  const selected = units?.find(u => u.id === unit);
+  const safeUnit = selected?.id || '';
+  const residential = selected && !selected.isCommonSpace;
+  const manager = permits(profile, 'BuildingManager', buildingId) && !selected?.deletedAt;
   return <section className="card"><h2>Ownership, lease and occupancy history</h2>
-    <Field label="View history for unit"><select value={safeUnit} onChange={e => setUnit(e.target.value)}><UnitOptions /></select></Field>
+    <label><input type="checkbox" checked={includeArchived} onChange={event => setIncludeArchived(event.target.checked)} />Include removed units in history</label>
+    {includeArchived && history.loading && <p role="status">Loading unit history lookup...</p>}
+    <ErrorMessage error={includeArchived ? history.error : map.error} />
+    {includeArchived && !!history.error && <button type="button" onClick={() => setHistoryAttempt(value => value + 1)}>Retry unit history lookup</button>}
+    <Field label="View history for unit"><select value={safeUnit} onChange={e => setUnit(e.target.value)}>
+      <option value="">{(includeArchived ? history.loading : map.loading) ? 'Loading units...' :
+        (includeArchived ? history.error : map.error) ? 'Unit lookup failed. Refresh the page.' :
+        units?.length === 0 ? 'No units available' : 'Select a unit'}</option>
+      {units?.map(u => <option key={u.id} value={u.id}>{u.number}{u.isCommonSpace ? ' (shared)' : ''}{u.deletedAt ? ` (removed; ${u.id})` : ''}</option>)}
+    </select></Field>
+    {selected?.deletedAt && <p>This unit was removed from active use. Its history is retained. Use Restore removed unit in the floor layout editor to reactivate the original record.</p>}
     {safeUnit && residential && <h3>Leases</h3>}
     {safeUnit && residential && <LeaseChangeFeedback key={`${buildingId}:${safeUnit}:${manager}`}>{report =>
       <Collection api={api} revision={revision} path={`/units/${safeUnit}/leases`} retainOnRefresh
@@ -262,14 +204,14 @@ function LeaseHistory() {
     {safeUnit && <Collection api={api} revision={revision}
       path={`/units/${safeUnit}/owners`} columns={['Owner', 'From', 'Until (exclusive)']}>
       {o => <><td>{o.personName}</td><td>{o.from}</td><td>{o.until || 'Open-ended'}
-        {permits(profile, 'BuildingManager', buildingId) && <details><summary>Change ownership dates</summary>
+        {manager && <details><summary>Change ownership dates</summary>
           <PeriodEditor title={`Ownership for ${o.personName}`} path={`/units/${safeUnit}/owners/${o.id}`} period={o} />
         </details>}</td></>}
     </Collection>}
     {safeUnit && residential && readsBuilding(profile, buildingId) && <Collection api={api} revision={revision}
       path={`/units/${safeUnit}/occupancy`} columns={['Household', 'Occupied from', 'Until (exclusive)']}>
       {o => <><td>{o.householdName}</td><td>{o.from}</td><td>{o.until || 'Open-ended'}
-        {permits(profile, 'BuildingManager', buildingId) && <details><summary>Change occupancy dates</summary>
+        {manager && <details><summary>Change occupancy dates</summary>
           <PeriodEditor title={`Occupancy for ${o.householdName}`} path={`/leases/${o.leaseId}/occupancy/${o.id}`} period={o} />
         </details>}</td></>}
     </Collection>}

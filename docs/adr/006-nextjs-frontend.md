@@ -1,5 +1,21 @@
 # ADR 006: Next.js frontend baseline
 
+> M2-04 implementation note (2026-12-20): `/map/[id]` extends the existing
+> dynamic workspace route pattern for a read-only unit destination. Client
+> interactions and the scoped map API remain within the established frontend/API
+> boundary. The route preserves validated sign-in return state; no rendering,
+> caching, persistence, authentication-provider or deployment decision changes.
+> This note does not change the ADR's approval status. Verification and scope:
+> [M2-04](../testing/m2-04-interactive-floor-map.md).
+
+> Shared-layout follow-up (2026-12-20): the properties client now edits a local
+> placement draft and sends explicit versioned writes to the existing .NET API.
+> SQL stores shared geometry in Units and the additive LayoutFeatures table;
+> browser storage does not become an authority. Existing building authorization,
+> application audit capture and geometry-cache invalidation are reused. The schema
+> extension is documented in the model/dictionary; it introduces no new service,
+> persistence technology or realtime channel and does not accept this proposed ADR.
+
 - Status: Proposed
 - Requirement: [FE-C01 (#80)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/80)
 

@@ -7,11 +7,14 @@ namespace BuildingOperations.Shared;
 internal static class AuditRequestState
 {
     private static readonly object CommitKey = new();
+    private static readonly object FailureKey = new();
     public static void MarkCommitted(HttpContext? context)
     {
         if (context is not null) context.Items[CommitKey] = true;
     }
     public static bool IsCommitted(HttpContext context) => context.Items.ContainsKey(CommitKey);
+    public static void MarkFailureRecorded(HttpContext context) => context.Items[FailureKey] = true;
+    public static bool IsFailureRecorded(HttpContext context) => context.Items.ContainsKey(FailureKey);
 }
 
 [AttributeUsage(AttributeTargets.Method)]
@@ -22,7 +25,8 @@ public sealed class AuditOperationAttribute(string action, string entityType, st
     public string RouteKey { get; } = routeKey;
 }
 
-public sealed class AuditFailureWriter(IServiceScopeFactory scopes, TimeProvider time, ILogger<AuditFailureWriter> logger)
+public sealed class AuditFailureWriter(IServiceScopeFactory scopes, TimeProvider time, ILogger<AuditFailureWriter> logger,
+    SecurityEventLog security)
 {
     public async Task WriteAsync(HttpContext context, AuditOperationAttribute operation, int status, string code)
     {
@@ -30,21 +34,38 @@ public sealed class AuditFailureWriter(IServiceScopeFactory scopes, TimeProvider
             ? id : (Guid?)null;
         var audit = new AuditEntry
         {
-            Action = operation.Action, EntityType = target is null ? "OperationAttempt" : operation.EntityType,
-            ResourceId = target ?? Guid.NewGuid(), At = time.GetUtcNow(),
+            Action = operation.Action,
+            EntityType = target is null ? "OperationAttempt" : operation.EntityType,
+            ResourceId = target ?? Guid.NewGuid(),
+            At = time.GetUtcNow(),
             ActorType = context.User.Identity?.IsAuthenticated == true ? "Unknown" : "Anonymous",
-            Outcome = "Failure", CorrelationId = context.TraceIdentifier,
-            ChangesJson = JsonSerializer.Serialize(new { targetEntityType = operation.EntityType,
-                targetEntityId = target, status, code, committed = AuditRequestState.IsCommitted(context) })
+            Outcome = "Failure",
+            CorrelationId = context.TraceIdentifier,
+            ChangesJson = JsonSerializer.Serialize(new
+            {
+                targetEntityType = operation.EntityType,
+                targetEntityId = target,
+                status,
+                code,
+                committed = AuditRequestState.IsCommitted(context),
+                endpoint = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText
+            })
         };
         await PersistAsync(audit, context.User);
+        AuditRequestState.MarkFailureRecorded(context);
+        security.Rejected(audit, status);
     }
 
     public Task WriteSystemAsync(string action, Guid runId, string correlationId, string code)
         => PersistAsync(new AuditEntry
         {
-            ActorType = "System", EntityType = "ScheduledRun", ResourceId = runId, Action = action,
-            At = time.GetUtcNow(), Outcome = "Failure", CorrelationId = correlationId,
+            ActorType = "System",
+            EntityType = "ScheduledRun",
+            ResourceId = runId,
+            Action = action,
+            At = time.GetUtcNow(),
+            Outcome = "Failure",
+            CorrelationId = correlationId,
             ChangesJson = JsonSerializer.Serialize(new { code, committed = false })
         }, null);
 
@@ -81,10 +102,11 @@ public sealed class AuditFailureWriter(IServiceScopeFactory scopes, TimeProvider
 
 public sealed class AuditFailureMiddleware(RequestDelegate next)
 {
+    private static readonly AuditOperationAttribute Denied = new("access.denied", "OperationAttempt", "__none");
+
     public async Task InvokeAsync(HttpContext context, AuditFailureWriter failures)
     {
         var operation = context.GetEndpoint()?.Metadata.GetMetadata<AuditOperationAttribute>();
-        if (operation is null) { await next(context); return; }
         try
         {
             await next(context);
@@ -92,10 +114,13 @@ public sealed class AuditFailureMiddleware(RequestDelegate next)
         catch (Exception exception)
         {
             var (status, code, _) = ApiErrors.Describe(exception);
-            await failures.WriteAsync(context, operation, status, code);
+            if (!AuditRequestState.IsFailureRecorded(context) && (operation is not null || status is 401 or 403))
+                await failures.WriteAsync(context, operation ?? Denied, status, code);
             throw;
         }
-        if (context.Response.StatusCode >= 400)
-            await failures.WriteAsync(context, operation, context.Response.StatusCode, "request_rejected");
+        var responseStatus = context.Response.StatusCode;
+        if (!AuditRequestState.IsFailureRecorded(context) &&
+            (operation is not null && responseStatus >= 400 || responseStatus is 401 or 403))
+            await failures.WriteAsync(context, operation ?? Denied, responseStatus, "request_rejected");
     }
 }

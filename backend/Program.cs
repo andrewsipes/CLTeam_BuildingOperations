@@ -47,6 +47,7 @@ if (appServiceHttpsOnly && (string.IsNullOrWhiteSpace(builder.Configuration["WEB
     throw new InvalidOperationException("Hosting:AppServiceHttpsOnly requires Azure App Service and Entra authentication.");
 builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole();
+SecurityLogging.Configure(builder.Logging);
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
 {
     context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier;
@@ -78,6 +79,7 @@ builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<ReadCache>();
 builder.Services.AddScoped<Changes>();
 builder.Services.AddSingleton<AuditFailureWriter>();
+builder.Services.AddSingleton<SecurityEventLog>();
 builder.Services.AddScoped<ScheduledOperations>();
 builder.Services.AddSingleton<JobHealth>();
 builder.Services.AddHostedService<OperationsWorker>();
@@ -143,8 +145,10 @@ app.Use(async (context, next) =>
     using var scope = app.Logger.BeginScope(new Dictionary<string, object>
     { ["CorrelationId"] = context.TraceIdentifier });
     await next();
+    var method = context.Request.Method is "GET" or "HEAD" or "POST" or "PUT" or "PATCH" or "DELETE" or
+        "OPTIONS" or "CONNECT" or "TRACE" ? context.Request.Method : "OTHER";
     app.Logger.LogInformation("HTTP {Method} completed {StatusCode} ({CorrelationId})",
-        context.Request.Method, context.Response.StatusCode, context.TraceIdentifier);
+        method, context.Response.StatusCode, context.TraceIdentifier);
 });
 app.UseExceptionHandler();
 app.UseStatusCodePages();
@@ -198,7 +202,7 @@ var ensureLocalAdmin = args.Contains("--ensure-local-admin");
 if (bootstrap && ensureLocalAdmin)
     throw new InvalidOperationException("Choose either --bootstrap or --ensure-local-admin, not both.");
 if (args.Contains("--migrate") || args.Contains("--seed") || args.Contains("--provision-app-login") || bootstrap || ensureLocalAdmin ||
-    args.Contains("--seed-role-tests") || args.Contains("--seed-dashboard-tests"))
+    args.Contains("--seed-role-tests") || args.Contains("--seed-dashboard-tests") || args.Contains("--seed-layout-features"))
 {
     try
     {
@@ -220,6 +224,13 @@ if (args.Contains("--migrate") || args.Contains("--seed") || args.Contains("--pr
                 app.Services.GetRequiredService<TimeProvider>());
             app.Logger.LogInformation(created ? "Created the PX-08 synthetic demo fixtures." :
                 "PX-08 demo fixtures already exist; passwords and workflow progress were preserved.");
+        }
+        if (args.Contains("--seed-layout-features"))
+        {
+            var created = await DemoLayoutFeatures.SeedAsync(db, app.Configuration, app.Environment,
+                app.Services.GetRequiredService<TimeProvider>());
+            app.Logger.LogInformation(created ? "Added synthetic structural layout features without changing units." :
+                "Structural layout examples were previously initialized; saved edits were preserved.");
         }
         if (args.Contains("--seed-role-tests"))
         {

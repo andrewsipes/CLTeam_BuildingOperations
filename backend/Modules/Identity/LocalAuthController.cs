@@ -93,20 +93,21 @@ public sealed class LocalAuthController(OperationsDbContext db, IConfiguration c
 
     [HttpGet("microsoft")]
     public IActionResult MicrosoftSignIn([FromQuery] string? next, [FromQuery] string? repair, [FromQuery] string? buildingId,
-        [FromQuery] string? leaseId)
+        [FromQuery] string? unit = null, [FromQuery] string? leaseId = null)
     {
         if (LocalAuthentication.Enabled(configuration, environment)) throw DomainException.NotFound();
-        return Challenge(new AuthenticationProperties { RedirectUri = WorkspaceSignInDestination(next, repair, buildingId, leaseId) }, "Microsoft");
+        return Challenge(new AuthenticationProperties { RedirectUri = WorkspaceSignInDestination(next, repair, buildingId, unit, leaseId) }, "Microsoft");
     }
 
-    private static string WorkspaceSignInDestination(string? next, string? repair, string? buildingId, string? leaseId)
+    private static string WorkspaceSignInDestination(string? next, string? repair, string? buildingId, string? unit, string? leaseId)
     {
         if (next is not ("dashboard" or "properties" or "map" or "residents" or "work-orders" or
             "billing" or "announcements" or "notifications" or "audit" or "administration" or "settings"))
             return "/";
 
         var path = next == "work-orders" && Guid.TryParseExact(repair, "D", out var id)
-            ? $"/work-orders/{id:D}" : $"/{next}";
+            ? $"/work-orders/{id:D}" : next == "map" && Guid.TryParseExact(unit, "D", out var unitId)
+                ? $"/map/{unitId:D}" : $"/{next}";
         var target = Guid.TryParseExact(buildingId, "D", out var building)
             ? QueryString.Create("buildingId", building.ToString("D")) : QueryString.Empty;
         if (next == "residents" && Guid.TryParseExact(leaseId, "D", out var lease))

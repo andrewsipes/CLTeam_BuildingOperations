@@ -20,9 +20,9 @@ const map: BuildingMap = {
     { unitId: 'common', occupancy: null, operationalState: 'Normal' }],
 };
 
-function workspace(api: Api, role: Role = 'BuildingManager', status: BuildingStatus = 'Active') {
+function workspace(api: Api, role: Role = 'BuildingManager', status: BuildingStatus = 'Active', grantBuilding = 'building') {
   return render(<Application.Provider value={{
-    api, profile: { id: 'staff', personId: 'person', roles: [{ id: 'grant', role, buildingId: role === 'Administrator' ? null : 'building' }] },
+    api, profile: { id: 'staff', personId: 'person', roles: [{ id: 'grant', role, buildingId: role === 'Administrator' ? null : grantBuilding }] },
     buildings: [{ id: 'building', name: 'Synthetic building', address: 'Example Lane',
       contact: 'Office - office@example.invalid', status, version: 'building-version' }],
     buildingId: 'building', revision: 0, unreadCount: 0, refresh: vi.fn(), download: vi.fn(),
@@ -72,9 +72,9 @@ test.each(['Active', 'Inactive'] as const)('building forms offer only Active and
   }));
 });
 
-test('unit forms offer all four types and submit room count and square-metre area', async () => {
+test.each<Role>(['Administrator', 'BuildingManager'])('%s unit forms offer all four types and submit room count and square-metre area', async role => {
   const api = vi.fn().mockResolvedValue(map);
-  workspace(api);
+  workspace(api, role);
   const form = screen.getByRole('form', { name: 'Add unit or shared space' });
   await within(form).findByRole('option', { name: 'Basement level' });
   const type = within(form).getByLabelText('Unit type');
@@ -93,10 +93,10 @@ test('unit forms offer all four types and submit room count and square-metre are
   }));
 });
 
-test('common-area forms omit apartment-only fields and the unit editor loads persisted attributes', async () => {
+test.each<Role>(['Administrator', 'BuildingManager'])('%s common-area forms omit apartment-only fields and the unit editor loads persisted attributes', async role => {
   const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/availability')
     ? { unitId: 'unit', isUnavailable: false, reason: null, version: 'availability-version' } : map);
-  workspace(api);
+  workspace(api, role);
   const form = screen.getByRole('form', { name: 'Add unit or shared space' });
   await within(form).findByRole('option', { name: 'Basement level' });
   fireEvent.click(within(form).getByLabelText('Shared space'));
@@ -128,6 +128,14 @@ test.each<Role>(['Resident', 'Technician'])('%s cannot see property mutation for
   workspace(api, role);
   expect(screen.getByRole('alert')).toHaveTextContent('does not have access');
   expect(screen.queryByRole('form')).not.toBeInTheDocument();
+  expect(api).not.toHaveBeenCalled();
+});
+
+test('a manager assigned to another building cannot see unit creation or request inventory', () => {
+  const api = vi.fn();
+  workspace(api, 'BuildingManager', 'Active', 'other-building');
+  expect(screen.getByRole('alert')).toHaveTextContent('does not have access');
+  expect(screen.queryByRole('form', { name: 'Add unit or shared space' })).not.toBeInTheDocument();
   expect(api).not.toHaveBeenCalled();
 });
 
@@ -163,7 +171,7 @@ test('map labels shrink only when measured text exceeds the unit and reset after
   });
   try {
     const { rerender } = render(<FloorMap map={map} />);
-    const label = screen.getByRole('img').querySelector('.unit-operation');
+    const label = screen.getByRole('group').querySelector('.unit-operation');
     expect(label).toHaveAttribute('textLength', '82');
     expect(label).toHaveAttribute('lengthAdjust', 'spacingAndGlyphs');
     expect(label).toHaveTextContent('Normal');
@@ -269,6 +277,8 @@ test('administrator without a building-manager role cannot edit availability', a
   workspace(api, 'Administrator');
   await screen.findByRole('table');
   fireEvent.change(screen.getByLabelText('Unit to edit'), { target: { value: 'unit' } });
+  expect(screen.getByRole('form', { name: 'Edit unit and layout' })).toBeInTheDocument();
+  expect(screen.queryByLabelText('Layout object')).not.toBeInTheDocument();
   expect(screen.queryByRole('form', { name: 'Set unit availability' })).not.toBeInTheDocument();
   expect(api.mock.calls.some(([path]) => path.endsWith('/availability'))).toBe(false);
 });

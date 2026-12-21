@@ -10,6 +10,7 @@ public static class LeaseRules
 {
     public static void RequireValidRequest(Unit unit, DateOnly from, DateOnly until)
     {
+        UnitLifecycle.RequireActive(unit);
         if (unit.IsCommonSpace)
             throw DomainException.Conflict("invalid_lease", "Use a residential unit.");
         if (until <= from)
@@ -52,7 +53,7 @@ public static class LeaseRules
         db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT [Id] FROM [Buildings] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {buildingId}", ct);
 
-    public static async Task LockUnitAsync(OperationsDbContext db, Guid unitId, CancellationToken ct)
+    public static async Task LockUnitAsync(OperationsDbContext db, Guid unitId, CancellationToken ct, bool allowArchived = false)
     {
         var transaction = db.Database.CurrentTransaction
             ?? throw new InvalidOperationException("The unit guard requires an explicit transaction held through the write and commit.");
@@ -62,5 +63,7 @@ public static class LeaseRules
         // Pin every unit guard to the same index, even when another index covers Id.
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT [Id] FROM [Units] WITH (UPDLOCK, HOLDLOCK, INDEX([PK_Units])) WHERE [Id] = {unitId}", ct);
+        if (!allowArchived && await db.Units.AnyAsync(u => u.Id == unitId && u.DeletedAt != null, ct))
+            throw DomainException.Conflict("unit_archived", "This unit has been removed from active use. Its history is read-only.");
     }
 }

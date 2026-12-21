@@ -8,8 +8,17 @@ verified registry digests to the deploy job.
 
 | Target | Eligible source | Existing GitHub environment | Repository pause switch (set to `false`) |
 |---|---|---|---|
-| Staging slots on `cltteam-building-operations-api` and `cltteam-building-operations-web` | Current `preview` commit | `acr-preview` | `ENABLE_PREVIEW_APP_DEPLOY` |
-| Production apps | Validated `vMAJOR.MINOR.PATCH` tag on Main's first-parent history | `acr-release` | `ENABLE_PRODUCTION_APP_DEPLOY` |
+| Existing main `cltteam-building-operations-api` and `cltteam-building-operations-web` sites | Current `preview` commit | `acr-preview` | `ENABLE_PREVIEW_APP_DEPLOY` |
+| Same main sites | Validated `vMAJOR.MINOR.PATCH` tag on Main's first-parent history | `acr-release` | `ENABLE_PRODUCTION_APP_DEPLOY` |
+
+This capstone budget configuration uses one shared Basic Linux plan with
+no slots. Preview can replace the image pair visible on the main URL before
+it is tagged as a Release. Do not use this as separate production isolation.
+Both paths queue in `app-service-deploy-shared` and use only
+`cltteam-building-operations-sql` on `cltteam-building-operations-sql-server`.
+An older candidate whose EF migrations do not match the shared database
+cannot deploy. An older candidate with a compatible schema can still
+replace the pair; review that choice before approving a Release rerun.
 
 Both paths run by default once this workflow is merged into the source
 branch. Set the target's repository variable to `false` to pause future
@@ -17,20 +26,23 @@ deploy jobs. Changing a variable does not start a run or cancel one already
 underway. Reuse `AZURE_TENANT_ID` and
 `AZURE_SUBSCRIPTION_ID`; add `APP_DEPLOY_AZURE_CLIENT_ID` in each existing
 environment only after approving deployment setup. Use a separate federated
-identity per target (same environment subject and token audience as the
+identity per environment (same environment subject and token audience as the
 existing publishing setup, including immutable GitHub IDs where required).
-Do not extend the ACR publisher or SQL probe roles. Assign only
-`Microsoft.Web/sites/slots/config/read` and `/write` at each staging slot
-scope, and `Microsoft.Web/sites/config/read` and `/write` at each production
-app scope, respectively. Test the exact scopes before activation. These
+Do not extend the ACR publisher role. Assign only `Microsoft.Web/sites/config/read`
+and `/write` at each main site scope to both deploy identities. Repoint
+`SQL_SERVER` and `SQL_DATABASE` in `acr-release`, scope its SQL firewall
+identity to the retained logical server, and grant its SQL probe and
+migrator separate contained-user permissions on the retained database.
+Do not grant SQL permissions to the App Service deploy identities.
+Test the exact scopes before activation. These
 permissions can write other configuration at their scope; the script limits
 its own requests, not the Azure role. App Service continues to pull from ACR
 using its own system-assigned identity.
 
 | GitHub environment | Deployment identity | Assignments |
 |---|---|---|
-| `acr-preview` | `clteam-app-preview-deploy` | Staging slot on each app |
-| `acr-release` | `clteam-app-release-deploy` | Production site for each app |
+| `acr-preview` | `clteam-app-preview-deploy` | Main site for each app |
+| `acr-release` | `clteam-app-release-deploy` | Main site for each app |
 
 Restrict `acr-preview` to the Preview branch. Before merging the workflow,
 verify `acr-release` independently gates deployments from eligible tags,
@@ -51,6 +63,18 @@ OIDC token exchange was exercised during setup.
 
 ## Rollout and recovery
 
+For the initial move, pause both deploy paths and stop and drain application
+writes, including background jobs. Keep normal traffic blocked while applying
+the known-good staging pair and SQL target to the existing main sites. Bind the
+main API identity to the retained SQL database with only runtime permissions;
+preserve its own Entra registration and Key Vault credential. Verify main HTTPS
+ingress, exact frontend origin and callback, secure CSRF, and authenticated
+contact create/read-back before reopening traffic. Only then remove the staging
+slots, resize the shared
+plan, and recheck the actual outbound IPs against both API ingress and SQL
+firewall rules. Resume the workflow only after the shared target, both
+GitHub environments, and the revised workflow are verified.
+
 1. The job signs in with the deploy identity and reads both destination
    container configurations before opening SQL access. It then checks the
    target's migration history using the verified backend digest. Pending migrations block
@@ -61,7 +85,7 @@ OIDC token exchange was exercised during setup.
    `PersonContacts` requires the coordinated cutover below. Clear the
    variable after the approved run. The optional read-only SQL probe remains
    independent.
-2. The job serializes by target and checks the triggering ref immediately
+2. The job serializes both paths together and checks the triggering ref immediately
    before the SQL runner is admitted. After admission, it completes the
    matching rollout even if Preview advances, so an upgraded schema is not
    left with old images. It records the previous pair before updating both `linuxFxVersion` settings
@@ -83,8 +107,8 @@ OIDC token exchange was exercised during setup.
    one update can succeed without the other. The run summary contains both
    prior references. Restore only a verified pair after the DB owner confirms
    backward compatibility, or fix forward with a new approved artifact.
-   Never move a tag, downgrade SQL automatically, or swap Preview into
-   Production to recover.
+   Never move a tag, downgrade SQL automatically, or assume a slot swap
+   is available for recovery.
 
 ### Coordinated contact cutover
 

@@ -400,10 +400,13 @@ test("Scenario A: Aurora 4B leak from resident report to closure", async ({
       expect.objectContaining({ id: unit, floorId: floor?.id }),
     );
     expect(map.openWorkOrderUnitIds).toContain(unit);
-    const floorImage = page.getByRole("img", {
+    await page
+      .getByRole("combobox", { name: "Floor", exact: true })
+      .selectOption(floor!.id);
+    const floorMap = page.getByRole("group", {
       name: `${floor?.name} unit layout`,
     });
-    await expect(floorImage.getByText("4B", { exact: true })).toBeVisible();
+    await expect(floorMap.getByText("4B", { exact: true })).toBeVisible();
     await expectPageFits(page, phone.width, "Resident floor map");
 
     const staff = manager.page;

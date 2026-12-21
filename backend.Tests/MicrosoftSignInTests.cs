@@ -17,6 +17,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
@@ -90,6 +91,8 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
             (await disabledDb.Accounts.SingleAsync()).Enabled = false;
             await disabledDb.SaveChangesAsync();
         }
+        var logs = new ApiTests.FailureLogCapture(LogLevel.Trace);
+        factory.Services.GetRequiredService<ILoggerFactory>().AddProvider(logs);
         using var client = Client();
         var result = await factory.SignInAsync(client);
         Assert.Equal(HttpStatusCode.Unauthorized, result.StatusCode);
@@ -117,6 +120,13 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
         Assert.Null(failure.ActorId);
         Assert.Equal(result.Headers.GetValues("X-Correlation-ID").Single(), failure.CorrelationId);
         Assert.DoesNotContain("synthetic-authorization-code", failure.ChangesJson);
+        Assert.Single(logs.Entries, entry => entry.State.Contains(new("CorrelationId", failure.CorrelationId)) &&
+            entry.State.Contains(new("SecurityEvent", "sign_in.failed")));
+        Assert.Single(await db.Audit.Where(a => a.CorrelationId == failure.CorrelationId).ToListAsync());
+        var captured = logs.Serialized;
+        foreach (var sensitive in new[] { "synthetic-authorization-code", "synthetic-unused-access-token",
+            "synthetic-server-secret", "synthetic-subject", "synthetic-validation-key" })
+            Assert.DoesNotContain(sensitive, captured);
     }
 
     [Theory]
@@ -241,6 +251,15 @@ public sealed class MicrosoftSignInTests : IAsyncLifetime
         "/residents?leaseId=20000000-0000-0000-0000-000000000001")]
     [InlineData("?next=residents&leaseId=%2F%2Fexample.test", "/residents")]
     [InlineData("?next=billing&leaseId=20000000-0000-0000-0000-000000000001", "/billing")]
+    [InlineData("?next=map&unit=20000000-0000-0000-0000-000000000001&buildingId=20000000-0000-0000-0000-000000000002",
+        "/map/20000000-0000-0000-0000-000000000001?buildingId=20000000-0000-0000-0000-000000000002")]
+    [InlineData("?next=map&unit=invalid&buildingId=invalid", "/map")]
+    [InlineData("?next=map&unit=%2F%2Fexample.test", "/map")]
+    [InlineData("?next=notifications&unit=20000000-0000-0000-0000-000000000001", "/notifications")]
+    [InlineData("?next=map&unit=20000000-0000-0000-0000-000000000001&leaseId=20000000-0000-0000-0000-000000000002",
+        "/map/20000000-0000-0000-0000-000000000001")]
+    [InlineData("?next=residents&leaseId=20000000-0000-0000-0000-000000000001&unit=20000000-0000-0000-0000-000000000002",
+        "/residents?leaseId=20000000-0000-0000-0000-000000000001")]
     public async Task MicrosoftSignInReturnsOnlyToKnownWorkspaceRoutes(string query, string destination)
     {
         using var client = Client();

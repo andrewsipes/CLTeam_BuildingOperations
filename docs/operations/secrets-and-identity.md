@@ -169,12 +169,14 @@ Before enabling it:
   | GitHub environment | `acr-preview` | `acr-release` |
   | Probe identity | `clteam-preview-sql-probe` | `clteam-prod-sql-probe` |
   | `SQL_RESOURCE_GROUP` | `CLTeam_BuildingOperations-rg` | `CLTeam_BuildingOperations-rg` |
-  | `SQL_SERVER` | `cltteam-building-operations-sql-server` | `cltteam-building-operations-sql-prod-server` |
-  | `SQL_DATABASE` | `cltteam-building-operations-sql` | `cltteam-building-operations-prod` |
+  | `SQL_SERVER` | `cltteam-building-operations-sql-server` | `cltteam-building-operations-sql-server` |
+  | `SQL_DATABASE` | `cltteam-building-operations-sql` | `cltteam-building-operations-sql` |
   | Repository enable flag | `ENABLE_PREVIEW_SQL_PROBE` | `ENABLE_PRODUCTION_SQL_PROBE` |
 
-- At each target logical server scope, grant only the Azure management
-  operations the probe needs: server read, Entra-only setting read
+- For the [shared hosting configuration](app-service-delivery.md), grant
+  both probe identities these Azure management operations only at the
+  retained logical server scope:
+  server read, Entra-only setting read
   (`Microsoft.Sql/servers/azureADOnlyAuthentications/read`), and
   `Microsoft.Sql/servers/firewallRules/read`, `/write`, and `/delete` (all
   under the same `Microsoft.Sql/servers/firewallRules` prefix).

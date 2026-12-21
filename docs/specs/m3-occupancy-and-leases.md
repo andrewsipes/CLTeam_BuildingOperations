@@ -441,3 +441,40 @@ guarded unit recheck. On isolated SQL Server, the new regression measured
 the same number of reads in a settled worker run with one and five upcoming
 leases. All **10/10** focused SQL cases passed, including lock avoidance,
 the amendment race, and delivery to newly eligible tenants.
+
+### Preview integration verification (2026-12-21)
+
+The integration baseline is Preview
+`4dfde0233a95a701066a940379b028f3367ab3f9`; Main was checked at
+`d6d2cd42d320769a2423d2a514f62be58f082e39`. Lease-detail sign-in returns
+and Preview's map-unit returns coexist. Each GUID hint is used only for its
+fixed destination; neither grants access. The regenerated OpenAPI/client
+retain both parameters and the scoped lease read. Existing recipient,
+deduplication, Ended, map privacy and building-authorization rules remain.
+No new schema, access pattern, service boundary or ADR decision is introduced.
+
+Agent-run verification passed 56 focused SQL/sign-in/contract cases, 41
+workspace cases, 39 API-checker cases and six documentation-checker cases.
+Frontend lint, formatting, type checking, client freshness and production
+build passed. All five changed C# files passed whitespace verification on
+their staged LF representation in the pinned Linux SDK; the native Windows
+checkout check reported CRLF line-ending differences.
+
+On fresh disposable PX-08 SQL and production Compose images, Chromium passed
+the map-detail sign-in/privacy case followed by the cross-building lease
+reminder case, with a backend restart between them. This preserves CI order:
+the reminder case grants the resident another building role, so running it
+first would invalidate the map case's denied-building fixture. The disposable
+port was explicitly allowlisted in that stack's CORS configuration; production
+CORS and authorization were unchanged. The stack and volumes were removed.
+These two cases do not represent a rerun of the full browser suite.
+
+The refreshed ARC-08 report covers 126 operations with zero failures and 39
+existing success-metadata gaps; it does not certify complete legacy metadata.
+The [failed frontend image scan](https://github.com/andrewsipes/CLTeam_BuildingOperations/actions/runs/50373565345/job/155406495482)
+reported HIGH `CVE-2026-146838` in `libc6` `2.41-12+deb13u6`.
+The [Debian tracker](https://security-tracker.debian.org/tracker/CVE-2026-146838)
+listed that Trixie version as vulnerable without a fixed Trixie version.
+The maintainer chose to keep the security gate blocking until a supported
+fix is available. No image, dependency, ignore-list or scan-policy change
+was made. Hosted CI and human approval remain outstanding.

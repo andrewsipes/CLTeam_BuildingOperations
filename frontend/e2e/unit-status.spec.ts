@@ -98,7 +98,7 @@ test("M2-02: availability persists, stale edits cannot overwrite it, and role pr
     ).toHaveCSS("font-size", "16px");
     await expect
       .poll(() =>
-        manager.locator(".floor-map g").evaluateAll((groups) =>
+        manager.locator(".floor-map g[data-unit-id]").evaluateAll((groups) =>
           groups.flatMap((group) => {
             const rectangle = group.querySelector("rect");
             const label =
@@ -147,9 +147,12 @@ test("M2-02: availability persists, stale edits cannot overwrite it, and role pr
       ),
     ).toBe(403);
     await admin.goto(`/properties?buildingId=${building}`);
-    await admin
-      .getByRole("combobox", { name: "Unit to edit", exact: true })
-      .selectOption(unit);
+    await expect(
+      admin.getByRole("combobox", { name: "Unit to edit", exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      admin.getByRole("region", { name: "Floor layout editor" }),
+    ).toHaveCount(0);
     await expect(
       admin.getByRole("form", { name: "Set unit availability" }),
     ).toHaveCount(0);

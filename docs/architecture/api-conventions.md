@@ -1,11 +1,121 @@
 # API conventions (ARC-08)
 
+### M2-04 archive/restore and fixed-size amendment (2026-12-21)
+
+This amendment supersedes unused-only physical unit deletion below.
+Unit responses add nullable UTC `deletedAt`. Building units GET defaults
+to active rows; optional `includeArchived=true` includes retained history
+identities with the same authorization, pagination and number/Id ordering.
+Map and maintenance selectors always remain active-only.
+
+Unit DELETE and floor-layout `removedUnits` archive under building/unit
+locks, preserving all historical FKs. Active relationships produce
+409 `unit_in_use`; uncovered historical lease billing produces
+409 `unit_unbilled`. The floor batch adds optional `restoredUnits`, using
+the existing `{id, layout:{x,y,width,height,version}}` shape. It restores the
+original row on the requested authorized floor. Duplicate/cross-operation
+IDs are 400, wrong scope 404, already-active identity 409
+`unit_not_archived`, stale rowversion 409 `concurrent_change`, and final
+overlap 409 `layout_overlap`; the whole transaction rolls back on failure.
+Restoration is explicit, never inferred from a reused unit number.
+
+New lease/ownership/meter assignments, repair creation, assignment and
+transitions reject removed units with 409 `unit_archived` after the shared
+unit lock. Historical reads remain authorized and available. Repair detail
+adds boolean `unitArchived`; archived repairs cannot advertise reopening.
+Annotations remain governed by their existing permissions.
+
+Stairwell/Elevator layout writes require exactly 90 by 80 dimensions;
+invalid size is 422 `layout_fixed_size`, including creates, moves,
+retyping and batches. Movement and quarter-turn rotation remain valid.
+The same application rule covers recognized legacy common-area labels.
+ProblemDetails preserve safe messages and X-Correlation-ID/traceId.
+JSON rowversions are not ETags; no new idempotency header is introduced.
+
 Authoritative contributor reference for the current API, maintained with
 [the generated OpenAPI contract](../openapi/v1.json), not independently of it.
 See the [scope and verification spec](../specs/arc-08-api-conventions.md).
 This records existing behavior; it does not introduce headers or a new API version.
 
 ## URI naming and versioning
+
+### M2-04 whole-floor draft (2026-12-21)
+
+The standard map now saves one floor draft with
+`PUT /api/v1/buildings/{id}/floors/{floorId}/layout`. This additive endpoint
+does not replace the individual inventory/geometry routes.
+The JSON body contains `units` (`id`, geometry-only `layout` with `version`),
+`features` (`id`, complete structural `layout` with `version`), `newUnits`
+(`id`, `unit`), `newFeatures` (`id`, `feature`), `removedUnits` and `removedFeatures`
+(`id`, `version`). Omitted collections default to empty; null collections or
+entries are invalid. Require 1-500 changes total and unique nonempty IDs per
+entity kind across create/update/remove. Each nested request retains its
+existing bounds and required fields. New client-generated IDs cannot replace
+existing rows; existing mutations require eight-byte base64 rowversions.
+
+The API authorizes Administrator/exact-building BuildingManager, locks the
+building, verifies exact floor ownership, and checks the **final** arrangement
+at four-decimal precision. Swaps are allowed; positive-area overlaps are not.
+Only changed objects must be clear of all surviving objects, so unrelated
+legacy overlaps do not prevent repairs. One explicit transaction includes
+all moves, additions, staged unit/feature removals and audit records.
+Unit removals use the same history guard as inventory deletion: any lease,
+lease draft (including cancelled), ownership, meter, repair or statement blocks
+deletion with 409 `unit_in_use`. Building then deterministically ordered unit
+locks serialize deletions with lease writers; SQL restrictive FKs remain the
+backstop for other dependent writers. Deleted space can be reused in this save.
+200 returns `{ units, features }` containing changed/created rows with current
+versions; deleted/unchanged objects are absent. Commit invalidates the existing
+shared cache once. Any failure rolls back the complete draft and its audits.
+400 covers invalid requests, 403 denied writers, 404 missing/wrong-scope
+objects/floors, and 409 stale versions, duplicate persisted IDs, duplicate unit
+numbers or `layout_overlap`. Problems retain central safe formatting and
+`X-Correlation-ID`/`traceId`. No ETag, idempotency header, cross-floor transfer,
+authentication or schema change is introduced.
+
+### M2-04 shared layout (2026-12-20)
+
+`GET /api/v1/buildings/{id}/map` additionally returns `features`, containing
+saved structural geometry for that building. Its existing caller-sensitive
+occupancy/repair projection is unchanged. Authorized map readers share layout.
+Following the door-removal request, supported feature kinds are Stairwell,
+Elevator, Corridor and Wall. Door names and retired numeric value 2 are invalid
+on create/update (400); the matching SQL constraint also rejects value 2.
+
+`POST /api/v1/buildings/{id}/layout-features` accepts floorId, named kind,
+label, x/y/width/height and quarterTurns; it returns 201 with the feature and a
+GET-capable Location. GET/PUT/DELETE use
+`/api/v1/buildings/{id}/layout-features/{featureId}`; PUT returns 200 with the
+updated feature, DELETE returns bodyless 204. PUT/DELETE require the exact
+8-byte base64 rowversion. `PUT /api/v1/buildings/{id}/units/{unitId}/layout`
+accepts only geometry and version, returns 200 with the Unit and changes no
+other unit fields.
+
+All layout writes require a global Administrator grant or an explicit
+BuildingManager grant for the target building. Legacy floor creation,
+renaming/removal, unit creation/removal and edits to unit geometry, floor,
+label or common-space identity use that same gate. Unchanged non-layout unit
+attribute edits retain the existing property-editor rule. Invalid input returns
+400, missing/wrong-scope resources 404, unauthorized writes 403, stale versions
+409 and deleting a floor containing features 409. Even no-op updates check
+rowversion. Audit and cache invalidation occur through the existing committed
+change transaction; failures do not publish partial geometry.
+
+Overlap clarification (2026-12-20): units, common areas and every structural
+kind must not intersect with positive area on the same floor. Edge/corner
+contact is valid. Creates, geometry-only updates, structural updates and
+legacy unit geometry/floor changes return correlated 409 `layout_overlap`
+without writing geometry. Coordinates/dimensions are rounded to the existing
+SQL scale of four decimal places before comparison and persistence.
+Legacy metadata-only unit edits do not force repair of old overlaps.
+Every geometry writer takes the existing building `UPDLOCK, HOLDLOCK`
+inside an explicit transaction before reading/checking/writing; legacy unit
+edits acquire this before their unit lock. Commit uses Changes so audit and
+cache invalidation retain their existing post-commit behavior. This serializes
+same-building writers across API instances, including empty-floor inserts
+and opposite-direction floor moves. It is an application rule, not a new SQL
+constraint or migration, and does not repair retained layouts automatically.
+No request/response schema or generated-client change is needed.
 
 Application resources use `/api/v1`, lowercase kebab-case path segments,
 plural collections, GUID identifiers, and nesting where the parent defines
@@ -97,7 +207,11 @@ and `until` (the exclusive end). The read uses the same building staff or
 household membership authorization as unit lease history; missing and
 out-of-scope leases both return `404`. The existing inbox wire shape is unchanged.
 `GET /auth/microsoft` accepts an optional `leaseId` return hint only with
-`next=residents` and a valid GUID. It does not grant lease access.
+`next=residents` and a valid GUID. The existing optional `unit` hint remains
+available only with `next=map` and a valid GUID, returning to `/map/{unit}`.
+Hints for other destinations are ignored, including when both are supplied.
+Neither hint grants resource access; the destination still requires its
+normal authorization.
 No email/SMS or account provisioning is implied.
 
 Evidence: [controllers](../../backend/Modules/Properties/PropertiesController.cs),
@@ -212,6 +326,18 @@ stream and log the available upstream correlation instead.
 
 The callback is handled by authentication middleware, not a new MVC operation.
 Frontend-generated problems likewise add no backend operation or success schema.
+
+### Security-event evidence (SEC-10, 2026-12-18)
+
+Permission denials on previously unannotated operations now append
+`access.denied`/`OperationAttempt` audit data; annotated failures retain their
+existing action. Failure JSON includes only the developer-defined route
+template, never actual paths, queries, submitted identities or bodies.
+The existing audit JSON/action fields are extensible: no endpoint, typed
+response field, error status/code or header changes. Failed sign-ins and
+permission denials emit safe operational metadata; role success logs follow
+commit. See [capture and logging limits](audit-capture.md#sec-10-security-event-coverage-2026-12-18).
+No ETag or idempotency-header support is introduced.
 The OpenAPI snapshot and generated client types therefore remain unchanged.
 See the [identity spec](../specs/m1-identity-and-sessions.md) and
 [frontend hosting guide](../../frontend/README.md).

@@ -6,6 +6,7 @@ import WorkspacePage from './app/[surface]/page';
 import SignInPage from './app/sign-in/page';
 import WorkOrdersRoute from './app/work-orders/page';
 import WorkOrderRoute from './app/work-orders/[id]/page';
+import UnitRoute from './app/map/[id]/page';
 import { initializeAuth } from './auth';
 import { replaceSessionPage } from './session-navigation';
 import { platformDashboard } from './test/dashboard-data';
@@ -29,6 +30,20 @@ const renderRepair = (buildingId?: string) => WorkOrderRoute({
 beforeEach(() => {
   vi.clearAllMocks(); window.location.hash = '';
   global.fetch = fetchMock;
+});
+test('a unit detail bookmark survives sign-in without changing existing workspace destinations', async () => {
+  fetchMock.mockImplementation(async () => Response.json({ mode: 'Local' }));
+  initialize.mockResolvedValue({ mode: 'Local', signedIn: false, name: '', signIn: vi.fn(), signOut: vi.fn() });
+  const view = render(await UnitRoute({
+    params: Promise.resolve({ id: repairId }), searchParams: Promise.resolve({ buildingId: 'building' }),
+  }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith(`/sign-in?next=map&buildingId=building&unit=${repairId}`));
+  view.unmount();
+  initialize.mockResolvedValue({ mode: 'Local', signedIn: true, name: 'manager', signIn: vi.fn(), signOut: vi.fn() });
+  render(await SignInPage({ params: Promise.resolve({}), searchParams: Promise.resolve({
+    next: 'map', buildingId: 'building', unit: repairId,
+  }) }));
+  await waitFor(() => expect(navigate).toHaveBeenLastCalledWith(`/map/${repairId}?buildingId=building`));
 });
 test.each(['configuration', 'session'] as const)('retries a failed %s read before offering sign-in', async failedRead => {
   const config = () => Response.json({ mode: 'Local' });
@@ -182,6 +197,19 @@ test('preserves the requested workspace screen for Microsoft sign-in', async () 
   fireEvent.click(await screen.findByRole('button', { name: 'Sign in with Microsoft' }));
   expect(signIn).toHaveBeenCalledWith(undefined, undefined,
     new URLSearchParams({ next: 'work-orders', repair: repairId, buildingId: 'two' }));
+});
+test.each([
+  ['map', 'unit'],
+  ['residents', 'leaseId'],
+] as const)('preserves only the validated %s destination for Microsoft sign-in', async (next, hint) => {
+  const signIn = vi.fn().mockResolvedValue(undefined);
+  fetchMock.mockImplementation(async () => Response.json({ mode: 'Entra' }));
+  initialize.mockResolvedValue({ mode: 'Entra', signedIn: false, name: '', signIn, signOut: vi.fn() });
+  render(await SignInPage({ params: Promise.resolve({}),
+    searchParams: Promise.resolve({ next, unit: repairId, leaseId: repairId, buildingId: 'two' }) }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign in with Microsoft' }));
+  expect(signIn).toHaveBeenCalledWith(undefined, undefined,
+    new URLSearchParams({ next, buildingId: 'two', [hint]: repairId }));
 });
 test.each([
   ['Administrator', 'administration', 'People & access', true],

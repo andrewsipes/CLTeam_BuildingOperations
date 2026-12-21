@@ -84,7 +84,9 @@ test "$(wc -l < "$CALLS")" -eq 8
 test "$(grep -c '^sql server firewall-rule delete .*--name gha-preview-probe-55-1 ' "$CALLS")" -eq 4
 if grep -q '^sql server firewall-rule create ' "$CALLS"; then exit 1; fi
 : > "$CALLS"
-if SQL_PROBE_TARGET=release bash "$probe" open || SQL_DATABASE=cltteam-building-operations-prod bash "$probe" open; then
+if SQL_PROBE_TARGET=other bash "$probe" open ||
+  SQL_PROBE_TARGET=release SQL_SERVER=cltteam-building-operations-sql-prod-server bash "$probe" open ||
+  SQL_DATABASE=cltteam-building-operations-prod bash "$probe" open; then
   echo 'A mismatched server or database must not produce a rule.' >&2
   exit 1
 fi
@@ -95,8 +97,9 @@ grep -q -- '--name gha-preview-probe-90-2' "$CALLS"
 test "$(wc -l < "$CALLS")" -eq 1
 
 : > "$CALLS"
-export SQL_PROBE_TARGET=release SQL_SERVER=cltteam-building-operations-sql-prod-server SQL_DATABASE=cltteam-building-operations-prod
+export SQL_PROBE_TARGET=release
 bash "$probe" open
+grep -q -- ' --server cltteam-building-operations-sql-server ' "$CALLS"
 grep -q -- '--name gha-release-probe-90-2 --start-ip-address 8.8.8.8 --end-ip-address 8.8.8.8' "$CALLS"
 grep -q -- '--name gha-release-probe-55-1' "$CALLS"
 test "$(wc -l < "$CALLS")" -eq 3

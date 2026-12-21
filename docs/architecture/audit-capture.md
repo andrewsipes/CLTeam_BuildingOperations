@@ -145,3 +145,62 @@ The audit viewer already displays extensible action labels and the common
 authorization are unchanged. The new action values are additive audit data.
 The [data model](data-model.md) and [dictionary](data-dictionary.md) document
 this deliberate second evidence layer without inventing new FK relationships.
+
+## SEC-10 security-event coverage (2026-12-18)
+
+Part of [SEC-10 #214](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/214).
+This increment reuses BE-C09's writer, semantic records and triggers; it does not
+reimplement its capture, viewer, migration or pending acceptance work.
+
+The existing failure middleware additionally captures 401/403 responses and
+domain exceptions on operations without `AuditOperation` metadata. Such an
+attempt has action `access.denied`, entity type `OperationAttempt`, a generated
+resource ID, and no building scope. Annotated operations keep their existing
+action and target; no second denial record is added. A request-local marker
+prevents duplicating an already recorded Microsoft callback rejection. Failed
+attempts retain server correlation, UTC, resolved account/anonymous attribution,
+safe status/code and the developer-defined route template, never concrete URLs,
+query values, submitted identities, bodies, headers or file contents.
+
+`SecurityEventLog` emits allowlisted metadata for failed sign-ins, permission
+denials and failed role mutations after the failure record persists. Successful
+role grants, edits and revocations are logged from the existing semantic audit
+records only after `Changes.CommitAsync` succeeds, including invitation grants
+already synthesized by BE-C09. Rolled-back changes do not emit success logs.
+Operational records contain event/action, pseudonymous account/resource IDs,
+outcome/status and correlation; they do not serialize changes or contact data.
+Personal/free-text audit changes continue to use BE-C09's `[redacted]` marker.
+
+The logging policy permits `Program`, `BuildingOperations.*` and host-lifetime
+categories only. Every configured provider/category rule is constrained by this
+boundary, including more-specific Trace overrides. Framework HTTP, identity,
+EF and backchannel messages/exceptions are excluded rather than passed through a
+best-effort text masker. Application-owned request summaries, safe exception
+metadata, security events and cache diagnostics remain available at configured
+levels. Nonstandard HTTP methods are summarized as `OTHER`. JSON console scopes
+remain disabled even if configuration enables them: ambient framework scopes
+can contain concrete request paths. Correlation is retained explicitly in the
+safe structured fields. New application log sites require review; this is not
+a universal sanitizer for arbitrary messages
+added within the application namespace or an external log-collection policy.
+
+The new rows use the existing append-only Audit schema, JSON aggregate,
+polymorphic soft references and admin-only failure visibility. No new SQL
+constraint, index, ERD relationship, endpoint or typed response field is added.
+Audit-store outages still surface sanitized Critical diagnostics and fail the
+request; no durable audit or protected central sink is implied during an outage.
+
+Local validation on 2026-12-18 passed 332 SQL-backed API, local/Microsoft
+authentication, hybrid-audit and logging-policy regression cases before the
+final JSON-scope exclusion. After that exclusion, 35 focused security-event,
+formatter and OpenAPI contract cases passed, including the unchanged
+authentication/bearer-rejection assertions. Those two authorization tests now
+reuse the isolated SQL fixture because rejected requests persist audit records;
+the remaining metadata-only contract tests still need no database.
+The retained TRX files are
+`artifacts/tests/_9aa641913d74_2026-12-18_20_52_58_net10.0.trx` and
+`artifacts/tests/_a14dd88265d6_2026-12-18_21_22_22_net10.0.trx`.
+ARC-08 checker tests passed 39/39; compatibility against Preview
+`3e373df3cd945a668c29893f4823f1226f2aefea` reported 119 operations, zero failures
+and 40 existing metadata gaps.
+These results do not verify hosted Entra or central log custody/retention.
