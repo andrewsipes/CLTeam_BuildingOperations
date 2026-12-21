@@ -82,6 +82,21 @@ test('repair details distinguish loading and API failure from missing history an
   expect(screen.getByText('No status history recorded.')).toBeVisible();
 });
 
+test('removed-unit repair history remains readable without assignment or reopening controls', async () => {
+  const api = vi.fn(async (path: string) => path === '/work-orders/repair' ?
+    { workOrder: { ...work, status: 'Closed' }, unitArchived: true, canReopen: false,
+      assignedTechnician: null, reopenUntil: null, history: [{ status: 'Closed', at: work.dueAt }],
+      comments: [], attachments: [] } : path.endsWith('/map') ? { units: [], floors: [] } :
+      { items: [], total: 0, page: 1, pageSize: 25 });
+  workspace(<WorkOrderPage id="repair" />, api, 'BuildingManager');
+  expect(await screen.findByRole('heading', { name: work.title })).toBeVisible();
+  expect(screen.getByText(/new work and assignments require restoring the original unit/)).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Status history' })).toBeVisible();
+  expect(screen.queryByRole('form', { name: 'Assign technician' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Reopen repair' })).not.toBeInTheDocument();
+  expect(screen.queryByText(/A building manager can update its status/)).not.toBeInTheDocument();
+});
+
 test('a resident can close their resolved repair but never fetches staff notes', async () => {
   const api = vi.fn().mockImplementation(async (path: string) => path === '/work-orders/repair'
     ? { workOrder: work, history: [{ status: 'Resolved', at: work.dueAt }], comments: [], attachments: [],

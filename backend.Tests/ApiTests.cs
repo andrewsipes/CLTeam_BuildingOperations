@@ -341,8 +341,17 @@ public sealed partial class ApiTests : IAsyncLifetime
         using var lease = await client.PostAsJsonAsync($"/api/v1/units/{unit.Id}/leases",
             new { householdId = factory.HouseholdId, from, until, monthlyRent = 1000 });
         using var moveIn = await client.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/residents",
-            new { unitId = unit.Id, displayName = "Synthetic resident", householdName = "Synthetic household",
-                email = "resident@example.invalid", phone = SyntheticContacts.Phone, from, until, monthlyRent = 1000 });
+            new
+            {
+                unitId = unit.Id,
+                displayName = "Synthetic resident",
+                householdName = "Synthetic household",
+                email = "resident@example.invalid",
+                phone = SyntheticContacts.Phone,
+                from,
+                until,
+                monthlyRent = 1000
+            });
         foreach (var response in new[] { lease, moveIn })
         {
             var problem = await ReadProblemAsync(response, HttpStatusCode.Conflict);
@@ -480,23 +489,35 @@ public sealed partial class ApiTests : IAsyncLifetime
         var now = DateTimeOffset.UtcNow;
         var first = new Notification
         {
-            UserAccountId = factory.ResidentId, Kind = "work_order.updated",
-            ResourceId = Guid.NewGuid(), At = now, Read = false
+            UserAccountId = factory.ResidentId,
+            Kind = "work_order.updated",
+            ResourceId = Guid.NewGuid(),
+            At = now,
+            Read = false
         };
         var second = new Notification
         {
-            UserAccountId = factory.ResidentId, Kind = "statement.issued",
-            ResourceId = Guid.NewGuid(), At = now.AddMinutes(1), Read = true
+            UserAccountId = factory.ResidentId,
+            Kind = "statement.issued",
+            ResourceId = Guid.NewGuid(),
+            At = now.AddMinutes(1),
+            Read = true
         };
         var third = new Notification
         {
-            UserAccountId = factory.ResidentId, Kind = "announcement.published",
-            ResourceId = Guid.NewGuid(), At = now.AddMinutes(2), Read = false
+            UserAccountId = factory.ResidentId,
+            Kind = "announcement.published",
+            ResourceId = Guid.NewGuid(),
+            At = now.AddMinutes(2),
+            Read = false
         };
         var otherUser = new Notification
         {
-            UserAccountId = factory.TechnicianId, Kind = "work_order.assigned",
-            ResourceId = Guid.NewGuid(), At = now, Read = false
+            UserAccountId = factory.TechnicianId,
+            Kind = "work_order.assigned",
+            ResourceId = Guid.NewGuid(),
+            At = now,
+            Read = false
         };
         await using (var scope = factory.Services.CreateAsyncScope())
         {
@@ -581,7 +602,7 @@ public sealed partial class ApiTests : IAsyncLifetime
         Assert.DoesNotContain(logs.Entries, entry => entry.State.Contains(new("CorrelationId", deniedId))
             && entry.State.Contains(new("CacheTarget", "MapGeometry")));
         var added = await client.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/units",
-            new { floorId = factory.FloorId, number = "199", area = 70, x = 10, y = 10, width = 90, height = 80 });
+            new { floorId = factory.FloorId, number = "199", area = 70, x = 1000, y = 10, width = 90, height = 80 });
         added.EnsureSuccessStatusCode();
         var second = await ReadCacheAsync(client, path, logs, "MapGeometry", "miss");
         Assert.Equal(first.GetProperty("units").GetArrayLength() + 1, second.GetProperty("units").GetArrayLength());
@@ -649,7 +670,7 @@ public sealed partial class ApiTests : IAsyncLifetime
     {
         using var manager = factory.Client(ApiFactory.ManagerOid);
         var unitResponse = await manager.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/units",
-            new { floorId = factory.FloorId, number = "198", area = 70, x = 10, y = 10, width = 90, height = 80 });
+            new { floorId = factory.FloorId, number = "198", area = 70, x = 1000, y = 10, width = 90, height = 80 });
         unitResponse.EnsureSuccessStatusCode();
         var unit = await unitResponse.Content.ReadFromJsonAsync<JsonElement>();
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
@@ -657,7 +678,8 @@ public sealed partial class ApiTests : IAsyncLifetime
         {
             unitId = unit.GetProperty("id").GetGuid(),
             displayName = "Synthetic moved-in resident",
-            email = "moved-in@example.invalid", phone = SyntheticContacts.Phone,
+            email = "moved-in@example.invalid",
+            phone = SyntheticContacts.Phone,
             householdName = "Synthetic moved-in household",
             from = today,
             until = today.AddMonths(3),
@@ -691,7 +713,8 @@ public sealed partial class ApiTests : IAsyncLifetime
         {
             unitId = factory.UnitId,
             displayName = "Synthetic new resident",
-            email = "new-resident@example.invalid", phone = SyntheticContacts.Phone,
+            email = "new-resident@example.invalid",
+            phone = SyntheticContacts.Phone,
             householdName = "Synthetic new household",
             from = today,
             until = today.AddMonths(3),
@@ -794,13 +817,23 @@ public sealed partial class ApiTests : IAsyncLifetime
         existing.Title = search;
         var matching = new WorkOrder
         {
-            BuildingId = existing.BuildingId, UnitId = existing.UnitId, ReportedBy = existing.ReportedBy,
-            Title = search, Status = existing.Status, CreatedAt = existing.CreatedAt.AddDays(1), DueAt = existing.DueAt
+            BuildingId = existing.BuildingId,
+            UnitId = existing.UnitId,
+            ReportedBy = existing.ReportedBy,
+            Title = search,
+            Status = existing.Status,
+            CreatedAt = existing.CreatedAt.AddDays(1),
+            DueAt = existing.DueAt
         };
         var nonMatching = new WorkOrder
         {
-            BuildingId = existing.BuildingId, UnitId = existing.UnitId, ReportedBy = existing.ReportedBy,
-            Title = "O'Brien's 25X estimate", Status = existing.Status, CreatedAt = existing.CreatedAt.AddDays(-1), DueAt = existing.DueAt
+            BuildingId = existing.BuildingId,
+            UnitId = existing.UnitId,
+            ReportedBy = existing.ReportedBy,
+            Title = "O'Brien's 25X estimate",
+            Status = existing.Status,
+            CreatedAt = existing.CreatedAt.AddDays(-1),
+            DueAt = existing.DueAt
         };
         db.WorkOrders.AddRange(matching, nonMatching);
         await db.SaveChangesAsync();
@@ -916,9 +949,11 @@ public sealed partial class ApiTests : IAsyncLifetime
         return await response.Content.ReadFromJsonAsync<JsonElement>();
     }
 
-    private sealed class FailureLogCapture(LogLevel minimum = LogLevel.Warning) : ILoggerProvider, ILogger
+    internal sealed class FailureLogCapture(LogLevel minimum = LogLevel.Warning) : ILoggerProvider, ILogger
     {
         public ConcurrentQueue<(LogLevel Level, string Message, bool HasException, KeyValuePair<string, object?>[] State)> Entries { get; } = new();
+        public string Serialized => JsonSerializer.Serialize(Entries.Select(entry =>
+            new { entry.Level, entry.Message, entry.HasException, entry.State }));
         public ILogger CreateLogger(string categoryName) => this;
         public bool IsEnabled(LogLevel level) => level >= minimum;
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;

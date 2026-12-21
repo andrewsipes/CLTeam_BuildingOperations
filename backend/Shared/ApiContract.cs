@@ -159,7 +159,7 @@ internal static class ApiContract
             }
             if (type == typeof(LeaseTerminationRequest) && schema.Properties?["reason"] is OpenApiSchema reason)
                 reason.MaxLength = LeaseTerminationRequest.ReasonLimit;
-            if ((type == typeof(Building) || type == typeof(Floor) || type == typeof(Unit) ||
+            if ((type == typeof(Building) || type == typeof(Floor) || type == typeof(Unit) || type == typeof(LayoutFeature) ||
                 type == typeof(Household) || type == typeof(Notification)) &&
                 schema.Properties is { } properties)
                 schema.Required = properties.Keys.ToHashSet();

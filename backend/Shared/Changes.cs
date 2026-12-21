@@ -29,7 +29,7 @@ public sealed class ReadCache(IMemoryCache cache, ILogger<ReadCache> logger, IHt
 }
 
 public sealed class Changes(OperationsDbContext db, Access access, IHttpContextAccessor http,
-    TimeProvider time, ReadCache cache)
+    TimeProvider time, ReadCache cache, SecurityEventLog security)
 {
     public async Task RecordAsync(string action, Guid resourceId, Guid? buildingId, CancellationToken ct)
     {
@@ -86,5 +86,6 @@ public sealed class Changes(OperationsDbContext db, Access access, IHttpContextA
         await transaction.CommitAsync(ct);
         AuditRequestState.MarkCommitted(http.HttpContext);
         cache.Invalidate();
+        security.CommittedRoles(db.ChangeTracker.Entries<AuditEntry>().Select(entry => entry.Entity));
     }
 }

@@ -44,9 +44,13 @@ public static class MicrosoftAuthentication
             options.RequireHttpsMetadata = true;
             options.TokenValidationParameters = new TokenValidationParameters
             {
-                ValidateIssuer = true, ValidIssuer = $"https://login.microsoftonline.com/{tenant}/v2.0",
-                ValidateAudience = true, ValidateLifetime = true, ValidateIssuerSigningKey = true,
-                NameClaimType = "oid", ClockSkew = TimeSpan.FromMinutes(1)
+                ValidateIssuer = true,
+                ValidIssuer = $"https://login.microsoftonline.com/{tenant}/v2.0",
+                ValidateAudience = true,
+                ValidateLifetime = true,
+                ValidateIssuerSigningKey = true,
+                NameClaimType = "oid",
+                ClockSkew = TimeSpan.FromMinutes(1)
             };
             options.Events = new OpenIdConnectEvents
             {
@@ -90,8 +94,6 @@ public static class MicrosoftAuthentication
         var context = response.HttpContext;
         if (context.Features.Get<IStatusCodePagesFeature>() is { } statusPages)
             statusPages.Enabled = false;
-        context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(MicrosoftAuthentication))
-            .LogWarning("Microsoft sign-in failed ({CorrelationId})", context.TraceIdentifier);
         await context.RequestServices.GetRequiredService<IProblemDetailsService>().TryWriteAsync(new ProblemDetailsContext
         {
             HttpContext = context,

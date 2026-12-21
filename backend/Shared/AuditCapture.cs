@@ -25,8 +25,12 @@ internal static class AuditCapture
                 if (action is null || events.Any(e => e.ResourceId == entry.Entity.Id)) continue;
                 var audit = new AuditEntry
                 {
-                    ActorId = owner.ActorId, ActorType = owner.ActorType, At = owner.At,
-                    CorrelationId = owner.CorrelationId, Action = action, ResourceId = entry.Entity.Id,
+                    ActorId = owner.ActorId,
+                    ActorType = owner.ActorType,
+                    At = owner.At,
+                    CorrelationId = owner.CorrelationId,
+                    Action = action,
+                    ResourceId = entry.Entity.Id,
                     BuildingId = entry.Entity is RoleAssignment role ? role.BuildingId : owner.BuildingId
                 };
                 db.Audit.Add(audit);
@@ -97,13 +101,19 @@ internal static class AuditCapture
             if (entry.State != EntityState.Added) before[name] = "[redacted]";
             if (entry.State != EntityState.Deleted) after[name] = "[redacted]";
         }
-        return new { entityType = entry.Metadata.ClrType.Name, entityId = entry.Entity.Id,
-            operation = entry.State.ToString(), before = entry.State == EntityState.Added ? null : before,
-            after = entry.State == EntityState.Deleted ? null : after };
+        return new
+        {
+            entityType = entry.Metadata.ClrType.Name,
+            entityId = entry.Entity.Id,
+            operation = entry.State.ToString(),
+            before = entry.State == EntityState.Added ? null : before,
+            after = entry.State == EntityState.Deleted ? null : after
+        };
     }
 
     private static string[] SafeProperties(Entity entity) => entity switch
     {
+        LayoutFeature => ["BuildingId", "FloorId", "Kind", "X", "Y", "Width", "Height", "QuarterTurns"],
         RoleAssignment => ["UserAccountId", "Role", "BuildingId"],
         Lease => ["UnitId", "HouseholdId", "From", "Until", "MonthlyRent", "Cancelled", "Currency", "Deposit", "PreviousLeaseId", "OriginalUntil", "EndedAt"],
         LeaseDraft => ["UnitId", "HouseholdId", "From", "Until", "MonthlyRent", "Currency", "Deposit", "CancelledAt", "PreviousLeaseId", "ContinueMemberships"],
@@ -143,6 +153,7 @@ internal static class AuditCapture
         Building => ["Name", "Address", "Contact", "Status"],
         Household or Floor or ConfigurationEntry => ["Name"],
         Unit => ["Number", "UnavailableReason"],
+        LayoutFeature => ["Label"],
         Meter => ["SerialNumber"],
         WorkOrder => ["Title", "Description"],
         WorkComment or InternalNote => ["Text"],

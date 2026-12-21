@@ -149,8 +149,14 @@ public sealed partial class ApiTests
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
-            db.Leases.Add(new Lease { UnitId = unit.Id, HouseholdId = factory.HouseholdId,
-                From = from, Until = from.AddDays(10), Cancelled = cancelled });
+            db.Leases.Add(new Lease
+            {
+                UnitId = unit.Id,
+                HouseholdId = factory.HouseholdId,
+                From = from,
+                Until = from.AddDays(10),
+                Cancelled = cancelled
+            });
             await db.SaveChangesAsync();
         }
         using var client = factory.Client(ApiFactory.ManagerOid);
@@ -242,15 +248,30 @@ public sealed partial class ApiTests
                     new { householdId = factory.HouseholdId, from, until, monthlyRent = 0 });
             if (writer == "move-in")
                 return () => client.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/residents",
-                    new { unitId = unit.Id, displayName = "Integrity resident", householdName = "Integrity household",
-                        email = "integrity@example.invalid", phone = SyntheticContacts.Phone, from, until, monthlyRent = 0 });
+                    new
+                    {
+                        unitId = unit.Id,
+                        displayName = "Integrity resident",
+                        householdName = "Integrity household",
+                        email = "integrity@example.invalid",
+                        phone = SyntheticContacts.Phone,
+                        from,
+                        until,
+                        monthlyRent = 0
+                    });
             if (writer == "activate")
             {
                 var draft = await CreateLeaseDraftAsync(client, unit.Id, from, until);
                 return () => client.PostAsync($"{LeaseDraftsPath}/{draft.Id}/activate", null);
             }
-            var lease = new Lease { UnitId = unit.Id, HouseholdId = factory.HouseholdId,
-                From = from.AddDays(ordinal * 30), Until = until.AddDays(ordinal * 30), Cancelled = writer == "reactivate" };
+            var lease = new Lease
+            {
+                UnitId = unit.Id,
+                HouseholdId = factory.HouseholdId,
+                From = from.AddDays(ordinal * 30),
+                Until = until.AddDays(ordinal * 30),
+                Cancelled = writer == "reactivate"
+            };
             db.Leases.Add(lease);
             await db.SaveChangesAsync();
             return () => client.PutAsJsonAsync($"/api/v1/leases/{lease.Id}",
@@ -395,8 +416,15 @@ public sealed partial class ApiTests
                 "The API request must wait on the shared unit guard before writing or rejecting.");
             if (draft is not null)
             {
-                holderDb.Leases.Add(new Lease { Id = draft.Id, UnitId = unit.Id, HouseholdId = draft.HouseholdId,
-                    From = from, Until = until, MonthlyRent = draft.MonthlyRent });
+                holderDb.Leases.Add(new Lease
+                {
+                    Id = draft.Id,
+                    UnitId = unit.Id,
+                    HouseholdId = draft.HouseholdId,
+                    From = from,
+                    Until = until,
+                    MonthlyRent = draft.MonthlyRent
+                });
                 holderDb.LeaseDrafts.Remove(await holderDb.LeaseDrafts.SingleAsync(d => d.Id == draft.Id, ct));
             }
             else
@@ -525,9 +553,11 @@ public sealed partial class ApiTests
             Content = JsonContent.Create(new { unit.Version })
         };
         using var delete = await manager.SendAsync(deleteRequest);
-        Assert.Equal("unit_in_use", (await ReadProblemAsync(delete, HttpStatusCode.Conflict)).GetProperty("title").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        Assert.NotNull((await db.Units.SingleAsync(u => u.Id == unit.Id)).DeletedAt);
+        Assert.Equal(cancelledAt, (await db.LeaseDrafts.SingleAsync(d => d.Id == draft.Id)).CancelledAt);
         Assert.False(await db.Leases.AnyAsync(l => l.Id == draft.Id));
         var audit = await db.Audit.SingleAsync(a => a.ResourceId == draft.Id &&
             a.Action == "lease.draft_cancelled" && a.Outcome == "Success");
@@ -663,7 +693,11 @@ public sealed partial class ApiTests
         {
             using var amendment = await manager.PutAsJsonAsync($"/api/v1/leases/{previous.Id}", new
             {
-                previous.From, until = from.AddDays(1), previous.MonthlyRent, previous.Cancelled, previous.Version
+                previous.From,
+                until = from.AddDays(1),
+                previous.MonthlyRent,
+                previous.Cancelled,
+                previous.Version
             });
             Assert.Equal(HttpStatusCode.OK, amendment.StatusCode);
         }
@@ -691,9 +725,14 @@ public sealed partial class ApiTests
         var movedIn = await LifecycleBody(await manager.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/residents",
             new
             {
-                unitId = unit.Id, displayName = "Synthetic renewing resident", householdName = "Synthetic renewing household",
-                email = "renewing@example.invalid", phone = SyntheticContacts.Phone, from = today.AddMonths(-2),
-                until = today, monthlyRent = 825
+                unitId = unit.Id,
+                displayName = "Synthetic renewing resident",
+                householdName = "Synthetic renewing household",
+                email = "renewing@example.invalid",
+                phone = SyntheticContacts.Phone,
+                from = today.AddMonths(-2),
+                until = today,
+                monthlyRent = 825
             }));
         var personId = movedIn.GetProperty("personId").GetGuid();
         var householdId = movedIn.GetProperty("householdId").GetGuid();
@@ -744,11 +783,16 @@ public sealed partial class ApiTests
         people[1].DeletedAt = DateTimeOffset.UtcNow;
         var periods = people.Select((person, i) => new HouseholdMember
         {
-            PersonId = person.Id, HouseholdId = lease.HouseholdId, From = lease.From,
+            PersonId = person.Id,
+            HouseholdId = lease.HouseholdId,
+            From = lease.From,
             Until = i == 2 ? lease.Until.AddDays(-1) : lease.Until
         }).Append(new HouseholdMember
         {
-            PersonId = people[3].Id, HouseholdId = lease.HouseholdId, From = lease.Until.AddDays(1), Until = lease.Until.AddDays(5)
+            PersonId = people[3].Id,
+            HouseholdId = lease.HouseholdId,
+            From = lease.Until.AddDays(1),
+            Until = lease.Until.AddDays(5)
         }).ToArray();
         db.AddRange(people);
         db.AddRange(periods);
@@ -782,11 +826,18 @@ public sealed partial class ApiTests
         var db = holderScope.ServiceProvider.GetRequiredService<OperationsDbContext>();
         var observer = observerScope.ServiceProvider.GetRequiredService<OperationsDbContext>();
         var lease = await db.Leases.AsNoTracking().SingleAsync(l => l.UnitId == factory.UnitId);
-        var person = new Person { DisplayName = "Concurrent renewal contact",
-            Email = "concurrent-renewal@example.invalid", Phone = SyntheticContacts.Phone };
+        var person = new Person
+        {
+            DisplayName = "Concurrent renewal contact",
+            Email = "concurrent-renewal@example.invalid",
+            Phone = SyntheticContacts.Phone
+        };
         var period = new HouseholdMember
         {
-            PersonId = person.Id, HouseholdId = lease.HouseholdId, From = lease.From, Until = lease.Until
+            PersonId = person.Id,
+            HouseholdId = lease.HouseholdId,
+            From = lease.From,
+            Until = lease.Until
         };
         db.AddRange(person, period);
         await db.SaveChangesAsync();
@@ -852,8 +903,15 @@ public sealed partial class ApiTests
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
-        var unit = new Unit { BuildingId = factory.BuildingId, FloorId = factory.FloorId,
-            Number = $"I-{Guid.NewGuid():N}"[..30], Area = 1, Width = 1, Height = 1 };
+        var unit = new Unit
+        {
+            BuildingId = factory.BuildingId,
+            FloorId = factory.FloorId,
+            Number = $"I-{Guid.NewGuid():N}"[..30],
+            Area = 1,
+            Width = 1,
+            Height = 1
+        };
         db.Units.Add(unit);
         await db.SaveChangesAsync();
         return unit;

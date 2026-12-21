@@ -23,8 +23,17 @@ public sealed class DashboardController(OperationsDbContext db, Access access, T
                             join r in db.BillingRuns on s.BillingRunId equals r.Id
                             join u in db.Units on s.UnitId equals u.Id
                             orderby r.IssuedAt descending, r.Until descending, s.Id
-                            select new { s.Id, Unit = u.Number, r.From, r.Until, r.DueDate, r.IssuedAt, s.Total,
-                                Paid = db.Payments.Where(p => p.StatementId == s.Id).Sum(p => (decimal?)p.Amount) ?? 0m })
+                            select new
+                            {
+                                s.Id,
+                                Unit = u.Number,
+                                r.From,
+                                r.Until,
+                                r.DueDate,
+                                r.IssuedAt,
+                                s.Total,
+                                Paid = db.Payments.Where(p => p.StatementId == s.Id).Sum(p => (decimal?)p.Amount) ?? 0m
+                            })
             .FirstOrDefaultAsync(ct);
         var statement = latest is null ? null : new StatementSnapshot(latest.Id, latest.Unit, latest.From, latest.Until,
             latest.DueDate, latest.IssuedAt, latest.Total, latest.Paid, latest.Total - latest.Paid);
@@ -39,7 +48,7 @@ public sealed class DashboardController(OperationsDbContext db, Access access, T
         await RequireRoleAsync(Role.BuildingManager, buildingId, ct);
         var today = access.Today;
         var now = time.GetUtcNow();
-        var units = db.Units.Where(u => u.BuildingId == buildingId);
+        var units = db.Units.Where(u => u.BuildingId == buildingId && u.DeletedAt == null);
         var leases = db.Leases.Where(l => !l.Cancelled && l.From <= today && l.Until > today &&
             units.Any(u => u.Id == l.UnitId));
         var property = new PropertySnapshot(await db.Buildings.Where(b => b.Id == buildingId).Select(b => b.Name).SingleAsync(ct),
@@ -75,7 +84,8 @@ public sealed class DashboardController(OperationsDbContext db, Access access, T
                 newer.EffectiveFrom <= today && newer.EffectiveFrom > t.EffectiveFrom))
             .OrderBy(t => t.Utility).Select(t => new TariffSnapshot(t.Utility, t.EffectiveFrom, t.Rate)).ToListAsync(ct);
         return Ok(new ManagerDashboard(property, workload, finance,
-            await MeteringAsync(db.Meters.Where(m => m.BuildingId == buildingId), ct), expiry, tariffs));
+            await MeteringAsync(db.Meters.Where(m => m.BuildingId == buildingId &&
+                (m.UnitId == null || db.Units.Any(u => u.Id == m.UnitId && u.DeletedAt == null))), ct), expiry, tariffs));
     }
 
     [HttpGet("administrator")]
@@ -93,7 +103,7 @@ public sealed class DashboardController(OperationsDbContext db, Access access, T
             .GroupBy(r => r.Role).Select(g => new { Role = g.Key, Users = g.Select(r => r.UserAccountId).Distinct().Count() }).ToListAsync(ct);
         var overview = await buildings.OrderBy(b => b.Name).ThenBy(b => b.Id).Take(10)
             .Select(b => new BuildingSnapshot(b.Id, b.Name, db.Floors.Count(f => f.BuildingId == b.Id),
-                db.Units.Count(u => u.BuildingId == b.Id), db.WorkOrders.Count(w => w.BuildingId == b.Id &&
+                db.Units.Count(u => u.BuildingId == b.Id && u.DeletedAt == null), db.WorkOrders.Count(w => w.BuildingId == b.Id &&
                     w.Status != WorkStatus.Closed && w.Status != WorkStatus.Cancelled))).ToListAsync(ct);
         var sla = await db.SlaPolicies.OrderBy(s => s.Priority).ToListAsync(ct);
         var configuration = new ConfigurationSnapshot(

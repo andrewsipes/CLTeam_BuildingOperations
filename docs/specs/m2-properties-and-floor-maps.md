@@ -5,6 +5,151 @@
 - Evidence: [property API](../../backend/Modules/Properties/PropertiesController.cs),
   [map and property UI](../../frontend/src/pages.tsx).
 
+## M2-04 fixed cores and reversible unit removal (2026-12-21)
+
+This supersedes the editable-size, unused-only deletion and no-migration
+statements in the earlier clarification below. Stairs and elevators have
+fixed 90 by 80 layout dimensions, including existing structural features
+and recognized legacy common areas. They remain movable and rotatable.
+The visible kind is Stairs; the API keeps Stairwell for compatibility.
+Corridors and walls retain editable dimensions. Delete button labels stay
+constant and are disabled without the corresponding selection.
+
+Removing a saved unit requires a warning and explicit Save layout. The
+backend archives the original row rather than deleting it. Active maps,
+inventory, pickers, counts and future billing exclude it. Lease, occupancy,
+ownership, repair and financial history retain the same foreign keys.
+Current/future leases, uncancelled drafts, unclosed repairs, current/future
+ownership, unretired meters and unissued lease billing block removal.
+New work orders, assignments, reopening and new occupancy/ownership/meter
+assignments reject archived units under the shared unit lock.
+
+Restore removed unit explicitly selects the original record, distinguished
+by its ID even when numbers are reused. The selected floor receives that
+same record only on Save; Cancel makes no persistent change. Restoration
+does not reactivate old leases, drafts, meters or repairs. History has an
+explicit Include removed units option; archived records have no lease or
+period-edit controls. Creating a different unit is not restoration and does
+not transfer another record's history.
+
+The forward migration adds nullable Units.DeletedAt, normalizes core sizes
+and generic Stairs labels without moving objects, and checks final geometry
+before updating. An expansion overlap aborts the entire migration. It does
+not reset demo data or expand the approved hosted-migration batch.
+
+## M2-04 floor-wide editing clarification (2026-12-21, historical)
+
+Toolbar follow-up: one visibly grouped, keyboard-accessible Layout toolbar
+contains Add unit, Add structural feature, Delete unit, structural removal,
+More canvas space, Fit floor, snapping and the Layout object dropdown.
+Deleting a saved unit requires confirmation and only stages deletion until
+Save layout; Cancel restores it. Only unused units can be deleted. History
+rejection or a stale version rolls back the entire save and retains the draft.
+Deleting a new, unsaved unit simply removes it from the draft without a
+persisted deletion. Changing selection never prompts.
+Add structural feature opens an options dialog before creating a draft object.
+Choose stairs/stairwell, elevator, corridor or wall; edit its label, rotation
+and dimensions; then Add to floor selects the new object for dragging.
+Cancel/Escape creates nothing and preserves other floor edits. No doors.
+New stairs and elevators default to 90 by 80 layout units, matching the
+existing Floor 1 common areas. Dimensions remain editable before and after
+adding. Changing kind preserves dimensions the user has customized; reopening
+the dialog starts fresh defaults. Existing saved objects are never resized
+by these creation defaults. Corridor/wall defaults remain 60 by 40.
+
+Normal and edit-mode unit tooltips show separate rows with bold field labels:
+Unit, Area, Status, Maintenance and Type. Occupancy and operational status are
+not conflated. Hidden occupancy is Not shared; missing status is Unknown;
+common-area occupancy is Not applicable. Structural tooltips show feature
+identity/type/geometry, never invented occupancy or billable area.
+
+The user approved one floor-wide draft with explicit Save/Cancel and grid/edge
+snapping. This supersedes the per-object save/selection-confirmation behavior
+below. Moving between objects retains all edits without a discard popup.
+Temporary overlap while arranging is allowed in the draft; Save is blocked
+until all changed objects are valid and do not overlap any surviving object.
+Touching edges/corners is valid. Existing unrelated overlaps are not rewritten.
+Save commits all moves, new units/features and staged feature removals in one
+transaction, allowing swaps. Failure retains the complete draft.
+Cancel discards the entire floor; floor changes and Finish editing confirm
+discard only when dirty. An unfinished new unit can be removed individually.
+
+The standard map contains one stable editing canvas with a visible 10-unit
+grid, clear non-scaling object borders and invalid outlines. Pointer gestures
+freeze their coordinate transform and never auto-refit during drag/release.
+Fit floor/More canvas space deliberately adjust the view. Grid and nearby
+object edges snap within six screen pixels, Alt-drag bypasses snapping,
+and numeric/keyboard controls retain precision. No doors are introduced.
+Administrator/exact-building BuildingManager permissions and shared SQL-backed
+map reads remain unchanged. The additive batch API requires rowversions and
+exact floor scope, and bounds a request to 1-500 changes. No schema migration.
+
+## M2-04 shared layout editing follow-up (2026-12-20, historical)
+
+Latest review supersedes the separate Properties placement editor: an administrator
+or the assigned building manager enables Edit floor layout on `/map` and moves objects in that
+same standard map. There is one drawing for the selected floor, not a second
+preview or a route change. Normal mode retains tooltips and unit-detail popups;
+edit mode selects and moves objects instead of opening a popup. The chosen floor,
+legend, status colors and scale are consistent between modes.
+All objects are shown while editing; the previous status filter resumes afterward.
+Changing floors or finishing editing asks before discarding an unsaved draft.
+Save stays in Edit mode and uses the existing versioned API; Cancel restores
+saved geometry. Properties retains its inventory and legacy management forms.
+
+In-map unit creation clarification (2026-12-20): Edit floor layout includes
+Add unit for both authorized roles. The selected floor is retained; the
+manager or administrator enters a unit/common-area label, classification and physical area,
+then drags the draft or enters its geometry. Save creates the unit through
+the existing inventory endpoint; Cancel discards the unsaved draft. A failed
+save retains the entered values. A successful create selects that saved unit,
+so subsequent saves update its geometry instead of creating another unit.
+Properties also exposes its existing floor/unit forms to administrators;
+availability remains restricted to the exact building's manager.
+
+Desktop map rendering uses 85% of the available width and a 20rem height limit
+to reduce the oversized-square presentation, with full width at 600px and below.
+This is presentation scale, not a change to stored coordinates, physical area,
+unit size, occupancy or billing.
+
+The confirmed review scope adds administrator/manager placement of units/common areas and
+nonbillable structural features (stairs, elevators, corridors, walls).
+The final permission clarification allows a global Administrator or a
+BuildingManager assigned to the exact building to change its layout.
+Authorized map readers share the saved geometry
+on their next map read. Personal dashboard-panel preferences are unrelated.
+This includes creating/deleting floors or units and changing unit labels,
+classification, floor or geometry through the legacy inventory endpoints.
+Administrators retain building/role administration and nonlayout unit attributes.
+No separate manager assignment is required for an administrator to edit a layout.
+This does not grant administrator-only accounts unrelated manager-only operations,
+such as changing unit availability, lease terms or repair-transition overrides.
+
+The properties screen reuses the authenticated API transport and SVG renderer.
+Drag, keyboard arrows and exact decimal fields edit a draft; Save commits,
+Cancel discards, and stale rowversions return 409 without silently overwriting.
+Existing Units retain all nongeometry fields and operational relationships.
+`LayoutFeatures` is a separate SQL table, not a second kind of billable Unit.
+Floor/building identity is enforced by composite FK and geometry by SQL checks.
+The map adds features to its shared geometry cache while preserving independent
+role-specific occupancy/repair projection. Structural context remains visible
+under status filters; the full floor's coordinate bounds do not rescale.
+
+The additive migration does not rewrite existing data. The explicit local
+demo initializer adds examples once without replacing edited Units or features.
+The previous hosted-migration approval batch is not expanded automatically.
+See [API contract](../architecture/api-conventions.md#m2-04-shared-layout-2026-12-20),
+[dictionary](../architecture/data-dictionary.md#layoutfeatures-layoutfeature-m2-04-2026-12-20)
+and [validation evidence](../testing/m2-04-interactive-floor-map.md).
+The horizontal status legend, pointer tooltip and unit popup remain intact.
+The final request is no doors at all, superseding both door-swing drawings and
+the proposed editor-only rectangles. Doors are removed from the editor,
+viewing maps, API kind contract and initializer. A follow-up migration deletes
+only retired Kind 2 rows and prevents recreation. Other saved layout features,
+units, leases, manager authorization and shared geometry remain unchanged.
+This does not complete the separate histories, same-filter table, polling or
+zoom/pan/print backlog.
+
 ## M2-03 persisted floor layouts (2026-12-16)
 
 Part of [M2-03 (#18)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/18).
@@ -40,6 +185,24 @@ named disposable database for the new synthetic layouts. Existing databases
 still run normally without reseeding. The existing editor supports coordinate
 changes for units/common areas; no new editor, polygon format or JSON import
 endpoint is required by this rectangle-based implementation.
+
+### All-object overlap clarification (2026-12-20)
+
+The engineer explicitly selected all objects, including walls and corridors.
+Units/common areas and structural features on the same floor cannot have a
+positive-area intersection; touching edges/corners are allowed. Different
+floors remain independent. The in-map editor shows an overlap warning and
+disables Save without disabling movement or resize controls, so an invalid
+draft can be corrected. Programmatic submission is also guarded. The API
+enforces the same rule for every geometry writer and returns 409
+`layout_overlap`; concurrent writes are SQL-serialized.
+
+This clarification supersedes the fixture-only overlap boundary above.
+Existing layouts are not moved, deleted or reseeded. Only the changed object
+is compared against the others, permitting one-at-a-time repair; legacy
+metadata-only unit edits remain possible without changing old geometry.
+Stored four-decimal precision determines edge contact, not floating-point
+addition. Operational area, leases, occupancy and billing are unchanged.
 
 ### Acceptance and architecture evidence
 
@@ -231,3 +394,74 @@ cover display, form payloads, common-area fields and denied roles.
 The [validation checklist](../testing/m2-01-property-inventory.md) gives exact
 commands and manual cases. Local results are evidence for this worktree only;
 they do not imply a commit, PR, Preview merge or deployment.
+
+## M2-04 interactive map extension (2026-12-20)
+
+Requirement: [M2-04 (#19)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/19).
+Baseline: refreshed Preview `91a2d6fa87dc194888cdc5ef7576a6903c8d4b37`;
+Main checked at `d6d2cd42d320769a2423d2a514f62be58f082e39`.
+The engineer requested another Preview pull before implementation; it was already
+current. This dated extension supersedes the earlier static-map interaction
+description, not the separate M2-05 through M2-09 backlog boundaries.
+
+The standalone map retains the workspace's authorized building picker and adds
+native floor and status selectors. "All floors" and "All statuses" preserve the
+initial overview. Filtering never changes a floor's full-layout coordinate bounds.
+Every interactive SVG unit/common area is a native link with a floor-qualified
+accessible name. Its visible operation label, including "Occupied" on green
+normal units, makes the colour redundant rather than the only status signal.
+
+Hover or focus opens a hoverable tooltip containing the unit label, permitted
+status, area and type. Escape dismisses it without removing keyboard focus.
+Tab/Shift+Tab and Enter use native browser navigation. Read-only dashboard and
+property inventory consumers retain their existing static SVG/image contracts.
+
+`/map/{unitId}?buildingId={buildingId}` is a dynamic frontend detail route. It
+reads only the selected building's existing authorized map response, displays
+inventory attributes and permitted status, and provides a return link. Malformed
+IDs use Next's not-found route; valid IDs absent from the scoped response show
+record-not-found, never another building's record. Local and Microsoft sign-in
+return parameters retain the unit target without accepting an arbitrary URL.
+API authorization remains authoritative.
+
+Missing status is "Status unavailable"; unknown/private occupancy is "Not shared",
+not Vacant. Common-area occupancy/rooms are not applicable. Removed floors fall
+back to All floors, empty filters explain why no units are shown, and zero rooms
+remain a recorded value. Geometry, links and tooltip data update from the current
+map response; this task does not introduce polling.
+
+There is no SQL, map-data API or dependency-manifest change. The existing
+Microsoft sign-in endpoint gains an optional validated `unit` return parameter;
+its fixed-route redirect, OpenAPI and generated client stay consistent.
+The existing `BuildingMap`/`UnitStatus` contract, typed client, memory cache and
+write invalidation are reused. Full occupancy/lease/work-order/meter/statement
+history remains M2-07; automatic refresh remains M2-08; optional zoom/print
+remains M2-09. See the
+[requirement and verification evidence](../testing/m2-04-interactive-floor-map.md).
+
+### Visual legend refinement (2026-12-20)
+
+The map legend is a separate `FloorMapLegend` component and visually bounded
+panel, with a colour swatch, status label and short explanation for each entry.
+It replaces the prose colour-name key in standalone, inventory and embedded
+maps. The legend and SVG fills share one presentation palette; status labels
+remain visible on the drawing. Occupied is omitted for roles without occupancy
+access. Neutral means no highlighted status, not proof of normal operation;
+missing status remains explicitly labelled. This is presentation only: API,
+SQL, authorization, routing, cache and data-model contracts are unchanged.
+
+### Popup and pointer-tooltip refinement (2026-12-20)
+
+Following review, normal click or Enter opens unit/common-area details in a
+native modal dialog over the map, rather than navigating. Floor/status filters,
+map position and URL remain unchanged. The popup reuses the scoped detail fields;
+Close, Escape or an outside click dismisses it and returns focus to the unit,
+or the map if that unit was removed. Background interaction is blocked while
+open. Removing the unit or changing buildings removes its popup. Existing
+direct unit URLs and modified-click/new-tab navigation remain available for
+bookmarks and sign-in return; they are not the default interaction.
+
+The tooltip is a floating, viewport-bounded box beside the mouse, not a layout
+module below the drawing. It follows pointer motion, remains hoverable and
+dismissible, and anchors beside the focused unit for keyboard input. Scrolling
+away dismisses it. These changes do not add an API request or expose more data.

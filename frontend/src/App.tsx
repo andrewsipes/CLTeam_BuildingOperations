@@ -16,10 +16,11 @@ import { replaceSessionPage } from './session-navigation';
 import { isWorkspaceScreen, microsoftReturnQuery, signInQuery, workspaceScreens, workspaceUrl, type WorkspacePath } from './workspace-navigation';
 import { WorkspaceLayoutContext } from './workspace-layout';
 import { RouteStatus } from './route-status';
+import { unitHref } from './floor-map';
 
-function App({ signInPage = false, workspacePath = '/', sessionExpired = false, workOrderId, initialBuildingId }: {
+function App({ signInPage = false, workspacePath = '/', sessionExpired = false, workOrderId, initialBuildingId, unitId }: {
   signInPage?: boolean; workspacePath?: WorkspacePath; sessionExpired?: boolean;
-  workOrderId?: string; initialBuildingId?: string;
+  workOrderId?: string; initialBuildingId?: string; unitId?: string;
 }) {
   const [auth, setAuth] = useState<Auth>();
   const [startupError, setStartupError] = useState<unknown>();
@@ -59,14 +60,16 @@ function App({ signInPage = false, workspacePath = '/', sessionExpired = false, 
     const fragment = workspacePath === '/' ||
       (workspacePath === '/work-orders' && !workOrderId && hash.startsWith('#work-orders/')) ? hash : '';
     const query = signInQuery(workspacePath, initialBuildingId, workOrderId);
+    if (workspacePath === '/map' && unitId) query.set('unit', unitId);
     if (expiredSession) query.set('expired', '1');
     const signInPath = `/sign-in${query.size ? `?${query}` : ''}`;
-    const destination = workspaceUrl(workspacePath, initialBuildingId, workOrderId);
+    const destination = workspacePath === '/map' && unitId ? unitHref(initialBuildingId ?? '', unitId) :
+      workspaceUrl(workspacePath, initialBuildingId, workOrderId);
     replaceSessionPage(`${signInPage ? destination : signInPath}${fragment}`);
-  }, [redirect, signInPage, workspacePath, expiredSession, workOrderId, initialBuildingId]);
+  }, [redirect, signInPage, workspacePath, expiredSession, workOrderId, initialBuildingId, unitId]);
 
   if (!signInPage && auth?.signedIn) {
-    return <Workspace auth={auth} workspacePath={workspacePath} workOrderId={workOrderId} initialBuildingId={initialBuildingId}
+    return <Workspace auth={auth} workspacePath={workspacePath} workOrderId={workOrderId} initialBuildingId={initialBuildingId} unitId={unitId}
       onSignedOut={() => {
         clearSessionData?.();
         setAuth({ ...auth, signedIn: false, name: '' });
@@ -91,15 +94,16 @@ function App({ signInPage = false, workspacePath = '/', sessionExpired = false, 
       <Field label="Password"><input name="password" type="password" autoComplete="current-password" required maxLength={128} /></Field>
     </ActionForm> : <button className="primary" onClick={() => {
       const target = microsoftReturnQuery(workspacePath, initialBuildingId, workOrderId, window.location.hash);
+      if (workspacePath === '/map' && unitId) target.set('unit', unitId);
       auth.signIn(undefined, undefined, target).catch(setError);
     }}>Sign in with Microsoft</button>)}
     <p className="muted">Access is based on your assigned role and building.</p>
   </main>;
 }
 
-function Workspace({ auth, onSignedOut, workspacePath, workOrderId, initialBuildingId }: {
+function Workspace({ auth, onSignedOut, workspacePath, workOrderId, initialBuildingId, unitId }: {
   auth: Auth; onSignedOut: () => void; workspacePath: WorkspacePath;
-  workOrderId?: string; initialBuildingId?: string;
+  workOrderId?: string; initialBuildingId?: string; unitId?: string;
 }) {
   const [revision, setRevision] = useState(0);
   const [selection, setSelection] = useState<{ buildings?: Building[]; id: string }>({ id: initialBuildingId ?? '' });
@@ -187,17 +191,17 @@ function Workspace({ auth, onSignedOut, workspacePath, workOrderId, initialBuild
       {profile.data && buildings.data && <Application.Provider value={{
         api, profile: profile.data, buildings: buildings.data, buildingId, revision, unreadCount, refresh, download: saveFile,
       }}>{!isWorkspaceScreen(page) ? <RouteStatus status={404} /> : allowed ?
-        <Route key={buildingId} route={route} dedicatedRepair={!!workOrderId} /> : <RouteStatus status={403} />}</Application.Provider>}
+        <Route key={buildingId} route={route} dedicatedRepair={!!workOrderId} unitId={unitId} /> : <RouteStatus status={403} />}</Application.Provider>}
     </main></div>
   </div>;
 }
 
-function Route({ route, dedicatedRepair }: { route: string; dedicatedRepair: boolean }) {
+function Route({ route, dedicatedRepair, unitId }: { route: string; dedicatedRepair: boolean; unitId?: string }) {
   const [page, id] = route.split('/');
   switch (page) {
     case 'dashboard': return <DashboardPage />;
     case 'properties': return <PropertiesPage />;
-    case 'map': return <BuildingMapPage />;
+    case 'map': return <BuildingMapPage unitId={unitId} />;
     case 'residents': return <ResidentsPage />;
     case 'work-orders': return id ? <WorkOrderPage key={id} id={id} dedicatedRoute={dedicatedRepair} /> : <MaintenancePage />;
     case 'billing': return <BillingPage />;

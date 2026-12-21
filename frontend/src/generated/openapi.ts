@@ -43,6 +43,241 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/buildings/{id}/floors/{floorId}/layout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    floorId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["FloorLayoutRequest"];
+                    "text/json": components["schemas"]["FloorLayoutRequest"];
+                    "application/*+json": components["schemas"]["FloorLayoutRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["FloorLayoutResult"];
+                        "application/json": components["schemas"]["FloorLayoutResult"];
+                        "text/json": components["schemas"]["FloorLayoutResult"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/layout-features": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LayoutFeatureRequest"];
+                    "text/json": components["schemas"]["LayoutFeatureRequest"];
+                    "application/*+json": components["schemas"]["LayoutFeatureRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        /** @description URI reference identifying the resource created by the request. */
+                        Location: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["LayoutFeature"];
+                        "application/json": components["schemas"]["LayoutFeature"];
+                        "text/json": components["schemas"]["LayoutFeature"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/layout-features/{featureId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    featureId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["LayoutFeature"];
+                        "application/json": components["schemas"]["LayoutFeature"];
+                        "text/json": components["schemas"]["LayoutFeature"];
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    featureId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LayoutFeatureUpdate"];
+                    "text/json": components["schemas"]["LayoutFeatureUpdate"];
+                    "application/*+json": components["schemas"]["LayoutFeatureUpdate"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["LayoutFeature"];
+                        "application/json": components["schemas"]["LayoutFeature"];
+                        "text/json": components["schemas"]["LayoutFeature"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    featureId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["VersionRequest"];
+                    "text/json": components["schemas"]["VersionRequest"];
+                    "application/*+json": components["schemas"]["VersionRequest"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/units/{unitId}/layout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    unitId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["UnitLayoutRequest"];
+                    "text/json": components["schemas"]["UnitLayoutRequest"];
+                    "application/*+json": components["schemas"]["UnitLayoutRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["Unit"];
+                        "application/json": components["schemas"]["Unit"];
+                        "text/json": components["schemas"]["Unit"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/buildings": {
         parameters: {
             query?: never;
@@ -261,6 +496,7 @@ export interface paths {
                 query?: {
                     page?: number | string;
                     pageSize?: number | string;
+                    includeArchived?: boolean;
                 };
                 header?: never;
                 path: {
@@ -2078,7 +2314,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["WorkOrderDetail"];
+                        "application/json": components["schemas"]["WorkOrderDetail"];
+                        "text/json": components["schemas"]["WorkOrderDetail"];
+                    };
                 };
             };
         };
@@ -3467,6 +3707,7 @@ export interface paths {
                     next?: string;
                     repair?: string;
                     buildingId?: string;
+                    unit?: string;
                 };
                 header?: never;
                 path?: never;
@@ -5063,10 +5304,55 @@ export interface components {
             /** Format: byte */
             version: string;
         };
+        FloorFeatureMove: {
+            /** Format: uuid */
+            id: string;
+            layout: components["schemas"]["LayoutFeatureUpdate"];
+        };
+        FloorFeatureRemoval: {
+            /** Format: uuid */
+            id: string;
+            /** Format: byte */
+            version: string;
+        };
+        FloorLayoutRequest: {
+            units: components["schemas"]["FloorUnitMove"][];
+            features: components["schemas"]["FloorFeatureMove"][];
+            newUnits: components["schemas"]["FloorNewUnit"][];
+            newFeatures: components["schemas"]["FloorNewFeature"][];
+            removedFeatures: components["schemas"]["FloorFeatureRemoval"][];
+            removedUnits?: components["schemas"]["FloorUnitRemoval"][];
+            restoredUnits?: components["schemas"]["FloorUnitMove"][];
+        };
+        FloorLayoutResult: {
+            units: components["schemas"]["Unit"][];
+            features: components["schemas"]["LayoutFeature"][];
+        };
+        FloorNewFeature: {
+            /** Format: uuid */
+            id: string;
+            feature: components["schemas"]["LayoutFeatureRequest"];
+        };
+        FloorNewUnit: {
+            /** Format: uuid */
+            id: string;
+            unit: components["schemas"]["UnitRequest"];
+        };
         FloorRequest: {
             /** Format: int32 */
             number: number | string;
             name: string;
+        };
+        FloorUnitMove: {
+            /** Format: uuid */
+            id: string;
+            layout: components["schemas"]["UnitLayoutRequest"];
+        };
+        FloorUnitRemoval: {
+            /** Format: uuid */
+            id: string;
+            /** Format: byte */
+            version: string;
         };
         HomeSnapshot: {
             /** Format: uuid */
@@ -5121,6 +5407,64 @@ export interface components {
             lastFailedAt: null | string;
             /** Format: int32 */
             consecutiveFailures: number | string;
+        };
+        LayoutFeature: {
+            /** Format: uuid */
+            buildingId: string;
+            /** Format: uuid */
+            floorId: string;
+            kind: components["schemas"]["LayoutFeatureKind"];
+            label: string;
+            /** Format: double */
+            x: number | string;
+            /** Format: double */
+            y: number | string;
+            /** Format: double */
+            width: number | string;
+            /** Format: double */
+            height: number | string;
+            /** Format: int32 */
+            quarterTurns: number | string;
+            /** Format: uuid */
+            id: string;
+            /** Format: byte */
+            version: string;
+        };
+        /** @enum {string} */
+        LayoutFeatureKind: "Stairwell" | "Elevator" | "Corridor" | "Wall";
+        LayoutFeatureRequest: {
+            /** Format: uuid */
+            floorId?: string;
+            kind: components["schemas"]["LayoutFeatureKind"];
+            label: string;
+            /** Format: double */
+            x?: number | string;
+            /** Format: double */
+            y?: number | string;
+            /** Format: double */
+            width?: number | string;
+            /** Format: double */
+            height?: number | string;
+            /** Format: int32 */
+            quarterTurns?: number | string;
+        };
+        LayoutFeatureUpdate: {
+            /** Format: byte */
+            version: string;
+            /** Format: uuid */
+            floorId?: string;
+            kind: components["schemas"]["LayoutFeatureKind"];
+            label: string;
+            /** Format: double */
+            x?: number | string;
+            /** Format: double */
+            y?: number | string;
+            /** Format: double */
+            width?: number | string;
+            /** Format: double */
+            height?: number | string;
+            /** Format: int32 */
+            quarterTurns?: number | string;
         };
         Lease: {
             /** Format: uuid */
@@ -5665,6 +6009,7 @@ export interface components {
             occupiedUnitIds: null | string[];
             openWorkOrderUnitIds: string[];
             unitStatuses: components["schemas"]["UnitStatus"][];
+            features: components["schemas"]["LayoutFeature"][];
         };
         PropertySnapshot: {
             name: string;
@@ -5831,6 +6176,8 @@ export interface components {
             version: string;
         };
         Unit: {
+            /** Format: date-time */
+            deletedAt: null | string;
             /** Format: uuid */
             buildingId: string;
             /** Format: uuid */
@@ -5866,6 +6213,18 @@ export interface components {
         UnitAvailabilityRequest: {
             isUnavailable: null | boolean;
             reason: null | string;
+            /** Format: byte */
+            version: string;
+        };
+        UnitLayoutRequest: {
+            /** Format: double */
+            x: number | string;
+            /** Format: double */
+            y: number | string;
+            /** Format: double */
+            width: number | string;
+            /** Format: double */
+            height: number | string;
             /** Format: byte */
             version: string;
         };
@@ -5974,6 +6333,25 @@ export interface components {
             /** Format: byte */
             version: string;
         };
+        WorkAttachmentEntry: {
+            /** Format: uuid */
+            id: string;
+            contentType: string;
+        };
+        WorkCommentEntry: {
+            /** Format: uuid */
+            id: string;
+            text: string;
+            /** Format: date-time */
+            at: string;
+            authorName: null | string;
+        };
+        WorkHistoryEntry: {
+            status: components["schemas"]["WorkStatus"];
+            /** Format: date-time */
+            at: string;
+            actorName: null | string;
+        };
         WorkloadSnapshot: {
             /** Format: int32 */
             open: number | string;
@@ -6019,8 +6397,53 @@ export interface components {
             /** Format: byte */
             version?: string;
         };
+        WorkOrderDetail: {
+            workOrder: components["schemas"]["WorkOrderSnapshot"];
+            unitArchived: boolean;
+            assignedTechnician: null | components["schemas"]["WorkTechnician"];
+            canReopen: boolean;
+            /** Format: date-time */
+            reopenUntil: null | string;
+            history: components["schemas"]["WorkHistoryEntry"][];
+            comments: components["schemas"]["WorkCommentEntry"][];
+            attachments: components["schemas"]["WorkAttachmentEntry"][];
+        };
+        WorkOrderSnapshot: {
+            /** Format: uuid */
+            id: string;
+            /** Format: byte */
+            version: string;
+            /** Format: uuid */
+            buildingId: string;
+            /** Format: uuid */
+            unitId: string;
+            /** Format: uuid */
+            reportedBy: string;
+            /** Format: uuid */
+            technicianId: null | string;
+            /** Format: uuid */
+            categoryId: null | string;
+            title: string;
+            description: string;
+            status: components["schemas"]["WorkStatus"];
+            priority: components["schemas"]["Priority"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            dueAt: string;
+            /** Format: date-time */
+            resolvedAt: null | string;
+            /** Format: date-time */
+            autoCloseAt: null | string;
+            slaBreached: boolean;
+        };
         /** @enum {string} */
         WorkStatus: "Submitted" | "Triaged" | "Assigned" | "InProgress" | "Resolved" | "Closed" | "Cancelled" | "OnHold";
+        WorkTechnician: {
+            /** Format: uuid */
+            id: string;
+            displayName: string;
+        };
     };
     responses: never;
     parameters: never;

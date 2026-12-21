@@ -746,14 +746,19 @@ in the resident-facing detail response.
   Downloads reauthorize the work order, use generated names and attachment
   disposition, and set `nosniff`. Original filenames are not persisted.
 - Backend console logging stays at `Information` for application events by
-  default. EF Core's database command category is disabled so SQL statements
-  are not printed to the console. Request completion and API error JSON logs
+  default. Only `Program`, `BuildingOperations.*` and host-lifetime categories
+  are permitted; framework HTTP, identity, EF and backchannel logs remain
+  excluded even under provider-specific Trace overrides. JSON console scopes
+  stay disabled to exclude ambient request paths. Request completion and API error JSON logs
   include `State.CorrelationId`, which matches `X-Correlation-ID` and
   ProblemDetails `traceId`. These log entries omit request bodies, tokens,
   query text, and exception messages. Database failures log the application
   error code, exception types, SQL error number when available, and stack frames
-  without source file paths. EF Core's duplicate save and query exception
-  events are suppressed because their messages can embed submitted values.
+  without source file paths. Security events log failed sign-ins, permission
+  denials and committed role changes using safe IDs and correlation, not
+  contact values or audit change sets. Previously unannotated 401/403 denials
+  reuse the existing audit writer without duplicating annotated failures.
+  See [security logging and its limits](docs/architecture/audit-capture.md#sec-10-security-event-coverage-2026-12-18).
   `/health/live` checks the process; `/health/ready` checks SQL connectivity.
 - Authorized CSV export is bounded to 10,000 rows and escapes spreadsheet formulas.
 
