@@ -81,6 +81,7 @@ services:
     Invoke-TestCompose 'Published images did not become healthy' @('up', '--no-recreate', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '180')
     Invoke-TestCompose 'Local admin provisioning failed' @('run', '--rm', '--no-deps', 'backend', '--ensure-local-admin', '--exit')
     Invoke-TestCompose 'Synthetic seeding failed' @('run', '--rm', '--no-deps', 'backend', '--seed', '--exit')
+    Invoke-TestCompose 'Structural layout seeding failed' @('run', '--rm', '--no-deps', 'backend', '--seed-layout-features', '--exit')
 
     if ((Invoke-TestCompose 'Cannot recheck the test website port' @('port', 'frontend', '8090')) -ne $address) {
         throw 'The test frontend port changed after configuring the backend origin.'

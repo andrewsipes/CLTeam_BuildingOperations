@@ -21,6 +21,13 @@ const personContactsTransition = {
   contractSha256: '29ebd49cd9c61e71420eab1775e775d4daf144533f1e3f23b43b536590ded17d',
   diagnosticsSha256: 'a05ead23556f76edee3dbe76a7f00934bcaf03c1157f49c04bc16c004f3400a3',
 };
+const weekThreeTransition = {
+  title: 'Week 3 M1-03 required-contact compatibility transition',
+  description: 'These are the same 27 required-contact/version differences approved for M1-03, now pinned to the actual v0.2.0 Main baseline and Week 3 contract documented in docs/architecture/api-conventions.md. This is not a backward-compatible contract; consumer/data migration and human release review remain required.',
+  baseline: 'd6d2cd42d320769a2423d2a514f62be58f082e39',
+  contractSha256: '5c32450225a4cc68a13c95e66b5103c6a58974c0c1cbb2caf50c248515edc48d',
+  diagnosticsSha256: 'a05ead23556f76edee3dbe76a7f00934bcaf03c1157f49c04bc16c004f3400a3',
+};
 const conventionsPath = 'docs/architecture/api-conventions.md';
 const methods = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace']);
 const topics = [
@@ -317,7 +324,7 @@ export function inspectContract(document, baseline, revision) {
   if (baseline) {
     errors.push(...gaps.filter(gap => !oldGaps.has(gap)).map(gap => `${gap}: new success-response metadata gap.`));
     const diagnostics = compatibilityErrors(baseline, document);
-    reviewedTransition = [weekTwoTransition, personContactsTransition].find(review =>
+    reviewedTransition = [weekTwoTransition, personContactsTransition, weekThreeTransition].find(review =>
       matchesReviewedTransition(review, revision, document, diagnostics));
     if (reviewedTransition)
       reviewedCompatibility = diagnostics;

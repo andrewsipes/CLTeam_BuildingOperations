@@ -639,13 +639,17 @@ public sealed class MigrationSeedTests : IAsyncLifetime
         Assert.False(db.Database.HasPendingModelChanges());
     }
 
-    [Fact]
-    public async Task PreviousReleaseSchemaUpgradesWithoutLosingExistingDataOrInsertingDemoData()
+    [Theory]
+    [InlineData("20261202233726_MeterRetirement")]
+    [InlineData("20261213200857_BuildingStatusOptions")]
+    [InlineData(null)]
+    public async Task PreviousReleaseSchemaUpgradesWithoutLosingExistingDataOrInsertingDemoData(string? baseline)
     {
-        // v0.1.0; CI resolves this from the previous release tag instead of assuming a fixed baseline.
-        var baseline = Environment.GetEnvironmentVariable("MIGRATION_BASELINE") ?? "20261202233726_MeterRetirement";
+        baseline ??= Environment.GetEnvironmentVariable("MIGRATION_BASELINE") ?? "20261202233726_MeterRetirement";
         Assert.Contains(baseline, db.Database.GetMigrations());
         await db.GetService<IMigrator>().MigrateAsync(baseline);
+        var requiresClassification = !(await db.Database.GetAppliedMigrationsAsync())
+            .Contains("20261213200857_BuildingStatusOptions");
         var id = Guid.NewGuid();
         var floorId = Guid.NewGuid();
         var unitId = Guid.NewGuid();
@@ -671,12 +675,15 @@ public sealed class MigrationSeedTests : IAsyncLifetime
             INSERT INTO [StatementLines] ([Id], [StatementId], [Description], [Amount])
                 VALUES ({lineId}, {statementId}, N'Retained rent', 1234.56);
             """);
-        await db.GetService<IMigrator>().MigrateAsync("20261213172625_PropertyInventory");
-        var classification = await Assert.ThrowsAsync<SqlException>(() => db.Database.MigrateAsync());
-        Assert.Contains("Classify existing building statuses", classification.Message);
-        Assert.Equal("Not recorded", await db.Database.SqlQueryRaw<string>(
-            "SELECT [Status] AS [Value] FROM [Buildings]").SingleAsync());
-        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [Buildings] SET [Status] = N'Inactive' WHERE [Id] = {id}");
+        if (requiresClassification)
+        {
+            await db.GetService<IMigrator>().MigrateAsync("20261213172625_PropertyInventory");
+            var classification = await Assert.ThrowsAsync<SqlException>(() => db.Database.MigrateAsync());
+            Assert.Contains("Classify existing building statuses", classification.Message);
+            Assert.Equal("Not recorded", await db.Database.SqlQueryRaw<string>(
+                "SELECT [Status] AS [Value] FROM [Buildings]").SingleAsync());
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [Buildings] SET [Status] = N'Inactive' WHERE [Id] = {id}");
+        }
         await db.Database.MigrateAsync();
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         var sentinel = await db.Buildings.SingleAsync();
@@ -684,7 +691,7 @@ public sealed class MigrationSeedTests : IAsyncLifetime
         Assert.Equal("Upgrade sentinel", sentinel.Name);
         Assert.Equal("Synthetic retained address", sentinel.Address);
         Assert.Equal("", sentinel.Contact);
-        Assert.Equal(BuildingStatus.Inactive, sentinel.Status);
+        Assert.Equal(requiresClassification ? BuildingStatus.Inactive : BuildingStatus.Active, sentinel.Status);
         Assert.Null((await db.Units.SingleAsync()).Type);
         Assert.Null((await db.Units.SingleAsync()).Rooms);
         Assert.Equal(floorId, (await db.Units.SingleAsync()).FloorId);
