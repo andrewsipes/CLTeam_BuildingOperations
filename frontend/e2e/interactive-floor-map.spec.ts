@@ -965,14 +965,22 @@ test("M2-04: visual legend, filters, tooltips, detail popup and axe accessibilit
     await expect(dialog).toBeVisible();
     await expect(page).toHaveURL(mapUrl);
     await expect(dialog.getByRole("heading")).toBeFocused();
+    const closeDetails = dialog.getByRole("button", {
+      name: "Close unit details",
+    });
+    const fullDetails = dialog.getByRole("link", {
+      name: "Open full unit details",
+    });
     await page.keyboard.press("Tab");
-    await expect(
-      dialog.getByRole("button", { name: "Close unit details" }),
-    ).toBeFocused();
+    await expect(closeDetails).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(fullDetails).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(closeDetails).toBeFocused();
     await page.keyboard.press("Shift+Tab");
-    await expect(
-      dialog.getByRole("button", { name: "Close unit details" }),
-    ).toBeFocused();
+    await expect(fullDetails).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(closeDetails).toBeFocused();
     const dialogAudit = await page.evaluate(async () => {
       const result = await window.axe.run(document, {
         runOnly: {
