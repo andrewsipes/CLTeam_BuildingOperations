@@ -63,12 +63,14 @@ OIDC token exchange was exercised during setup.
 
 ## Rollout and recovery
 
-For the initial move, pause both deploy paths. Apply the known-good staging
-pair and SQL target to the existing main sites. Bind the main API identity
-to the retained SQL database with only runtime permissions; preserve its
-own Entra registration and Key Vault credential. Verify main HTTPS ingress,
-exact frontend origin and callback, secure CSRF, and authenticated contact
-create/read-back. Only then remove the staging slots, resize the shared
+For the initial move, pause both deploy paths and stop and drain application
+writes, including background jobs. Keep normal traffic blocked while applying
+the known-good staging pair and SQL target to the existing main sites. Bind the
+main API identity to the retained SQL database with only runtime permissions;
+preserve its own Entra registration and Key Vault credential. Verify main HTTPS
+ingress, exact frontend origin and callback, secure CSRF, and authenticated
+contact create/read-back before reopening traffic. Only then remove the staging
+slots, resize the shared
 plan, and recheck the actual outbound IPs against both API ingress and SQL
 firewall rules. Resume the workflow only after the shared target, both
 GitHub environments, and the revised workflow are verified.
