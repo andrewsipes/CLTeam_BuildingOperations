@@ -1,6 +1,9 @@
 For all planning, implementation, and review work, apply the
 [target branch and backlog checks](../AGENTS.md#start-work-from-the-current-target-branch)
 and [requirements and architecture rules](../AGENTS.md#specs-and-architecture).
+Apply the [pull request rules](../AGENTS.md#pull-requests), including updating
+and verifying an existing PR's description after pushing changes; comments
+do not replace keeping the description current.
 Every architecture change must update the affected architecture documents and
 ADRs in the same change, not in a later follow-up. Review the
 [data model](../docs/architecture/data-model.md) and

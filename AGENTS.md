@@ -134,6 +134,17 @@
 
 - Before creating or reopening a PR, confirm that the user explicitly authorized
   that action. Do not infer permission from a request to commit or fix issues.
+- After pushing changes to a branch with an existing open PR, update that PR's
+  description to reflect the complete current diff, not just the latest commit.
+  Keep the summary, behavior changes, architecture impact, validation commands
+  and actual results, applicable screenshots, and task-hour totals current.
+  Read the existing description and applicable PR template first; preserve the
+  required headings, comments, checklist items, ordering, and still-valid content.
+  Remove or correct stale claims and read the description back to verify the
+  update. An issue or PR comment is not a substitute. Treat this maintenance as
+  part of a commit-and-push request unless the user explicitly excludes PR
+  updates; if excluded or blocked, report that the description remains stale.
+  This does not authorize creating or reopening a PR.
 - Use the [Appendix D contributor templates](docs/templates/README.md) for
   feature PRs, weekly release PRs, ADRs, and feature specs. Assign directly
   relevant tasks to the contributing engineer and record this change's
