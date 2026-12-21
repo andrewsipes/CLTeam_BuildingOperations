@@ -7,6 +7,35 @@ This records existing behavior; it does not introduce headers or a new API versi
 
 ## URI naming and versioning
 
+### M2-04 whole-floor draft (2026-12-21)
+
+The standard map now saves one floor draft with
+`PUT /api/v1/buildings/{id}/floors/{floorId}/layout`. This additive endpoint
+does not replace the individual inventory/geometry routes.
+The JSON body contains `units` (`id`, geometry-only `layout` with `version`),
+`features` (`id`, complete structural `layout` with `version`), `newUnits`
+(`id`, `unit`), `newFeatures` (`id`, `feature`), and `removedFeatures`
+(`id`, `version`). Omitted collections default to empty; null collections or
+entries are invalid. Require 1-500 changes total and unique nonempty IDs per
+entity kind across create/update/remove. Each nested request retains its
+existing bounds and required fields. New client-generated IDs cannot replace
+existing rows; existing mutations require eight-byte base64 rowversions.
+
+The API authorizes Administrator/exact-building BuildingManager, locks the
+building, verifies exact floor ownership, and checks the **final** arrangement
+at four-decimal precision. Swaps are allowed; positive-area overlaps are not.
+Only changed objects must be clear of all surviving objects, so unrelated
+legacy overlaps do not prevent repairs. One explicit transaction includes
+all moves, additions, staged feature removals and audit records.
+200 returns `{ units, features }` containing changed/created rows with current
+versions; deleted/unchanged objects are absent. Commit invalidates the existing
+shared cache once. Any failure rolls back the complete draft and its audits.
+400 covers invalid requests, 403 denied writers, 404 missing/wrong-scope
+objects/floors, and 409 stale versions, duplicate persisted IDs, duplicate unit
+numbers or `layout_overlap`. Problems retain central safe formatting and
+`X-Correlation-ID`/`traceId`. No ETag, idempotency header, cross-floor transfer,
+unit deletion, authentication or schema change is introduced.
+
 ### M2-04 shared layout (2026-12-20)
 
 `GET /api/v1/buildings/{id}/map` additionally returns `features`, containing
@@ -34,6 +63,22 @@ attribute edits retain the existing property-editor rule. Invalid input returns
 409 and deleting a floor containing features 409. Even no-op updates check
 rowversion. Audit and cache invalidation occur through the existing committed
 change transaction; failures do not publish partial geometry.
+
+Overlap clarification (2026-12-20): units, common areas and every structural
+kind must not intersect with positive area on the same floor. Edge/corner
+contact is valid. Creates, geometry-only updates, structural updates and
+legacy unit geometry/floor changes return correlated 409 `layout_overlap`
+without writing geometry. Coordinates/dimensions are rounded to the existing
+SQL scale of four decimal places before comparison and persistence.
+Legacy metadata-only unit edits do not force repair of old overlaps.
+Every geometry writer takes the existing building `UPDLOCK, HOLDLOCK`
+inside an explicit transaction before reading/checking/writing; legacy unit
+edits acquire this before their unit lock. Commit uses Changes so audit and
+cache invalidation retain their existing post-commit behavior. This serializes
+same-building writers across API instances, including empty-floor inserts
+and opposite-direction floor moves. It is an application rule, not a new SQL
+constraint or migration, and does not repair retained layouts automatically.
+No request/response schema or generated-client change is needed.
 
 Application resources use `/api/v1`, lowercase kebab-case path segments,
 plural collections, GUID identifiers, and nesting where the parent defines

@@ -20,7 +20,36 @@
 
 ## 1. Method and acceptance boundary
 
+### M2-04 atomic floor-draft control update (2026-12-21)
+
+The new floor batch endpoint extends the existing layout write flow, not
+its authority. Existing cookie/CSRF controls, Administrator/exact-building
+BuildingManager checks, central safe errors and scoped map reads still apply.
+Route floor ownership and every referenced row are verified under the building
+lock. Client IDs are untrusted: reject empty/duplicate IDs, reject creation
+over an existing ID, and require versions on updates/removals. Nested geometry
+and metadata use existing validation; reject null entries/collections and cap
+the entire request at 500 changes. One transaction validates final placement,
+checks rowversions and rolls back changes/audits together. Only committed
+changes invalidate cached geometry. Pending controls are UX protection, never
+authorization. No new trust boundary, secret, personal-data field, tenant
+connection, external destination or persistent store is introduced.
+The existing layout threats and residual-risk owners remain applicable:
+direct privileged SQL writers can bypass application overlap checks; existing
+legacy overlaps are retained rather than silently modified. Focused SQL
+regressions cover denied/scoped writes, stale rollback, races and atomic swaps;
+browser tests cover local draft versus persisted map behavior. This is bounded
+control maintenance, not a claim of a new full security review or accepted risk.
+
 ### M2-04 shared layout control update (2026-12-20)
+
+In-map unit creation clarification (2026-12-20): the frontend exposes the
+existing unit-creation capability inside Edit floor layout and corrects
+administrator visibility of Properties creation forms. Creation still uses
+the existing building-scoped, CSRF-protected inventory endpoint and backend
+property-editor authorization. Draft changes do not write data. No new
+endpoint, identity, data store or privilege is introduced; manager-only
+availability controls remain separate.
 
 Structural geometry is building-scoped data, not a per-account preference.
 The subsequent door-removal migration targets only retired Kind 2 features,
@@ -49,7 +78,13 @@ This increment affects T1/T2 (validated concurrent geometry), I1/I2
 not new SQL trigger coverage) and E1 (explicit administrator or scoped manager authority).
 Backend/frontend owners retain responsibility for these controls; operations
 retains privileged SQL/key access and hosted rollout responsibility. A permitted
-administrator or manager can still save an inaccurate plan, including intentional overlap.
+administrator or manager can still save an inaccurate plan. The subsequent
+all-object overlap check blocks positive-area intersections at application
+write boundaries, including concurrent writers, using the existing building
+SQL lock before validation through commit. Touching edges are intentional.
+Client-side warnings are usability feedback, not enforcement. There is no
+new SQL exclusion constraint; privileged direct SQL writes and existing
+saved overlaps are not automatically repaired.
 No new residual-risk acceptance or engineering-scale accuracy is claimed.
 
 ### SEC-10 security logging and denial coverage (2026-12-18)

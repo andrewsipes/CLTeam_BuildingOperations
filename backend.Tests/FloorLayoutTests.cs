@@ -17,9 +17,11 @@ public sealed partial class ApiTests
         using var manager = factory.Client(ApiFactory.ManagerOid);
         var path = $"/api/v1/buildings/{factory.BuildingId}";
         (await manager.GetAsync(path + "/map")).EnsureSuccessStatusCode();
+        var sourceFloor = await LifecycleBody(await manager.PostAsJsonAsync(path + "/floors",
+            new { number = 41, name = "Initial layout floor" }));
         var created = await LifecycleBody(await manager.PostAsJsonAsync(path + "/units", new
         {
-            floorId = factory.FloorId, number = "Layout shape", area = 42.5m,
+            floorId = sourceFloor.GetProperty("id").GetGuid(), number = "Layout shape", area = 42.5m,
             x = 12.125m, y = 31.0625m, width = 87.5m, height = 68.25m, isCommonSpace = common
         }));
         var id = created.GetProperty("id").GetGuid();

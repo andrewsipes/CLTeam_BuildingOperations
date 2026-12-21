@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createRequire } from "node:module";
+import { setTimeout as delay } from "node:timers/promises";
 import type axe from "axe-core";
 import type { BuildingMap } from "../src/types";
 
@@ -12,6 +13,8 @@ declare global {
 const resolveDependency = createRequire(__filename);
 const building = "53000000-0000-0000-0000-000000000001";
 const otherBuilding = "53000000-0000-0000-0000-000000000002";
+// The production login limiter allows ten attempts per minute across this fixture.
+let nextSignInAt = 0;
 
 function fixtureOrigin() {
   const { SIGNATURE_BASE_URL, DEMO_PASSWORD } = process.env;
@@ -24,9 +27,11 @@ function fixtureOrigin() {
 }
 
 async function signIn(page: Page, username: string) {
+  await delay(Math.max(0, nextSignInAt - Date.now()));
   const form = page.getByRole("form", { name: "Sign in" });
   await form.getByLabel("Username").fill(username);
   await form.getByLabel("Password").fill(fixtureOrigin().password);
+  nextSignInAt = Date.now() + 6500;
   await form.getByLabel("Password").press("Enter");
   await expect(
     page.getByRole("navigation", { name: "Main navigation" }),
@@ -56,6 +61,171 @@ async function tabTo(page: Page, selector: string) {
       return;
   }
   throw new Error(`Keyboard could not reach ${selector}`);
+}
+
+for (const [role, username] of [
+  ["manager", "mihai"],
+  ["administrator", "radu"],
+]) {
+  test(`M2-04: ${role} creates and positions a unit directly in Edit floor layout`, async ({
+    browser,
+  }, testInfo) => {
+    const page = await browser.newPage({ baseURL: fixtureOrigin().origin });
+    const reader = await browser.newPage({ baseURL: fixtureOrigin().origin });
+    const pageErrors: string[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+    reader.on("pageerror", (error) => pageErrors.push(error.message));
+    try {
+      await page.goto("/sign-in");
+      await signIn(page, username);
+      await page.goto(`/map?buildingId=${building}`);
+      const before = await readMap(page, building);
+      const floor = before.floors.find((item) => item.number === 2)!;
+      await page
+        .getByRole("combobox", { name: "Floor", exact: true })
+        .selectOption(floor.id);
+      await page
+        .getByRole("button", { name: "Edit floor layout", exact: true })
+        .click();
+      await page.getByRole("button", { name: "Add unit", exact: true }).click();
+      const form = page.getByRole("form", { name: "Floor layout" });
+      await expect(
+        form.getByRole("button", { name: "Save layout", exact: true }),
+      ).toBeDisabled();
+      await expect(
+        page.getByText(/Complete the details and valid dimensions/),
+      ).toBeVisible();
+      await page.getByLabel("Layout x", { exact: true }).fill("200.5");
+      await page.getByLabel("Layout y", { exact: true }).fill("240");
+      await page.getByLabel("Layout width", { exact: true }).fill("70");
+      await page.getByLabel("Layout height", { exact: true }).fill("50");
+      await expect(
+        form.getByRole("button", { name: "Save layout", exact: true }),
+      ).toBeDisabled();
+      expect((await readMap(page, building)).units).toHaveLength(
+        before.units.length,
+      );
+      expect(
+        await form
+          .getByLabel("Unit number or common-area label")
+          .evaluate((input: HTMLInputElement) => input.validity.valueMissing),
+      ).toBe(true);
+      const label = `Map-${username}-${Date.now()}`;
+      await form.getByLabel("Unit number or common-area label").fill(label);
+      await form.getByLabel("Unit type").selectOption("Storage");
+      await form.getByLabel("Room count").fill("0");
+      await form.getByLabel("Area (m²)").fill("8.75");
+      await page.getByLabel("Layout x", { exact: true }).fill("200.5");
+      await page.getByLabel("Layout y", { exact: true }).fill("240");
+      await page.getByLabel("Layout width", { exact: true }).fill("70");
+      await page.getByLabel("Layout height", { exact: true }).fill("50");
+      const draft = page.getByRole("button", {
+        name: `${label} (unit)`,
+        exact: true,
+      });
+      await draft.focus();
+      await page.keyboard.press("Shift+ArrowRight");
+      await expect(page.getByLabel("Layout x", { exact: true })).toHaveValue(
+        "210.5",
+      );
+      expect((await readMap(page, building)).units).toHaveLength(
+        before.units.length,
+      );
+      await page.screenshot({
+        path: testInfo.outputPath(`add-unit-${role}.png`),
+        fullPage: true,
+      });
+      const creation = page.waitForResponse(
+        (result) =>
+          result.url().endsWith(`/floors/${floor.id}/layout`) &&
+          result.request().method() === "PUT",
+      );
+      await form
+        .getByRole("button", { name: "Save layout", exact: true })
+        .click();
+      expect((await creation).status()).toBe(200);
+      const saved = (await readMap(page, building)).units.find(
+        (item) => item.number === label,
+      )!;
+      expect(saved).toMatchObject({
+        floorId: floor.id,
+        type: "Storage",
+        rooms: 0,
+        area: 8.75,
+        x: 210.5,
+        y: 240,
+        width: 70,
+        height: 50,
+      });
+      await expect(page.getByLabel("Layout object")).toHaveValue(
+        `unit:${saved.id}`,
+      );
+      await page.getByLabel("Layout x", { exact: true }).fill("215.75");
+      const position = page.waitForResponse(
+        (result) =>
+          result.url().endsWith(`/floors/${floor.id}/layout`) &&
+          result.request().method() === "PUT",
+      );
+      await page
+        .getByRole("form", { name: "Floor layout" })
+        .getByRole("button", { name: "Save layout", exact: true })
+        .click();
+      expect((await position).status()).toBe(200);
+      const updated = await readMap(page, building);
+      expect(updated.units).toHaveLength(before.units.length + 1);
+      expect(updated.units.find((item) => item.id === saved.id)?.x).toBe(
+        215.75,
+      );
+      await page.reload();
+      await page
+        .getByRole("combobox", { name: "Floor", exact: true })
+        .selectOption(floor.id);
+      await expect(
+        page.getByRole("link", { name: new RegExp(label) }),
+      ).toBeVisible();
+      await reader.goto(`/map?buildingId=${building}`);
+      await signIn(reader, "ana");
+      await reader
+        .getByRole("combobox", { name: "Floor", exact: true })
+        .selectOption(floor.id);
+      await expect(
+        reader.getByRole("button", { name: "Edit floor layout" }),
+      ).toHaveCount(0);
+      expect(
+        (await readMap(reader, building)).units.find(
+          (item) => item.id === saved.id,
+        ),
+      ).toMatchObject({ x: 215.75, y: 240, width: 70, height: 50 });
+      await expect(
+        reader.getByRole("link", { name: new RegExp(label) }),
+      ).toBeVisible();
+      await page.goto(`/properties?buildingId=${building}`);
+      await expect(
+        page.getByRole("form", { name: "Add unit or shared space" }),
+      ).toBeVisible();
+      await page.getByLabel("Unit to edit").selectOption(saved.id);
+      const removal = page.getByRole("form", {
+        name: `Delete unused unit ${label}`,
+      });
+      await removal.getByRole("checkbox").check();
+      const deletion = page.waitForResponse(
+        (result) =>
+          result.url().endsWith(`/units/${saved.id}`) &&
+          result.request().method() === "DELETE",
+      );
+      await removal
+        .getByRole("button", { name: "Delete", exact: true })
+        .click();
+      expect((await deletion).status()).toBe(204);
+      expect((await readMap(page, building)).units).toHaveLength(
+        before.units.length,
+      );
+      expect(pageErrors).toEqual([]);
+    } finally {
+      await reader.close();
+      await page.close();
+    }
+  });
 }
 
 for (const [role, username] of [
@@ -102,7 +272,8 @@ for (const [role, username] of [
       await expect(editor).toBeVisible();
       const preview = editor.getByLabel("Layout placement preview");
       await expect(page.locator("svg.floor-map")).toHaveCount(1);
-      await expect(preview).toHaveAttribute("viewBox", originalViewBox!);
+      expect(originalViewBox).toBeTruthy();
+      const editingViewBox = await preview.getAttribute("viewBox");
       await expect(
         preview.locator('[data-layout-object^="unit:"] rect').first(),
       ).toHaveAttribute("fill", originalFill!);
@@ -159,9 +330,11 @@ for (const [role, username] of [
         expect((await readMap(page, building)).features).toEqual(
           current.features,
         );
+        page.once("dialog", (dialog) => dialog.accept());
         await editor
           .getByRole("button", { name: "Cancel layout changes" })
           .click();
+        await expect(preview).toHaveAttribute("viewBox", editingViewBox!);
         await editor
           .getByRole("combobox", { name: "Layout object", exact: true })
           .selectOption("");
@@ -177,24 +350,35 @@ for (const [role, username] of [
         .selectOption("");
       createdLabel = `Review stairwell ${Date.now()}`;
       await editor
+        .getByRole("button", { name: "Add structural feature", exact: true })
+        .click();
+      await editor
         .getByRole("combobox", { name: "Feature kind", exact: true })
         .selectOption("Stairwell");
       await editor
         .getByLabel("Feature label", { exact: true })
         .fill(createdLabel);
       await editor.getByLabel("Layout x", { exact: true }).fill("40");
-      await editor.getByLabel("Layout y", { exact: true }).fill("300");
+      await editor
+        .getByLabel("Layout y", { exact: true })
+        .fill(role === "administrator" ? "400" : "300");
+      await editor
+        .getByRole("button", { name: "Fit floor", exact: true })
+        .click();
       const creation = page.waitForResponse(
         (response) =>
-          response.url().endsWith("/layout-features") &&
-          response.request().method() === "POST",
+          response
+            .url()
+            .endsWith(
+              `/floors/${mapBeforeEditing.floors.find((floor) => floor.number === 1)!.id}/layout`,
+            ) && response.request().method() === "PUT",
       );
       await editor
         .getByRole("button", { name: "Save layout", exact: true })
         .click();
       const response = await creation;
-      expect(response.status()).toBe(201);
-      const feature = await response.json();
+      expect(response.status()).toBe(200);
+      const feature = (await response.json()).features[0];
       await expect(
         editor.getByRole("combobox", { name: "Layout object", exact: true }),
       ).toHaveValue(`feature:${feature.id}`);
@@ -232,7 +416,7 @@ for (const [role, username] of [
       );
       const update = page.waitForResponse(
         (result) =>
-          result.url().endsWith(`/layout-features/${feature.id}`) &&
+          result.url().endsWith(`/floors/${feature.floorId}/layout`) &&
           result.request().method() === "PUT",
       );
       await editor
@@ -271,8 +455,8 @@ for (const [role, username] of [
       page.once("dialog", (dialog) => dialog.accept());
       const deletion = page.waitForResponse(
         (result) =>
-          result.url().endsWith(`/layout-features/${feature.id}`) &&
-          result.request().method() === "DELETE",
+          result.url().endsWith(`/floors/${feature.floorId}/layout`) &&
+          result.request().method() === "PUT",
       );
       await page
         .getByRole("button", {
@@ -280,7 +464,15 @@ for (const [role, username] of [
           exact: true,
         })
         .click();
-      expect((await deletion).status()).toBe(204);
+      expect(
+        (await readMap(page, building)).features?.some(
+          (item) => item.id === feature.id,
+        ),
+      ).toBe(true);
+      await editor
+        .getByRole("button", { name: "Save layout", exact: true })
+        .click();
+      expect((await deletion).status()).toBe(200);
       await reader.reload();
       await expect(
         reader.getByRole("img", { name: `${createdLabel} (Stairwell)` }),
@@ -297,6 +489,150 @@ for (const [role, username] of [
     }
   });
 }
+
+test("M2-04: floor draft swaps objects without dialogs and drag snapping never rescales the canvas", async ({
+  browser,
+}, testInfo) => {
+  const page = await browser.newPage({ baseURL: fixtureOrigin().origin });
+  let dialogs = 0;
+  page.on("dialog", async (dialog) => {
+    dialogs++;
+    await dialog.dismiss();
+  });
+  try {
+    await page.goto("/sign-in");
+    await signIn(page, "mihai");
+    await page.goto(`/map?buildingId=${building}`);
+    const map = await readMap(page, building);
+    const floor = map.floors.find((item) => item.number === 2)!;
+    await page
+      .getByRole("combobox", { name: "Floor", exact: true })
+      .selectOption(floor.id);
+    await page
+      .getByRole("button", { name: "Edit floor layout", exact: true })
+      .click();
+    const editor = page.getByRole("region", { name: "Floor layout editor" });
+    const preview = editor.getByLabel("Layout placement preview");
+    const labels = [`Draft A ${Date.now()}`, `Draft B ${Date.now()}`];
+    const save = async () => {
+      const request = page.waitForResponse(
+        (response) =>
+          response.url().endsWith(`/floors/${floor.id}/layout`) &&
+          response.request().method() === "PUT",
+      );
+      await editor
+        .getByRole("button", { name: "Save layout", exact: true })
+        .click();
+      expect((await request).status()).toBe(200);
+      await expect(
+        editor.getByRole("button", { name: "Save layout", exact: true }),
+      ).toBeDisabled();
+    };
+    for (let index = 0; index < 2; index++) {
+      await editor
+        .getByRole("button", { name: "Add structural feature", exact: true })
+        .click();
+      await editor
+        .getByLabel("Feature label", { exact: true })
+        .fill(labels[index]);
+      await editor
+        .getByLabel("Layout x", { exact: true })
+        .fill(String(40 + index * 100));
+      await editor.getByLabel("Layout y", { exact: true }).fill("700");
+      await editor.getByLabel("Layout width", { exact: true }).fill("40");
+      await editor.getByLabel("Layout height", { exact: true }).fill("30");
+    }
+    expect(
+      (await readMap(page, building)).features?.some((item) =>
+        labels.includes(item.label),
+      ),
+    ).toBe(false);
+    await save();
+    const features = (await readMap(page, building)).features!.filter((item) =>
+      labels.includes(item.label),
+    );
+    const first = features.find((item) => item.label === labels[0])!;
+    const second = features.find((item) => item.label === labels[1])!;
+    const choose = (id: string) =>
+      editor
+        .getByRole("combobox", { name: "Layout object", exact: true })
+        .selectOption(`feature:${id}`);
+    await choose(first.id);
+    await editor.getByLabel("Layout x", { exact: true }).fill("140");
+    await expect(
+      editor.getByRole("button", { name: "Save layout", exact: true }),
+    ).toBeDisabled();
+    await choose(second.id);
+    await editor.getByLabel("Layout x", { exact: true }).fill("40");
+    expect(dialogs).toBe(0);
+    await save();
+    const swapped = (await readMap(page, building)).features!;
+    expect(swapped.find((item) => item.id === first.id)!.x).toBe(140);
+    expect(swapped.find((item) => item.id === second.id)!.x).toBe(40);
+    await editor
+      .getByRole("button", { name: "Fit floor", exact: true })
+      .click();
+    const fixedViewBox = await preview.getAttribute("viewBox");
+    const stationary = preview.locator(
+      `[data-layout-object="feature:${second.id}"]`,
+    );
+    const moving = preview.locator(
+      `[data-layout-object="feature:${first.id}"]`,
+    );
+    await choose(first.id);
+    const dragTo = async (targetX: number, alt = false) => {
+      await moving.scrollIntoViewIfNeeded();
+      const originalBox = await stationary.boundingBox();
+      const gesture = await moving.evaluate((element, targetX) => {
+        if (!(element instanceof SVGElement))
+          throw new Error("Expected an SVG object.");
+        const svg = element.ownerSVGElement!;
+        const rect = element.getBoundingClientRect();
+        const x = Number(element.querySelector("rect")!.getAttribute("x"));
+        return {
+          x: rect.x + rect.width / 2,
+          y: rect.y + rect.height / 2,
+          dx: (targetX - x) * svg.getScreenCTM()!.a,
+        };
+      }, targetX);
+      if (alt) await page.keyboard.down("Alt");
+      await page.mouse.move(gesture.x, gesture.y);
+      await page.mouse.down();
+      await page.mouse.move(gesture.x + gesture.dx, gesture.y, { steps: 8 });
+      await expect(preview).toHaveAttribute("viewBox", fixedViewBox!);
+      expect(await stationary.boundingBox()).toEqual(originalBox);
+      await page.mouse.up();
+      if (alt) await page.keyboard.up("Alt");
+      await expect(preview).toHaveAttribute("viewBox", fixedViewBox!);
+      expect(await stationary.boundingBox()).toEqual(originalBox);
+    };
+    await dragTo(173);
+    await expect(editor.getByLabel("Layout x", { exact: true })).toHaveValue(
+      "170",
+    );
+    await dragTo(183.25, true);
+    expect(
+      Number(await editor.getByLabel("Layout x", { exact: true }).inputValue()),
+    ).toBeCloseTo(183.25, 0);
+    await dragTo(82);
+    await expect(editor.getByLabel("Layout x", { exact: true })).toHaveValue(
+      "80",
+    );
+    expect(dialogs).toBe(0);
+    await editor.screenshot({
+      path: testInfo.outputPath("floor-draft-grid-and-borders.png"),
+    });
+    await save();
+    await page.reload();
+    expect(
+      (await readMap(page, building)).features!.find(
+        (item) => item.id === first.id,
+      )!.x,
+    ).toBe(80);
+  } finally {
+    await page.close();
+  }
+});
 
 test("M2-04: visual legend, filters, tooltips, detail popup and axe accessibility", async ({
   browser,

@@ -12,7 +12,7 @@ public sealed partial class ApiTests
 {
     private object FeatureBody(string kind = "Corridor", decimal x = 10, decimal width = 24,
         string label = " Synthetic feature ", int quarterTurns = 0, Guid? floorId = null, string? version = null) =>
-        new { floorId = floorId ?? factory.FloorId, kind, label, x, y = 20, width, height = 16, quarterTurns, version };
+        new { floorId = floorId ?? factory.FloorId, kind, label, x, y = 300, width, height = 16, quarterTurns, version };
 
     [Theory]
     [InlineData("Corridor", Role.BuildingManager)]
@@ -137,14 +137,14 @@ public sealed partial class ApiTests
         var path = $"/api/v1/buildings/{factory.BuildingId}";
         var before = await manager.GetFromJsonAsync<JsonElement>(path + "/map");
         var unit = Assert.Single(before.GetProperty("units").EnumerateArray(), u => u.GetProperty("id").GetGuid() == factory.UnitId);
-        var request = new { x = 88.0625m, y = 75m, width = 103m, height = 79m, version = unit.GetProperty("version").GetString() };
+        var request = new { x = 800.0625m, y = 300m, width = 103m, height = 79m, version = unit.GetProperty("version").GetString() };
         var updated = await LifecycleBody(await manager.PutAsJsonAsync($"{path}/units/{factory.UnitId}/layout", request));
         foreach (var field in new[] { "number", "area", "type", "rooms", "isCommonSpace", "floorId", "buildingId" })
             Assert.Equal(unit.GetProperty(field).GetRawText(), updated.GetProperty(field).GetRawText());
         Assert.Equal(HttpStatusCode.Conflict, (await manager.PutAsJsonAsync($"{path}/units/{factory.UnitId}/layout", request)).StatusCode);
         using var resident = factory.Client(ApiFactory.ResidentOid);
         var shared = await resident.GetFromJsonAsync<JsonElement>(path + "/map");
-        Assert.Equal(88.0625m, Assert.Single(shared.GetProperty("units").EnumerateArray(),
+        Assert.Equal(800.0625m, Assert.Single(shared.GetProperty("units").EnumerateArray(),
             u => u.GetProperty("id").GetGuid() == factory.UnitId).GetProperty("x").GetDecimal());
         var after = await manager.GetFromJsonAsync<JsonElement>(path + "/map");
         Assert.Equal(before.GetProperty("unitStatuses").GetRawText(), after.GetProperty("unitStatuses").GetRawText());

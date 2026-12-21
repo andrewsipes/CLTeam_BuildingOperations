@@ -5,7 +5,30 @@
 - Evidence: [property API](../../backend/Modules/Properties/PropertiesController.cs),
   [map and property UI](../../frontend/src/pages.tsx).
 
-## M2-04 shared layout editing follow-up (2026-12-20)
+## M2-04 floor-wide editing clarification (2026-12-21)
+
+The user approved one floor-wide draft with explicit Save/Cancel and grid/edge
+snapping. This supersedes the per-object save/selection-confirmation behavior
+below. Moving between objects retains all edits without a discard popup.
+Temporary overlap while arranging is allowed in the draft; Save is blocked
+until all changed objects are valid and do not overlap any surviving object.
+Touching edges/corners is valid. Existing unrelated overlaps are not rewritten.
+Save commits all moves, new units/features and staged feature removals in one
+transaction, allowing swaps. Failure retains the complete draft.
+Cancel discards the entire floor; floor changes and Finish editing confirm
+discard only when dirty. An unfinished new unit can be removed individually.
+
+The standard map contains one stable editing canvas with a visible 10-unit
+grid, clear non-scaling object borders and invalid outlines. Pointer gestures
+freeze their coordinate transform and never auto-refit during drag/release.
+Fit floor/More canvas space deliberately adjust the view. Grid and nearby
+object edges snap within six screen pixels, Alt-drag bypasses snapping,
+and numeric/keyboard controls retain precision. No doors are introduced.
+Administrator/exact-building BuildingManager permissions and shared SQL-backed
+map reads remain unchanged. The additive batch API requires rowversions and
+exact floor scope, and bounds a request to 1-500 changes. No schema migration.
+
+## M2-04 shared layout editing follow-up (2026-12-20, historical)
 
 Latest review supersedes the separate Properties placement editor: an administrator
 or the assigned building manager enables Edit floor layout on `/map` and moves objects in that
@@ -17,6 +40,16 @@ All objects are shown while editing; the previous status filter resumes afterwar
 Changing floors or finishing editing asks before discarding an unsaved draft.
 Save stays in Edit mode and uses the existing versioned API; Cancel restores
 saved geometry. Properties retains its inventory and legacy management forms.
+
+In-map unit creation clarification (2026-12-20): Edit floor layout includes
+Add unit for both authorized roles. The selected floor is retained; the
+manager or administrator enters a unit/common-area label, classification and physical area,
+then drags the draft or enters its geometry. Save creates the unit through
+the existing inventory endpoint; Cancel discards the unsaved draft. A failed
+save retains the entered values. A successful create selects that saved unit,
+so subsequent saves update its geometry instead of creating another unit.
+Properties also exposes its existing floor/unit forms to administrators;
+availability remains restricted to the exact building's manager.
 
 Desktop map rendering uses 85% of the available width and a 20rem height limit
 to reduce the oversized-square presentation, with full width at 600px and below.
@@ -96,6 +129,24 @@ named disposable database for the new synthetic layouts. Existing databases
 still run normally without reseeding. The existing editor supports coordinate
 changes for units/common areas; no new editor, polygon format or JSON import
 endpoint is required by this rectangle-based implementation.
+
+### All-object overlap clarification (2026-12-20)
+
+The engineer explicitly selected all objects, including walls and corridors.
+Units/common areas and structural features on the same floor cannot have a
+positive-area intersection; touching edges/corners are allowed. Different
+floors remain independent. The in-map editor shows an overlap warning and
+disables Save without disabling movement or resize controls, so an invalid
+draft can be corrected. Programmatic submission is also guarded. The API
+enforces the same rule for every geometry writer and returns 409
+`layout_overlap`; concurrent writes are SQL-serialized.
+
+This clarification supersedes the fixture-only overlap boundary above.
+Existing layouts are not moved, deleted or reseeded. Only the changed object
+is compared against the others, permitting one-at-a-time repair; legacy
+metadata-only unit edits remain possible without changing old geometry.
+Stored four-decimal precision determines edge contact, not floating-point
+addition. Operational area, leases, occupancy and billing are unchanged.
 
 ### Acceptance and architecture evidence
 

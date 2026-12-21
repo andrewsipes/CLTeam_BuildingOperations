@@ -80,8 +80,12 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
     public async Task<IActionResult> AddUnit(Guid id, UnitRequest request, CancellationToken ct)
     {
         await access.RequirePropertyEditorAsync(id, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LeaseRules.LockBuildingAsync(db, id, ct);
         if (!await db.Floors.AnyAsync(f => f.Id == request.FloorId && f.BuildingId == id, ct))
             throw DomainException.NotFound();
+        var bounds = LayoutBounds.From(request.X, request.Y, request.Width, request.Height);
+        await LayoutRules.RequireNoOverlapAsync(db, id, request.FloorId, bounds, ct);
         var unit = new Unit
         {
             BuildingId = id,
@@ -96,9 +100,11 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
             Height = request.Height,
             IsCommonSpace = request.IsCommonSpace
         };
+        bounds.Apply(unit);
         db.Units.Add(unit);
         await changes.RecordAsync("unit.created", unit.Id, id, ct);
         await changes.SaveAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Created($"/api/v1/buildings/{id}/units/{unit.Id}", unit);
     }
 
@@ -207,6 +213,7 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
         if (!await db.Units.AnyAsync(u => u.Id == unitId && u.BuildingId == id, ct))
             throw DomainException.NotFound();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LeaseRules.LockBuildingAsync(db, id, ct);
         await LeaseRules.LockUnitAsync(db, unitId, ct);
         var unit = await db.Units.SingleOrDefaultAsync(u => u.Id == unitId && u.BuildingId == id, ct) ?? throw DomainException.NotFound();
         if (!await db.Floors.AnyAsync(f => f.Id == request.FloorId && f.BuildingId == id, ct)) throw DomainException.NotFound();
@@ -216,15 +223,15 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
              await db.WorkOrders.AnyAsync(w => w.UnitId == unitId, ct) || await db.Ownerships.AnyAsync(o => o.UnitId == unitId, ct) ||
              await db.Statements.AnyAsync(s => s.UnitId == unitId, ct)))
             throw DomainException.Conflict("unit_in_use", "Cannot change unit/common-area classification after draft, ownership, lease, meter, repair, or billing history references the unit.");
+        var bounds = LayoutBounds.From(request.X, request.Y, request.Width, request.Height);
+        if (unit.FloorId != request.FloorId || bounds != new LayoutBounds(unit.X, unit.Y, unit.Width, unit.Height))
+            await LayoutRules.RequireNoOverlapAsync(db, id, request.FloorId, bounds, ct, excludingUnit: unitId);
         unit.FloorId = request.FloorId;
         unit.Number = request.Number.Trim();
         unit.Area = request.Area;
         unit.Type = request.IsCommonSpace ? null : request.Type ?? unit.Type;
         unit.Rooms = request.IsCommonSpace ? null : request.Rooms ?? unit.Rooms;
-        unit.X = request.X;
-        unit.Y = request.Y;
-        unit.Width = request.Width;
-        unit.Height = request.Height;
+        bounds.Apply(unit);
         unit.IsCommonSpace = request.IsCommonSpace;
         await changes.RecordAsync("unit.updated", unit.Id, id, ct);
         await changes.SaveAsync(ct);

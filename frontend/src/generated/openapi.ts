@@ -43,6 +43,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/buildings/{id}/floors/{floorId}/layout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    floorId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["FloorLayoutRequest"];
+                    "text/json": components["schemas"]["FloorLayoutRequest"];
+                    "application/*+json": components["schemas"]["FloorLayoutRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["FloorLayoutResult"];
+                        "application/json": components["schemas"]["FloorLayoutResult"];
+                        "text/json": components["schemas"]["FloorLayoutResult"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/buildings/{id}/layout-features": {
         parameters: {
             query?: never;
@@ -5253,10 +5299,47 @@ export interface components {
             /** Format: byte */
             version: string;
         };
+        FloorFeatureMove: {
+            /** Format: uuid */
+            id: string;
+            layout: components["schemas"]["LayoutFeatureUpdate"];
+        };
+        FloorFeatureRemoval: {
+            /** Format: uuid */
+            id: string;
+            /** Format: byte */
+            version: string;
+        };
+        FloorLayoutRequest: {
+            units: components["schemas"]["FloorUnitMove"][];
+            features: components["schemas"]["FloorFeatureMove"][];
+            newUnits: components["schemas"]["FloorNewUnit"][];
+            newFeatures: components["schemas"]["FloorNewFeature"][];
+            removedFeatures: components["schemas"]["FloorFeatureRemoval"][];
+        };
+        FloorLayoutResult: {
+            units: components["schemas"]["Unit"][];
+            features: components["schemas"]["LayoutFeature"][];
+        };
+        FloorNewFeature: {
+            /** Format: uuid */
+            id: string;
+            feature: components["schemas"]["LayoutFeatureRequest"];
+        };
+        FloorNewUnit: {
+            /** Format: uuid */
+            id: string;
+            unit: components["schemas"]["UnitRequest"];
+        };
         FloorRequest: {
             /** Format: int32 */
             number: number | string;
             name: string;
+        };
+        FloorUnitMove: {
+            /** Format: uuid */
+            id: string;
+            layout: components["schemas"]["UnitLayoutRequest"];
         };
         HomeSnapshot: {
             /** Format: uuid */

@@ -9,6 +9,15 @@ see [integrity evidence and validation](data-integrity.md).
 
 ## Scope and sources
 
+**M2-04 floor-draft access pattern (2026-12-21):** the additive batch writer
+uses the existing Buildings lock and floor-scoped Units/LayoutFeatures rows.
+One transaction validates final geometry, persists changed rows, checks each
+rowversion, writes existing Audit entries and invalidates the shared cache
+after commit. This permits swaps without temporary overlapping persisted states.
+The draft is transient client memory, not a document/table or per-user layout.
+No table, column, index, FK, ERD cardinality, migration or normalization change.
+Overlap remains an application invariant, not a SQL exclusion constraint.
+
 This is the implemented SQL Server model, not a proposed NoSQL design or a
 claim that every M1-M7 feature has release acceptance. The 35 application
 tables are covered below and in the [column-level data dictionary](data-dictionary.md).
@@ -20,7 +29,17 @@ records. A composite `(FloorId, BuildingId)` FK references Floors, with restrict
 deletion. Structural features have no lease, occupancy, ownership or billing
 relationships. Existing Units remain the operational/billable geometry.
 The geometry cache includes features; role-specific status remains a separate
-projection. Only the target building's explicit manager can mutate layout.
+projection. A global Administrator or the target building's explicit manager
+can mutate layout, per the final permission clarification. In-map unit creation
+reuses Units, its existing floor/building relationships and inventory endpoint;
+the follow-up adds no table, column, constraint or persistence technology.
+The all-object overlap clarification is application-only: every geometry
+writer holds the shared building SQL update lock through comparison, write
+and audited commit. Same-floor Units/common areas and all LayoutFeatures
+are checked at the existing four-decimal storage scale; touching edges are
+allowed. The lock also serializes concurrent inserts into an empty floor.
+No migration, index, relationship or SQL exclusion constraint is introduced.
+Privileged direct SQL writes remain outside this application invariant.
 The subsequent `RemoveDoorLayoutFeatures` migration removes only rows with
 retired Kind 2 and changes the allowed values to 0, 1, 3 and 4. Other feature
 IDs, rows and relationships are unchanged. Downgrading restores the former

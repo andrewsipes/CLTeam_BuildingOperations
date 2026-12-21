@@ -597,3 +597,225 @@ through GitHub's linked-branch API and based on refreshed `preview`
 `d6d2cd42d320769a2423d2a514f62be58f082e39`. Publication targets `preview`,
 with no direct push to either integration branch, hosted rollout, merge or
 issue closure. Final publication/time details are recorded on the issue and PR.
+
+## In-map unit creation follow-up (2026-12-20)
+
+Edit floor layout now includes Add unit for Administrator and the assigned
+BuildingManager. The same map previews the new unit/common area, including
+keyboard/drag placement and exact geometry. Classification and physical area
+reuse the Properties fields. Only explicit Save creates a database row.
+The returned unit remains selected until map refresh, and subsequent Save uses
+the geometry-only endpoint rather than repeating creation.
+
+Regression checks cover both roles, the selected floor, no write before Save,
+shared-area type/room omission, failed-save field retention, Cancel/discard
+protection, delayed refresh without duplicate rectangles, and cancellation back
+to the latest successfully saved position. A fresh server map supersedes the
+temporary returned-unit cache, including when another editor removed the unit
+before its first refreshed map read; the regression prevents a ghost unit.
+Properties' existing creation forms
+are now visible to administrators; availability remains manager-only.
+Residents, technicians and other-building managers retain their existing denial.
+
+| Executed validation for this follow-up | Result |
+|---|---|
+| `npm test` | PASS: 265/265 component tests in 16 files, including 27 layout-editor tests. |
+| `npm run test:server` | PASS: 11/11 server tests. |
+| `npm run lint` | PASS with zero permitted warnings. |
+| `npm run format:check` | PASS. |
+| `npm run typecheck` | PASS. |
+| `npm run api:check` | PASS: existing generated API client unchanged. |
+| `npm run build` | PASS: clean production frontend build `o9wt2Xc0ZRykyWFnuTGmJ`. |
+| Session-local production Edge runner, `-Scenario 'M2-04'` | PASS: 7/7 scenarios against the final build, no retries or skipped scenarios. |
+| `m204-deployed-add-unit.cjs` | PASS: both manager and administrator on the retained app; required fields, keyboard preview, Cancel and Properties access; retained units unchanged. |
+
+The first validation caught an invalid testing-library selector option, an
+unused extracted type import and synchronous refresh state inside an effect.
+All three were corrected before the successful full validation above; no lint
+suppression or dependency change was introduced. The unrelated existing audit
+test still emits a React act warning, without a failed test.
+
+The first browser run caught two incorrect selectors in the new scenarios.
+After correction, both new scenarios passed, but the expanded suite exceeded
+the production ten-sign-ins-per-minute limiter before the last existing case.
+The fixture now spaces sign-ins 6.5 seconds apart; no application limiter was
+changed. All seven scenarios subsequently passed. The new scenarios verify
+second-floor creation, required fields, decimal geometry, zero-room Storage,
+a successful 201 create followed by a 200 geometry update without a duplicate,
+reload and separate resident visibility/read-only access, then remove only
+their own synthetic unused unit.
+
+The temporary Windows dependency junction interfered with Docker's package
+resolution during the final build. Removing the junction resolved that error;
+clearing the interrupted generated build output resolved a subsequent Turbopack
+panic. The normal `npm run build` then passed without dependency or
+build-configuration changes. The retained-site smoke initially omitted the
+encrypted secret-store path; using the explicit existing store path, as the
+deployment helper does, completed both role checks without printing credentials.
+
+Only the retained frontend was recreated. Readiness returned 200 at
+`http://localhost:8090/map`; backend and SQL container IDs stayed unchanged,
+as did the row counts and checksums for 68 units, 60 leases and 33 layout
+features. No retained database write, migration or reseed was performed by the
+deployment or smoke. Screenshots are
+`artifacts/m204-evidence/in-map-add-unit-mihai.png` and
+`artifacts/m204-evidence/in-map-add-unit-radu.png`.
+This follow-up is uncommitted and unpushed on `m2-04-interactive-floor-map`;
+the existing PR contains only the earlier published commit.
+
+Architecture review: the existing unit-creation and geometry-only API contracts,
+Units columns/relationships and data dictionary remain unchanged. No endpoint,
+OpenAPI regeneration, database migration, authentication mechanism or service
+boundary is introduced. Feature, rendering, authorization/threat and data-model
+clarifications accompany this UI change. The prior 429-test backend result is
+historical baseline evidence, not a rerun for this frontend-only follow-up.
+
+## All-object overlap prevention (2026-12-20)
+
+The engineer selected prevention for all same-floor objects, including walls
+and corridors, with touching edges allowed. `LayoutRules` checks strict
+rectangle intersection across Units/common areas and LayoutFeatures at the
+existing four-decimal SQL scale. Every geometry writer takes the existing
+building update lock before reading/checking/writing and commits through
+Changes. Legacy unit writes take the building lock before their unit lock.
+Creates, moves, resizes and floor changes cannot introduce overlap; failures
+return safe correlated 409 `layout_overlap` without partial geometry.
+The lock serializes same-building writers across API instances, including
+inserts into an empty floor. No schema migration or SQL exclusion constraint
+is added; privileged direct SQL remains outside the application rule.
+
+The standard map warns about overlapping drafts and disables only Save.
+Moving, resizing and correcting a draft remain available; submission itself
+also refuses an overlap. Fixed-point comparison avoids false intersections
+from decimal addition. Typed self-exclusion keeps a feature and a unit with
+the same GUID distinct. Existing saved overlaps are not moved or deleted;
+legacy metadata-only unit edits do not require geometry repair.
+
+Validation:
+
+| Command / check | Result |
+|---|---|
+| `npm test -- --run` | 278/278 frontend tests PASS |
+| Final focused `vitest run` for editor, ActionForm and rectangle helper | 44/44 PASS, including 31 editor tests |
+| `npm run lint`, `npm run format:check`, `npm run typecheck` | PASS |
+| `npm run build`, `npm run api:check` | PASS |
+| `scripts\Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~LayoutOverlap\|FullyQualifiedName~LayoutFeature\|FullyQualifiedName~UnitPlacement\|FullyQualifiedName~PropertyInventory'` | 27/27 PASS |
+| `scripts\Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~LayoutOverlap\|FullyQualifiedName~UnitStatus'` | 26/26 PASS; combined runs cover 48 unique SQL-backed tests |
+| `node --test scripts/api-conventions.test.mjs` | 39/39 PASS |
+| `node scripts/check-api-conventions.mjs --base origin/preview --report artifacts/api-conventions.md` | PASS; 124 operations, 40 pre-existing/unresolved success-metadata gaps |
+
+The seven new SQL-backed cases cover both writer roles; every object kind
+as an obstacle to both units and features; touching edges/corners;
+containment/resize/move and floor-change rejection; no-op self-exclusion;
+decimal rounding; a unit and feature sharing a GUID; metadata-only edits of
+old overlapping layouts; concurrent unit/feature creation; two units racing
+for one position; and opposite-direction concurrent floor moves.
+Existing rowversion, authorization, shared cache and unit-status tests remain
+in the targeted suites. This is not a rerun of the historical full backend suite.
+
+Architecture/spec/API/data-dictionary/threat-model updates describe the new
+application invariant. Existing database and cache ADRs keep their status and
+technology/policy choices; no additional architecture decision is introduced.
+Earlier validation sections remain historical evidence rather than being
+overwritten.
+
+Final production build `-OA_xRNXHMGUyg4l9E1o_` passed **7/7 installed Edge
+scenarios**, without retries or skips, against a uniquely named disposable
+SQL/backend/frontend fixture. Both roles proved blocked overlapping drafts,
+valid correction, unit creation/positioning, database persistence and shared
+read-only resident access. Tooltip, popup, keyboard, legend, accessibility,
+privacy and scope-denial regressions also passed. The fixture and its SQL/key
+volumes were removed after validation.
+
+Completed 2026-12-21 UTC: deployed this tested frontend and backend to
+`http://localhost:8090/map`, without running migrations or reseeding.
+Before/after counts and checksums were identical for **69 Units, 60 Leases
+and 33 LayoutFeatures**, and the retained SQL container ID was unchanged.
+Readiness returned 200 on both retained 8090 and unrelated M2-03 32791.
+The retained manager and administrator smoke proved disabled Save for an
+overlapping draft, enabled Save after free placement, and actual API
+409 `layout_overlap` rejection. Its map reads confirmed unchanged saved
+units/features; no successful geometry write was made by this smoke.
+Screenshots are `artifacts/m204-evidence/overlap-feedback-mihai.png` and
+`artifacts/m204-evidence/overlap-feedback-radu.png`.
+
+Temporary native dependency junctions and generated tracked restore metadata
+were cleaned up; shared dependencies and unrelated running services were
+preserved. The branch remains `m2-04-interactive-floor-map`, HEAD
+`899990b1df2e391bee6b9de6b18c29fcfd1283de`. The Add unit and overlap
+follow-ups remain uncommitted/unpushed; existing PR 360 remains OPEN at its
+original published commit.
+
+## Whole-floor draft and stable snapping follow-up (2026-12-21)
+
+This section supersedes the earlier per-object save/discard behavior. The user
+approved one floor-wide draft with Save/Cancel, grid/edge snapping and Alt-drag
+to bypass snapping. Switching selected objects now retains all pending edits
+without a discard prompt. Cancel, leaving the floor and finishing editing protect
+the whole draft instead. No doors were reintroduced.
+
+The editing canvas and pointer-to-map transform remain fixed during a gesture,
+so moving an object does not rescale its neighbors or change drag sensitivity.
+A 10-unit grid, non-scaling object outlines, blue selection and dashed red
+collision outlines expose boundaries. Fit floor and More canvas space are
+explicit operations. Exact numeric/keyboard positioning does not snap.
+Overlap blocks the final Save, not moving through an intermediate position.
+
+`PUT /api/v1/buildings/{id}/floors/{floorId}/layout` saves the changed units,
+features, additions and staged feature removals in one transaction. Validation
+uses the final arrangement, allowing position swaps. The existing building lock
+serializes legacy and batch writers; rowversions prevent stale writes.
+Rejected saves roll back geometry, additions, removals and audit records.
+Existing unrelated overlapping pairs do not prevent repairing another object.
+Null/duplicate/empty/oversized changes and cross-floor references are rejected.
+Legacy unit geometry remains editable without requiring new-unit classification.
+Incomplete new objects block Save even when another object is selected.
+An unsaved new unit can be removed without losing other draft edits.
+
+| Validation | Final result |
+|---|---|
+| `npm test` | 270/270 PASS; includes 19 whole-floor editor, 9 overlap and 4 snapping tests |
+| `npm run lint`, `npm run typecheck`, `npm run format:check`, `npm run build` | PASS |
+| `npm run test:server` | 11/11 PASS |
+| `npm run api:check` | PASS |
+| `scripts\Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~FloorDraft\|FullyQualifiedName~LayoutOverlap\|FullyQualifiedName~LayoutFeature\|FullyQualifiedName~UnitPlacement\|FullyQualifiedName~FloorLayout\|FullyQualifiedName~ApiContractTests'` | 43/43 SQL-backed tests PASS |
+| `node --test scripts/api-conventions.test.mjs` | 39/39 PASS |
+| `node scripts/check-api-conventions.mjs --base origin/preview --report artifacts/api-conventions.md` | PASS; 125 operations, 40 existing/unresolved metadata gaps |
+| Production Edge, `M2-04` scenarios | 8/8 PASS, no retries or skipped cases |
+
+The earlier per-object editor tests were replaced with whole-floor behaviors;
+the lower frontend total is not an omitted test run. One existing unrelated
+audit-test React `act(...)` warning remains. The API checker initially ran in
+the minimal Node container without Git; rerunning on the Git-enabled host
+passed all 39 cases. Two original SQL fixture placements overlapped seeded
+units under the new rule; their source floor is now explicitly empty, retaining
+the original persistence, floor-transfer, status and cache assertions.
+
+Browser evidence covers manager/admin creation and shared resident visibility,
+multi-object swaps without dialogs, grid snap, Alt bypass, edge snap, exact
+stationary-object bounds and unchanged viewBox during and after dragging,
+database reload persistence, tooltips, detail popup, keyboard use, axe
+accessibility, privacy and scope denial. The stationary-object assertion first
+selects the moving object so deselection's thicker-outline change is not
+mistaken for canvas rescaling. Evidence:
+`artifacts/m204-browser-report-M2-04.json` and
+`artifacts/m204-browser/interactive-floor-map-M2-0-9453f-g-never-rescales-the-canvas/floor-draft-grid-and-borders.png`.
+The isolated SQL/key volumes were removed after the run.
+
+Deployed verified build `iHdBnevWoWM30LJWfjjFf` to
+`http://localhost:8090/map`; the running container BUILD_ID matches the tested
+bundle. No migration or reseeding ran. Fresh before/after checks were identical:
+Units 69 / checksum -498722441; Leases 60 / -905833944; LayoutFeatures 33 /
+-690770009. The SQL container was unchanged and both 8090 and unrelated 32791
+returned readiness 200. This is a fresh baseline, not a claim that data stayed
+unchanged between earlier work intervals.
+
+Retained-site browser checks for both editor roles moved two units locally,
+switched selection with zero dialogs, verified both edits remained and Save was
+enabled, then cancelled the whole draft and compared saved geometry exactly.
+No successful layout writes were made by this smoke. Screenshots:
+`artifacts/m204-evidence/floor-draft-mihai.png` and
+`artifacts/m204-evidence/floor-draft-radu.png`.
+
+All follow-up changes remain uncommitted/unpushed on the existing topic branch.
+PR 360 is unchanged; neither the issue nor its board item is marked complete.

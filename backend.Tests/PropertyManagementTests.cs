@@ -196,7 +196,7 @@ public sealed partial class ApiTests
         var id = created.GetProperty("id").GetGuid();
         var updated = await LifecycleBody(await manager.PutAsJsonAsync($"{path}/{id}", new
         {
-            floorId = factory.FloorId, number = "Renamed store", area = 30, x = 0, y = 0, width = 90, height = 80
+            floorId = factory.FloorId, number = "Renamed store", area = 30, x = 800, y = 300, width = 90, height = 80
         }));
         Assert.Equal("Storage", updated.GetProperty("type").GetString());
         Assert.Equal(0, updated.GetProperty("rooms").GetInt32());
@@ -232,5 +232,5 @@ public sealed partial class ApiTests
     }
 
     private static object PropertyUnit(Guid floorId, string number, string? type, int? rooms, bool common = false) =>
-        new { floorId, number, type, rooms, area = 42.5m, x = 0, y = 0, width = 90, height = 80, isCommonSpace = common };
+        new { floorId, number, type, rooms, area = 42.5m, x = 800, y = 300, width = 90, height = 80, isCommonSpace = common };
 }

@@ -8,8 +8,9 @@ import { UnitAvailabilityEditor } from './unit-availability';
 import { FloorMap } from './floor-map';
 import { UnitDetail } from './unit-detail';
 import { FloorLayoutEditor } from './floor-layout-editor';
+import { UnitAttributes, unitAttributes } from './unit-form';
 export { FloorMap } from './floor-map';
-import { Account, Announcement, BuildingStatus, CatalogEntry, Household, Role, RoleGrant, Unit } from './types';
+import { Account, Announcement, BuildingStatus, CatalogEntry, Household, Role, RoleGrant } from './types';
 import { ActionForm, Collection, date, ErrorMessage, Field, number, optional, text, today, useLoad, VersionedRemoval } from './ui';
 
 export function useMap(retainOnRefresh = false) {
@@ -81,7 +82,7 @@ function PropertyManagementPage() {
           <Field label="Address"><input name="address" defaultValue={selected?.address} required maxLength={300} /></Field>
           <BuildingAttributes contact={selected?.contact} status={selected?.status} />
         </ActionForm>
-        {permits(profile, 'BuildingManager', buildingId) && <><ActionForm title="Add floor" onSuccess={refresh} onSubmit={f =>
+        <ActionForm title="Add floor" onSuccess={refresh} onSubmit={f =>
           post(api, `/buildings/${buildingId}/floors`, { name: text(f, 'name'), number: number(f, 'number') })}>
           <Field label="Floor name"><input name="name" required maxLength={100} /></Field>
           <Field label="Floor number"><input name="number" type="number" required /></Field>
@@ -100,7 +101,7 @@ function PropertyManagementPage() {
           <div className="inline-fields">{['x', 'y', 'width', 'height'].map((key, index) =>
             <Field label={`Map ${key}`} key={key}><input name={key} type="number" min={index < 2 ? 0 : '0.0001'} step="0.0001" max="1000000" defaultValue={index < 2 ? 0 : 90} required /></Field>)}</div>
         </ActionForm>
-        <LayoutEditor /></>}
+        <LayoutEditor />
       </>}
     </div></>;
 }
@@ -119,33 +120,6 @@ function BuildingAttributes({ contact = '', status = 'Active' }: { contact?: str
       {buildingStatuses.map(value => <option key={value}>{value}</option>)}
     </select></Field>
     <p>Building status does not set a unit&apos;s occupancy or repair state.</p>
-  </>;
-}
-
-const unitTypes = ['Apartment', 'Commercial', 'Storage', 'Parking'] as const;
-function unitAttributes(form: FormData) {
-  if (form.get('shared') === 'on') return { isCommonSpace: true, type: null, rooms: null };
-  const type = unitTypes.find(value => value === text(form, 'type'));
-  if (!type) throw new Error('Select a unit type.');
-  return { isCommonSpace: false, type, rooms: number(form, 'rooms') };
-}
-
-function UnitAttributes({ unit }: { unit?: Unit }) {
-  const [shared, setShared] = useState(unit?.isCommonSpace ?? false);
-  return <>
-    <Field label={unit ? 'Updated shared space' : 'Shared space'} errorKey="isCommonSpace">
-      <input name="shared" type="checkbox" checked={shared} onChange={event => setShared(event.target.checked)} />
-    </Field>
-    {shared ? <p>Enter a common-area label such as Stairwell, Basement, Elevator or Roof. Type and rooms do not apply.</p> : <>
-      <Field label={unit ? 'Updated unit type' : 'Unit type'} errorKey="type">
-        <select name="type" defaultValue={unit ? unit.type || '' : 'Apartment'} required>
-          <option value="">Select a unit type</option>{unitTypes.map(type => <option key={type}>{type}</option>)}
-        </select>
-      </Field>
-      <Field label={unit ? 'Updated room count' : 'Room count'} errorKey="rooms">
-        <input name="rooms" type="number" defaultValue={unit ? unit.rooms ?? '' : 0} min="0" max="1000" step="1" required />
-      </Field>
-    </>}
   </>;
 }
 

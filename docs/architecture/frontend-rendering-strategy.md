@@ -6,6 +6,41 @@
 
 ## Current behavior
 
+**M2-04 floor-wide draft (2026-12-21, supersedes per-object saving below):**
+Edit mode owns one local draft for every object on the selected floor.
+Selection never saves, cancels or prompts. Save sends a single typed atomic
+floor request; Cancel restores the entire floor. Floor changes/Finish editing
+ask only when the floor is dirty. Additions and feature removals are staged;
+an incomplete new unit can be removed without losing other edits. Off-selection
+errors still disable Save and show feedback. Failed saves retain all values
+and original versions; clean refreshes accept authoritative geometry, while
+dirty refreshes do not silently overwrite the draft.
+
+The editable SVG has a fixed-height canvas and a session-stable viewBox.
+Pointer-down freezes its inverse screen transform; selection, feedback and
+pointer release cannot refit it. Fit floor/More canvas space explicitly resize
+the view, and adding an object expands the canvas to contain it. A visible
+10-unit grid, non-scaling borders and invalid-object outlines clarify boundaries.
+Drag snaps to nearby grid/object edges within six screen pixels; Alt bypasses
+snapping. Numeric fields and keyboard increments remain exact. Pointer cancel
+restores pre-gesture geometry/dirty state. Stable keyed SVG ordering preserves
+focus. The shared ActionForm reports pending synchronously before its React
+transition, preventing competing edits/scope changes throughout the batch save.
+The API remains the authority for access, conflicts and final geometry.
+No browser-storage persistence, new service boundary or real-time push is added;
+ADR 006 remains proposed and unchanged.
+
+**M2-04 in-map unit creation (2026-12-20):** Edit floor layout now includes
+Add unit. It reuses Properties' unit-classification fields, the typed creation
+endpoint and standard form errors. A local draft appears in the same SVG and
+is draggable/keyboard-positionable; no creation occurs before explicit Save.
+The returned unit remains selected and visible while the map refresh is pending,
+without duplicate drawings. Later saves use its rowversion and geometry-only
+endpoint. Cancel and failed-save behavior preserve the existing draft contract.
+Both entry points use Administrator or exact-building BuildingManager visibility;
+the API independently enforces those grants. No schema, route, authentication,
+deployment architecture, browser-storage authority or service boundary changes.
+
 **M2-04 shared-layout editor (2026-12-20, latest review):** `/map` offers
 administrator or assigned-manager in-place editing of its standard map; the separate Properties
 placement editor is superseded. The shared map shell retains its horizontal
@@ -23,7 +58,7 @@ above. Saved full-floor bounds remain stable under status filters.
 Door-removal refinement (2026-12-20): doors are no longer supported in viewing
 maps, placement previews or feature choices. The API/model and seed also omit
 them; a follow-up migration removes previously stored door-feature rows.
-The Map entry point and editor appear only for the target building's manager;
+The Map entry point and editor appear for administrators and the target building's manager;
 API enforcement remains independent of UI visibility. Neither real-time push
 nor the separate auto-refresh backlog is introduced.
 Editor interaction correction (2026-12-20): a first pointer gesture selects

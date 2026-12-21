@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using BuildingOperations.Modules.Occupancy;
 using BuildingOperations.Shared;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -13,12 +14,17 @@ public sealed class LayoutFeaturesController(OperationsDbContext db, Access acce
     public async Task<IActionResult> Create(Guid id, LayoutFeatureRequest request, CancellationToken ct)
     {
         await access.RequirePropertyEditorAsync(id, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LeaseRules.LockBuildingAsync(db, id, ct);
         await RequireFloor(id, request.FloorId, ct);
+        await LayoutRules.RequireNoOverlapAsync(db, id, request.FloorId,
+            LayoutBounds.From(request.X, request.Y, request.Width, request.Height), ct);
         var feature = new LayoutFeature { BuildingId = id };
         Apply(feature, request);
         db.LayoutFeatures.Add(feature);
         await changes.RecordAsync("layout_feature.created", feature.Id, id, ct);
         await changes.SaveAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Created($"/api/v1/buildings/{id}/layout-features/{feature.Id}", feature);
     }
 
@@ -37,14 +43,19 @@ public sealed class LayoutFeaturesController(OperationsDbContext db, Access acce
     public async Task<IActionResult> Update(Guid id, Guid featureId, LayoutFeatureUpdate request, CancellationToken ct)
     {
         await access.RequirePropertyEditorAsync(id, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LeaseRules.LockBuildingAsync(db, id, ct);
         var feature = await db.LayoutFeatures.SingleOrDefaultAsync(f => f.BuildingId == id && f.Id == featureId, ct)
             ?? throw DomainException.NotFound();
         await RequireFloor(id, request.FloorId, ct);
+        await LayoutRules.RequireNoOverlapAsync(db, id, request.FloorId,
+            LayoutBounds.From(request.X, request.Y, request.Width, request.Height), ct, excludingFeature: featureId);
         db.Entry(feature).Property(f => f.Version).OriginalValue = request.Version;
         Apply(feature, request);
         db.Entry(feature).Property(f => f.X).IsModified = true;
         await changes.RecordAsync("layout_feature.updated", feature.Id, id, ct);
         await changes.SaveAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Ok(feature);
     }
 
@@ -67,13 +78,18 @@ public sealed class LayoutFeaturesController(OperationsDbContext db, Access acce
     public async Task<IActionResult> MoveUnit(Guid id, Guid unitId, UnitLayoutRequest request, CancellationToken ct)
     {
         await access.RequirePropertyEditorAsync(id, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LeaseRules.LockBuildingAsync(db, id, ct);
         var unit = await db.Units.SingleOrDefaultAsync(u => u.Id == unitId && u.BuildingId == id, ct)
             ?? throw DomainException.NotFound();
         db.Entry(unit).Property(u => u.Version).OriginalValue = request.Version;
-        unit.X = request.X; unit.Y = request.Y; unit.Width = request.Width; unit.Height = request.Height;
+        var bounds = LayoutBounds.From(request.X, request.Y, request.Width, request.Height);
+        await LayoutRules.RequireNoOverlapAsync(db, id, unit.FloorId, bounds, ct, excludingUnit: unitId);
+        bounds.Apply(unit);
         db.Entry(unit).Property(u => u.X).IsModified = true;
         await changes.RecordAsync("unit.layout_updated", unit.Id, id, ct);
         await changes.SaveAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Ok(unit);
     }
 
@@ -86,8 +102,8 @@ public sealed class LayoutFeaturesController(OperationsDbContext db, Access acce
     private static void Apply(LayoutFeature feature, LayoutFeatureRequest request)
     {
         feature.FloorId = request.FloorId; feature.Kind = request.Kind;
-        feature.Label = request.Label.Trim(); feature.X = request.X; feature.Y = request.Y;
-        feature.Width = request.Width; feature.Height = request.Height; feature.QuarterTurns = request.QuarterTurns;
+        feature.Label = request.Label.Trim(); feature.QuarterTurns = request.QuarterTurns;
+        LayoutBounds.From(request.X, request.Y, request.Width, request.Height).Apply(feature);
     }
 }
 

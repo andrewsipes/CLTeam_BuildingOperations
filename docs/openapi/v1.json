@@ -40,6 +40,81 @@
         }
       }
     },
+    "/api/v1/buildings/{id}/floors/{floorId}/layout": {
+      "put": {
+        "tags": [
+          "FloorLayout"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "floorId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FloorLayoutRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FloorLayoutRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/FloorLayoutRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/FloorLayoutResult"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FloorLayoutResult"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FloorLayoutResult"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/buildings/{id}/layout-features": {
       "post": {
         "tags": [
@@ -8449,6 +8524,139 @@
           }
         }
       },
+      "FloorFeatureMove": {
+        "required": [
+          "id",
+          "layout"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/LayoutFeatureUpdate"
+          }
+        }
+      },
+      "FloorFeatureRemoval": {
+        "required": [
+          "id",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "string",
+            "format": "byte"
+          }
+        }
+      },
+      "FloorLayoutRequest": {
+        "required": [
+          "units",
+          "features",
+          "newUnits",
+          "newFeatures",
+          "removedFeatures"
+        ],
+        "type": "object",
+        "properties": {
+          "units": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FloorUnitMove"
+            }
+          },
+          "features": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FloorFeatureMove"
+            }
+          },
+          "newUnits": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FloorNewUnit"
+            }
+          },
+          "newFeatures": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FloorNewFeature"
+            }
+          },
+          "removedFeatures": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FloorFeatureRemoval"
+            }
+          }
+        }
+      },
+      "FloorLayoutResult": {
+        "required": [
+          "units",
+          "features"
+        ],
+        "type": "object",
+        "properties": {
+          "units": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Unit"
+            }
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LayoutFeature"
+            }
+          }
+        }
+      },
+      "FloorNewFeature": {
+        "required": [
+          "id",
+          "feature"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "feature": {
+            "$ref": "#/components/schemas/LayoutFeatureRequest"
+          }
+        }
+      },
+      "FloorNewUnit": {
+        "required": [
+          "id",
+          "unit"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/UnitRequest"
+          }
+        }
+      },
       "FloorRequest": {
         "required": [
           "number",
@@ -8466,6 +8674,22 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "FloorUnitMove": {
+        "required": [
+          "id",
+          "layout"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/UnitLayoutRequest"
           }
         }
       },
@@ -12235,6 +12459,9 @@
   "tags": [
     {
       "name": "backend"
+    },
+    {
+      "name": "FloorLayout"
     },
     {
       "name": "LayoutFeatures"

@@ -20,6 +20,14 @@ account cardinality or role scope.
 
 ## Reading the dictionary
 
+**M2-04 whole-floor transaction (2026-12-21):** no dictionary/schema change.
+The floor batch API reuses existing Unit/LayoutFeature Id, Version, floor and
+building keys and decimal geometry columns. Client-generated IDs apply only
+to new rows; existing versioned rows cannot be overwritten by creation.
+Final-arrangement overlap checks run under the existing building update lock,
+with audited all-or-nothing commit. Draft collections exist only in the API
+request/client memory, not in SQL or browser storage.
+
 **M2-02 update (2026-12-15):** after the M3 draft table, `UnitAvailability`
 adds one nullable column: **34 application tables, 238 columns**.
 
@@ -268,6 +276,13 @@ Unique index `(BuildingId, Number)`; nonunique `(FloorId, BuildingId)`.
 Alternate key `(Id, BuildingId)` targets the composite work-order and meter FKs.
 `CK_Unit_Area`: `Area > 0 AND Width > 0 AND Height > 0`.
 No SQL bound on X/Y or map overlap. Occupied/open-repair indicators are derived.
+The M2-04 overlap clarification (2026-12-20) adds an application check against
+both Units/common areas and LayoutFeatures on the same floor, protected by
+the existing building SQL update lock through commit. Geometry is rounded
+to the existing four-decimal scale; touching edges/corners are permitted.
+Creates and changed geometry/floor cannot introduce overlap. Retained data
+is not repaired automatically; metadata-only legacy edits remain possible.
+Privileged direct SQL writes are not covered by this application check.
 `CK_Unit_UnavailableReason` permits null or a value with non-space content
 under SQL LTRIM/RTRIM/LEN semantics. MVC/domain validation additionally rejects
 all-whitespace reasons, trims accepted input and requires the marker/reason
