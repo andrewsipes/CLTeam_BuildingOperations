@@ -1,5 +1,13 @@
 # ADR 006: Next.js frontend baseline
 
+> M2-07 implementation note (2026-12-21): the existing unit route reads typed
+> backend unit projections with independently paginated domain sections, not
+> a full-map download. The existing modal adds a full-page link. Account/scope
+> isolation, browser-memory caching and API authorization stay within the
+> current boundary; no service, persistent aggregate, dependency or framework
+> decision changes. See the M2-07 section of the properties spec and rendering
+> strategy. This ADR remains Proposed.
+
 > M2-04 implementation note (2026-12-20): `/map/[id]` extends the existing
 > dynamic workspace route pattern for a read-only unit destination. Client
 > interactions and the scoped map API remain within the established frontend/API

@@ -1,5 +1,27 @@
 # FE-C02: Frontend rendering strategy
 
+### M2-07 complete unit page (2026-12-21)
+
+The existing dynamic `/map/[id]?buildingId=...` shell now loads a typed,
+unit-scoped summary rather than the whole map. After summary authorization,
+independent paginated collections load work, meters/readings, statements and
+recorded period history. Each has loading, empty, error/retry and populated
+states; summary 403/404 and section restrictions remain distinct. Request
+identities include account transport, building, unit and mutation revision;
+scope changes clear old data and late responses cannot overwrite a new scope.
+Expanding meter history reuses the existing reading endpoint and pagination.
+Lease, reading, retirement, billing-period, due-date and history calendar dates
+are displayed as ISO dates without timezone conversion. Actual issued/work
+timestamps retain localized time display.
+
+Normal map activation retains the previously requested modal summary and its
+filters. An accessible **Open full unit details** link opens the complete page;
+Tab/Shift+Tab wrap across both Close and the link, and Escape still restores
+the opener. Modified clicks retain direct unit links. Existing sign-in return,
+direct navigation and refresh behavior are retained. The API, not permission
+flags or hidden controls, authorizes every independently requested section.
+No new storage, framework, dependency, SSR authentication or polling is added.
+
 ### M2-04 reversible unit removal (2026-12-21)
 
 The existing client floor editor adds an options-first Restore removed unit

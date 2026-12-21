@@ -1,0 +1,194 @@
+import { expect, test, type Page } from "@playwright/test";
+import { setTimeout as delay } from "node:timers/promises";
+
+const building = "53000000-0000-0000-0000-000000000001";
+const unit = "53000000-0000-0000-0000-0000000003f8";
+const neighbor = "53000000-0000-0000-0000-0000000003e8";
+const href = `/map/${unit}?buildingId=${building}`;
+let nextSignInAt = 0;
+
+function fixture() {
+  const { SIGNATURE_BASE_URL, DEMO_PASSWORD } = process.env;
+  if (!SIGNATURE_BASE_URL || !DEMO_PASSWORD)
+    throw new Error("Disposable localhost origin and demo password required.");
+  const url = new URL(SIGNATURE_BASE_URL);
+  if (url.protocol !== "http:" || url.hostname !== "localhost")
+    throw new Error("Use only a disposable localhost fixture.");
+  return { origin: url.origin, password: DEMO_PASSWORD };
+}
+
+async function signIn(page: Page, username: string) {
+  await delay(Math.max(0, nextSignInAt - Date.now()));
+  const form = page.getByRole("form", { name: "Sign in" });
+  await form.getByLabel("Username").fill(username);
+  await form.getByLabel("Password").fill(fixture().password);
+  nextSignInAt = Date.now() + 6500;
+  await form.getByLabel("Password").press("Enter");
+  await expect(
+    page.getByRole("navigation", { name: "Main navigation" }),
+  ).toBeVisible();
+}
+
+test("M2-07: manager opens the full page from the map with mouse and keyboard", async ({
+  browser,
+}, testInfo) => {
+  const page = await browser.newPage({
+    baseURL: fixture().origin,
+    timezoneId: "America/Los_Angeles",
+  });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  try {
+    await page.goto("/sign-in");
+    await signIn(page, "mihai");
+    await page.goto(`/map?buildingId=${building}`);
+    const anchor = page.locator(`svg a[href="${href}"]`);
+    await anchor.click();
+    const popup = page.getByRole("dialog");
+    await expect(popup).toBeVisible();
+    await popup.getByRole("button", { name: "Close unit details" }).click();
+    await anchor.focus();
+    await page.keyboard.press("Enter");
+    await expect(popup).toBeVisible();
+    const fullPage = popup.getByRole("link", {
+      name: "Open full unit details",
+    });
+    await fullPage.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(new RegExp(`/map/${unit}\\?`));
+    for (const name of [
+      "Current lease",
+      "Open work orders",
+      "Past work orders",
+      "Meters and recent readings",
+      "Recent statements",
+      "Unit history",
+    ]) {
+      const section = page.getByRole("region", { name, exact: true });
+      await expect(section).toBeVisible();
+      await expect(section.getByRole("status")).toHaveCount(0);
+      await expect(section.getByRole("alert")).toHaveCount(0);
+    }
+    await expect(
+      page.getByRole("region", { name: "Current lease" }),
+    ).toContainText("Monthly rent");
+    const lease = page.getByRole("region", { name: "Current lease" });
+    await expect(lease.locator("dd").first()).toHaveText(/^\d{4}-\d{2}-\d{2}$/);
+    await expect(lease.locator("dd").nth(1)).toHaveText(/^\d{4}-\d{2}-\d{2}$/);
+    await expect(
+      page.getByRole("region", { name: "Meters and recent readings" }),
+    ).toContainText("most recent readings");
+    await expect(
+      page.getByRole("region", { name: "Recent statements" }),
+    ).toContainText("Outstanding");
+    await page.screenshot({
+      path: testInfo.outputPath("unit-details-manager.png"),
+      fullPage: true,
+    });
+    const meters = page.getByRole("region", {
+      name: "Meters and recent readings",
+    });
+    await meters
+      .getByRole("button", { name: "Show all reading history" })
+      .click();
+    await expect(
+      meters.getByRole("button", { name: "Hide reading history" }),
+    ).toBeVisible();
+    await expect(meters.getByRole("status")).toHaveCount(0);
+    await expect(meters.getByRole("alert")).toHaveCount(0);
+    await meters
+      .getByRole("button", { name: "Next", exact: true })
+      .first()
+      .click();
+    await expect(meters).toContainText("Page 2");
+    const statements = page.getByRole("region", { name: "Recent statements" });
+    await statements.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(statements).toContainText("Page 2");
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+    await page.screenshot({
+      path: testInfo.outputPath("unit-details-mobile.png"),
+      fullPage: true,
+    });
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { name: "Unit 4B", exact: true }),
+    ).toBeVisible();
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("M2-07: direct unit URL survives sign-in and residents cannot read a neighbor's private sections", async ({
+  browser,
+}, testInfo) => {
+  const page = await browser.newPage({ baseURL: fixture().origin });
+  try {
+    await page.goto(href);
+    await signIn(page, "ana");
+    await expect(page).toHaveURL(new RegExp(`/map/${unit}\\?`));
+    await expect(
+      page.getByRole("region", { name: "Current lease" }),
+    ).toContainText("Monthly rent");
+    await page.goto(`/map/${neighbor}?buildingId=${building}`);
+    await expect(
+      page.getByRole("region", { name: "Current lease" }),
+    ).toContainText("restricted");
+    await expect(
+      page.getByRole("region", { name: "Recent statements" }),
+    ).toContainText("restricted");
+    const statuses = await page.evaluate(
+      async ({ building, neighbor }) =>
+        Promise.all(
+          ["meters", "statements", "history"].map(async (section) => {
+            const response = await fetch(
+              `/api/v1/buildings/${building}/units/${neighbor}/${section}`,
+            );
+            return response.status;
+          }),
+        ),
+      { building, neighbor },
+    );
+    expect(statuses).toEqual([403, 403, 403]);
+    await page.screenshot({
+      path: testInfo.outputPath("unit-details-resident-restricted.png"),
+      fullPage: true,
+    });
+  } finally {
+    await page.close();
+  }
+});
+
+test("M2-07: assigned technicians see repairs without lease, meter or financial data", async ({
+  browser,
+}) => {
+  const page = await browser.newPage({ baseURL: fixture().origin });
+  try {
+    await page.goto("/sign-in");
+    await signIn(page, "ioana");
+    await page.goto(href);
+    await expect(
+      page.getByRole("region", { name: "Current lease" }),
+    ).toContainText("restricted");
+    await expect(
+      page.getByRole("region", { name: "Meters and recent readings" }),
+    ).toContainText("restricted");
+    await expect(
+      page.getByRole("region", { name: "Recent statements" }),
+    ).toContainText("restricted");
+    const status = await page.evaluate(
+      async ({ building, unit }) =>
+        (await fetch(`/api/v1/buildings/${building}/units/${unit}/statements`))
+          .status,
+      { building, unit },
+    );
+    expect(status).toBe(403);
+  } finally {
+    await page.close();
+  }
+});

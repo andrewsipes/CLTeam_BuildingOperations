@@ -1,8 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { FloorMap, unitHref } from './floor-map';
-import { UnitDetail } from './unit-detail';
-import { Application } from './context';
 import type { BuildingMap } from './types';
 
 const map: BuildingMap = {
@@ -52,6 +50,9 @@ test('unit popup keeps filters and URL, traps focus and restores its opener afte
   fireEvent.keyDown(dialog, { key: 'Tab' });
   expect(within(dialog).getByRole('button', { name: 'Close unit details' })).toHaveFocus();
   fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });
+  expect(within(dialog).getByRole('link', { name: 'Open full unit details' })).toHaveFocus();
+  expect(within(dialog).getByRole('link', { name: 'Open full unit details' })).toHaveAttribute('href', unitHref('building', 'a'));
+  fireEvent.keyDown(dialog, { key: 'Tab' });
   expect(within(dialog).getByRole('button', { name: 'Close unit details' })).toHaveFocus();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Close unit details' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -208,20 +209,4 @@ test('inventory and embedded maps preserve their static rendering contracts', ()
   view.rerender(<FloorMap map={map} embedded />);
   expect(screen.getAllByRole('img')).toHaveLength(2);
   expect(screen.queryByRole('link')).not.toBeInTheDocument();
-});
-
-test('unit details use only scoped map data and preserve zero rooms and missing status', () => {
-  const context = {
-    api: vi.fn(), profile: { id: 'staff', personId: 'person', roles: [] },
-    buildings: [{ id: 'building', name: 'Example building', address: 'Example Lane', contact: '', status: 'Active' as const, version: 'v' }],
-    buildingId: 'building', revision: 0, unreadCount: 0, refresh: vi.fn(), download: vi.fn(),
-  };
-  const view = render(<Application.Provider value={context}><UnitDetail map={map} id="a" /></Application.Provider>);
-  expect(screen.getByRole('heading', { name: 'Unit A' })).toBeVisible();
-  expect(screen.getByText('Rooms').nextElementSibling).toHaveTextContent('0');
-  view.rerender(<Application.Provider value={context}><UnitDetail map={map} id="c" /></Application.Provider>);
-  expect(screen.getByText('Operation').nextElementSibling).toHaveTextContent('Status unavailable');
-  view.rerender(<Application.Provider value={context}><UnitDetail map={map} id="outside-scope" /></Application.Provider>);
-  expect(screen.queryByRole('heading', { name: 'Unit A' })).not.toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Back to floor map' })).toHaveAttribute('href', '/map?buildingId=building');
 });

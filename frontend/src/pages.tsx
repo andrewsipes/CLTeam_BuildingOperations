@@ -35,14 +35,17 @@ export function PropertiesPage() {
 }
 
 export function BuildingMapPage({ unitId }: { unitId?: string } = {}) {
+  return unitId ? <UnitDetail id={unitId} /> : <BuildingMapOverview />;
+}
+
+function BuildingMapOverview() {
   const { buildingId, buildings, refresh } = useApplication();
   const map = useMap(true);
-  return <>{!unitId && <h1>Floor map</h1>}<ErrorMessage error={map.error} />
+  return <><h1>Floor map</h1><ErrorMessage error={map.error} />
     {!buildingId && <p>Select a building to view its map.</p>}
     {buildingId && map.loading && <p role="status">Loading floor map...</p>}
     {!!map.error && <button onClick={refresh}>Retry loading floor map</button>}
-    {map.data && (unitId ? <UnitDetail map={map.data} id={unitId} /> :
-      <FloorLayoutEditor key={buildingId} map={map.data} buildingName={buildings.find(building => building.id === buildingId)?.name} />)}
+    {map.data && <FloorLayoutEditor key={buildingId} map={map.data} buildingName={buildings.find(building => building.id === buildingId)?.name} />}
   </>;
 }
 

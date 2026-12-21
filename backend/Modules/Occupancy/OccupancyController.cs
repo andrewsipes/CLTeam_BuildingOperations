@@ -187,8 +187,8 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         int page = 1, int pageSize = 25)
     {
         var unit = await db.Units.FindAsync([id], ct) ?? throw DomainException.NotFound();
+        var query = await access.ReadableLeasesAsync(unit, ct);
         var manager = await access.IsManagerAsync(unit.BuildingId, ct);
-        var query = await ReadableUnitLeasesAsync(unit, ct);
         return Ok(await query.OrderByDescending(l => l.From).ThenBy(l => l.Id).Select(l => new UnitLeaseTermsResponse(
             l.Id, l.UnitId, l.HouseholdId, l.From, l.Until, l.MonthlyRent, l.Cancelled, l.Version,
             db.Households.Where(h => h.Id == l.HouseholdId).Select(h => h.Name).First(),
@@ -202,20 +202,10 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     {
         var unit = await db.Units.AsNoTracking().SingleOrDefaultAsync(u =>
             db.Leases.Any(l => l.Id == id && l.UnitId == u.Id), ct) ?? throw DomainException.NotFound();
-        var query = await ReadableUnitLeasesAsync(unit, ct);
+        var query = await access.ReadableLeasesAsync(unit, ct);
         return Ok(await query.Where(l => l.Id == id)
             .Select(l => new LeaseReminderTarget(l.Id, unit.BuildingId, unit.Number, l.From, l.Until))
             .SingleOrDefaultAsync(ct) ?? throw DomainException.NotFound());
-    }
-
-    private async Task<IQueryable<Lease>> ReadableUnitLeasesAsync(Unit unit, CancellationToken ct)
-    {
-        var query = db.Leases.AsNoTracking().Where(l => l.UnitId == unit.Id);
-        if (await access.IsPropertyEditorAsync(unit.BuildingId, ct)) return query;
-        var user = await access.AccountAsync(ct);
-        return query.Where(l => db.Members.Any(m => m.HouseholdId == l.HouseholdId && m.PersonId == user.PersonId &&
-            m.From < l.Until && (m.Until == null || m.Until > l.From)) &&
-            db.Roles.Any(r => r.UserAccountId == user.Id && r.Role == Role.Resident && r.BuildingId == unit.BuildingId));
     }
 
     [HttpPost("leases/{id:guid}/occupancy")]

@@ -135,6 +135,18 @@ public sealed class Access(OperationsDbContext db, IHttpContextAccessor http, Ti
                  (r.Role == Role.Resident && w.ReportedBy == user.Id))));
     }
 
+    public async Task<IQueryable<Lease>> ReadableLeasesAsync(Unit unit, CancellationToken ct)
+    {
+        var query = db.Leases.AsNoTracking().Where(l => l.UnitId == unit.Id);
+        if (await IsPropertyEditorAsync(unit.BuildingId, ct)) return query;
+        var user = await AccountAsync(ct);
+        return query.Where(l => db.Members.Any(m => m.HouseholdId == l.HouseholdId &&
+            m.PersonId == user.PersonId && m.From < l.Until &&
+            (m.Until == null || m.Until > l.From)) &&
+            db.Roles.Any(r => r.UserAccountId == user.Id && r.Role == Role.Resident &&
+                r.BuildingId == unit.BuildingId));
+    }
+
     public async Task<IQueryable<Statement>> StatementsAsync(CancellationToken ct, bool ownOnly = false)
     {
         var user = await AccountAsync(ct);

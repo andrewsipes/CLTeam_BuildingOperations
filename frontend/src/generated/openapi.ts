@@ -849,6 +849,219 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/buildings/{buildingId}/units/{unitId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    buildingId: string;
+                    unitId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["UnitDetailResponse"];
+                        "application/json": components["schemas"]["UnitDetailResponse"];
+                        "text/json": components["schemas"]["UnitDetailResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{buildingId}/units/{unitId}/work-orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    past?: boolean;
+                    page?: number | string;
+                    pageSize?: number | string;
+                };
+                header?: never;
+                path: {
+                    buildingId: string;
+                    unitId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PageOfUnitWorkOrder"];
+                        "application/json": components["schemas"]["PageOfUnitWorkOrder"];
+                        "text/json": components["schemas"]["PageOfUnitWorkOrder"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{buildingId}/units/{unitId}/meters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    page?: number | string;
+                    pageSize?: number | string;
+                };
+                header?: never;
+                path: {
+                    buildingId: string;
+                    unitId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PageOfUnitMeter"];
+                        "application/json": components["schemas"]["PageOfUnitMeter"];
+                        "text/json": components["schemas"]["PageOfUnitMeter"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{buildingId}/units/{unitId}/statements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    page?: number | string;
+                    pageSize?: number | string;
+                };
+                header?: never;
+                path: {
+                    buildingId: string;
+                    unitId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PageOfUnitStatement"];
+                        "application/json": components["schemas"]["PageOfUnitStatement"];
+                        "text/json": components["schemas"]["PageOfUnitStatement"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{buildingId}/units/{unitId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    page?: number | string;
+                    pageSize?: number | string;
+                };
+                header?: never;
+                path: {
+                    buildingId: string;
+                    unitId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PageOfUnitHistoryRecord"];
+                        "application/json": components["schemas"]["PageOfUnitHistoryRecord"];
+                        "text/json": components["schemas"]["PageOfUnitHistoryRecord"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/buildings/{buildingId}/people": {
         parameters: {
             query?: never;
@@ -5965,8 +6178,44 @@ export interface components {
             /** Format: int32 */
             total: number | string;
         };
+        PageOfUnitHistoryRecord: {
+            items: components["schemas"]["UnitHistoryRecord"][];
+            /** Format: int32 */
+            pageNumber: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
         PageOfUnitLeaseTermsResponse: {
             items: components["schemas"]["UnitLeaseTermsResponse"][];
+            /** Format: int32 */
+            pageNumber: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
+        PageOfUnitMeter: {
+            items: components["schemas"]["UnitMeter"][];
+            /** Format: int32 */
+            pageNumber: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
+        PageOfUnitStatement: {
+            items: components["schemas"]["UnitStatement"][];
+            /** Format: int32 */
+            pageNumber: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
+        PageOfUnitWorkOrder: {
+            items: components["schemas"]["UnitWorkOrder"][];
             /** Format: int32 */
             pageNumber: number | string;
             /** Format: int32 */
@@ -6260,6 +6509,53 @@ export interface components {
             /** Format: byte */
             version: string;
         };
+        UnitCurrentLease: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            until: string;
+            /** Format: double */
+            monthlyRent: number | string;
+            currency: null | string;
+            /** Format: double */
+            deposit: null | number | string;
+        };
+        UnitDetailPermissions: {
+            lease: boolean;
+            meters: boolean;
+            statements: boolean;
+            history: boolean;
+        };
+        UnitDetailResponse: {
+            /** Format: uuid */
+            id: string;
+            number: string;
+            type: null | components["schemas"]["UnitType"];
+            /** Format: double */
+            area: number | string;
+            /** Format: int32 */
+            rooms: null | number | string;
+            isCommonSpace: boolean;
+            buildingName: string;
+            floorName: string;
+            archived: boolean;
+            occupancy: null | components["schemas"]["UnitOccupancy"];
+            operationalState: components["schemas"]["UnitOperation"];
+            currentLease: null | components["schemas"]["UnitCurrentLease"];
+            permissions: components["schemas"]["UnitDetailPermissions"];
+        };
+        UnitHistoryRecord: {
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            until: null | string;
+            cancelled: boolean;
+        };
         UnitLayoutRequest: {
             /** Format: double */
             x: number | string;
@@ -6298,6 +6594,15 @@ export interface components {
             /** Format: date-time */
             endedAt: null | string;
         };
+        UnitMeter: {
+            /** Format: uuid */
+            id: string;
+            serialNumber: string;
+            utility: string;
+            /** Format: date */
+            retiredOn: null | string;
+            recentReadings: components["schemas"]["UnitRecentReading"][];
+        };
         /** @enum {null|string} */
         UnitOccupancy: "Occupied" | "Vacant" | null;
         /** @enum {string} */
@@ -6315,6 +6620,15 @@ export interface components {
             id?: string;
             /** Format: byte */
             version?: string;
+        };
+        UnitRecentReading: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            date: string;
+            /** Format: double */
+            value: number | string;
+            corrected: boolean;
         };
         UnitRequest: {
             /** Format: uuid */
@@ -6336,6 +6650,23 @@ export interface components {
             /** Format: int32 */
             rooms?: null | number | string;
         };
+        UnitStatement: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            until: string;
+            /** Format: date-time */
+            issuedAt: string;
+            /** Format: date */
+            dueDate: string;
+            /** Format: double */
+            total: number | string;
+            /** Format: double */
+            paid: number | string;
+            overdue: boolean;
+        };
         UnitStatus: {
             /** Format: uuid */
             unitId: string;
@@ -6344,6 +6675,17 @@ export interface components {
         };
         /** @enum {null|string} */
         UnitType: "Apartment" | "Commercial" | "Storage" | "Parking" | null;
+        UnitWorkOrder: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            status: components["schemas"]["WorkStatus"];
+            priority: components["schemas"]["Priority"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            dueAt: string;
+        };
         UnreadNotificationCountResponse: {
             /** Format: int32 */
             count: number | string;
