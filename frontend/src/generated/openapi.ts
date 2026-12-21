@@ -496,6 +496,7 @@ export interface paths {
                 query?: {
                     page?: number | string;
                     pageSize?: number | string;
+                    includeArchived?: boolean;
                 };
                 header?: never;
                 path: {
@@ -2313,7 +2314,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["WorkOrderDetail"];
+                        "application/json": components["schemas"]["WorkOrderDetail"];
+                        "text/json": components["schemas"]["WorkOrderDetail"];
+                    };
                 };
             };
         };
@@ -5316,6 +5321,8 @@ export interface components {
             newUnits: components["schemas"]["FloorNewUnit"][];
             newFeatures: components["schemas"]["FloorNewFeature"][];
             removedFeatures: components["schemas"]["FloorFeatureRemoval"][];
+            removedUnits?: components["schemas"]["FloorUnitRemoval"][];
+            restoredUnits?: components["schemas"]["FloorUnitMove"][];
         };
         FloorLayoutResult: {
             units: components["schemas"]["Unit"][];
@@ -5340,6 +5347,12 @@ export interface components {
             /** Format: uuid */
             id: string;
             layout: components["schemas"]["UnitLayoutRequest"];
+        };
+        FloorUnitRemoval: {
+            /** Format: uuid */
+            id: string;
+            /** Format: byte */
+            version: string;
         };
         HomeSnapshot: {
             /** Format: uuid */
@@ -6163,6 +6176,8 @@ export interface components {
             version: string;
         };
         Unit: {
+            /** Format: date-time */
+            deletedAt: null | string;
             /** Format: uuid */
             buildingId: string;
             /** Format: uuid */
@@ -6318,6 +6333,25 @@ export interface components {
             /** Format: byte */
             version: string;
         };
+        WorkAttachmentEntry: {
+            /** Format: uuid */
+            id: string;
+            contentType: string;
+        };
+        WorkCommentEntry: {
+            /** Format: uuid */
+            id: string;
+            text: string;
+            /** Format: date-time */
+            at: string;
+            authorName: null | string;
+        };
+        WorkHistoryEntry: {
+            status: components["schemas"]["WorkStatus"];
+            /** Format: date-time */
+            at: string;
+            actorName: null | string;
+        };
         WorkloadSnapshot: {
             /** Format: int32 */
             open: number | string;
@@ -6363,8 +6397,53 @@ export interface components {
             /** Format: byte */
             version?: string;
         };
+        WorkOrderDetail: {
+            workOrder: components["schemas"]["WorkOrderSnapshot"];
+            unitArchived: boolean;
+            assignedTechnician: null | components["schemas"]["WorkTechnician"];
+            canReopen: boolean;
+            /** Format: date-time */
+            reopenUntil: null | string;
+            history: components["schemas"]["WorkHistoryEntry"][];
+            comments: components["schemas"]["WorkCommentEntry"][];
+            attachments: components["schemas"]["WorkAttachmentEntry"][];
+        };
+        WorkOrderSnapshot: {
+            /** Format: uuid */
+            id: string;
+            /** Format: byte */
+            version: string;
+            /** Format: uuid */
+            buildingId: string;
+            /** Format: uuid */
+            unitId: string;
+            /** Format: uuid */
+            reportedBy: string;
+            /** Format: uuid */
+            technicianId: null | string;
+            /** Format: uuid */
+            categoryId: null | string;
+            title: string;
+            description: string;
+            status: components["schemas"]["WorkStatus"];
+            priority: components["schemas"]["Priority"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            dueAt: string;
+            /** Format: date-time */
+            resolvedAt: null | string;
+            /** Format: date-time */
+            autoCloseAt: null | string;
+            slaBreached: boolean;
+        };
         /** @enum {string} */
         WorkStatus: "Submitted" | "Triaged" | "Assigned" | "InProgress" | "Resolved" | "Closed" | "Cancelled" | "OnHold";
+        WorkTechnician: {
+            /** Format: uuid */
+            id: string;
+            displayName: string;
+        };
     };
     responses: never;
     parameters: never;

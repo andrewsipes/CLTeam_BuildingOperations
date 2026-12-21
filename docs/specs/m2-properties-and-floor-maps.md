@@ -5,7 +5,63 @@
 - Evidence: [property API](../../backend/Modules/Properties/PropertiesController.cs),
   [map and property UI](../../frontend/src/pages.tsx).
 
-## M2-04 floor-wide editing clarification (2026-12-21)
+## M2-04 fixed cores and reversible unit removal (2026-12-21)
+
+This supersedes the editable-size, unused-only deletion and no-migration
+statements in the earlier clarification below. Stairs and elevators have
+fixed 90 by 80 layout dimensions, including existing structural features
+and recognized legacy common areas. They remain movable and rotatable.
+The visible kind is Stairs; the API keeps Stairwell for compatibility.
+Corridors and walls retain editable dimensions. Delete button labels stay
+constant and are disabled without the corresponding selection.
+
+Removing a saved unit requires a warning and explicit Save layout. The
+backend archives the original row rather than deleting it. Active maps,
+inventory, pickers, counts and future billing exclude it. Lease, occupancy,
+ownership, repair and financial history retain the same foreign keys.
+Current/future leases, uncancelled drafts, unclosed repairs, current/future
+ownership, unretired meters and unissued lease billing block removal.
+New work orders, assignments, reopening and new occupancy/ownership/meter
+assignments reject archived units under the shared unit lock.
+
+Restore removed unit explicitly selects the original record, distinguished
+by its ID even when numbers are reused. The selected floor receives that
+same record only on Save; Cancel makes no persistent change. Restoration
+does not reactivate old leases, drafts, meters or repairs. History has an
+explicit Include removed units option; archived records have no lease or
+period-edit controls. Creating a different unit is not restoration and does
+not transfer another record's history.
+
+The forward migration adds nullable Units.DeletedAt, normalizes core sizes
+and generic Stairs labels without moving objects, and checks final geometry
+before updating. An expansion overlap aborts the entire migration. It does
+not reset demo data or expand the approved hosted-migration batch.
+
+## M2-04 floor-wide editing clarification (2026-12-21, historical)
+
+Toolbar follow-up: one visibly grouped, keyboard-accessible Layout toolbar
+contains Add unit, Add structural feature, Delete unit, structural removal,
+More canvas space, Fit floor, snapping and the Layout object dropdown.
+Deleting a saved unit requires confirmation and only stages deletion until
+Save layout; Cancel restores it. Only unused units can be deleted. History
+rejection or a stale version rolls back the entire save and retains the draft.
+Deleting a new, unsaved unit simply removes it from the draft without a
+persisted deletion. Changing selection never prompts.
+Add structural feature opens an options dialog before creating a draft object.
+Choose stairs/stairwell, elevator, corridor or wall; edit its label, rotation
+and dimensions; then Add to floor selects the new object for dragging.
+Cancel/Escape creates nothing and preserves other floor edits. No doors.
+New stairs and elevators default to 90 by 80 layout units, matching the
+existing Floor 1 common areas. Dimensions remain editable before and after
+adding. Changing kind preserves dimensions the user has customized; reopening
+the dialog starts fresh defaults. Existing saved objects are never resized
+by these creation defaults. Corridor/wall defaults remain 60 by 40.
+
+Normal and edit-mode unit tooltips show separate rows with bold field labels:
+Unit, Area, Status, Maintenance and Type. Occupancy and operational status are
+not conflated. Hidden occupancy is Not shared; missing status is Unknown;
+common-area occupancy is Not applicable. Structural tooltips show feature
+identity/type/geometry, never invented occupancy or billable area.
 
 The user approved one floor-wide draft with explicit Save/Cancel and grid/edge
 snapping. This supersedes the per-object save/selection-confirmation behavior

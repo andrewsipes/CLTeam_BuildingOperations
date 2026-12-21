@@ -1,5 +1,22 @@
 # M1-M7 relational data model
 
+## M2-04 reversible removal amendment (2026-12-21)
+
+Units now retain nullable `DeletedAt` rather than physically deleting rows
+with completed history. Every existing FK keeps the original identity.
+Active inventory/map/selection/dashboard/future-billing queries filter the
+marker; historical lease, ownership, occupancy, statement and repair joins
+deliberately do not. `includeArchived` is explicit inventory/history discovery,
+not broader authorization. Restore reuses the same row and can place it on
+another floor in the same authorized building without reviving child states.
+The model adds one nullable column; table and relationship counts do not change.
+
+SQL additionally fixes LayoutFeature Kind 0/1 dimensions to 90 by 80.
+Application guards cover legacy common-area aliases and serialize archival
+against lease, ownership, meter, work-order and availability writers using
+the existing unit PK lock. Archive/restore reuse post-commit cache invalidation
+and audit records. No global query filter, new service or history purge is used.
+
 Requirement: [DB-C02 (#109)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/109).
 Reviewed 2026-12-09 against `preview` at
 `1ad9bb440b74dcd7bd2741458db3f35855b49a1f`; `main` was checked at
@@ -17,6 +34,9 @@ after commit. This permits swaps without temporary overlapping persisted states.
 The draft is transient client memory, not a document/table or per-user layout.
 No table, column, index, FK, ERD cardinality, migration or normalization change.
 Overlap remains an application invariant, not a SQL exclusion constraint.
+Staged unit deletion reuses the inventory history guard and existing restrictive
+FKs. Building then ordered unit locks serialize the batch with lease creation;
+the same unit guard is used by legacy inventory deletion. No history is cascaded.
 
 This is the implemented SQL Server model, not a proposed NoSQL design or a
 claim that every M1-M7 feature has release acceptance. The 35 application
@@ -302,6 +322,7 @@ erDiagram
         decimal Area "square metres"
         bool IsCommonSpace
         string UnavailableReason "nullable, private manual marker"
+        datetimeoffset DeletedAt "nullable, removed from active use"
     }
     Households {
         uuid Id PK

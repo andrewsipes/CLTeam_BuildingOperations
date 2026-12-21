@@ -24,7 +24,7 @@ export function UnitAttributes({ unit, value, onChange, onSharedChange }: {
         if (value) onChange?.({ ...value, isCommonSpace: event.target.checked });
       }} />
     </Field>
-    {isShared ? <p>Enter a common-area label such as Stairwell, Basement, Elevator or Roof. Type and rooms do not apply.</p> : <>
+    {isShared ? <p>Enter a common-area label such as Stairs, Basement, Elevator or Roof. Type and rooms do not apply.</p> : <>
       <Field label={unit ? 'Updated unit type' : 'Unit type'} errorKey="type">
         <select name="type" defaultValue={value ? undefined : unit ? unit.type || '' : 'Apartment'}
           value={value ? value.type || '' : undefined} onChange={event => {

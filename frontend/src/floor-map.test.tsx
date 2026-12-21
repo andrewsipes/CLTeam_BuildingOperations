@@ -173,6 +173,29 @@ test('unknown status and private occupancy are not turned into healthy or vacant
   expect(screen.getByRole('link', { name: 'Second floor, A: Occupancy not shared; Status unavailable' })).toBeVisible();
 });
 
+test('tooltip fields have bold labels, distinct values and do not infer hidden or missing occupancy', () => {
+  const view = render(<FloorMap map={map} />);
+  const show = (name: RegExp) => {
+    fireEvent.mouseEnter(screen.getByRole('link', { name }));
+    return within(screen.getByRole('tooltip'));
+  };
+  let tip = show(/First floor, A:/);
+  for (const [label, value] of [['Area:', '12 m²'], ['Status:', 'Occupied'], ['Maintenance:', 'Normal']]) {
+    expect(tip.getByText(label).tagName).toBe('STRONG');
+    expect(tip.getByText(label).parentElement).toHaveTextContent(`${label} ${value}`);
+  }
+  tip = show(/First floor, B:/);
+  expect(tip.getByText('Status:').parentElement).toHaveTextContent('Not applicable');
+  expect(tip.getByText('Maintenance:').parentElement).toHaveTextContent('Open issue');
+  view.rerender(<FloorMap map={{ ...map, occupiedUnitIds: null,
+    unitStatuses: [{ unitId: 'a', occupancy: null, operationalState: 'UnderMaintenance' }] }} />);
+  tip = show(/First floor, A:/);
+  expect(tip.getByText('Status:').parentElement).toHaveTextContent('Not shared');
+  expect(tip.getByText('Maintenance:').parentElement).toHaveTextContent('Under maintenance');
+  tip = show(/Second floor, A:/);
+  expect(tip.getByText('Maintenance:').parentElement).toHaveTextContent('Unknown');
+});
+
 test('inventory and embedded maps preserve their static rendering contracts', () => {
   const view = render(<FloorMap map={map} />);
   fireEvent.change(screen.getByRole('combobox', { name: 'Floor' }), { target: { value: 'first' } });

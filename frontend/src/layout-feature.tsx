@@ -1,10 +1,12 @@
 import React from 'react';
 import type { LayoutFeature } from './types';
+import { featureKindLabel, featureLabel } from './layout-kind';
 
 export function LayoutFeatureDrawing({ feature, interactive = false }: { feature: LayoutFeature; interactive?: boolean }) {
-  const { x, y, width, height, kind, label, quarterTurns } = feature;
-  return <g data-feature-id={feature.id} role="img" aria-label={`${label} (${kind})`} pointerEvents={interactive ? undefined : 'none'}>
-    <title>{label} ({kind})</title>
+  const { x, y, width, height, kind, quarterTurns } = feature;
+  const label = featureLabel(feature.label);
+  return <g data-feature-id={feature.id} role="img" aria-label={`${label} (${featureKindLabel(kind)})`} pointerEvents={interactive ? undefined : 'none'}>
+    <title>{label} ({featureKindLabel(kind)})</title>
     <rect x={x} y={y} width={width} height={height}
       fill={kind === 'Wall' ? '#536775' : kind === 'Corridor' ? '#f2f4f7' : '#e1e6eb'}
       stroke="#536775" strokeWidth={kind === 'Corridor' ? .5 : 1} />

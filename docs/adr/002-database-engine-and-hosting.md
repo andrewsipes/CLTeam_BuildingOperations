@@ -7,6 +7,19 @@
 
 ## Context
 
+### M2-04 reversible unit removal (2026-12-21; proposed status unchanged)
+
+The additive UnitArchivalAndFixedLayoutSizes migration retains each Unit ID
+and its history, adding nullable DeletedAt instead of cascading removal.
+Active access paths filter it explicitly; authorized history joins retain it.
+Archive and restore use the existing SQL transaction, building/unit locks,
+rowversion, audit and post-commit cache invalidation. New operational writes
+share the unit lock to prevent a removal race. A fixed-size feature constraint
+and preflighted geometry normalization apply existing 90 by 80 core defaults.
+Expansion collisions abort migration; downgrade refuses while archived rows
+exist, rather than silently making them active. This does not approve hosted
+migration execution, change database/hosting technology, or authorize reseeding.
+
 ### M1-03 model extension (2026-12-14; proposed status unchanged)
 
 Required email/phone live only on People, preserving the existing optional

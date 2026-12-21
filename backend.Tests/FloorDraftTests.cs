@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using BuildingOperations.Modules.Occupancy;
 using BuildingOperations.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -157,6 +158,7 @@ public sealed partial class ApiTests
     [InlineData("newUnits")]
     [InlineData("newFeatures")]
     [InlineData("removedFeatures")]
+    [InlineData("removedUnits")]
     public async Task FloorDraftRejectsNullCollectionsAndEntriesWithoutServerErrors(string collection)
     {
         using var writer = factory.Client(ApiFactory.ManagerOid);
@@ -199,5 +201,125 @@ public sealed partial class ApiTests
                 layout = LayoutFeatureBody(floorId, "Wall", 120.1234m, version: obstacle.GetProperty("version").GetString()) } }
         })).StatusCode);
         Assert.Equal(120.1234m, await db.LayoutFeatures.Where(f => f.Id == obstacle.GetProperty("id").GetGuid()).Select(f => f.X).SingleAsync());
+    }
+
+    [Theory]
+    [InlineData(Role.BuildingManager)]
+    [InlineData(Role.Administrator)]
+    public async Task FloorDraftDeletesUnusedUnitAndReusesItsSpaceAtomically(Role role)
+    {
+        using var writer = factory.Client(role == Role.Administrator ? ApiFactory.AdminOid : ApiFactory.ManagerOid);
+        var path = $"/api/v1/buildings/{factory.BuildingId}";
+        var floor = await LifecycleBody(await writer.PostAsJsonAsync(path + "/floors", new { number = 82, name = "Delete unit draft" }));
+        var floorId = floor.GetProperty("id").GetGuid();
+        var first = await LifecycleBody(await writer.PostAsJsonAsync(path + "/units", LayoutUnit(floorId, "Remove", 0)));
+        var second = await LifecycleBody(await writer.PostAsJsonAsync(path + "/units", LayoutUnit(floorId, "Keep", 40)));
+        await writer.GetAsync(path + "/map");
+        var response = await writer.PutAsJsonAsync($"{path}/floors/{floorId}/layout", new
+        {
+            units = new[] { FloorMove(second, 0) },
+            removedUnits = new[] { new { id = first.GetProperty("id").GetGuid(), version = first.GetProperty("version").GetString() } }
+        });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var current = await writer.GetFromJsonAsync<JsonElement>(path + "/map");
+        Assert.DoesNotContain(current.GetProperty("units").EnumerateArray(), u => u.GetProperty("id").GetGuid() == first.GetProperty("id").GetGuid());
+        Assert.Equal(0m, current.GetProperty("units").EnumerateArray().Single(u => u.GetProperty("id").GetGuid() ==
+            second.GetProperty("id").GetGuid()).GetProperty("x").GetDecimal());
+    }
+
+    [Fact]
+    public async Task FloorDraftUnitDeletionRejectsHistoryWrongScopeDuplicateAndStaleVersionsWithoutPartialWrites()
+    {
+        using var writer = factory.Client(ApiFactory.ManagerOid);
+        var path = $"/api/v1/buildings/{factory.BuildingId}";
+        var floor = await LifecycleBody(await writer.PostAsJsonAsync(path + "/floors", new { number = 82, name = "Delete guard draft" }));
+        var floorId = floor.GetProperty("id").GetGuid();
+        var unit = await LifecycleBody(await writer.PostAsJsonAsync(path + "/units", LayoutUnit(floorId, "Remove", 0)));
+        var removal = new { id = unit.GetProperty("id").GetGuid(), version = unit.GetProperty("version").GetString() };
+        var url = $"{path}/floors/{floorId}/layout";
+        Assert.Equal(HttpStatusCode.BadRequest, (await writer.PutAsJsonAsync(url,
+            new { units = new[] { FloorMove(unit, 100) }, removedUnits = new[] { removal } })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await writer.PutAsJsonAsync($"{path}/floors/{factory.FloorId}/layout",
+            new { removedUnits = new[] { removal } })).StatusCode);
+        (await writer.PutAsJsonAsync($"{path}/units/{removal.id}/layout",
+            new { x = 20, y = 0, width = 20, height = 20, version = removal.version })).EnsureSuccessStatusCode();
+        var before = await writer.GetFromJsonAsync<JsonElement>(path + "/map");
+        var stale = await writer.PutAsJsonAsync(url, new
+        {
+            removedUnits = new[] { removal },
+            newFeatures = new[] { new { id = Guid.NewGuid(), feature = LayoutFeatureBody(floorId, "Wall", 100) } }
+        });
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Equal(before.GetRawText(), (await writer.GetFromJsonAsync<JsonElement>(path + "/map")).GetRawText());
+        var protectedUnit = before.GetProperty("units").EnumerateArray().Single(u => u.GetProperty("id").GetGuid() == factory.UnitId);
+        var response = await writer.PutAsJsonAsync($"{path}/floors/{protectedUnit.GetProperty("floorId").GetGuid()}/layout", new
+        {
+            removedUnits = new[] { new { id = factory.UnitId, version = protectedUnit.GetProperty("version").GetString() } },
+            newFeatures = new[] { new { id = Guid.NewGuid(), feature = LayoutFeatureBody(
+                protectedUnit.GetProperty("floorId").GetGuid(), "Wall", 5000) } }
+        });
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("unit_in_use", problem.GetProperty("title").GetString());
+        Assert.Equal(response.Headers.GetValues("X-Correlation-ID").Single(), problem.GetProperty("traceId").GetString());
+        Assert.Equal(before.GetRawText(), (await writer.GetFromJsonAsync<JsonElement>(path + "/map")).GetRawText());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FloorDraftAndInventoryDeletionWaitForLeaseHistoryAndRecheckAfterCommit(bool floorBatch)
+    {
+        var unit = await IntegrityUnitAsync();
+        using var writer = factory.Client(ApiFactory.ManagerOid);
+        await using var holderScope = factory.Services.CreateAsyncScope();
+        await using var observerScope = factory.Services.CreateAsyncScope();
+        var holderDb = holderScope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var observer = observerScope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        var ct = timeout.Token;
+        await using var tx = await holderDb.Database.BeginTransactionAsync(ct);
+        await LeaseRules.LockUnitAsync(holderDb, unit.Id, ct);
+        var holder = await holderDb.Database.SqlQuery<short>($"SELECT @@SPID AS [Value]").SingleAsync(ct);
+        var path = $"/api/v1/buildings/{unit.BuildingId}";
+        var waiter = floorBatch
+            ? writer.PutAsJsonAsync($"{path}/floors/{unit.FloorId}/layout",
+                new { removedUnits = new[] { new { id = unit.Id, version = unit.Version } } }, ct)
+            : writer.SendAsync(new HttpRequestMessage(HttpMethod.Delete, $"{path}/units/{unit.Id}")
+                { Content = JsonContent.Create(new { version = unit.Version }) }, ct);
+        try
+        {
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            wait.CancelAfter(TimeSpan.FromSeconds(10));
+            while (!waiter.IsCompleted && !wait.IsCancellationRequested)
+            {
+                var blocked = await observer.Database.SqlQuery<int>($"""
+                    SELECT COUNT(*) AS [Value] FROM sys.dm_exec_requests AS r
+                    CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) AS s
+                    WHERE r.blocking_session_id = {holder}
+                      AND s.text LIKE N'%UPDLOCK, HOLDLOCK, INDEX(%PK_Units%'
+                    """).SingleAsync(ct);
+                if (blocked == 1) break;
+                await Task.Delay(25, ct);
+            }
+            Assert.False(wait.IsCancellationRequested || waiter.IsCompleted,
+                "Deletion must wait on the shared unit guard before checking history.");
+            holderDb.LeaseDrafts.Add(new LeaseDraft
+            {
+                UnitId = unit.Id, HouseholdId = factory.HouseholdId, From = new DateOnly(2035, 1, 1),
+                Until = new DateOnly(2035, 1, 6), MonthlyRent = 825m
+            });
+            await holderDb.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        finally
+        {
+            await tx.DisposeAsync();
+        }
+        using var response = await waiter;
+        var problem = await ReadProblemAsync(response, HttpStatusCode.Conflict);
+        Assert.Equal("unit_in_use", problem.GetProperty("title").GetString());
+        Assert.True(await observer.Units.AnyAsync(u => u.Id == unit.Id, ct));
+        Assert.False(await observer.Audit.AnyAsync(a => a.ResourceId == unit.Id && a.Action == "unit.deleted", ct));
     }
 }

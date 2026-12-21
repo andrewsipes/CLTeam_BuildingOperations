@@ -9,6 +9,7 @@ import { FloorMap } from './floor-map';
 import { UnitDetail } from './unit-detail';
 import { FloorLayoutEditor } from './floor-layout-editor';
 import { UnitAttributes, unitAttributes } from './unit-form';
+import { hasFixedUnitSize } from './layout-kind';
 export { FloorMap } from './floor-map';
 import { Account, Announcement, BuildingStatus, CatalogEntry, Household, Role, RoleGrant } from './types';
 import { ActionForm, Collection, date, ErrorMessage, Field, number, optional, text, today, useLoad, VersionedRemoval } from './ui';
@@ -155,25 +156,42 @@ function LayoutEditor() {
       <Field label="Updated unit area (m²)" errorKey="area"><input name="area" type="number" defaultValue={unit.area} min="0.0001" step="0.0001" max="1000000" required /></Field>
       {(['x', 'y', 'width', 'height'] as const).map((key, index) =>
         <Field label={`Updated map ${key}`} key={key}><input name={key} type="number" defaultValue={unit[key]}
-          min={index < 2 ? 0 : '0.0001'} step="0.0001" max="1000000" required /></Field>)}
+          min={index < 2 ? 0 : '0.0001'} step="0.0001" max="1000000"
+          readOnly={index >= 2 && hasFixedUnitSize(unit)} required /></Field>)}
     </ActionForm>}
     {unit && permits(profile, 'BuildingManager', buildingId) &&
       <UnitAvailabilityEditor key={`${buildingId}-${unit.id}`} buildingId={buildingId} unitId={unit.id} />}
     {unit && <VersionedRemoval key={`delete-${unit.id}`} api={api} path={`/buildings/${buildingId}/units/${unit.id}`}
-      version={unit.version} title={`Delete unused unit ${unit.number}`} onSuccess={refresh}
-      explanation="Only units without lease, ownership, meter, repair, or billing history can be deleted." />}
+      version={unit.version} title={`Delete unit ${unit.number}`} onSuccess={refresh}
+      explanation="Remove this unit from the layout and the rest of the active app. Lease and other history is kept. New work orders and assignments are blocked until you restore the original unit. Resolve active records and unissued lease billing first." />}
   </section>;
 }
 
 function LeaseHistory() {
   const { api, revision, buildingId, profile } = useApplication();
   const [unit, setUnit] = useState('');
+  const [includeArchived, setIncludeArchived] = useState(false);
+  const [historyAttempt, setHistoryAttempt] = useState(0);
   const map = useMap(true);
-  const safeUnit = map.data?.units.some(u => u.id === unit) ? unit : '';
-  const residential = map.data?.units.some(u => u.id === safeUnit && !u.isCommonSpace);
-  const manager = permits(profile, 'BuildingManager', buildingId);
+  const history = useLoad(() => buildingId && includeArchived ?
+    all(api, `/buildings/${buildingId}/units?includeArchived=true`) : Promise.resolve([]), [api, buildingId, revision, includeArchived, historyAttempt]);
+  const units = includeArchived ? history.data : map.data?.units;
+  const selected = units?.find(u => u.id === unit);
+  const safeUnit = selected?.id || '';
+  const residential = selected && !selected.isCommonSpace;
+  const manager = permits(profile, 'BuildingManager', buildingId) && !selected?.deletedAt;
   return <section className="card"><h2>Ownership, lease and occupancy history</h2>
-    <Field label="View history for unit"><select value={safeUnit} onChange={e => setUnit(e.target.value)}><UnitOptions /></select></Field>
+    <label><input type="checkbox" checked={includeArchived} onChange={event => setIncludeArchived(event.target.checked)} />Include removed units in history</label>
+    {includeArchived && history.loading && <p role="status">Loading unit history lookup...</p>}
+    <ErrorMessage error={includeArchived ? history.error : map.error} />
+    {includeArchived && !!history.error && <button type="button" onClick={() => setHistoryAttempt(value => value + 1)}>Retry unit history lookup</button>}
+    <Field label="View history for unit"><select value={safeUnit} onChange={e => setUnit(e.target.value)}>
+      <option value="">{(includeArchived ? history.loading : map.loading) ? 'Loading units...' :
+        (includeArchived ? history.error : map.error) ? 'Unit lookup failed. Refresh the page.' :
+        units?.length === 0 ? 'No units available' : 'Select a unit'}</option>
+      {units?.map(u => <option key={u.id} value={u.id}>{u.number}{u.isCommonSpace ? ' (shared)' : ''}{u.deletedAt ? ` (removed; ${u.id})` : ''}</option>)}
+    </select></Field>
+    {selected?.deletedAt && <p>This unit was removed from active use. Its history is retained. Use Restore removed unit in the floor layout editor to reactivate the original record.</p>}
     {safeUnit && residential && <h3>Leases</h3>}
     {safeUnit && residential && <LeaseChangeFeedback key={`${buildingId}:${safeUnit}:${manager}`}>{report =>
       <Collection api={api} revision={revision} path={`/units/${safeUnit}/leases`} retainOnRefresh
@@ -186,14 +204,14 @@ function LeaseHistory() {
     {safeUnit && <Collection api={api} revision={revision}
       path={`/units/${safeUnit}/owners`} columns={['Owner', 'From', 'Until (exclusive)']}>
       {o => <><td>{o.personName}</td><td>{o.from}</td><td>{o.until || 'Open-ended'}
-        {permits(profile, 'BuildingManager', buildingId) && <details><summary>Change ownership dates</summary>
+        {manager && <details><summary>Change ownership dates</summary>
           <PeriodEditor title={`Ownership for ${o.personName}`} path={`/units/${safeUnit}/owners/${o.id}`} period={o} />
         </details>}</td></>}
     </Collection>}
     {safeUnit && residential && readsBuilding(profile, buildingId) && <Collection api={api} revision={revision}
       path={`/units/${safeUnit}/occupancy`} columns={['Household', 'Occupied from', 'Until (exclusive)']}>
       {o => <><td>{o.householdName}</td><td>{o.from}</td><td>{o.until || 'Open-ended'}
-        {permits(profile, 'BuildingManager', buildingId) && <details><summary>Change occupancy dates</summary>
+        {manager && <details><summary>Change occupancy dates</summary>
           <PeriodEditor title={`Occupancy for ${o.householdName}`} path={`/leases/${o.leaseId}/occupancy/${o.id}`} period={o} />
         </details>}</td></>}
     </Collection>}

@@ -203,23 +203,144 @@ for (const [role, username] of [
       await expect(
         page.getByRole("form", { name: "Add unit or shared space" }),
       ).toBeVisible();
-      await page.getByLabel("Unit to edit").selectOption(saved.id);
-      const removal = page.getByRole("form", {
-        name: `Delete unused unit ${label}`,
+      await page.goto(`/map?buildingId=${building}`);
+      await page
+        .getByRole("combobox", { name: "Floor", exact: true })
+        .selectOption(floor.id);
+      await page
+        .getByRole("button", { name: "Edit floor layout", exact: true })
+        .click();
+      const toolbar = page.getByRole("group", {
+        name: "Layout toolbar",
+        exact: true,
       });
-      await removal.getByRole("checkbox").check();
+      await expect(
+        toolbar.getByRole("button", { name: "Delete unit", exact: true }),
+      ).toBeDisabled();
+      await toolbar
+        .getByRole("combobox", { name: "Layout object" })
+        .selectOption(`unit:${saved.id}`);
+      const removal = toolbar.getByRole("button", {
+        name: "Delete unit",
+        exact: true,
+      });
+      page.once("dialog", (dialog) => dialog.accept());
+      await removal.click();
+      expect(
+        (await readMap(page, building)).units.some(
+          (item) => item.id === saved.id,
+        ),
+      ).toBe(true);
+      await expect(
+        toolbar.getByRole("option", { name: new RegExp(label) }),
+      ).toHaveCount(0);
+      page.once("dialog", (dialog) => dialog.accept());
+      await page
+        .getByRole("button", { name: "Cancel layout changes", exact: true })
+        .click();
+      await toolbar
+        .getByRole("combobox", { name: "Layout object" })
+        .selectOption(`unit:${saved.id}`);
+      await expect(removal).toBeEnabled();
+      page.once("dialog", (dialog) => dialog.accept());
+      await removal.click();
       const deletion = page.waitForResponse(
         (result) =>
-          result.url().endsWith(`/units/${saved.id}`) &&
-          result.request().method() === "DELETE",
+          result.url().endsWith(`/floors/${floor.id}/layout`) &&
+          result.request().method() === "PUT",
       );
-      await removal
-        .getByRole("button", { name: "Delete", exact: true })
+      await page
+        .getByRole("button", { name: "Save layout", exact: true })
         .click();
-      expect((await deletion).status()).toBe(204);
+      expect((await deletion).status()).toBe(200);
       expect((await readMap(page, building)).units).toHaveLength(
         before.units.length,
       );
+      await reader.reload();
+      await expect(
+        reader.getByRole("link", { name: new RegExp(label) }),
+      ).toHaveCount(0);
+      await page.screenshot({
+        path: testInfo.outputPath("layout-toolbar-unit-deletion.png"),
+        fullPage: true,
+      });
+      const blocked = await page.evaluate(async (unitId) => {
+        const csrf = await fetch("/api/v1/auth/csrf").then((response) =>
+          response.json(),
+        );
+        const response = await fetch("/api/v1/work-orders", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-TOKEN": csrf.token,
+          },
+          body: JSON.stringify({
+            unitId,
+            title: "Removed unit must reject new work",
+            description: "Synthetic archive lifecycle check",
+          }),
+        });
+        return { status: response.status, problem: await response.json() };
+      }, saved.id);
+      expect(blocked.status).toBe(409);
+      expect(blocked.problem.title).toBe("unit_archived");
+      await toolbar
+        .getByRole("button", { name: "Restore removed unit", exact: true })
+        .click();
+      const restore = page.getByRole("dialog", {
+        name: "Restore removed unit",
+        exact: true,
+      });
+      await restore.getByLabel("Removed unit").selectOption(saved.id);
+      await restore.getByRole("button", { name: "Restore to floor" }).click();
+      expect(
+        (await readMap(page, building)).units.some(
+          (unit) => unit.id === saved.id,
+        ),
+      ).toBe(false);
+      const restoration = page.waitForResponse(
+        (result) =>
+          result.url().endsWith(`/floors/${floor.id}/layout`) &&
+          result.request().method() === "PUT",
+      );
+      await page
+        .getByRole("button", { name: "Save layout", exact: true })
+        .click();
+      expect((await restoration).status()).toBe(200);
+      expect(
+        (await readMap(page, building)).units.find(
+          (unit) => unit.id === saved.id,
+        ),
+      ).toMatchObject({
+        id: saved.id,
+        number: label,
+        area: 8.75,
+        type: "Storage",
+        width: 70,
+        height: 50,
+        deletedAt: null,
+      });
+      await reader.reload();
+      await expect(
+        reader.getByRole("link", { name: new RegExp(label) }),
+      ).toBeVisible();
+      await page.screenshot({
+        path: testInfo.outputPath(`restored-original-unit-${role}.png`),
+        fullPage: true,
+      });
+      page.once("dialog", (dialog) => dialog.accept());
+      await toolbar
+        .getByRole("button", { name: "Delete unit", exact: true })
+        .click();
+      const cleanup = page.waitForResponse(
+        (result) =>
+          result.url().endsWith(`/floors/${floor.id}/layout`) &&
+          result.request().method() === "PUT",
+      );
+      await page
+        .getByRole("button", { name: "Save layout", exact: true })
+        .click();
+      expect((await cleanup).status()).toBe(200);
       expect(pageErrors).toEqual([]);
     } finally {
       await reader.close();
@@ -352,12 +473,29 @@ for (const [role, username] of [
       await editor
         .getByRole("button", { name: "Add structural feature", exact: true })
         .click();
-      await editor
+      const options = page.getByRole("dialog", {
+        name: "Add structural feature",
+        exact: true,
+      });
+      await options
         .getByRole("combobox", { name: "Feature kind", exact: true })
         .selectOption("Stairwell");
-      await editor
+      await options
         .getByLabel("Feature label", { exact: true })
         .fill(createdLabel);
+      await expect(
+        options.getByLabel("Feature width (layout units)"),
+      ).toHaveCount(0);
+      await expect(
+        options.getByLabel("Feature height (layout units)"),
+      ).toHaveCount(0);
+      await options.screenshot({
+        path: testInfo.outputPath("structural-feature-options.png"),
+      });
+      await options
+        .getByRole("button", { name: "Add to floor", exact: true })
+        .click();
+      await expect(options).toHaveCount(0);
       await editor.getByLabel("Layout x", { exact: true }).fill("40");
       await editor
         .getByLabel("Layout y", { exact: true })
@@ -379,6 +517,13 @@ for (const [role, username] of [
       const response = await creation;
       expect(response.status()).toBe(200);
       const feature = (await response.json()).features[0];
+      expect(feature).toMatchObject({ width: 90, height: 80 });
+      await expect(
+        editor.getByLabel("Layout width", { exact: true }),
+      ).toHaveCount(0);
+      await expect(
+        editor.getByLabel("Layout height", { exact: true }),
+      ).toHaveCount(0);
       await expect(
         editor.getByRole("combobox", { name: "Layout object", exact: true }),
       ).toHaveValue(`feature:${feature.id}`);
@@ -435,7 +580,7 @@ for (const [role, username] of [
         reader.getByRole("button", { name: "Edit floor layout" }),
       ).toHaveCount(0);
       await expect(
-        reader.getByRole("img", { name: `${createdLabel} (Stairwell)` }),
+        reader.getByRole("img", { name: `${createdLabel} (Stairs)` }),
       ).toBeVisible();
       expect(
         (await readMap(reader, building)).features?.find(
@@ -460,7 +605,7 @@ for (const [role, username] of [
       );
       await page
         .getByRole("button", {
-          name: `Remove layout feature ${createdLabel}`,
+          name: "Remove layout feature",
           exact: true,
         })
         .click();
@@ -475,7 +620,7 @@ for (const [role, username] of [
       expect((await deletion).status()).toBe(200);
       await reader.reload();
       await expect(
-        reader.getByRole("img", { name: `${createdLabel} (Stairwell)` }),
+        reader.getByRole("img", { name: `${createdLabel} (Stairs)` }),
       ).toHaveCount(0);
       expect(pageErrors).toEqual([]);
       await editor
@@ -532,9 +677,16 @@ test("M2-04: floor draft swaps objects without dialogs and drag snapping never r
       await editor
         .getByRole("button", { name: "Add structural feature", exact: true })
         .click();
-      await editor
+      const options = page.getByRole("dialog", {
+        name: "Add structural feature",
+        exact: true,
+      });
+      await options
         .getByLabel("Feature label", { exact: true })
         .fill(labels[index]);
+      await options
+        .getByRole("button", { name: "Add to floor", exact: true })
+        .click();
       await editor
         .getByLabel("Layout x", { exact: true })
         .fill(String(40 + index * 100));
@@ -730,6 +882,13 @@ test("M2-04: visual legend, filters, tooltips, detail popup and axe accessibilit
     };
     await page.mouse.move(pointer.x, pointer.y);
     const tooltip = page.getByRole("tooltip");
+    for (const label of ["Area:", "Status:", "Maintenance:", "Type:"]) {
+      await expect(
+        tooltip
+          .locator("strong")
+          .filter({ hasText: new RegExp(`^${label}$`, "i") }),
+      ).toHaveCount(1);
+    }
     await expect(tooltip).toHaveCSS("position", "fixed");
     const tooltipBounds = await tooltip.boundingBox();
     expect(tooltipBounds).not.toBeNull();

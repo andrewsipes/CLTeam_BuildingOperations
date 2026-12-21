@@ -525,9 +525,11 @@ public sealed partial class ApiTests
             Content = JsonContent.Create(new { unit.Version })
         };
         using var delete = await manager.SendAsync(deleteRequest);
-        Assert.Equal("unit_in_use", (await ReadProblemAsync(delete, HttpStatusCode.Conflict)).GetProperty("title").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        Assert.NotNull((await db.Units.SingleAsync(u => u.Id == unit.Id)).DeletedAt);
+        Assert.Equal(cancelledAt, (await db.LeaseDrafts.SingleAsync(d => d.Id == draft.Id)).CancelledAt);
         Assert.False(await db.Leases.AnyAsync(l => l.Id == draft.Id));
         var audit = await db.Audit.SingleAsync(a => a.ResourceId == draft.Id &&
             a.Action == "lease.draft_cancelled" && a.Outcome == "Success");

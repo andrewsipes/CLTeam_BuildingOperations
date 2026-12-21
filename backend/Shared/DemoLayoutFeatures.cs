@@ -51,10 +51,10 @@ public static class DemoLayoutFeatures
             var right = onFloor.Max(u => u.X + u.Width) + 12;
             if (right > 1000000)
                 throw new InvalidOperationException("Edited demo geometry has no room for safe example placement.");
-            if (!onFloor.Any(u => u.IsCommonSpace && u.Number == "Stairwell"))
-                Add(LayoutFeatureKind.Stairwell, "Stairwell", right, 0, 52, 80);
+            if (!onFloor.Any(u => u.IsCommonSpace && u.Number is "Stairwell" or "Stairs"))
+                Add(LayoutFeatureKind.Stairwell, "Stairs", right, 0, 90, 80);
             if (!onFloor.Any(u => u.IsCommonSpace && u.Number == "Elevator"))
-                Add(LayoutFeatureKind.Elevator, "Elevator", right, 100, 52, 60);
+                Add(LayoutFeatureKind.Elevator, "Elevator", right, 100, 90, 80);
         }
         db.Audit.Add(new AuditEntry
         {

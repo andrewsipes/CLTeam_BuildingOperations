@@ -76,6 +76,7 @@ public sealed class Floor : Entity
 }
 public sealed class Unit : Entity
 {
+    public DateTimeOffset? DeletedAt { get; set; }
     public Guid BuildingId { get; set; }
     public Guid FloorId { get; set; }
     [MaxLength(30)] public string Number { get; set; } = "";

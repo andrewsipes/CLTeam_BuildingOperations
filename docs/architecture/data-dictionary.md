@@ -1,5 +1,23 @@
 # M1-M7 SQL data dictionary
 
+## M2-04 archive/restore amendment (2026-12-21)
+
+`Units.DeletedAt` is nullable SQL `datetimeoffset`: null means active,
+otherwise the UTC removal timestamp. The original primary key, floor/building
+FKs, rowversion and all historical relationships remain. There is deliberately
+no global EF filter: active views filter explicitly; authorized history can
+still join removed units. No new table, relationship or index is introduced.
+The model adds one column. Restore clears this marker under the existing
+building/unit locks with an explicit rowversion; it does not recreate children.
+
+`CK_LayoutFeature_FixedSize` enforces Width=90 and Height=80 for Kind 0/1
+in SQL. Recognized legacy common-area unit labels use the equivalent
+application rule, not a new SQL label-based constraint. The forward migration
+preflights final geometry and aborts on expansion overlap; generic Stairwell
+labels become Stairs. Positions, custom structural labels and histories remain.
+Active relationship and unissued-billing guards are transactional application
+rules, not cascading deletes or database-wide soft-delete filters.
+
 Part of [DB-C02 (#109)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/109).
 Read with the [ERDs, access patterns and normalization decisions](data-model.md).
 Reviewed 2026-12-09 at preview `1ad9bb440b74dcd7bd2741458db3f35855b49a1f`.
@@ -21,6 +39,10 @@ account cardinality or role scope.
 ## Reading the dictionary
 
 **M2-04 whole-floor transaction (2026-12-21):** no dictionary/schema change.
+The additional `removedUnits` transport collection carries existing Unit Id
+and Version values, not a new column. Draft-only removal lists are client memory.
+Deletion checks existing lease/draft/ownership/meter/repair/statement references;
+restrictive SQL foreign keys remain unchanged.
 The floor batch API reuses existing Unit/LayoutFeature Id, Version, floor and
 building keys and decimal geometry columns. Client-generated IDs apply only
 to new rows; existing versioned rows cannot be overwritten by creation.

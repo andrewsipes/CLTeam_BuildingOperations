@@ -4,18 +4,20 @@ import { FloorMap, FloorMapUnitDrawing } from './floor-map';
 import { LayoutFeatureDrawing } from './layout-feature';
 import { layoutOverlaps, layoutOverlapMessage } from './layout-overlap';
 import { layoutGridSize, snapLayout, type LayoutGeometry } from './layout-snap';
-import { MapObjectTooltip } from './map-tooltip';
+import { MapObjectTooltip, UnitTooltipFields } from './map-tooltip';
 import { put } from './workspace-api';
 import { ActionForm, Field } from './ui';
 import { UnitAttributes } from './unit-form';
-import type { BuildingMap, LayoutFeature, LayoutFeatureKind, Unit } from './types';
+import { StructuralFeatureDialog, StructuralFeatureFields, type StructuralFeatureOptions } from './structural-feature-dialog';
+import { RestoreUnitDialog } from './restore-unit-dialog';
+import { featureKindLabel, fixedLayoutSize, hasFixedFeatureSize, hasFixedUnitSize } from './layout-kind';
+import type { BuildingMap, LayoutFeature, Unit } from './types';
 
-const kinds: LayoutFeatureKind[] = ['Stairwell', 'Elevator', 'Corridor', 'Wall'];
 type Item = { key: string; unit: Unit; feature?: never } | { key: string; feature: LayoutFeature; unit?: never };
 type Draft = {
   floorId: string; units: Unit[]; features: LayoutFeature[];
   baselineUnits: Unit[]; baselineFeatures: LayoutFeature[];
-  changed: string[]; removed: LayoutFeature[]; selection: string;
+  changed: string[]; removed: LayoutFeature[]; removedUnits: Unit[]; restoredIds: string[]; selection: string;
 };
 const shape = (item: Item) => item.unit || item.feature;
 const geometry = (item: LayoutGeometry): LayoutGeometry =>
@@ -28,7 +30,7 @@ function startFloor(map: BuildingMap, floorId: string): Draft {
   const units = map.units.filter(u => u.floorId === floorId);
   const features = (map.features || []).filter(f => f.floorId === floorId);
   return { floorId, units, features, baselineUnits: units, baselineFeatures: features,
-    changed: [], removed: [], selection: '' };
+    changed: [], removed: [], removedUnits: [], restoredIds: [], selection: '' };
 }
 function floorSize(items: LayoutGeometry[]) {
   return {
@@ -46,12 +48,16 @@ export function FloorLayoutEditor({ map, buildingName }: { map: BuildingMap; bui
   if (sourceMap !== map) {
     setSourceMap(map);
     setSavedMap(map);
-    if (draft && draft.changed.length === 0 && draft.removed.length === 0) {
+    if (draft && draft.changed.length === 0 && draft.removed.length === 0 && draft.removedUnits.length === 0) {
       const next = startFloor(map, draft.floorId);
       setDraft({ ...next, selection: entries(next).some(item => item.key === draft.selection) ? draft.selection : '' });
     }
   }
   const [pending, setPending] = useState(false);
+  const [addingFeature, setAddingFeature] = useState(false);
+  const [restoringUnit, setRestoringUnit] = useState(false);
+  const restoreUnitButton = useRef<HTMLButtonElement>(null);
+  const addFeatureButton = useRef<HTMLButtonElement>(null);
   const [notice, setNotice] = useState('');
   const [snapping, setSnapping] = useState(true);
   const [viewport, setViewport] = useState(() => floorSize([]));
@@ -78,11 +84,13 @@ export function FloorLayoutEditor({ map, buildingName }: { map: BuildingMap; bui
       window.removeEventListener('resize', dismiss);
     };
   }, []);
-  const dirty = !!draft && (draft.changed.length > 0 || draft.removed.length > 0);
+  const dirty = !!draft && (draft.changed.length > 0 || draft.removed.length > 0 || draft.removedUnits.length > 0);
   const canEdit = !!buildingId && readsBuilding(profile, buildingId);
   const items = draft ? entries(draft) : [];
   const selected = items.find(item => item.key === draft?.selection);
   const selectedShape = selected && shape(selected);
+  const selectedFixedSize = selected?.feature ? hasFixedFeatureSize(selected.feature.kind) :
+    selected?.unit ? hasFixedUnitSize(selected.unit) : false;
   const invalid = items.filter(item => draft?.changed.includes(item.key) &&
     layoutOverlaps(shape(item), items.filter(other => other.key !== item.key).map(shape)));
   const incomplete = items.some(item => draft?.changed.includes(item.key) && (
@@ -112,7 +120,11 @@ export function FloorLayoutEditor({ map, buildingName }: { map: BuildingMap; bui
     setDraft(current => {
       if (!current) return current;
       return { ...current,
-        units: current.units.map(unit => key === `unit:${unit.id}` ? { ...unit, ...value } : unit),
+        units: current.units.map(unit => {
+          if (key !== `unit:${unit.id}`) return unit;
+          const next = { ...unit, ...value };
+          return hasFixedUnitSize(next) ? { ...next, ...fixedLayoutSize } : next;
+        }),
         features: current.features.map(feature => key === `feature:${feature.id}` ? { ...feature, ...value } : feature),
         changed: mark ? [...new Set([...current.changed, key])] : current.changed };
     });
@@ -122,24 +134,42 @@ export function FloorLayoutEditor({ map, buildingName }: { map: BuildingMap; bui
     if (pending) return;
     setDraft(current => current && ({ ...current, selection: key }));
   }
-  function add(kind: 'unit' | 'feature') {
+  function removeSelected() {
+    if (!draft || !selected || pending || dragging) return;
+    const value = shape(selected);
+    if (value.version && !draft.restoredIds.includes(value.id) && !window.confirm(selected.unit ?
+      `Remove unit ${selected.unit.number} from the layout and the rest of the active app when this floor layout is saved? Lease and other history will be kept. New work orders and assignments will be blocked until the original unit is restored. Active records and unissued lease billing must be resolved first.` :
+      `Remove ${selected.feature.label || 'feature'} when this floor layout is saved? Units, leases and billing are not deleted.`)) return;
+    setDraft({ ...draft, selection: '',
+      units: selected.unit ? draft.units.filter(unit => unit.id !== selected.unit.id) : draft.units,
+      features: selected.feature ? draft.features.filter(feature => feature.id !== selected.feature.id) : draft.features,
+      changed: draft.changed.filter(key => key !== selected.key),
+      removedUnits: selected.unit?.version && !draft.restoredIds.includes(selected.unit.id) ? [...draft.removedUnits, selected.unit] : draft.removedUnits,
+      restoredIds: draft.restoredIds.filter(id => id !== value.id),
+      removed: selected.feature?.version ? [...draft.removed, selected.feature] : draft.removed,
+    });
+    setHover(null);
+    setNotice('Unsaved floor layout changes.');
+  }
+  function add(options: 'unit' | StructuralFeatureOptions) {
     if (!draft || pending) return;
     const id = crypto.randomUUID();
-    const key = `${kind}:${id}`;
+    const key = `${options === 'unit' ? 'unit' : 'feature'}:${id}`;
     // Start beside, rather than on top of, the current arrangement.
     const x = Math.ceil(Math.max(0, ...items.map(item => shape(item).x + shape(item).width + 10)) / layoutGridSize) * layoutGridSize;
-    if (kind === 'unit') {
+    if (options === 'unit') {
       const unit: Unit = { id, version: '', buildingId, floorId: draft.floorId,
         number: '', area: 0, type: 'Apartment', rooms: 0, isCommonSpace: false,
         x, y: 0, width: 90, height: 90 };
       setDraft({ ...draft, units: [...draft.units, unit], selection: key, changed: [...draft.changed, key] });
     } else {
       const feature: LayoutFeature = { id, version: '', buildingId, floorId: draft.floorId,
-        kind: 'Corridor', label: '', quarterTurns: 0, x, y: 0, width: 60, height: 40 };
+        ...options, x, y: 0 };
       setDraft({ ...draft, features: [...draft.features, feature], selection: key, changed: [...draft.changed, key] });
     }
-    setViewport(current => ({ ...current, width: Math.max(current.width, x + 110) }));
-    setNotice('Unsaved floor layout changes.');
+    setViewport(current => ({ width: Math.max(current.width, x + (options === 'unit' ? 90 : options.width) + 20),
+      height: Math.max(current.height, (options === 'unit' ? 90 : options.height) + 20) }));
+    setNotice(options === 'unit' ? 'Unsaved floor layout changes.' : 'Feature added to the draft. Drag the selected object into place, then Save layout.');
   }
   function startDrag(event: React.PointerEvent<SVGSVGElement>) {
     if (pending || drag.current || event.button !== 0 || !(event.target instanceof Element)) return;
@@ -197,7 +227,7 @@ export function FloorLayoutEditor({ map, buildingName }: { map: BuildingMap; bui
   function draw(item: Item) {
     const value = shape(item);
     const name = item.unit ? `${item.unit.number || 'New unit'} (${item.unit.isCommonSpace ? 'common area' : 'unit'})` :
-      `${item.feature.label || 'New feature'} (${item.feature.kind})`;
+      `${item.feature.label || 'New feature'} (${featureKindLabel(item.feature.kind)})`;
     return <g key={item.key} data-layout-object={item.key}
       data-selected-layout-object={draft?.selection === item.key ? 'true' : undefined}
       data-layout-invalid={invalid.some(other => other.key === item.key) ? 'true' : undefined}
@@ -226,11 +256,13 @@ export function FloorLayoutEditor({ map, buildingName }: { map: BuildingMap; bui
       const units = draft.units.filter(unit => draft.changed.includes(`unit:${unit.id}`));
       const features = draft.features.filter(feature => draft.changed.includes(`feature:${feature.id}`));
       const result = await put(api, `/buildings/${buildingId}/floors/${draft.floorId}/layout`, {
-        units: units.filter(unit => unit.version).map(unit => ({ id: unit.id, layout: { ...geometry(unit), version: unit.version } })),
+        units: units.filter(unit => unit.version && !draft.restoredIds.includes(unit.id)).map(unit => ({ id: unit.id, layout: { ...geometry(unit), version: unit.version } })),
+        restoredUnits: units.filter(unit => draft.restoredIds.includes(unit.id)).map(unit => ({ id: unit.id, layout: { ...geometry(unit), version: unit.version } })),
         features: features.filter(feature => feature.version).map(feature => ({ id: feature.id, layout: feature })),
         newUnits: units.filter(unit => !unit.version).map(unit => ({ id: unit.id, unit })),
         newFeatures: features.filter(feature => !feature.version).map(feature => ({ id: feature.id, feature })),
         removedFeatures: draft.removed.map(feature => ({ id: feature.id, version: feature.version })),
+        removedUnits: draft.removedUnits.map(unit => ({ id: unit.id, version: unit.version })),
       });
       const nextUnits = draft.units.map(unit => result.units.find(saved => saved.id === unit.id) || unit);
       const nextFeatures = draft.features.map(feature => result.features.find(saved => saved.id === feature.id) || feature);
@@ -239,7 +271,7 @@ export function FloorLayoutEditor({ map, buildingName }: { map: BuildingMap; bui
         features: [...(savedMap.features || []).filter(f => f.floorId !== draft.floorId), ...nextFeatures] };
       setSavedMap(nextMap);
       setDraft({ ...draft, units: nextUnits, features: nextFeatures,
-        baselineUnits: nextUnits, baselineFeatures: nextFeatures, changed: [], removed: [] });
+        baselineUnits: nextUnits, baselineFeatures: nextFeatures, changed: [], removed: [], removedUnits: [], restoredIds: [] });
       setNotice('Floor layout saved for all map viewers.');
       refresh();
       return result;
@@ -249,7 +281,7 @@ export function FloorLayoutEditor({ map, buildingName }: { map: BuildingMap; bui
   const displayMap = draft ? { ...savedMap,
     units: [...savedMap.units.filter(u => u.floorId !== draft.floorId), ...draft.units],
     features: [...(savedMap.features || []).filter(f => f.floorId !== draft.floorId), ...draft.features] } : savedMap;
-  return <FloorMap map={displayMap} buildingName={buildingName} onFloorSelect={setFloorId}
+  return <><FloorMap map={displayMap} buildingName={buildingName} onFloorSelect={setFloorId}
     toolbar={canEdit && <button type="button" aria-pressed={!!draft} disabled={pending || !floorId}
       onClick={() => { if (!confirmDiscard()) return; if (draft) { setDraft(null); setHover(null); } else begin(floorId); }}>
       {draft ? 'Finish editing layout' : 'Edit floor layout'}
@@ -259,22 +291,33 @@ export function FloorLayoutEditor({ map, buildingName }: { map: BuildingMap; bui
       onFloorChange: floor => { if (!confirmDiscard()) return false; begin(floor); return true; },
       controls: <>
         <p>Arrange the whole floor before saving. Switching objects keeps every edit. Only Save layout writes to the database.</p>
-        <div className="map-controls">
+        <div className="layout-toolbar" role="group" aria-label="Layout toolbar">
+          <div className="layout-toolbar-group" role="group" aria-label="Add objects">
           <button type="button" disabled={pending} onClick={() => add('unit')}>Add unit</button>
-          <button type="button" disabled={pending} onClick={() => add('feature')}>Add structural feature</button>
-          <label>Layout object<select disabled={pending} value={draft.selection}
+          <button ref={restoreUnitButton} type="button" disabled={pending} onClick={() => { setHover(null); setRestoringUnit(true); }}>Restore removed unit</button>
+          <button ref={addFeatureButton} type="button" disabled={pending} onClick={() => { setHover(null); setAddingFeature(true); }}>Add structural feature</button>
+          </div>
+          <div className="layout-toolbar-group" role="group" aria-label="Delete objects">
+            <button type="button" className="danger" disabled={pending || dragging || !selected?.unit}
+              onClick={removeSelected}>Delete unit</button>
+            <button type="button" className="danger" disabled={pending || dragging || !selected?.feature}
+              onClick={removeSelected}>Remove layout feature</button>
+          </div>
+          <div className="layout-toolbar-group" role="group" aria-label="Canvas view">
+            <button type="button" disabled={pending || dragging} onClick={() => setViewport(current => ({
+              width: current.width * 1.25, height: current.height * 1.25,
+            }))}>More canvas space</button>
+            <button type="button" disabled={pending || dragging} onClick={() => setViewport(floorSize(items.map(shape)))}>Fit floor</button>
+          </div>
+          <label><input type="checkbox" disabled={pending} checked={snapping} onChange={event => setSnapping(event.target.checked)} />Snap to grid and edges</label>
+          <label className="layout-object-picker">Layout object<select disabled={pending} value={draft.selection}
             onChange={event => choose(event.target.value)}>
             <option value="">Select an object</option>
             {items.map(item => <option key={item.key} value={item.key}>
-              {item.unit ? item.unit.number || 'New unit' : `${item.feature.label || 'New feature'} (${item.feature.kind})`}
+              {item.unit ? item.unit.number || 'New unit' : `${item.feature.label || 'New feature'} (${featureKindLabel(item.feature.kind)})`}
               {draft.changed.includes(item.key) ? ' (unsaved)' : ''}
             </option>)}
           </select></label>
-          <label><input type="checkbox" disabled={pending} checked={snapping} onChange={event => setSnapping(event.target.checked)} />Snap to grid and edges</label>
-          <button type="button" disabled={pending || dragging} onClick={() => setViewport(floorSize(items.map(shape)))}>Fit floor</button>
-          <button type="button" disabled={pending || dragging} onClick={() => setViewport(current => ({
-            width: current.width * 1.25, height: current.height * 1.25,
-          }))}>More canvas space</button>
         </div>
         <p>10-unit grid. Drag to move; hold Alt to bypass snapping. Arrow keys move 1 unit, Shift moves 10. Exact fields do not snap.</p>
       </>,
@@ -309,13 +352,20 @@ export function FloorLayoutEditor({ map, buildingName }: { map: BuildingMap; bui
         </svg>
         {!dragging && hover && hoverItem && dismissed !== hover.key && <MapObjectTooltip id={tooltipId} point={hover.point}
           onEnter={() => clearTimeout(hideTimer.current)} onLeave={leaveTooltip}>
-          <strong>{hoverItem.unit ? hoverItem.unit.number || 'New unit' : hoverItem.feature.label || 'New feature'}</strong>
-          . Position: {shape(hoverItem).x}, {shape(hoverItem).y}. Size: {shape(hoverItem).width} × {shape(hoverItem).height}.
+          {hoverItem.unit ? <UnitTooltipFields unit={hoverItem.unit}
+            status={map.unitStatuses.find(status => status.unitId === hoverItem.unit.id)}
+            showOccupancy={map.occupiedUnitIds !== null} /> :
+            <div className="map-tooltip-fields">
+              <div><strong>Feature:</strong> {hoverItem.feature.label || 'New feature'}</div>
+              <div><strong>Type:</strong> {featureKindLabel(hoverItem.feature.kind)}</div>
+            </div>}
+          <div><strong>Position:</strong> {shape(hoverItem).x}, {shape(hoverItem).y}</div>
+          <div><strong>Size:</strong> {shape(hoverItem).width} × {shape(hoverItem).height}</div>
         </MapObjectTooltip>}
         <div className="layout-feedback" role="status" aria-live="polite">
           {invalid.length ? <span className="error">{layoutOverlapMessage}</span> :
             incomplete || invalidGeometry ? <span className="error">Complete the details and valid dimensions for every unsaved object before saving.</span> :
-            <span>{draft.changed.length + draft.removed.length} unsaved object changes. {notice}</span>}
+            <span>{draft.changed.length + draft.removed.length + draft.removedUnits.length} unsaved object changes. {notice}</span>}
         </div>
         <fieldset disabled={pending}>
           <ActionForm title="Floor layout" submit="Save layout"
@@ -329,42 +379,39 @@ export function FloorLayoutEditor({ map, buildingName }: { map: BuildingMap; bui
                 <UnitAttributes value={selected.unit} onChange={value => update(selected.key, value)} />
                 <Field label="Area (m²)" errorKey="area"><input name="area" type="number" min="0.0001" step="0.0001" max="1000000"
                   required value={selected.unit.area || ''} onChange={event => update(selected.key, { area: Number(event.target.value) })} /></Field>
-                <button type="button" onClick={() => setDraft({ ...draft, selection: '',
-                  units: draft.units.filter(unit => unit.id !== selected.unit.id),
-                  changed: draft.changed.filter(key => key !== selected.key),
-                })}>Remove unsaved unit</button>
               </>}
-              {selected.feature && <>
-                <Field label="Feature kind"><select name="kind" value={selected.feature.kind} onChange={event => {
-                  const kind = kinds.find(kind => kind === event.target.value);
-                  if (kind) update(selected.key, { kind });
-                }}>{kinds.map(kind => <option key={kind}>{kind}</option>)}</select></Field>
-                <Field label="Feature label"><input name="label" required maxLength={100} value={selected.feature.label}
-                  onChange={event => update(selected.key, { label: event.target.value })} /></Field>
-                <Field label="Feature rotation"><select name="quarterTurns" value={selected.feature.quarterTurns}
-                  onChange={event => update(selected.key, { quarterTurns: Number(event.target.value) })}>
-                  {[0, 1, 2, 3].map(turns => <option key={turns} value={turns}>{turns * 90} degrees</option>)}
-                </select></Field>
-              </>}
-              <div className="inline-fields">{(['x', 'y', 'width', 'height'] as const).map((field, index) =>
+              {selected.feature && <StructuralFeatureFields value={selected.feature} onChange={value => update(selected.key, value)} />}
+              {selectedFixedSize && <p>Fixed size: 90 × 80 layout units. You can move this object, but not resize it.</p>}
+              <div className="inline-fields">{(['x', 'y', 'width', 'height'] as const).filter(field =>
+                !selectedFixedSize || field === 'x' || field === 'y').map((field, index) =>
                 <Field key={field} label={`Layout ${field}`}><input name={field} type="number" step="0.0001"
                   min={index < 2 ? 0 : 0.0001} max="1000000" required value={selectedShape[field]}
                   onChange={event => update(selected.key, { [field]: Number(event.target.value) })} /></Field>)}</div>
-              {selected.feature && <button type="button" className="danger" onClick={() => {
-                if (!window.confirm(`Remove ${selected.feature.label || 'new feature'} when this floor layout is saved? Units, leases and billing are not deleted.`)) return;
-                setDraft({ ...draft, selection: '', features: draft.features.filter(f => f.id !== selected.feature.id),
-                  changed: draft.changed.filter(key => key !== selected.key),
-                  removed: selected.feature.version ? [...draft.removed, selected.feature] : draft.removed });
-              }}>Remove layout feature {selected.feature.label || 'new feature'}</button>}
             </> : <p>Select any object on the map, or add a unit, stairs, elevator, corridor or wall.</p>}
             <button type="button" onClick={() => {
               if (!confirmDiscard()) return;
               setDraft({ ...draft, units: draft.baselineUnits, features: draft.baselineFeatures,
-                changed: [], removed: [], selection: items.find(item => item.key === draft.selection && shape(item).version) ? draft.selection : '' });
+                changed: [], removed: [], removedUnits: [], restoredIds: [], selection: draft.baselineUnits.some(unit => `unit:${unit.id}` === draft.selection) ||
+                  draft.baselineFeatures.some(feature => `feature:${feature.id}` === draft.selection) ? draft.selection : '' });
               setNotice('All unsaved floor layout changes discarded.');
             }}>Cancel layout changes</button>
           </ActionForm>
         </fieldset>
       </>,
-    } : undefined} />;
+    } : undefined} />
+    {addingFeature && draft && <StructuralFeatureDialog opener={addFeatureButton}
+      onClose={() => setAddingFeature(false)} onAdd={options => { add(options); setAddingFeature(false); }} />}
+    {restoringUnit && draft && <RestoreUnitDialog opener={restoreUnitButton} excludedIds={draft.units.map(unit => unit.id)}
+      onClose={() => setRestoringUnit(false)} onRestore={unit => {
+        const x = Math.ceil(Math.max(0, ...items.map(item => shape(item).x + shape(item).width + 10)) / layoutGridSize) * layoutGridSize;
+        const restored = { ...unit, deletedAt: null, floorId: draft.floorId, x, y: 0 };
+        const key = `unit:${unit.id}`;
+        setDraft({ ...draft, units: [...draft.units, restored], restoredIds: [...draft.restoredIds, unit.id],
+          selection: key, changed: [...draft.changed, key] });
+        setViewport(current => ({ width: Math.max(current.width, x + restored.width + 20),
+          height: Math.max(current.height, restored.height + 20) }));
+        setNotice('Original unit restored in this draft with all history. Save layout to reactivate it.');
+        setRestoringUnit(false);
+      }} />}
+  </>;
 }

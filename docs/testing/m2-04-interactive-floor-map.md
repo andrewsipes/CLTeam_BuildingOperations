@@ -819,3 +819,254 @@ No successful layout writes were made by this smoke. Screenshots:
 
 All follow-up changes remain uncommitted/unpushed on the existing topic branch.
 PR 360 is unchanged; neither the issue nor its board item is marked complete.
+
+## Toolbar, tooltip fields and structural options (2026-12-21)
+
+The previously verified whole-floor editor was committed at the user's request
+as `1fe259a5d2b2aeb53b08425e4cdf46f99a3f2651`. The subsequent changes described
+here remain uncommitted and unpushed on `m2-04-interactive-floor-map`; PR 360
+still contains the previously published work only.
+
+The wrapping toolbar groups Add unit / Add structural feature, Delete unit /
+Remove layout feature, More canvas space / Fit floor, snapping and the layout
+object selector. Deletion of a saved unit is staged until Save layout; Cancel
+restores it. The user explicitly selected deletion of unused saved units only.
+Any lease, lease draft (including cancelled), ownership, meter, work order or
+statement history blocks deletion with the existing `unit_in_use` conflict.
+The batch and legacy deletion paths share that guard and the unit lock used
+by lease writers. Rejected mixed saves roll back all changes and audits.
+Removed space can be reused by another object in the same atomic save.
+The additive `removedUnits` collection is optional for existing API clients;
+explicit null collections and invalid entries remain rejected.
+
+Add structural feature now opens options before adding anything to the draft:
+choose stairs/stairwell, elevator, corridor or wall; set label, rotation and
+dimensions; then Add to floor and drag the selected object into place.
+Dimensions are explicitly layout units, not square metres. Cancel/Escape adds
+nothing, preserves other edits and restores opener focus. Creation expands the
+canvas to contain the chosen dimensions. Only Save layout persists the draft.
+
+Normal and editing unit tooltips share bold labels with separate values for
+Area, Status, Maintenance and Type. Occupancy is not conflated with maintenance;
+private occupancy remains Not shared, missing evidence is Unknown, and common
+area occupancy is Not applicable.
+
+| Validation | Final result |
+|---|---|
+| `npm test` | 278/278 PASS, including 26 editor and 9 map cases |
+| `npm run lint`, `npm run typecheck`, `npm run format:check`, `npm run build` | PASS |
+| `npm run test:server` | 11/11 PASS |
+| `npm run api:check` | PASS |
+| `scripts\Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~FloorDraft\|FullyQualifiedName~LayoutOverlap\|FullyQualifiedName~LayoutFeature\|FullyQualifiedName~UnitPlacement\|FullyQualifiedName~FloorLayout\|FullyQualifiedName~ApiContractTests'` | 52/52 PASS before the final optional-field adjustment |
+| Deterministic lease-write/deletion concurrency selection | 2/2 PASS; batch and legacy deletion |
+| `scripts\Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~FloorDraft'` | Final 19/19 PASS, including both concurrency cases and null/optional input |
+| `node --test scripts/api-conventions.test.mjs` | 39/39 PASS |
+| `node scripts/check-api-conventions.mjs --base origin/preview --report artifacts/api-conventions.md` | PASS; 125 operations, 40 existing unresolved metadata gaps |
+| Production Edge `M2-04` selection | Final 8/8 PASS, no retries or skipped cases |
+| Post-reset deployed Edge smoke | PASS for manager and administrator, zero layout writes |
+| `git diff --check` | PASS |
+
+The SQL concurrency tests establish actual lock waiting before committing a
+cancelled lease draft; both deletion paths then reject the deletion and retain
+the unit without a deletion audit. This is not a full backend-suite rerun.
+Existing unrelated React act/key warnings remain visible in frontend output.
+
+An initial browser run failed four cases. The new selector's intrinsic width
+grew when an option gained "(unsaved)", wrapping the toolbar and pushing the
+canvas down during dragging. A fixed-basis, shrinkable selector container now
+keeps that width independent of option text; the unchanged stationary-object
+bounding-box assertions pass throughout grid, Alt and edge-snap gestures.
+The other failures were test defects: an unaccepted Cancel confirmation left
+a staged deletion in the draft and contaminated the next role's placement;
+substring matching "Area:" also matched "Common area:". The tests now accept
+the intentional confirmation and match complete tooltip labels. The failed
+run is not counted as passing evidence.
+
+### Verified local deployment and requested reset
+
+The production frontend BUILD_ID is `7CQM12BsG9IwIDfnsjtbu`; the running
+container matches the tested bundle. Deployment first preserved the exact
+pre-reset SQL counts/checksums: Units 70 / -1317019591, Leases 60 /
+-905833944, LayoutFeatures 32 / 130721993. These are a fresh observed baseline,
+not a claim that data stayed unchanged between earlier work intervals.
+
+The user then explicitly authorized replacing local application data with
+current synthetic seed data. Only the `BuildingOperations` database in the
+identified `clteam-building-operations-sql-1` container was reset. A full
+COPY_ONLY/CHECKSUM backup was created and RESTORE VERIFYONLY succeeded before
+the database was dropped. Recovery backup retained inside the SQL volume:
+`/var/opt/mssql/data/m204-before-reseed-20261221T132609.bak`.
+
+Fresh migrations, application-login provisioning, demo seeding and structural
+layout seeding succeeded. SQL verification found 2 Buildings, 68 Units,
+60 Leases and 38 LayoutFeatures, with exactly one `demo.seeded` and one
+`demo.layout_seeded` marker. Existing configured demo passwords were reused
+without disclosure. No seed source changes or new schema migrations were
+needed for this follow-up.
+
+Both `http://localhost:8090/health/ready` and the separate local application's
+`http://localhost:32791/health/ready` returned 200. The separate application's
+services/database were not reset or recreated. Post-reset Edge checks for
+both writer roles verified seeded map reads, bold tooltip fields, staged unit
+deletion and Cancel, structural options, a real pointer drag and unchanged
+saved units/features after Cancel. Both checks observed zero layout PUTs.
+
+Evidence includes `artifacts/m204-browser-report-M2-04.json`,
+`artifacts/m204-browser/` and the following retained-site screenshots:
+`artifacts/m204-evidence/tooltip-fields-{mihai,radu}.png`,
+`structural-options-{mihai,radu}.png` and `toolbar-drag-{mihai,radu}.png`.
+The disposable browser stack, its SQL/key volumes and the temporary dependency
+junction were removed; only task-generated tracked NuGet outputs were restored.
+
+Architecture/spec/API/data-model/dictionary/threat-model updates accompany the
+optional deletion contract and shared history guard. Existing database/cache
+ADRs retain their decisions and status; no service boundary, authentication
+mechanism, dependency or schema change was introduced. The issue remains open
+and its board item is not marked Done.
+
+## Matching stairs/elevator creation defaults (2026-12-21)
+
+The user explicitly selected the existing Floor 1 reference: both new stairs
+and elevators default to 90 by 80 layout units, rather than the different
+structural seed sizes used on other floors. This changes creation suggestions
+only; neither saved geometry nor seed data is normalized or rewritten.
+Dimensions remain editable in the dialog and after Add to floor.
+Untouched dimensions follow kind presets; individually customized dimensions
+and custom labels survive kind changes. A reopened dialog starts fresh.
+Corridor/wall defaults remain 60 by 40. Changing a saved object's kind does
+not apply creation presets or resize it.
+
+Refreshed baselines remain preview `91a2d6fa87dc194888cdc5ef7576a6903c8d4b37`
+and main `d6d2cd42d320769a2423d2a514f62be58f082e39`. The board still lists
+M2-03 Done, M2-04 In progress and M2-05 Todo; this extends the existing
+creation dialog without taking on the separate list/table requirement.
+
+`npm test -- src/floor-layout-editor.test.tsx` passed 29/29, including three
+new cases for defaults, overrides, reopening and saved-object preservation.
+`npm run lint`, `npm run typecheck`, `npm run format:check`, `npm run build`
+and `git diff --check` all passed. Backend/full frontend suites and the
+isolated eight-case browser selection were not rerun for this creation-only
+follow-up; the preceding results above remain historical.
+
+Deployed BUILD_ID `Xl5vf1POR3Rh7Yzw9P9G_` matches the tested bundle.
+Only the frontend container was recreated; no migration or reset ran.
+The deployment's fresh before/after counts/checksums matched: Units 66 /
+173662141, Leases 60 / -1711140320, LayoutFeatures 39 / 2052731383.
+Both local sites returned readiness 200. This is the current observed
+baseline and does not imply preservation between separate work intervals.
+
+Retained-site Edge verification passed for manager and administrator: both
+presets read 90 by 80; dimensions could be overridden; the object could be
+added and dragged; Cancel preserved saved geometry with zero layout PUTs.
+The first smoke attempt verified the presets but missed the drag because
+its target was outside the viewport. Scrolling the actual target into view
+before measuring/clicking fixed the test; the product interaction was not
+weakened. Current screenshots remain under `artifacts/m204-evidence/`.
+
+The feature spec and rendering contract were updated. API conventions,
+OpenAPI, persistence model/dictionary, authorization/threat boundaries and
+ADRs require no additional changes for these frontend-only creation defaults.
+No commit, push, PR update or issue closure occurred.
+
+## 2026-12-21: Fixed cores and reversible removal (supersedes editable presets)
+
+The latest requirement fixes all stairs and elevators at 90 by 80 layout
+units, including existing structural features and recognized legacy shared
+units. Their size controls are absent; position and rotation remain editable.
+The display name is Stairs. Delete buttons retain constant labels and are
+disabled when the selection does not support that action.
+
+Removing a saved unit now sets `DeletedAt` rather than deleting its record.
+The warning explains its disappearance from active views, retained history,
+and prohibition on new work or assignments. Active leases, uncancelled
+drafts, operational work, ownership, meters, or incomplete historical billing
+block removal with an actionable conflict. Existing records remain joined
+to the original unit. Archived units are available through the optional
+history lookup, but not active operational pickers.
+
+**Restore removed unit** explicitly selects the original record. Restoration
+is staged until Save layout, preserves its ID and metadata, and does not
+reactivate old relationships or work. Cancelling a staged restoration leaves
+the archive unchanged. A new unit with the same number is not an implicit
+history merge. Database locks serialize removal against new operational
+writes; hiding a frontend control is not the enforcement boundary.
+
+### Executed verification
+
+| Check | Result |
+|---|---|
+| `npm test` | 286/286 passed |
+| `npm run lint` | Passed |
+| `npm run typecheck` | Passed |
+| `npm run format:check` | Passed |
+| `npm run api:check` | Passed |
+| `npm run build` | Passed, production BUILD_ID `Qkn8T7B-ltqT8VM5fU2AK` |
+| Complete `.\scripts\Test-Backend.ps1 -KeepResults` | Initial run: 459/467 passed; all eight failures corrected and covered in the passing combined run below |
+| Combined SQL-backed lifecycle, fixed-size, repair and affected regression selection | 38/38 passed, including both concurrent removal/work routes |
+| Isolated production Edge M2-04 browser selection | 8/8 passed |
+| `node --test scripts/api-conventions.test.mjs` | 39/39 passed |
+| `node scripts/check-api-conventions.mjs --base origin/preview --report artifacts/api-conventions.md` | Passed; 125 operations, 39 remaining pre-existing metadata gaps, not claimed complete |
+| `git diff --check` | Passed |
+
+The combined backend command was:
+
+```powershell
+.\scripts\Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~UnitArchival|FullyQualifiedName~FixedLayoutSize|FullyQualifiedName~WorkOrder|FullyQualifiedName~Repair|FullyQualifiedName~PropertyLayoutEditingRequiresAdministratorOrScopedManager|FullyQualifiedName~ExistingResidentCanJoinANewBuilding|FullyQualifiedName~OnlyUnusedPropertyRecords|FullyQualifiedName~MapCacheIsInvalidatedAfterUnitCreation|FullyQualifiedName~LeaseDraftCancellationRetainsHistory|FullyQualifiedName~ManagerInvitationProvisionsOnlyScopedResidentAccess|FullyQualifiedName~ManagerMoveInCreatesCompleteOccupancy'
+```
+
+Six original backend failures used overlapping geometry in tests for unrelated
+permission, invitation, move-in, or cache behavior. Their fixtures now use
+valid non-overlapping positions without weakening overlap enforcement.
+Two expected permanent-delete semantics: they now assert retained cancelled
+drafts and protection of a floor/building containing an archived unit.
+The entire 467-case suite was not rerun after these test-only corrections;
+the final combined run covers every original failure plus the lifecycle
+and repair changes. Its TRX is
+`artifacts/tests/_6e2b97798f8f_2026-12-21_14_54_31_net10.0.trx`.
+
+The first browser run passed 6/8; its two failures were stale selectors that
+still appended the selected feature's name to the remove-button label.
+After correcting those selectors to the requested constant label, all eight
+passed. Both administrator and manager cases exercise archive, rejected new
+repair creation (`409 unit_archived`), original-ID restoration, persistence,
+and reader refresh. Other cases cover fixed cores, stable snapping and
+multi-object drafts, SQL-to-map refresh, privacy and accessibility.
+The final report is `artifacts/m204-browser-report-M2-04.json`; screenshots
+remain under `artifacts/m204-browser/`.
+
+### Retained application deployment
+
+The additive migration was applied without reseeding. Before migration,
+application writers were paused and SQL Server created the checksum backup
+`/var/opt/mssql/data/m204-before-archive-20261221T150149.bak`.
+Ordered primary-key JSON snapshots and SHA-256 digests matched for every
+application table, allowing only the exact fixed-core geometry and generic
+Stairs naming normalization. The new archive column was separately verified
+null for all existing units. Unit/feature rowversions were excluded because
+the normalization legitimately changes them.
+
+The retained SQL container is unchanged. Counts remain 66 units, 60 leases,
+and 39 layout features. All 21 structural cores now measure exactly 90 by 80;
+both surviving legacy shared core units also measure 90 by 80. The
+`CK_LayoutFeature_FixedSize` check is enabled and trusted. Previously removed
+objects were not recreated.
+
+Both `http://localhost:8090/health/ready` and
+`http://localhost:32791/health/ready` returned 200. The retained frontend's
+BUILD_ID matches the tested production bundle above. Manager and
+administrator Edge smoke checks passed against the retained app: bold
+tooltip fields, constant delete labels, staged removal/Cancel, fixed-size
+creation without resize controls, real pointer dragging, and zero layout
+PUTs. Their screenshots remain under `artifacts/m204-evidence/`.
+
+The first deployment helper invocation rejected an unsupported Compose
+`run --no-build` flag before migration and restarted the existing app.
+Removing that flag allowed the backed-up deployment to complete. A retained
+smoke assertion initially inspected an SVG group rather than its rectangle;
+correcting the assertion verified the actual 90 by 80 geometry.
+
+API conventions, OpenAPI/client types, persistence diagrams/dictionary,
+rendering strategy, threat model and the still-Proposed database ADR were
+updated together. Repair detail now has a declared response contract,
+including the archived-unit indicator, rather than an undocumented client
+override. No commit, push, PR update or issue closure occurred.

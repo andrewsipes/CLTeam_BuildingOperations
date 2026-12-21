@@ -17,6 +17,7 @@ public sealed class LayoutFeaturesController(OperationsDbContext db, Access acce
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await LeaseRules.LockBuildingAsync(db, id, ct);
         await RequireFloor(id, request.FloorId, ct);
+        LayoutRules.RequireSize(LayoutRules.HasFixedSize(request.Kind), request.Width, request.Height);
         await LayoutRules.RequireNoOverlapAsync(db, id, request.FloorId,
             LayoutBounds.From(request.X, request.Y, request.Width, request.Height), ct);
         var feature = new LayoutFeature { BuildingId = id };
@@ -48,6 +49,7 @@ public sealed class LayoutFeaturesController(OperationsDbContext db, Access acce
         var feature = await db.LayoutFeatures.SingleOrDefaultAsync(f => f.BuildingId == id && f.Id == featureId, ct)
             ?? throw DomainException.NotFound();
         await RequireFloor(id, request.FloorId, ct);
+        LayoutRules.RequireSize(LayoutRules.HasFixedSize(request.Kind), request.Width, request.Height);
         await LayoutRules.RequireNoOverlapAsync(db, id, request.FloorId,
             LayoutBounds.From(request.X, request.Y, request.Width, request.Height), ct, excludingFeature: featureId);
         db.Entry(feature).Property(f => f.Version).OriginalValue = request.Version;
@@ -82,6 +84,8 @@ public sealed class LayoutFeaturesController(OperationsDbContext db, Access acce
         await LeaseRules.LockBuildingAsync(db, id, ct);
         var unit = await db.Units.SingleOrDefaultAsync(u => u.Id == unitId && u.BuildingId == id, ct)
             ?? throw DomainException.NotFound();
+        UnitLifecycle.RequireActive(unit);
+        LayoutRules.RequireSize(LayoutRules.HasFixedSize(unit.IsCommonSpace, unit.Number), request.Width, request.Height);
         db.Entry(unit).Property(u => u.Version).OriginalValue = request.Version;
         var bounds = LayoutBounds.From(request.X, request.Y, request.Width, request.Height);
         await LayoutRules.RequireNoOverlapAsync(db, id, unit.FloorId, bounds, ct, excludingUnit: unitId);

@@ -94,6 +94,8 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     {
         var unit = await db.Units.FindAsync([id], ct) ?? throw DomainException.NotFound();
         await access.RequireManagerAsync(unit.BuildingId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LeaseRules.LockUnitAsync(db, id, ct);
         RequireOwnershipDates(request.From, request.Until);
         if (!await db.People.AnyAsync(p => p.Id == request.PersonId, ct)) throw DomainException.NotFound();
         if (!await access.BuildingPeople(unit.BuildingId).AnyAsync(p => p.Id == request.PersonId, ct))
@@ -102,6 +104,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         db.Ownerships.Add(owner);
         await changes.RecordAsync("ownership.recorded", owner.Id, unit.BuildingId, ct);
         await changes.SaveAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Created($"/api/v1/units/{id}/owners/{owner.Id}", owner);
     }
 
@@ -384,6 +387,8 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     {
         var unit = await db.Units.SingleOrDefaultAsync(u => u.Id == unitId, ct) ?? throw DomainException.NotFound();
         await access.RequireManagerAsync(unit.BuildingId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LeaseRules.LockUnitAsync(db, unitId, ct);
         var owner = await db.Ownerships.SingleOrDefaultAsync(o => o.Id == id && o.UnitId == unitId, ct) ?? throw DomainException.NotFound();
         RequireOwnershipDates(request.From, request.Until);
         db.Entry(owner).Property(o => o.Version).OriginalValue = request.Version;
@@ -392,6 +397,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         db.Entry(owner).Property(o => o.From).IsModified = true;
         await changes.RecordAsync("ownership.updated", id, unit.BuildingId, ct);
         await changes.SaveAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Ok(owner);
     }
 

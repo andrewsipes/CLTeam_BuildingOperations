@@ -1,5 +1,20 @@
 import React, { useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { operationLabel } from './floor-map-legend';
+import type { Unit, UnitStatus } from './types';
+
+export function UnitTooltipFields({ unit, status, showOccupancy }: {
+  unit: Unit; status?: UnitStatus; showOccupancy: boolean;
+}) {
+  return <div className="map-tooltip-fields">
+    <div><strong>{unit.isCommonSpace ? 'Common area:' : 'Unit:'}</strong> {unit.number || 'New unit'}</div>
+    <div><strong>Area:</strong> {unit.area > 0 ? `${unit.area} m²` : 'Not recorded'}</div>
+    <div><strong>Status:</strong> {unit.isCommonSpace ? 'Not applicable' :
+      !showOccupancy ? 'Not shared' : status?.occupancy || 'Unknown'}</div>
+    <div><strong>Maintenance:</strong> {status ? operationLabel(status.operationalState) : 'Unknown'}</div>
+    <div><strong>Type:</strong> {unit.isCommonSpace ? 'Common area' : unit.type || 'Not recorded'}</div>
+  </div>;
+}
 
 export function positionTooltip(element: HTMLDivElement | null, point: { x: number; y: number }) {
   if (!element) return;

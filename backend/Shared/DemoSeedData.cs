@@ -158,7 +158,7 @@ public static class DemoSeedData
             db.Floors.AddRange(basement, roof);
             foreach (var (index, label, floorId, area) in new (int, string, Guid, decimal)[]
             {
-                (0, "Stairwell", Id(11 + buildingIndex * 6), 25),
+                (0, "Stairs", Id(11 + buildingIndex * 6), 25),
                 (1, "Basement", basement.Id, 80),
                 (2, "Elevator", Id(11 + buildingIndex * 6), 8),
                 (3, "Roof", roof.Id, 120)
@@ -168,9 +168,9 @@ public static class DemoSeedData
                     ? (index * 100m, 100m, 90m, 80m)
                     : index switch
                     {
-                        0 => (420m, 0m, 70m, 200m),
+                        0 => (420m, 0m, 90m, 80m),
                         1 => (20m, 20m, 300m, 160m),
-                        2 => (280m, 110m, 120m, 90m),
+                        2 => (280m, 110m, 90m, 80m),
                         3 => (20m, 20m, 400m, 140m),
                         _ => throw new InvalidOperationException("Unknown demo common area.")
                     };

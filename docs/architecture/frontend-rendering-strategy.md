@@ -1,5 +1,20 @@
 # FE-C02: Frontend rendering strategy
 
+### M2-04 reversible unit removal (2026-12-21)
+
+The existing client floor editor adds an options-first Restore removed unit
+dialog using the typed, paginated units endpoint. Loading, error/retry, empty
+and populated states are distinct. Selection identifies the retained record
+by ID, and restoration remains a local draft until the atomic floor Save.
+Cancel performs no restore/delete write. History optionally loads removed
+units without adding them to active work/assignment selectors; archived
+history hides lease and ownership/occupancy mutation controls. Repair detail
+uses the API's unitArchived flag to hide management controls. The API remains
+the authority and rejects stale or archived writes even from another tab.
+Core size fields are absent for structural stairs/elevators and read-only
+for matching legacy common areas. No browser-storage authority or new route
+is introduced.
+
 - Status: Route inventory below reflects FE-C03; authenticated SSR changes below are proposals.
 - Requirement: [FE-C02 (#88)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/88)
 - Framework: [ADR 006: Next.js frontend baseline](../adr/006-nextjs-frontend.md)
@@ -10,11 +25,26 @@
 Edit mode owns one local draft for every object on the selected floor.
 Selection never saves, cancels or prompts. Save sends a single typed atomic
 floor request; Cancel restores the entire floor. Floor changes/Finish editing
-ask only when the floor is dirty. Additions and feature removals are staged;
+ask only when the floor is dirty. Additions and unit/feature removals are staged;
 an incomplete new unit can be removed without losing other edits. Off-selection
 errors still disable Save and show feedback. Failed saves retain all values
 and original versions; clean refreshes accept authoritative geometry, while
 dirty refreshes do not silently overwrite the draft.
+One wrapping Layout toolbar groups object creation/deletion, canvas sizing,
+snapping and selection using native keyboard controls (not an ARIA toolbar
+with missing arrow-key behavior). Saved-unit deletion is confirmed and staged;
+unused-unit authorization/history checks remain server-side.
+Structural creation uses a native modal dialog for kind/label/rotation/size,
+then adds the completed object to the existing floor draft. Native modal focus
+containment and Escape/Cancel restore the opener without losing floor edits.
+Creation fields are shared with the selected-object editor.
+Creation-only stairs/elevator presets use 90 by 80 layout units (the confirmed
+Floor 1 reference). Untouched size fields follow the selected kind's preset;
+customized fields are preserved. Existing draft/saved-object editing does not
+reapply presets or rewrite persisted geometry.
+Shared tooltip content uses bold labels and separate occupancy/maintenance rows
+in normal and edit mode, preserving role-filtered status and existing portal,
+hover, focus and dismissal behavior. Missing values are not invented.
 
 The editable SVG has a fixed-height canvas and a session-stable viewBox.
 Pointer-down freezes its inverse screen transform; selection, feedback and

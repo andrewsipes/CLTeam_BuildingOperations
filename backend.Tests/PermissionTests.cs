@@ -447,14 +447,14 @@ public sealed partial class ApiTests
         var editor = role is Role.Administrator or Role.BuildingManager;
         var floor = new { name = "Updated synthetic floor", number = 4 };
         var layout = new { floorId = factory.FloorId, number = "Updated unit", area = 70m,
-            x = 20m, y = 30m, width = 90m, height = 80m, isCommonSpace = false };
+            x = 5m, y = 30m, width = 90m, height = 80m, isCommonSpace = false };
         Assert.Equal(editor ? HttpStatusCode.OK : HttpStatusCode.Forbidden,
             (await client.PutAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/floors/{factory.FloorId}", floor)).StatusCode);
         Assert.Equal(editor ? HttpStatusCode.OK : HttpStatusCode.Forbidden,
             (await client.PutAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/units/{factory.UnitId}", layout)).StatusCode);
         if (!editor) return;
         var map = await client.GetFromJsonAsync<JsonElement>($"/api/v1/buildings/{factory.BuildingId}/map");
-        Assert.Equal(20m, map.GetProperty("units").EnumerateArray().Single(u => u.GetProperty("id").GetGuid() == factory.UnitId)
+        Assert.Equal(5m, map.GetProperty("units").EnumerateArray().Single(u => u.GetProperty("id").GetGuid() == factory.UnitId)
             .GetProperty("x").GetDecimal());
         Assert.Equal(HttpStatusCode.Conflict,
             (await client.PutAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/units/{factory.UnitId}",
@@ -511,7 +511,7 @@ public sealed partial class ApiTests
     {
         using var manager = factory.Client(ApiFactory.ManagerOid);
         var unitResponse = await manager.PostAsJsonAsync($"/api/v1/buildings/{factory.BuildingId}/units", new
-        { floorId = factory.FloorId, number = "New resident unit", area = 70m, x = 0, y = 0, width = 90, height = 90 });
+        { floorId = factory.FloorId, number = "New resident unit", area = 70m, x = 1000, y = 0, width = 90, height = 90 });
         unitResponse.EnsureSuccessStatusCode();
         var unit = await unitResponse.Content.ReadFromJsonAsync<JsonElement>();
         var today = DateOnly.FromDateTime(DateTime.UtcNow);

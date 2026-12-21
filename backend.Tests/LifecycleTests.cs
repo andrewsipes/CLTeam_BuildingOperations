@@ -32,7 +32,7 @@ public sealed partial class ApiTests
             new { personId, from = today })).EnsureSuccessStatusCode();
         var floorId = await db.Floors.Where(f => f.BuildingId == factory.OtherBuildingId).Select(f => f.Id).FirstAsync();
         var unit = await LifecycleBody(await admin.PostAsJsonAsync($"/api/v1/buildings/{factory.OtherBuildingId}/units",
-            new { floorId, number = "Returning", area = 70, x = 0, y = 0, width = 90, height = 80, isCommonSpace = false }));
+            new { floorId, number = "Returning", area = 70, x = 1000, y = 0, width = 90, height = 80, isCommonSpace = false }));
         var unitId = unit.GetProperty("id").GetGuid();
         (await manager.PostAsJsonAsync($"/api/v1/units/{unitId}/leases",
             new { householdId, from = today, until = today.AddMonths(1), monthlyRent = 900 })).EnsureSuccessStatusCode();
@@ -64,8 +64,12 @@ public sealed partial class ApiTests
             new { floorId, number = "Renamed", area = 70, x = 0, y = 0, width = 90, height = 80 }));
         Assert.Equal(HttpStatusCode.Conflict, (await LifecycleDelete(admin, unitPath, unit)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await LifecycleDelete(admin, unitPath, saved)).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await LifecycleDelete(admin, $"{path}/floors/{floorId}", floor)).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await LifecycleDelete(admin, path, building)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await LifecycleDelete(admin, $"{path}/floors/{floorId}", floor)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await LifecycleDelete(admin, path, building)).StatusCode);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var removedUnitId = unit.GetProperty("id").GetGuid();
+        Assert.NotNull((await db.Units.SingleAsync(u => u.Id == removedUnitId)).DeletedAt);
         var inUse = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/buildings/{factory.BuildingId}/map");
         var occupiedUnit = inUse.GetProperty("units").EnumerateArray().Single(u => u.GetProperty("id").GetGuid() == factory.UnitId);
         Assert.Equal(HttpStatusCode.Conflict, (await LifecycleDelete(manager,

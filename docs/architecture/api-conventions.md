@@ -1,5 +1,37 @@
 # API conventions (ARC-08)
 
+### M2-04 archive/restore and fixed-size amendment (2026-12-21)
+
+This amendment supersedes unused-only physical unit deletion below.
+Unit responses add nullable UTC `deletedAt`. Building units GET defaults
+to active rows; optional `includeArchived=true` includes retained history
+identities with the same authorization, pagination and number/Id ordering.
+Map and maintenance selectors always remain active-only.
+
+Unit DELETE and floor-layout `removedUnits` archive under building/unit
+locks, preserving all historical FKs. Active relationships produce
+409 `unit_in_use`; uncovered historical lease billing produces
+409 `unit_unbilled`. The floor batch adds optional `restoredUnits`, using
+the existing `{id, layout:{x,y,width,height,version}}` shape. It restores the
+original row on the requested authorized floor. Duplicate/cross-operation
+IDs are 400, wrong scope 404, already-active identity 409
+`unit_not_archived`, stale rowversion 409 `concurrent_change`, and final
+overlap 409 `layout_overlap`; the whole transaction rolls back on failure.
+Restoration is explicit, never inferred from a reused unit number.
+
+New lease/ownership/meter assignments, repair creation, assignment and
+transitions reject removed units with 409 `unit_archived` after the shared
+unit lock. Historical reads remain authorized and available. Repair detail
+adds boolean `unitArchived`; archived repairs cannot advertise reopening.
+Annotations remain governed by their existing permissions.
+
+Stairwell/Elevator layout writes require exactly 90 by 80 dimensions;
+invalid size is 422 `layout_fixed_size`, including creates, moves,
+retyping and batches. Movement and quarter-turn rotation remain valid.
+The same application rule covers recognized legacy common-area labels.
+ProblemDetails preserve safe messages and X-Correlation-ID/traceId.
+JSON rowversions are not ETags; no new idempotency header is introduced.
+
 Authoritative contributor reference for the current API, maintained with
 [the generated OpenAPI contract](../openapi/v1.json), not independently of it.
 See the [scope and verification spec](../specs/arc-08-api-conventions.md).
@@ -14,7 +46,7 @@ The standard map now saves one floor draft with
 does not replace the individual inventory/geometry routes.
 The JSON body contains `units` (`id`, geometry-only `layout` with `version`),
 `features` (`id`, complete structural `layout` with `version`), `newUnits`
-(`id`, `unit`), `newFeatures` (`id`, `feature`), and `removedFeatures`
+(`id`, `unit`), `newFeatures` (`id`, `feature`), `removedUnits` and `removedFeatures`
 (`id`, `version`). Omitted collections default to empty; null collections or
 entries are invalid. Require 1-500 changes total and unique nonempty IDs per
 entity kind across create/update/remove. Each nested request retains its
@@ -26,7 +58,12 @@ building, verifies exact floor ownership, and checks the **final** arrangement
 at four-decimal precision. Swaps are allowed; positive-area overlaps are not.
 Only changed objects must be clear of all surviving objects, so unrelated
 legacy overlaps do not prevent repairs. One explicit transaction includes
-all moves, additions, staged feature removals and audit records.
+all moves, additions, staged unit/feature removals and audit records.
+Unit removals use the same history guard as inventory deletion: any lease,
+lease draft (including cancelled), ownership, meter, repair or statement blocks
+deletion with 409 `unit_in_use`. Building then deterministically ordered unit
+locks serialize deletions with lease writers; SQL restrictive FKs remain the
+backstop for other dependent writers. Deleted space can be reused in this save.
 200 returns `{ units, features }` containing changed/created rows with current
 versions; deleted/unchanged objects are absent. Commit invalidates the existing
 shared cache once. Any failure rolls back the complete draft and its audits.
@@ -34,7 +71,7 @@ shared cache once. Any failure rolls back the complete draft and its audits.
 objects/floors, and 409 stale versions, duplicate persisted IDs, duplicate unit
 numbers or `layout_overlap`. Problems retain central safe formatting and
 `X-Correlation-ID`/`traceId`. No ETag, idempotency header, cross-floor transfer,
-unit deletion, authentication or schema change is introduced.
+authentication or schema change is introduced.
 
 ### M2-04 shared layout (2026-12-20)
 

@@ -121,7 +121,7 @@ public sealed class Access(OperationsDbContext db, IHttpContextAccessor http, Ti
             households.Contains(l.HouseholdId)).Select(l => l.UnitId);
         var ownedUnitIds = db.Ownerships.Where(o => o.PersonId == user.PersonId && o.From <= today &&
             (o.Until == null || o.Until > today)).Select(o => o.UnitId);
-        return db.Units.Where(u => (unitIds.Contains(u.Id) || ownedUnitIds.Contains(u.Id)) &&
+        return db.Units.Where(u => u.DeletedAt == null && (unitIds.Contains(u.Id) || ownedUnitIds.Contains(u.Id)) &&
             db.Roles.Any(r => r.UserAccountId == user.Id && r.Role == Role.Resident && r.BuildingId == u.BuildingId));
     }
 

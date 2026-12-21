@@ -15,8 +15,10 @@ public sealed partial class ApiTests
         new { floorId, number, x, y, width, height, area = 20, type = "Storage", rooms = 0, isCommonSpace = common };
 
     private static object LayoutFeatureBody(Guid floorId, string kind, decimal x, decimal y = 0,
-        decimal width = 20, decimal height = 20, string? version = null) =>
-        new { floorId, kind, label = "Synthetic obstacle", x, y, width, height, quarterTurns = 0, version };
+        decimal? width = null, decimal? height = null, string? version = null) =>
+        new { floorId, kind, label = "Synthetic obstacle", x, y,
+            width = width ?? (kind is "Stairwell" or "Elevator" ? 90 : 20),
+            height = height ?? (kind is "Stairwell" or "Elevator" ? 80 : 20), quarterTurns = 0, version };
 
     private static async Task AssertLayoutOverlap(HttpResponseMessage response)
     {

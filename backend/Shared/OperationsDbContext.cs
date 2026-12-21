@@ -80,6 +80,7 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         b.Entity<LayoutFeature>().ToTable(t =>
         {
             t.HasCheckConstraint("CK_LayoutFeature_Kind", "[Kind] IN (0, 1, 3, 4)");
+            t.HasCheckConstraint("CK_LayoutFeature_FixedSize", "[Kind] NOT IN (0, 1) OR ([Width] = 90 AND [Height] = 80)");
             t.HasCheckConstraint("CK_LayoutFeature_Geometry",
                 "[X] BETWEEN 0 AND 1000000 AND [Y] BETWEEN 0 AND 1000000 AND " +
                 "[Width] > 0 AND [Width] <= 1000000 AND [Height] > 0 AND [Height] <= 1000000 AND [QuarterTurns] BETWEEN 0 AND 3");

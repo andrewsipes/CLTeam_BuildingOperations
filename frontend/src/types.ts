@@ -9,6 +9,7 @@ export interface Building extends Entity { name: string; address: string; contac
 export type UnitType = 'Apartment' | 'Commercial' | 'Storage' | 'Parking';
 export interface Floor extends Entity { number: number; name: string }
 export interface Unit extends Entity {
+  deletedAt?: string | null;
   buildingId: string; floorId: string; number: string; area: number;
   x: number; y: number; width: number; height: number; isCommonSpace: boolean;
   type?: UnitType | null; rooms?: number | null;
@@ -37,7 +38,7 @@ export interface WorkDetail {
   workOrder: WorkOrder; assignedTechnician: { id: string; displayName: string } | null;
   history: { status: WorkStatus; at: string; actorName?: string | null }[];
   comments: TextEntry[]; attachments: { id: string; contentType: string }[];
-  canReopen: boolean; reopenUntil: string | null;
+  canReopen: boolean; reopenUntil: string | null; unitArchived?: boolean;
 }
 export interface Statement extends Entity { unitId: string; householdId: string; total: number; overdue: boolean }
 export interface StatementDetail { statement: Statement; lines: { description: string; amount: number }[]; paid: number }

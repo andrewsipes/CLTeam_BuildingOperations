@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace BuildingOperations.Modules.Properties;
 
 [ApiController, Route("api/v1/buildings")]
-public sealed class PropertiesController(OperationsDbContext db, Access access, Changes changes, ReadCache cache)
+public sealed class PropertiesController(OperationsDbContext db, Access access, Changes changes, ReadCache cache, TimeProvider time)
     : ControllerBase
 {
     [HttpGet]
@@ -84,6 +84,7 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
         await LeaseRules.LockBuildingAsync(db, id, ct);
         if (!await db.Floors.AnyAsync(f => f.Id == request.FloorId && f.BuildingId == id, ct))
             throw DomainException.NotFound();
+        LayoutRules.RequireSize(LayoutRules.HasFixedSize(request.IsCommonSpace, request.Number), request.Width, request.Height);
         var bounds = LayoutBounds.From(request.X, request.Y, request.Width, request.Height);
         await LayoutRules.RequireNoOverlapAsync(db, id, request.FloorId, bounds, ct);
         var unit = new Unit
@@ -121,7 +122,7 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
         {
             Floors = await db.Floors.AsNoTracking().Where(f => f.BuildingId == id)
                 .OrderBy(f => f.Number).ToListAsync(ct),
-            Units = await db.Units.AsNoTracking().Where(u => u.BuildingId == id)
+            Units = await db.Units.AsNoTracking().Where(u => u.BuildingId == id && u.DeletedAt == null)
                 .OrderBy(u => u.Number).Select(u => new Unit
                 {
                     Id = u.Id,
@@ -141,17 +142,17 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
             Features = await db.LayoutFeatures.AsNoTracking().Where(f => f.BuildingId == id)
                 .OrderBy(f => f.Id).ToListAsync(ct)
         });
-        var units = await db.Units.AsNoTracking().Where(u => u.BuildingId == id)
+        var units = await db.Units.AsNoTracking().Where(u => u.BuildingId == id && u.DeletedAt == null)
             .Select(u => new { u.Id, u.IsCommonSpace, Unavailable = u.UnavailableReason != null }).ToListAsync(ct);
         var today = access.Today;
         var occupied = staff ? await (from o in db.Occupancies
                                       join l in db.Leases on o.LeaseId equals l.Id
                                       join u in db.Units on l.UnitId equals u.Id
-                                      where u.BuildingId == id && !u.IsCommonSpace && !l.Cancelled &&
+                                      where u.BuildingId == id && u.DeletedAt == null && !u.IsCommonSpace && !l.Cancelled &&
                                           l.From <= today && l.Until > today && o.From <= today &&
                                           (o.Until == null || o.Until > today)
                                       select u.Id).Distinct().ToListAsync(ct) : [];
-        var work = await visibleWork.Where(w => w.BuildingId == id && w.Status != WorkStatus.Resolved &&
+        var work = await visibleWork.Where(w => w.BuildingId == id && db.Units.Any(u => u.Id == w.UnitId && u.DeletedAt == null) && w.Status != WorkStatus.Resolved &&
             w.Status != WorkStatus.Closed && w.Status != WorkStatus.Cancelled)
             .Select(w => new { w.UnitId, w.Status }).Distinct().ToListAsync(ct);
         var open = work.Select(w => w.UnitId).ToHashSet();
@@ -169,7 +170,7 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
     public async Task<IActionResult> Availability(Guid id, Guid unitId, CancellationToken ct)
     {
         await access.RequirePropertyEditorAsync(id, ct);
-        var unit = await db.Units.AsNoTracking().SingleOrDefaultAsync(u => u.Id == unitId && u.BuildingId == id, ct)
+        var unit = await db.Units.AsNoTracking().SingleOrDefaultAsync(u => u.Id == unitId && u.BuildingId == id && u.DeletedAt == null, ct)
             ?? throw DomainException.NotFound();
         return Ok(new UnitAvailability(unit.Id, unit.UnavailableReason != null, unit.UnavailableReason, unit.Version));
     }
@@ -181,6 +182,11 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
         await access.RequireManagerAsync(id, ct);
         var unit = await db.Units.SingleOrDefaultAsync(u => u.Id == unitId && u.BuildingId == id, ct)
             ?? throw DomainException.NotFound();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LeaseRules.LockBuildingAsync(db, id, ct);
+        await LeaseRules.LockUnitAsync(db, unitId, ct);
+        await db.Entry(unit).ReloadAsync(ct);
+        UnitLifecycle.RequireActive(unit);
         if (request.IsUnavailable == true && string.IsNullOrWhiteSpace(request.Reason) ||
             request.IsUnavailable == false && !string.IsNullOrEmpty(request.Reason))
             throw DomainException.Unprocessable("invalid_availability", "Provide a reason when unavailable; clear the reason when restoring availability.");
@@ -189,6 +195,7 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
         db.Entry(unit).Property(u => u.UnavailableReason).IsModified = true;
         await changes.RecordAsync("unit.availability_updated", unit.Id, id, ct);
         await changes.SaveAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Ok(new UnitAvailability(unit.Id, unit.UnavailableReason != null, unit.UnavailableReason, unit.Version));
     }
 
@@ -216,6 +223,8 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
         await LeaseRules.LockBuildingAsync(db, id, ct);
         await LeaseRules.LockUnitAsync(db, unitId, ct);
         var unit = await db.Units.SingleOrDefaultAsync(u => u.Id == unitId && u.BuildingId == id, ct) ?? throw DomainException.NotFound();
+        UnitLifecycle.RequireActive(unit);
+        LayoutRules.RequireSize(LayoutRules.HasFixedSize(request.IsCommonSpace, request.Number), request.Width, request.Height);
         if (!await db.Floors.AnyAsync(f => f.Id == request.FloorId && f.BuildingId == id, ct)) throw DomainException.NotFound();
         if (unit.IsCommonSpace != request.IsCommonSpace &&
             (await db.Leases.AnyAsync(l => l.UnitId == unitId, ct) || await db.LeaseDrafts.AnyAsync(l => l.UnitId == unitId, ct) ||
@@ -241,18 +250,18 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
 
     [HttpGet("{id:guid}/units")]
     [ProducesResponseType<Page<Unit>>(StatusCodes.Status200OK)]
-    public async Task<IActionResult> Units(Guid id, CancellationToken ct, int page = 1, int pageSize = 25)
+    public async Task<IActionResult> Units(Guid id, CancellationToken ct, int page = 1, int pageSize = 25, bool includeArchived = false)
     {
         if (!await (await access.BuildingsAsync(ct)).AnyAsync(b => b.Id == id, ct)) throw DomainException.NotFound();
         await access.RequireBuildingReaderAsync(id, ct);
-        return Ok(await db.Units.AsNoTracking().Where(u => u.BuildingId == id).OrderBy(u => u.Number)
+        return Ok(await db.Units.AsNoTracking().Where(u => u.BuildingId == id && (includeArchived || u.DeletedAt == null)).OrderBy(u => u.Number)
             .ThenBy(u => u.Id).PageAsync(page, pageSize, ct));
     }
 
     [HttpGet("{id:guid}/maintenance-units")]
     public async Task<IActionResult> MaintenanceUnits(Guid id, CancellationToken ct, int page = 1, int pageSize = 25)
     {
-        var units = db.Units.AsNoTracking().Where(u => u.BuildingId == id);
+        var units = db.Units.AsNoTracking().Where(u => u.BuildingId == id && u.DeletedAt == null);
         if (!await access.IsPropertyEditorAsync(id, ct))
         {
             var own = (await access.ResidentUnitsAsync(ct)).Where(u => u.BuildingId == id);
@@ -297,16 +306,18 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
     public async Task<IActionResult> DeleteUnit(Guid id, Guid unitId, VersionRequest request, CancellationToken ct)
     {
         await access.RequirePropertyEditorAsync(id, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LeaseRules.LockBuildingAsync(db, id, ct);
         var unit = await db.Units.SingleOrDefaultAsync(u => u.Id == unitId && u.BuildingId == id, ct) ?? throw DomainException.NotFound();
-        if (await db.Leases.AnyAsync(l => l.UnitId == unitId, ct) || await db.LeaseDrafts.AnyAsync(l => l.UnitId == unitId, ct) ||
-            await db.Ownerships.AnyAsync(o => o.UnitId == unitId, ct) ||
-            await db.Meters.AnyAsync(m => m.UnitId == unitId, ct) || await db.WorkOrders.AnyAsync(w => w.UnitId == unitId, ct) ||
-            await db.Statements.AnyAsync(s => s.UnitId == unitId, ct))
-            throw DomainException.Conflict("unit_in_use", "Only a unit without draft leases or occupancy, ownership, meter, repair, or billing history can be deleted.");
+        await LeaseRules.LockUnitAsync(db, unitId, ct);
+        await db.Entry(unit).ReloadAsync(ct);
+        UnitLifecycle.RequireActive(unit);
+        await UnitLifecycle.RequireArchivableAsync(db, unitId, access.Today, ct);
         db.Entry(unit).Property(u => u.Version).OriginalValue = request.Version;
-        db.Units.Remove(unit);
+        unit.DeletedAt = time.GetUtcNow();
         await changes.RecordAsync("unit.deleted", unitId, id, ct);
         await changes.SaveAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return NoContent();
     }
 }

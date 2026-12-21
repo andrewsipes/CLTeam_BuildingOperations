@@ -4,7 +4,7 @@ import { BuildingMap, Unit, UnitStatus } from './types';
 import { FloorMapLegend, mapAppearance, operationLabel } from './floor-map-legend';
 import { UnitDetailDialog } from './unit-detail';
 import { LayoutFeatureDrawing } from './layout-feature';
-import { positionTooltip } from './map-tooltip';
+import { positionTooltip, UnitTooltipFields } from './map-tooltip';
 export { operationLabel } from './floor-map-legend';
 
 export function unitHref(buildingId: string, unitId: string) {
@@ -193,8 +193,8 @@ export function FloorMap({ map, inventory = false, embedded = false, buildingNam
     })}
     {interactive && !layoutEditing && !selectedUnit && tooltipUnit && createPortal(
       <div ref={tooltip} role="tooltip" id={tooltipId} className="map-tooltip" onMouseEnter={keepTooltip} onMouseLeave={leaveTooltip}>
-        <strong>{tooltipUnit.number}</strong>: {unitDescription(tooltipUnit, statusById.get(tooltipUnit.id))}.
-        {' '}Area: {tooltipUnit.area} m². Type: {tooltipUnit.isCommonSpace ? 'Common area' : tooltipUnit.type || 'Not recorded'}.
+        <UnitTooltipFields unit={tooltipUnit} status={statusById.get(tooltipUnit.id)}
+          showOccupancy={map.occupiedUnitIds !== null} />
       </div>, document.body)}
     {inventory && map.units.length > 0 && <div className="table-scroll"><table><thead><tr>
       <th>Unit or common area</th><th>Area (m²)</th><th>Type</th><th>Rooms</th><th>Floor</th><th>Occupancy</th><th>Operation</th>

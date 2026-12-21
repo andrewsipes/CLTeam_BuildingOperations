@@ -907,6 +907,14 @@
               "format": "int32",
               "default": 25
             }
+          },
+          {
+            "name": "includeArchived",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           }
         ],
         "responses": {
@@ -3755,7 +3763,24 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrderDetail"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrderDetail"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrderDetail"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -8601,6 +8626,20 @@
             "items": {
               "$ref": "#/components/schemas/FloorFeatureRemoval"
             }
+          },
+          "removedUnits": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FloorUnitRemoval"
+            }
+          },
+          "restoredUnits": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FloorUnitMove"
+            }
           }
         }
       },
@@ -8690,6 +8729,23 @@
           },
           "layout": {
             "$ref": "#/components/schemas/UnitLayoutRequest"
+          }
+        }
+      },
+      "FloorUnitRemoval": {
+        "required": [
+          "id",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "string",
+            "format": "byte"
           }
         }
       },
@@ -11679,6 +11735,7 @@
       },
       "Unit": {
         "required": [
+          "deletedAt",
           "buildingId",
           "floorId",
           "number",
@@ -11695,6 +11752,13 @@
         ],
         "type": "object",
         "properties": {
+          "deletedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
           "buildingId": {
             "type": "string",
             "format": "uuid"
@@ -12274,6 +12338,73 @@
           }
         }
       },
+      "WorkAttachmentEntry": {
+        "required": [
+          "id",
+          "contentType"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contentType": {
+            "type": "string"
+          }
+        }
+      },
+      "WorkCommentEntry": {
+        "required": [
+          "id",
+          "text",
+          "at",
+          "authorName"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "text": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "authorName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "WorkHistoryEntry": {
+        "required": [
+          "status",
+          "at",
+          "actorName"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/WorkStatus"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actorName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "WorkloadSnapshot": {
         "required": [
           "open",
@@ -12427,6 +12558,159 @@
           }
         }
       },
+      "WorkOrderDetail": {
+        "required": [
+          "workOrder",
+          "unitArchived",
+          "assignedTechnician",
+          "canReopen",
+          "reopenUntil",
+          "history",
+          "comments",
+          "attachments"
+        ],
+        "type": "object",
+        "properties": {
+          "workOrder": {
+            "$ref": "#/components/schemas/WorkOrderSnapshot"
+          },
+          "unitArchived": {
+            "type": "boolean"
+          },
+          "assignedTechnician": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WorkTechnician"
+              }
+            ]
+          },
+          "canReopen": {
+            "type": "boolean"
+          },
+          "reopenUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkHistoryEntry"
+            }
+          },
+          "comments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkCommentEntry"
+            }
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkAttachmentEntry"
+            }
+          }
+        }
+      },
+      "WorkOrderSnapshot": {
+        "required": [
+          "id",
+          "version",
+          "buildingId",
+          "unitId",
+          "reportedBy",
+          "technicianId",
+          "categoryId",
+          "title",
+          "description",
+          "status",
+          "priority",
+          "createdAt",
+          "dueAt",
+          "resolvedAt",
+          "autoCloseAt",
+          "slaBreached"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "string",
+            "format": "byte"
+          },
+          "buildingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unitId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reportedBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "technicianId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "categoryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/WorkStatus"
+          },
+          "priority": {
+            "$ref": "#/components/schemas/Priority"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "dueAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolvedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "autoCloseAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "slaBreached": {
+            "type": "boolean"
+          }
+        }
+      },
       "WorkStatus": {
         "enum": [
           "Submitted",
@@ -12439,6 +12723,22 @@
           "OnHold"
         ],
         "type": "string"
+      },
+      "WorkTechnician": {
+        "required": [
+          "id",
+          "displayName"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": "string"
+          }
+        }
       }
     },
     "securitySchemes": {

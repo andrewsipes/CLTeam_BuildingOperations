@@ -12,7 +12,9 @@ public sealed partial class ApiTests
 {
     private object FeatureBody(string kind = "Corridor", decimal x = 10, decimal width = 24,
         string label = " Synthetic feature ", int quarterTurns = 0, Guid? floorId = null, string? version = null) =>
-        new { floorId = floorId ?? factory.FloorId, kind, label, x, y = 300, width, height = 16, quarterTurns, version };
+        new { floorId = floorId ?? factory.FloorId, kind, label, x, y = 300,
+            width = kind is "Stairwell" or "Elevator" ? 90 : width,
+            height = kind is "Stairwell" or "Elevator" ? 80 : 16, quarterTurns, version };
 
     [Theory]
     [InlineData("Corridor", Role.BuildingManager)]

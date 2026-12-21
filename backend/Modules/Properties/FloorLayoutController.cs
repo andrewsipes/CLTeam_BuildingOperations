@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace BuildingOperations.Modules.Properties;
 
 [ApiController, Route("api/v1/buildings/{id:guid}/floors/{floorId:guid}/layout")]
-public sealed class FloorLayoutController(OperationsDbContext db, Access access, Changes changes) : ControllerBase
+public sealed class FloorLayoutController(OperationsDbContext db, Access access, Changes changes, TimeProvider time) : ControllerBase
 {
     [HttpPut]
     [ProducesResponseType<FloorLayoutResult>(StatusCodes.Status200OK)]
@@ -23,18 +23,46 @@ public sealed class FloorLayoutController(OperationsDbContext db, Access access,
         if (await db.Units.AnyAsync(u => newUnitIds.Contains(u.Id), ct) ||
             await db.LayoutFeatures.AnyAsync(f => newFeatureIds.Contains(f.Id), ct))
             throw DomainException.Conflict("layout_changed", "Reload the floor before adding these objects.");
-        var units = await db.Units.Where(u => u.BuildingId == id && u.FloorId == floorId).ToListAsync(ct);
+        var units = await db.Units.Where(u => u.DeletedAt == null && u.BuildingId == id && u.FloorId == floorId).ToListAsync(ct);
         var features = await db.LayoutFeatures.Where(f => f.BuildingId == id && f.FloorId == floorId).ToListAsync(ct);
         var changedUnits = new List<Unit>();
         var changedFeatures = new List<LayoutFeature>();
+        foreach (var removal in request.RemovedUnits.OrderBy(u => u.Id))
+        {
+            var unit = units.SingleOrDefault(u => u.Id == removal.Id) ?? throw DomainException.NotFound();
+            await LeaseRules.LockUnitAsync(db, unit.Id, ct);
+            await UnitLifecycle.RequireArchivableAsync(db, unit.Id, access.Today, ct);
+            db.Entry(unit).Property(u => u.Version).OriginalValue = removal.Version;
+            unit.DeletedAt = time.GetUtcNow();
+            units.Remove(unit);
+            await changes.RecordAsync("unit.deleted", unit.Id, id, ct);
+        }
         foreach (var move in request.Units)
         {
             var unit = units.SingleOrDefault(u => u.Id == move.Id) ?? throw DomainException.NotFound();
+            LayoutRules.RequireSize(LayoutRules.HasFixedSize(unit.IsCommonSpace, unit.Number), move.Layout.Width, move.Layout.Height);
             db.Entry(unit).Property(u => u.Version).OriginalValue = move.Layout.Version;
             LayoutBounds.From(move.Layout.X, move.Layout.Y, move.Layout.Width, move.Layout.Height).Apply(unit);
             db.Entry(unit).Property(u => u.X).IsModified = true;
             changedUnits.Add(unit);
             await changes.RecordAsync("unit.layout_updated", unit.Id, id, ct);
+        }
+        foreach (var restoration in request.RestoredUnits.OrderBy(u => u.Id))
+        {
+            await LeaseRules.LockUnitAsync(db, restoration.Id, ct, allowArchived: true);
+            var unit = await db.Units.SingleOrDefaultAsync(u => u.Id == restoration.Id && u.BuildingId == id, ct)
+                ?? throw DomainException.NotFound();
+            if (unit.DeletedAt is null)
+                throw DomainException.Conflict("unit_not_archived", "This unit is already active. Reload the floor before restoring it.");
+            var layout = restoration.Layout;
+            LayoutRules.RequireSize(LayoutRules.HasFixedSize(unit.IsCommonSpace, unit.Number), layout.Width, layout.Height);
+            db.Entry(unit).Property(u => u.Version).OriginalValue = layout.Version;
+            unit.DeletedAt = null;
+            unit.FloorId = floorId;
+            LayoutBounds.From(layout.X, layout.Y, layout.Width, layout.Height).Apply(unit);
+            units.Add(unit);
+            changedUnits.Add(unit);
+            await changes.RecordAsync("unit.restored", unit.Id, id, ct);
         }
         foreach (var move in request.Features)
         {
@@ -58,6 +86,7 @@ public sealed class FloorLayoutController(OperationsDbContext db, Access access,
         {
             var value = addition.Unit;
             if (value.FloorId != floorId) throw DomainException.NotFound();
+            LayoutRules.RequireSize(LayoutRules.HasFixedSize(value.IsCommonSpace, value.Number), value.Width, value.Height);
             var unit = new Unit
             {
                 Id = addition.Id, BuildingId = id, FloorId = floorId, Number = value.Number.Trim(),
@@ -102,6 +131,7 @@ public sealed class FloorLayoutController(OperationsDbContext db, Access access,
 
     private static void Apply(LayoutFeature feature, LayoutFeatureRequest request)
     {
+        LayoutRules.RequireSize(LayoutRules.HasFixedSize(request.Kind), request.Width, request.Height);
         feature.FloorId = request.FloorId; feature.Kind = request.Kind;
         feature.Label = request.Label.Trim(); feature.QuarterTurns = request.QuarterTurns;
         LayoutBounds.From(request.X, request.Y, request.Width, request.Height).Apply(feature);
@@ -113,6 +143,7 @@ public sealed record FloorFeatureMove(Guid Id, [Required] LayoutFeatureUpdate La
 public sealed record FloorNewUnit(Guid Id, [Required] UnitRequest Unit);
 public sealed record FloorNewFeature(Guid Id, [Required] LayoutFeatureRequest Feature);
 public sealed record FloorFeatureRemoval(Guid Id, [Required, MinLength(8), MaxLength(8)] byte[] Version);
+public sealed record FloorUnitRemoval(Guid Id, [Required, MinLength(8), MaxLength(8)] byte[] Version);
 public sealed record FloorLayoutResult(IReadOnlyList<Unit> Units, IReadOnlyList<LayoutFeature> Features);
 public sealed class FloorLayoutRequest : IValidatableObject
 {
@@ -121,17 +152,20 @@ public sealed class FloorLayoutRequest : IValidatableObject
     [Required, MaxLength(500)] public List<FloorNewUnit> NewUnits { get; init; } = [];
     [Required, MaxLength(500)] public List<FloorNewFeature> NewFeatures { get; init; } = [];
     [Required, MaxLength(500)] public List<FloorFeatureRemoval> RemovedFeatures { get; init; } = [];
+    [MaxLength(500)] public List<FloorUnitRemoval> RemovedUnits { get; init; } = [];
+    [MaxLength(500)] public List<FloorUnitMove> RestoredUnits { get; init; } = [];
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        if (Units is null || Features is null || NewUnits is null || NewFeatures is null || RemovedFeatures is null ||
+        if (Units is null || Features is null || NewUnits is null || NewFeatures is null || RemovedFeatures is null || RemovedUnits is null || RestoredUnits is null ||
             Units.Any(u => u is null) || Features.Any(f => f is null) || NewUnits.Any(u => u is null) ||
-            NewFeatures.Any(f => f is null) || RemovedFeatures.Any(f => f is null))
+            NewFeatures.Any(f => f is null) || RemovedFeatures.Any(f => f is null) || RemovedUnits.Any(u => u is null) || RestoredUnits.Any(u => u is null))
         {
             yield return new ValidationResult("Change collections and entries must not be null.");
             yield break;
         }
-        var unitIds = Units.Select(u => u.Id).Concat(NewUnits.Select(u => u.Id)).ToList();
+        var unitIds = Units.Select(u => u.Id).Concat(NewUnits.Select(u => u.Id)).Concat(RemovedUnits.Select(u => u.Id))
+            .Concat(RestoredUnits.Select(u => u.Id)).ToList();
         var featureIds = Features.Select(f => f.Id).Concat(NewFeatures.Select(f => f.Id))
             .Concat(RemovedFeatures.Select(f => f.Id)).ToList();
         if (unitIds.Count + featureIds.Count is < 1 or > 500 ||

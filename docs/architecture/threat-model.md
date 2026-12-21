@@ -1,5 +1,23 @@
 # Building Operations threat model (SEC-01)
 
+## M2-04 retained-history lifecycle amendment (2026-12-21)
+
+Incremental review, not acceptance of unrelated residual risks: removing
+a unit now retains its original identity and existing personal/financial
+history, under existing building/history permissions. Active-view filtering
+does not replace authorization. Explicit restore requires the same scoped
+property-editor permission, original ID, current rowversion and final-state
+overlap checks. A same-number new unit never inherits another record's history.
+Archive/restore, lease/ownership/meter writes and work creation/assignment/
+transitions serialize on the same SQL unit lock, preventing a stale tab
+from creating new operational work on an archived unit. Current relationships
+and uncovered billing prevent archive rather than orphaning active records.
+Historical annotations keep existing permissions; no claim of an immutable
+audit store or data-erasure workflow is made. Automated lifecycle and migration
+tests cover original-ID restoration, forbidden writes, scope, stale versions,
+atomic rollback and unsafe size-backfill rejection. Retention/erasure policy
+remains with the maintainer; this feature performs no history purge.
+
 - Requirement: [SEC-01 #134](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/134),
   capstone v1.4 section 8.
 - Version: **0.4, 2026-12-18; SEC-10 security-event coverage for human review**, not accepted residual risk.
@@ -21,6 +39,14 @@
 ## 1. Method and acceptance boundary
 
 ### M2-04 atomic floor-draft control update (2026-12-21)
+
+Toolbar follow-up adds confirmed, staged deletion of unused units only. The API
+reuses the inventory history guard, rowversion check and exact floor/building
+scope; the whole draft and audits roll back on rejection. Building/unit locks
+serialize lease-related deletion races, with restrictive FKs protecting other
+references. Cancel performs no write. Tooltip presentation separates occupancy
+and maintenance without adding data or bypassing caller-filtered map responses.
+Existing threat IDs and residual-risk ownership remain unchanged.
 
 The new floor batch endpoint extends the existing layout write flow, not
 its authority. Existing cookie/CSRF controls, Administrator/exact-building
