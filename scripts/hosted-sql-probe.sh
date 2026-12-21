@@ -3,11 +3,12 @@ set -euo pipefail
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 
-case "${SQL_PROBE_TARGET:-}:${SQL_SERVER:-}:${SQL_DATABASE:-}" in
-  preview:cltteam-building-operations-sql-server:cltteam-building-operations-sql) ;;
-  release:cltteam-building-operations-sql-prod-server:cltteam-building-operations-prod) ;;
-  *) fail 'SQL_SERVER and SQL_DATABASE must match the selected deployment environment.' ;;
+case "${SQL_PROBE_TARGET:-}" in
+  preview|release) ;;
+  *) fail 'Expected a Preview or Release workflow.' ;;
 esac
+[[ ${SQL_SERVER:-} == cltteam-building-operations-sql-server && ${SQL_DATABASE:-} == cltteam-building-operations-sql ]] \
+  || fail 'SQL_SERVER and SQL_DATABASE must match the shared hosted database.'
 [[ ${SQL_RESOURCE_GROUP:-} == CLTeam_BuildingOperations-rg ]] \
   || fail 'SQL_RESOURCE_GROUP must match the project resource group.'
 [[ ${GITHUB_RUN_ID:-} =~ ^[0-9]+$ && ${GITHUB_RUN_ATTEMPT:-} =~ ^[0-9]+$ ]] \

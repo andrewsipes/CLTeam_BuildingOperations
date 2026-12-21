@@ -73,3 +73,11 @@ separate federated migrator. Applying migrations requires explicit target
 opt-in; pending migrations otherwise block rollout. Both deploy paths are
 on by default and independently pausable. See the
 [runbook](../operations/app-service-delivery.md).
+
+**Shared hosting follow-up (2026-12-19):** The maintainer approved
+continuing automatic hosted Preview deployment on the same main sites
+and retained SQL database used by Release, to eliminate the slot-capable
+plan cost. Keep Release approval and per-path publishing configuration.
+Serialize both hosted deploy paths in one queue; a schema mismatch blocks
+either path before changing images. This is a capstone hosting concession,
+not independent hosted Preview and Release infrastructure.

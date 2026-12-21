@@ -674,6 +674,15 @@ successful SQL, the job still attempts the matching rollout if firewall
 cleanup fails, so a failed run may have deployed. The deployment owner
 verifies both serving builds and removes the exact stale rule if needed.
 
+**Shared Basic hosting follow-up (2026-12-19, proposed; E2, F7/F11):**
+Preview and Release keep separate GitHub approval and OIDC subjects but
+share the target sites and SQL database. A compromised Preview workflow
+could therefore change the same images/configuration and database used by
+Release. A common deployment queue, verified digests, current-ref admission
+and migration history checks reduce conflicting rollout risk; they do not
+restore environment isolation. The release captain owns this budget trade-off
+and the deployment owner must verify effective grants and hosted behavior.
+
 **M2-04 follow-up (2026-12-20; I3, E2):** Native map links add a frontend unit
 destination, not an API authorization grant. The route validates UUID syntax,
 uses fixed workspace return destinations and reads only the selected building's

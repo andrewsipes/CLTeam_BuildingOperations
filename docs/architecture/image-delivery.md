@@ -34,8 +34,8 @@ connectivity without applying migrations. See the
 
 The default-on deploy job consumes the verified digests after publication.
 Each target can be paused independently.
-Preview updates both staging slots and Release updates both production apps,
-directly without a swap. Separate deployment identities write the container
+Under the proposed shared Basic plan, Preview and Release both update the two
+main sites in one queue without slots or swaps. Separate deployment identities write the container
 references without rewriting sticky runtime configuration. The same queued
 job verifies or applies the approved forward SQL batch first, with a
 separate federated identity and explicit per-target permission to apply.
