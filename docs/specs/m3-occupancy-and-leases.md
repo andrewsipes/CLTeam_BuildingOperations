@@ -6,6 +6,15 @@
   [resident move-in](../../backend/Modules/Occupancy/ResidentsController.cs),
   [scheduled operations](../../backend/Shared/ScheduledOperations.cs).
 
+## BE-C08 reliability update (2026-12-22)
+
+[BE-C08](be-c08-scheduled-jobs.md) bounds each reminder candidate batch at
+100 distinct pending leases in ID order; recipient fan-out is not limited
+to 100. Subsequent runs advance through the backlog without resending
+existing lease/account keys. Building/unit guards, eligibility rechecks,
+audience and natural-ending rules remain unchanged. Safe committed-run logs
+supplement the existing instance-local health; no schema or API changes.
+
 ## Problem and scope
 
 ### Required move-in contacts (2026-12-14, M1-03)

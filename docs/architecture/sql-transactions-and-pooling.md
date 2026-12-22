@@ -11,8 +11,9 @@ The EF Core SQL Server provider and local/demo hosting model are unchanged.
 | Shared controller writes, including repair transitions and assignment | `Changes.SaveAsync` starts an explicit `ReadCommitted` transaction if there is no active EF transaction. The write, related history, success audit, and outbox records save together. |
 | Lease creation, amendment, move-in, draft creation/activation, and unit classification | The controller owns the transaction and uses the same unit-row `UPDLOCK, HOLDLOCK` through commit. Draft creation checks classification but does not reserve dates. Activation re-reads the draft and commits its removal, the effective lease, and the audit event together. Changing classification checks for draft and lease references under the guard. |
 | Billing issuance and reading corrections | Issuance uses `Serializable`; it and the reading paths take the building-row lock before changing billing inputs. Financial writes, success audit, and outbox entries commit together. |
+| Payments and overdue marking (BE-C08, 2026-12-22) | Payments take the account guard, then the statement guard. The scheduler selects at most 100 candidate statement IDs, takes that same statement-row `UPDLOCK, HOLDLOCK`, and rechecks the unpaid balance before flagging/notifying. Issued financial content and due dates are immutable; `Overdue` remains a historical processing marker, not a live balance. |
 | Lease cancellation, renewal, and termination | Draft cancellation and linked renewal use the shared unit lock. Termination and activation with membership continuation take the billing-building lock first. Continuation serializes with membership edits, adds new periods only, and commits them and their audit records with activation. Termination preserves issued periods. |
-| Scheduled operations | A transaction-owned SQL application lock serializes runs; state changes and delivery commit together, even when they require multiple saves. Natural lease ending also acquires the unit lock before rechecking the lease and recording its transition. |
+| Scheduled operations | A transaction-owned SQL application lock serializes runs; state changes and delivery commit together, even when they require multiple saves. Natural lease ending also acquires the unit lock before rechecking the lease and recording its transition. Reminder discovery selects at most 100 distinct leases with missing recipient keys, locks buildings before units, and rechecks eligibility. Recipient fan-out is not capped at 100. |
 
 When a caller owns a transaction, the shared save helper neither starts
 another one nor commits it. Callers using that helper commit through
@@ -22,6 +23,26 @@ Disposing an uncommitted transaction rolls back its writes. Rejected
 important operations can still write a **separate failure audit** after the
 transaction unwinds; see [ADR 007](../adr/007-structured-audit-records.md).
 This is not a second success event or proof that business data changed.
+
+**BE-C08 run evidence (2026-12-22):** the existing worker returns committed
+operation/delivery counts and writes five named per-job Success records and
+a summary after commit, including shared run ID and batch UTC start/end.
+Failures produce per-job `BatchFailed` records; shutdown produces `Cancelled`.
+Both leave commit confirmation false and counts unknown, rather than claiming
+an earlier stage committed or an unexecuted stage ran successfully. Batch
+times are not individual job durations. Failed attempts retain the independent
+System failure audit; worker health/logging reports failure and a fresh scope
+retries at the next tick. No-op runs log zero counts. The existing dashboard
+shows instance-local last-start/completion/failure and consecutive failures;
+it resets on restart. Log collection/retention is deployment-owned, not a
+new durable cluster-wide scheduler ledger.
+See [the job contract and test evidence](../specs/be-c08-scheduled-jobs.md).
+This BE-C08 amendment does not change the EF model, isolation policy,
+database engine, pool settings or API contracts.
+For shutdown during an executing SQL command, normalize only when all SqlClient
+errors match client-side error 0/class 11/state 0 and the operation token is
+cancelled, including duplicated cancellation errors. This preserves outcome reporting without treating
+other SQL errors as cancellation or changing transaction ownership.
 
 **DB-C05 (2026-12-22):** the [inbox/outbox index replacements](index-tuning.md)
 change physical read access, not these transaction, pinned PK-lock, application-lock

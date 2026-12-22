@@ -5,6 +5,17 @@
 - Evidence: [billing API](../../backend/Modules/Billing/BillingController.cs),
   [calculation rules](../../backend/Modules/Billing/BillingCalculator.cs).
 
+## BE-C08 reliability update (2026-12-22)
+
+[BE-C08](be-c08-scheduled-jobs.md) reuses the payment statement-row guard
+before marking a candidate overdue, then rechecks its unpaid balance.
+Full payment committed before that guard prevents a false overdue notice;
+partial payment can still leave an overdue balance. The UTC date must be
+strictly after the immutable due date. `Overdue` remains a historical
+processing marker and does not clear on later payment. Payment routes,
+validation/replay rules, immutable financial content and SQL schema remain
+unchanged. Committed-run logs contain counts, not billing content.
+
 ## Problem and scope
 
 Building managers need to turn readings, leases, and shared expenses into

@@ -6,6 +6,17 @@
 - Evidence: [communications API](../../backend/Modules/Communications/CommunicationsController.cs),
   [delivery worker](../../backend/Shared/ScheduledOperations.cs).
 
+## BE-C08 reliability update (2026-12-22)
+
+[BE-C08](be-c08-scheduled-jobs.md) retains publication at/beyond PublishAt
+but strictly before ExpiresAt, expiry at ExpiresAt, withdrawal exclusion,
+audience scope and existing outbox/inbox identity. A missed live interval
+expires without sending stale publication. Delivery continues in batches
+of 500 inside the job transaction; retries drain pending rows without
+duplicate inbox IDs. Committed counts/timestamps supplement existing
+process-local health and failure evidence. There is no external transport,
+new endpoint, schema change or durable cluster-wide run-history table.
+
 ## Problem and scope
 
 Building staff need to share targeted notices. Users need a personal inbox
