@@ -1,5 +1,27 @@
 # M1-M7 SQL data dictionary
 
+## DB-C06 nonmaterialized reporting objects (2026-12-22)
+
+No table columns, keys, indexes or EF snapshot change.
+[Definitions, deployment and automated evidence](programmable-data-objects.md)
+cover the new view and two inline table-valued functions.
+
+| Object / field | SQL type / semantics |
+|---|---|
+| `dbo.StatementBalances` | One row per issued statement; no independent storage, PK or rowversion. |
+| StatementId, BillingRunId, BuildingId, UnitId, HouseholdId | Existing `uniqueidentifier` source identities; building derives from the billing run, household/unit from the issued statement. |
+| From, Until, DueDate | Existing billing-run `date` values; no new temporal rule. |
+| Total | Existing statement `decimal(18,4)`. |
+| Paid | Current payment sum `decimal(28,4)`; zero when no payments. Positive two-place payment CHECK remains unchanged. |
+| Balance | `decimal(29,4)` Total minus Paid, preserving four-place precision; negative credits remain visible. |
+| `dbo.StatementBalancesForBuilding(@BuildingId uniqueidentifier)` | Same columns, explicit equality filter; null/unknown scope returns no rows. Empty GUID is never a global-scope wildcard. Not authorization. |
+| `dbo.OutstandingStatementsForBuilding(@BuildingId uniqueidentifier, @AsOf date)` | Same columns plus `DaysPastDue int`; Balance > 0 and DueDate < @AsOf. Null date returns no rows. Uses current payment totals, not historical payment reconstruction. |
+
+Neither function adds ordering, pagination, a clock/default date, or an active
+unit/current-lease filter. Existing `TR_Payments_AuditCapture` is reused unchanged;
+its metadata/transaction semantics below still apply. New SQL objects expose
+no person-contact values and introduce no runtime privilege changes.
+
 ## M2-04 archive/restore amendment (2026-12-21)
 
 `Units.DeletedAt` is nullable SQL `datetimeoffset`: null means active,
