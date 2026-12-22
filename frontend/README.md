@@ -6,7 +6,11 @@ for the Rancher Desktop deployment and application acceptance check.
 
 ## Local frontend development
 
-Use Node.js 24.22.3 with npm 11.19.1, matching the pinned Docker build image.
+Use Node.js 24.23.0 with its bundled npm for local development, matching the
+pinned Docker build and runtime image. CI also validates Node.js 24.22.3;
+the offline cache helpers independently pin npm 11.19.1. These separate
+validation/cache-tool pins do not define the container version.
+
 Use the configured package-manager feed/proxy. The image defaults to the CFS
 proxy; pass `NPM_REGISTRY` from your environment when another feed is configured.
 An existing `.env` setting still overrides the default. The `ws`, `tldts`, and LRU cache
