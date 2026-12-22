@@ -73,6 +73,9 @@ jobs:
           docker build --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
             --build-arg "DELIVERY_BUILD_ID=$build_id" \
             --tag "building-operations-backend:$TAG" backend
+      - name: Verify frontend runtime hardening and native modules
+        shell: pwsh
+        run: ./scripts/Test-FrontendImage.ps1 -Image "building-operations-frontend:$env:TAG"
       - name: Require zero image secrets at every severity
         shell: pwsh
         run: ./scripts/Test-ImageSecrets.ps1 -Image @("building-operations-frontend:$env:TAG", "building-operations-backend:$env:TAG")

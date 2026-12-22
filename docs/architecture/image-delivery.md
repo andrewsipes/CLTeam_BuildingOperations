@@ -47,6 +47,40 @@ still attempted and the cleanup failure remains visible.
 See the [delivery runbook](../operations/app-service-delivery.md) and
 [proposed ADR 011](../adr/011-digest-pinned-app-service-delivery.md).
 
+## Frontend musl runtime (2026-12-22)
+
+The frontend builder and runtime filesystem now share the approved
+`node:24.23.0-alpine3.25` index digest
+`sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54`.
+This removes Debian glibc and its unfixed CVE-2026-146838 rather than
+suppressing it. It supersedes the December 9 frontend libc overlay only;
+the backend's Ubuntu overlay remains unchanged.
+
+A preparation stage retains the existing CA bundle, Node and musl runtime
+libraries, removes npm/Yarn/Corepack, APK and BusyBox/shell packages, and
+recreates the non-login UID/GID 65532 records. The final `scratch` stage
+copies this cleaned filesystem, including installed-package metadata and
+retained notices, not the original SDK layers. It is not Google's Distroless
+image. `/nodejs/bin/node`, port 8090, the custom server, standalone assets
+and the writable, non-root-owned Next cache retain their existing contracts.
+Both offline helpers request musl native packages; regenerate old glibc caches.
+No npm lockfile change or glibc compatibility package is required.
+
+PR CI and publication run
+`./scripts/Test-FrontendImage.ps1 -Image <built-frontend-image>` against the
+immutable local image ID. It checks libc identity, user/CA/cache behavior,
+absence of runtime tooling and actual native Sharp PNG processing. A production
+Next build exercises the musl SWC/build dependencies. Existing HTTP/browser,
+all-severity image-secret and High/Critical vulnerability gates still apply,
+including unfixed findings. The checks are not a hosted deployment or proof
+that future base-image findings cannot arise. See the
+[exact-image approval and licenses](../dependency-vetting.md#frontend-musl-base-2026-12-22)
+and [ADR 006 amendment](../adr/006-nextjs-frontend.md#frontend-container-runtime-amendment-2026-12-22).
+
+This deployment-dependency change adds no service, API route/header/schema,
+authentication authority or SQL access path. The current API conventions,
+ERD, data dictionary and DB-C05 index evidence remain valid without no-op edits.
+
 ## DB-C04 update (2026-12-10)
 
 The same backend image also runs the one-shot `migrate` service. Successful

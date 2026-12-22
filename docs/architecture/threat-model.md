@@ -513,6 +513,22 @@ frontend owners retain the I1/I2/D2 residual-risk ownership above.
 
 ## 5. Cross-cutting controls and known limits
 
+- **Frontend runtime amendment (2026-12-22, E2/I3):** the approved pinned
+  Alpine/musl base removes the frontend's vulnerable Debian glibc dependency.
+  The final image copies a cleaned filesystem into `scratch`, so SDK layers
+  containing removed npm/Yarn/Corepack, APK and shells are not delivered.
+  Installed-package metadata and retained notices remain available; scans
+  are not defeated by deleting vulnerability records. The existing CA bundle,
+  numeric non-root identity, health entrypoint and writable Next cache are
+  preserved. [Image-contract checks](../../scripts/Test-FrontendImage.ps1)
+  cover these properties and execute native Sharp processing in PR and
+  publication workflows. The production build and existing HTTP/browser,
+  all-severity secret and unfixed High/Critical gates remain required.
+  This is incremental dependency maintenance, not a penetration test or
+  acceptance of other risks. Release/deployment owners retain responsibility
+  for base refreshes, the custom runtime assembly, native-module compatibility,
+  final component/license inventory and live hosting controls. No identity,
+  ingress, secret input, SQL authority or stable threat ID changes.
 - **Input/output:** [MVC setup](../../backend/Program.cs) suppresses rejected
   values/parser internals in errors. Representative
   [repair](../../frontend/src/maintenance.tsx) and
