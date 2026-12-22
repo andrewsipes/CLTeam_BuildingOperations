@@ -93,7 +93,8 @@ results from a later version.
 | Version | Canonical record | Published notes | State |
 |---|---|---|---|
 | v0.1.0 | [Historical sample](v0.1.0.md) | [GitHub Release](https://github.com/andrewsipes/CLTeam_BuildingOperations/releases/tag/v0.1.0) | Source/tag/notes verified; published-image evidence pending; no hosted target established |
-| v0.2.0 | [Week 2 record](v0.2.0.md) | Pending publication after record merge | Source/tag, published images, scans, and isolated smoke verified; no hosted rollout in scope |
+| v0.2.0 | [Week 2 record](v0.2.0.md) | [GitHub Release](https://github.com/andrewsipes/CLTeam_BuildingOperations/releases/tag/v0.2.0) | Source/tag, published images, scans, and isolated smoke verified; no hosted rollout in scope |
+| v0.3.0 | [Week 3 record](v0.3.0.md) | Pending publication after record merge and tagged-image verification | Source/tag verified; Release publication blocked by High frontend libc finding; image verification and hosted deployment pending |
 
 OPS-C05 owns publishing and runtime verification. These records consume its
 evidence; they do not add a second image pipeline or claim its acceptance.
