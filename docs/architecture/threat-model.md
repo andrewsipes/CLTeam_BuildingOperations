@@ -465,6 +465,23 @@ automated retention is claimed.
 
 ### Denial of service
 
+**DB-C05 I1/D2 storage/worker assessment (2026-12-22):** two covering physical
+index replacements reduce the measured inbox/queue read work without changing
+recipient authorization, page/batch limits, delivery authority, SQL grants,
+deduplication, transaction/app-lock ownership or retained rows. No client,
+export, cache or external communication path is added. The
+[indexing evidence](index-tuning.md) uses only uniquely isolated synthetic SQL
+databases and sanitized-by-construction plan parameters, not a retained app
+database or real resident data. No credentials/connection strings are exported.
+Real-SQL tests cover recipient predicates, read-state and pending-state changes,
+unique-key/FK rejection, exact index metadata and full-row rollback preservation.
+This supplements, not replaces, existing API authorization/worker tests.
+INCLUDE values increase inbox storage and read-state write maintenance; index
+DDL can block and consume log/space. No production capacity, online migration,
+retention or multi-instance improvement is claimed. Existing backend/operations
+owners retain I1/D2 and rollout-capacity residual-risk responsibility; hosted
+approved-batch scope is not expanded.
+
 **M2-07 I1/I2/D2 amendment (2026-12-21):** the new unit-detail projections check
 the readable building and exact building/unit pair before returning attributes,
 then independently recheck each requested domain. Lease scope is shared with the

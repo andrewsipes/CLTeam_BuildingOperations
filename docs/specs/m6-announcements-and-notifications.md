@@ -47,6 +47,16 @@ expired or withdrawn returns `409`. Both use the existing
 
 ## Data changes
 
+**2026-12-22, DB-C05:** the additive `NotificationQueueIndexes` migration replaces
+the account-only inbox index with a covering `(UserAccountId ASC, At DESC, Id ASC)`
+index, and the full DeliveredAt outbox index with a covering `(CreatedAt, Id)`
+index filtered to pending deliveries. See the [ten-pattern indexing note,
+paired actual plans and round-trip tests](../architecture/index-tuning.md).
+No M6 routes, payloads, counts, recipient predicates, read-state semantics,
+worker batches/locks, unique deduplication key or retained row changes.
+The worker's same-CreatedAt tie order remains unspecified. Existing end-to-end
+event-policy acceptance boundaries above still apply.
+
 SQL Server stores announcement scope and timestamps, outbox messages,
 and recipient-specific notification/read state. The inbox changes in
 [#280](https://github.com/andrewsipes/CLTeam_BuildingOperations/pull/280)

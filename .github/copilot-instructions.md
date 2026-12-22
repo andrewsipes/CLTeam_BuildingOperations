@@ -10,6 +10,10 @@ ADRs in the same change, not in a later follow-up. Review the
 [data dictionary](../docs/architecture/data-dictionary.md); update affected
 diagrams, access patterns, schema details, and normalization/embedding decisions,
 or explain why they are unaffected. Never present proposed ADRs as accepted.
+Apply the SQL documentation-to-code verification rule in
+[AGENTS.md](../AGENTS.md#specs-and-architecture) before committing or opening a PR;
+keep affected index rationale, execution-plan evidence and physical definitions
+current, not just generated migrations.
 
 When reviewing pull requests, compare the diff and tests with the applicable
 acceptance criteria and linked documents. Flag unmet criteria and changed behavior

@@ -1,4 +1,4 @@
-param([switch]$KeepResults, [string]$Filter, [string]$MigrationBaseline)
+param([switch]$KeepResults, [string]$Filter, [string]$MigrationBaseline, [switch]$CaptureIndexEvidence)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -34,6 +34,7 @@ try {
         '--env', 'DOTNET_CLI_TELEMETRY_OPTOUT=1'
     )
     if ($MigrationBaseline) { $arguments += @('--env', "MIGRATION_BASELINE=$MigrationBaseline") }
+    if ($CaptureIndexEvidence) { $arguments += @('--env', 'INDEX_EVIDENCE_DIRECTORY=/src/artifacts/index-tuning') }
     $arguments += @(
         $sdk,
         'dotnet', 'test', 'backend.Tests/backend.Tests.csproj', '--configuration', 'Release',

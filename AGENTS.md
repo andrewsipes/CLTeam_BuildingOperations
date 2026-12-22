@@ -125,6 +125,17 @@
   Distinguish SQL constraints from application-only rules. If the model is
   unaffected, explain why in the PR's architecture section; do not silently
   leave stale diagrams or dictionary entries.
+- For every SQL model, migration, index, or query-access-path change, compare
+  the EF model and new migration/snapshot with the current SQL architecture
+  docs before committing or opening a PR. Keep index key order/direction,
+  uniqueness, INCLUDE columns and filters accurate in the data dictionary
+  and module access-pattern coverage. Maintain the
+  [indexing rationale and execution-plan evidence](docs/architecture/index-tuning.md)
+  when affected, including write/storage and rollout trade-offs. Explain why
+  unchanged ERD relationships or transaction/pooling boundaries remain valid.
+  Preserve dated historical measurements rather than presenting them as new
+  results. Generated migrations and passing tests do not replace this
+  documentation-to-code verification.
 - In the PR, link the applicable specs and ADRs and state what changed or why
   no update is needed. If no spec or ADR applies, say why. Reviewers must check
   these claims against the diff; flag missing or stale documentation even if

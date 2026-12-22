@@ -708,7 +708,12 @@ semantics are API/worker rules, not a full Draft-to-Archived status column.
 | `CreatedAt` | `datetimeoffset` | No | Enqueue time in the business transaction. |
 | `DeliveredAt` | `datetimeoffset` | Yes | Null until worker commits inbox creation; otherwise delivery time. |
 
-Unique index `(Key)`; nonunique `(DeliveredAt)`. No separate notification FK:
+Unique index `(Key)`; nonunique `(CreatedAt ASC, Id ASC)` filtered to
+`DeliveredAt IS NULL`, including Key, Kind, ResourceId, RecipientId,
+DeliveredAt and Version. DB-C05 replaces the former unfiltered DeliveredAt
+index; delivery removes only the index entry, not retained data.
+See [measured plans and trade-offs](index-tuning.md).
+No separate notification FK:
 worker assigns `Notifications.Id = Outbox.Id` by convention. No external
 email/Teams payload or transport is modeled.
 
@@ -734,7 +739,11 @@ for each candidate unit before enqueueing. No columns change.
 | `At` | `datetimeoffset` | No | Delivery/inbox creation time, not necessarily original event time. |
 | `Read` | `bit` | No | Owner-controlled read/unread state. |
 
-Nonunique index `(UserAccountId)`. Notification PK convention supports outbox
+Nonunique `(UserAccountId ASC, At DESC, Id ASC)` including Kind, ResourceId,
+Read and Version; DB-C05 replaces the former account-only index. The leading
+account key still supports the FK and account-scoped reads. Read/rowversion
+updates maintain included values. See [measured plans](index-tuning.md).
+Notification PK convention supports outbox
 replay safety; no unique resource/kind/account tuple is declared.
 
 ## M7: audit and reporting
