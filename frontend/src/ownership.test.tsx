@@ -13,7 +13,7 @@ const map = {
     { id: 'unit', floorId: 'floor', number: '1A', area: 60, x: 0, y: 0, width: 90, height: 80, isCommonSpace: false, version: '' },
     { id: 'shared', floorId: 'floor', number: 'Storage', area: 20, x: 100, y: 0, width: 90, height: 80, isCommonSpace: true, version: '' },
   ],
-  occupiedUnitIds: [], openWorkOrderUnitIds: [],
+  occupiedUnitIds: [], openWorkOrderUnitIds: [], unitStatuses: [],
 };
 const owners = [
   { id: 'one', unitId: 'shared', personId: 'first', personName: 'Synthetic owner one', from: '2025-01-01', until: null, version: 'AAAAAAAAAAE=' },
@@ -98,4 +98,22 @@ test('resident ownership history has no ownership mutation controls', async () =
   expect(await screen.findByRole('cell', { name: 'Synthetic owner one' })).toBeVisible();
   expect(screen.queryByText('Change ownership dates')).not.toBeInTheDocument();
   expect(screen.queryByRole('form', { name: 'Record unit ownership' })).not.toBeInTheDocument();
+});
+
+test('removed units stay out of active pickers but their history remains selectable without mutation controls', async () => {
+  const removed = { ...map.units[1], deletedAt: '2026-12-01T10:00:00Z' };
+  const api = vi.fn(async (path: string) => path.startsWith('/buildings/building/units?includeArchived=true') ?
+    { ...empty, items: [removed], total: 1 } : path.startsWith('/units/shared/owners') ?
+      { ...empty, items: owners, total: 2 } : path === '/buildings/building/map' ?
+        { ...map, units: [map.units[0]] } : fallback(path));
+  workspace(<PropertiesPage />, api, 'BuildingManager');
+  const select = screen.getByLabelText('View history for unit');
+  await within(select).findByRole('option', { name: '1A' });
+  expect(within(select).queryByRole('option', { name: /Storage/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Include removed units in history' }));
+  await within(select).findByRole('option', { name: 'Storage (shared) (removed; shared)' });
+  fireEvent.change(select, { target: { value: 'shared' } });
+  expect(await screen.findByRole('cell', { name: 'Synthetic owner one' })).toBeVisible();
+  expect(screen.queryByText('Change ownership dates')).not.toBeInTheDocument();
+  expect(screen.getByText(/Use Restore removed unit/)).toBeVisible();
 });

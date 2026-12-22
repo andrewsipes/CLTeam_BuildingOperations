@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace BuildingOperations.Shared;
 
@@ -8,6 +9,8 @@ public enum Priority { Low, Normal, High, Urgent }
 public enum AllocationMethod { Equal, FloorArea }
 public enum UnitType { Apartment, Commercial, Storage, Parking }
 public enum BuildingStatus { Active, Inactive }
+// Persisted value 2 is retired; existing feature kinds must not be renumbered.
+public enum LayoutFeatureKind { Stairwell = 0, Elevator = 1, Corridor = 3, Wall = 4 }
 
 public abstract class Entity
 {
@@ -17,8 +20,11 @@ public abstract class Entity
 
 public sealed class Person : Entity
 {
+    public DateTimeOffset? DeletedAt { get; set; }
     public Guid? BuildingId { get; set; }
     [MaxLength(120)] public string DisplayName { get; set; } = "";
+    [MaxLength(254)] public string Email { get; set; } = "";
+    [MaxLength(50)] public string Phone { get; set; } = "";
 }
 public sealed class UserAccount : Entity
 {
@@ -70,6 +76,7 @@ public sealed class Floor : Entity
 }
 public sealed class Unit : Entity
 {
+    public DateTimeOffset? DeletedAt { get; set; }
     public Guid BuildingId { get; set; }
     public Guid FloorId { get; set; }
     [MaxLength(30)] public string Number { get; set; } = "";
@@ -81,6 +88,19 @@ public sealed class Unit : Entity
     public decimal Width { get; set; } = 1;
     public decimal Height { get; set; } = 1;
     public bool IsCommonSpace { get; set; }
+    [JsonIgnore, MaxLength(500)] public string? UnavailableReason { get; set; }
+}
+public sealed class LayoutFeature : Entity
+{
+    public Guid BuildingId { get; set; }
+    public Guid FloorId { get; set; }
+    public LayoutFeatureKind Kind { get; set; }
+    [MaxLength(100)] public string Label { get; set; } = "";
+    public decimal X { get; set; }
+    public decimal Y { get; set; }
+    public decimal Width { get; set; }
+    public decimal Height { get; set; }
+    public int QuarterTurns { get; set; }
 }
 public sealed class Household : Entity
 {
@@ -109,6 +129,27 @@ public sealed class Lease : Entity
     public DateOnly Until { get; set; }
     public decimal MonthlyRent { get; set; }
     public bool Cancelled { get; set; }
+    [MaxLength(3)] public string? Currency { get; set; }
+    public decimal? Deposit { get; set; }
+    [JsonIgnore, MaxLength(1000)] public string? Notes { get; set; }
+    public Guid? PreviousLeaseId { get; set; }
+    [JsonIgnore] public DateOnly? OriginalUntil { get; set; }
+    [JsonIgnore, MaxLength(400)] public string? TerminationReason { get; set; }
+    public DateTimeOffset? EndedAt { get; set; }
+}
+public sealed class LeaseDraft : Entity
+{
+    public Guid UnitId { get; set; }
+    public Guid HouseholdId { get; set; }
+    public DateOnly From { get; set; }
+    public DateOnly Until { get; set; }
+    public decimal MonthlyRent { get; set; }
+    [MaxLength(3)] public string? Currency { get; set; }
+    public decimal? Deposit { get; set; }
+    [MaxLength(1000)] public string? Notes { get; set; }
+    public DateTimeOffset? CancelledAt { get; set; }
+    public Guid? PreviousLeaseId { get; set; }
+    public bool ContinueMemberships { get; set; }
 }
 public sealed class Occupancy : Entity
 {

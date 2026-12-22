@@ -16,12 +16,15 @@ import { replaceSessionPage } from './session-navigation';
 import { isWorkspaceScreen, microsoftReturnQuery, signInQuery, workspaceScreens, workspaceUrl, type WorkspacePath } from './workspace-navigation';
 import { WorkspaceLayoutContext } from './workspace-layout';
 import { RouteStatus } from './route-status';
+import { unitHref } from './floor-map';
 
-function App({ signInPage = false, workspacePath = '/', sessionExpired = false, workOrderId, initialBuildingId }: {
+function App({ signInPage = false, workspacePath = '/', sessionExpired = false, workOrderId, initialBuildingId, unitId, leaseId }: {
   signInPage?: boolean; workspacePath?: WorkspacePath; sessionExpired?: boolean;
-  workOrderId?: string; initialBuildingId?: string;
+  workOrderId?: string; initialBuildingId?: string; unitId?: string; leaseId?: string;
 }) {
   const [auth, setAuth] = useState<Auth>();
+  const [startupError, setStartupError] = useState<unknown>();
+  const [startupAttempt, setStartupAttempt] = useState(0);
   const [expiredSession, setExpiredSession] = useState(sessionExpired);
   const [error, setError] = useState<unknown>(() => sessionExpired ? new Error('Your session expired. Sign in again.') : undefined);
   const clearSessionData = useContext(WorkspaceLayoutContext)?.clearSessionData;
@@ -47,24 +50,26 @@ function App({ signInPage = false, workspacePath = '/', sessionExpired = false, 
         setAuth(value);
       }
     }
-    initialize().catch(reason => { if (active) setError(reason); });
+    initialize().catch(reason => { if (active) setStartupError(reason); });
     return () => { active = false; };
-  }, [clearSessionData]);
+  }, [clearSessionData, startupAttempt]);
   const redirect = auth && auth.signedIn === signInPage;
   useEffect(() => {
     if (!redirect) return;
     const hash = window.location.hash;
     const fragment = workspacePath === '/' ||
       (workspacePath === '/work-orders' && !workOrderId && hash.startsWith('#work-orders/')) ? hash : '';
-    const query = signInQuery(workspacePath, initialBuildingId, workOrderId);
+    const query = signInQuery(workspacePath, initialBuildingId, workOrderId, leaseId);
+    if (workspacePath === '/map' && unitId) query.set('unit', unitId);
     if (expiredSession) query.set('expired', '1');
     const signInPath = `/sign-in${query.size ? `?${query}` : ''}`;
-    const destination = workspaceUrl(workspacePath, initialBuildingId, workOrderId);
+    const destination = workspacePath === '/map' && unitId ? unitHref(initialBuildingId ?? '', unitId) :
+      workspaceUrl(workspacePath, initialBuildingId, workOrderId, leaseId);
     replaceSessionPage(`${signInPage ? destination : signInPath}${fragment}`);
-  }, [redirect, signInPage, workspacePath, expiredSession, workOrderId, initialBuildingId]);
+  }, [redirect, signInPage, workspacePath, expiredSession, workOrderId, initialBuildingId, unitId, leaseId]);
 
   if (!signInPage && auth?.signedIn) {
-    return <Workspace auth={auth} workspacePath={workspacePath} workOrderId={workOrderId} initialBuildingId={initialBuildingId}
+    return <Workspace auth={auth} workspacePath={workspacePath} workOrderId={workOrderId} initialBuildingId={initialBuildingId} unitId={unitId} leaseId={leaseId}
       onSignedOut={() => {
         clearSessionData?.();
         setAuth({ ...auth, signedIn: false, name: '' });
@@ -75,7 +80,12 @@ function App({ signInPage = false, workspacePath = '/', sessionExpired = false, 
     <div className="mx-auto mb-6 grid size-16 place-items-center rounded-2xl bg-[var(--accent)] text-[1.4rem] font-extrabold text-white">BO</div><h1>Building Operations</h1>
     <p>One place for your buildings, repairs, residents, and statements.</p>
     <ErrorMessage error={error} />
-    {(!auth || redirect) && !error && <p role="status">Connecting...</p>}
+    <ErrorMessage error={startupError} />
+    {!!startupError && <button type="button" onClick={() => {
+      setStartupError(undefined);
+      setStartupAttempt(attempt => attempt + 1);
+    }}>Retry connection</button>}
+    {(!auth || redirect) && !startupError && <p role="status">Connecting...</p>}
     {signInPage && auth && !auth.signedIn && (auth.mode === 'Local' ? <ActionForm title="Sign in" submit="Sign in" onSubmit={async form => {
       const session = await auth.signIn(String(form.get('userName')), String(form.get('password')));
       setAuth({ ...auth, signedIn: true, name: session?.name || auth.name }); setError(undefined);
@@ -83,16 +93,17 @@ function App({ signInPage = false, workspacePath = '/', sessionExpired = false, 
       <Field label="Username"><input name="userName" autoComplete="username" required maxLength={64} defaultValue="admin" /></Field>
       <Field label="Password"><input name="password" type="password" autoComplete="current-password" required maxLength={128} /></Field>
     </ActionForm> : <button className="primary" onClick={() => {
-      const target = microsoftReturnQuery(workspacePath, initialBuildingId, workOrderId, window.location.hash);
+      const target = microsoftReturnQuery(workspacePath, initialBuildingId, workOrderId, window.location.hash, leaseId);
+      if (workspacePath === '/map' && unitId) target.set('unit', unitId);
       auth.signIn(undefined, undefined, target).catch(setError);
     }}>Sign in with Microsoft</button>)}
     <p className="muted">Access is based on your assigned role and building.</p>
   </main>;
 }
 
-function Workspace({ auth, onSignedOut, workspacePath, workOrderId, initialBuildingId }: {
+function Workspace({ auth, onSignedOut, workspacePath, workOrderId, initialBuildingId, unitId, leaseId }: {
   auth: Auth; onSignedOut: () => void; workspacePath: WorkspacePath;
-  workOrderId?: string; initialBuildingId?: string;
+  workOrderId?: string; initialBuildingId?: string; unitId?: string; leaseId?: string;
 }) {
   const [revision, setRevision] = useState(0);
   const [selection, setSelection] = useState<{ buildings?: Building[]; id: string }>({ id: initialBuildingId ?? '' });
@@ -120,6 +131,8 @@ function Workspace({ auth, onSignedOut, workspacePath, workOrderId, initialBuild
     if (scope || profile.error || buildings.error) cache?.activate(scope);
   }, [cache, scope, profile.error, buildings.error]);
   const api = useMemo(() => scope && cache ? cache.forScope(scope, request) : request, [scope, cache]);
+  const lease = useLoad(() => scope && leaseId ? read(api, `/leases/${leaseId}`) : Promise.resolve(undefined),
+    [api, scope, leaseId, revision]);
   const notificationCount = useLoad(() => scope ? read(api, '/notifications/unread-count') : Promise.resolve(undefined),
     [api, scope, revision]);
   const setBadge = sharedLayout?.setBadge;
@@ -129,14 +142,16 @@ function Workspace({ auth, onSignedOut, workspacePath, workOrderId, initialBuild
   }, [accountId, currentUnreadCount, setBadge]);
   const badge = sharedLayout?.badge;
   const unreadCount = currentUnreadCount ?? (badge?.accountId === accountId ? badge?.count : undefined) ?? 0;
-  let buildingId = selection.id;
-  if (profile.data && selection.buildings !== buildings.data) {
-    if (buildings.data && !(buildingId === '' && profile.data && permits(profile.data, 'Administrator')) &&
-        !buildings.data.some(b => b.id === buildingId)) {
-      buildingId = buildings.data[0]?.id ?? '';
+  const leaseBuildingId = leaseId ? lease.data?.buildingId : undefined;
+  let selectedBuildingId = leaseBuildingId ?? selection.id;
+  if (profile.data && (selection.buildings !== buildings.data || selectedBuildingId !== selection.id)) {
+    if (!leaseBuildingId && buildings.data && !(selectedBuildingId === '' && permits(profile.data, 'Administrator')) &&
+        !buildings.data.some(b => b.id === selectedBuildingId)) {
+      selectedBuildingId = buildings.data[0]?.id ?? '';
     }
-    setSelection({ buildings: buildings.data, id: buildingId });
+    setSelection({ buildings: buildings.data, id: selectedBuildingId });
   }
+  const buildingId = leaseId ? leaseBuildingId ?? '' : selectedBuildingId;
   useEffect(() => {
     if ((workspacePath !== '/' && workspacePath !== '/work-orders') || workOrderId) return;
     const change = () => setLegacyRoute(window.location.hash.slice(1) || 'dashboard');
@@ -163,7 +178,8 @@ function Workspace({ auth, onSignedOut, workspacePath, workOrderId, initialBuild
       <p className="muted">Simulated payments only</p>
     </aside>
     <div className="workspace-content"><header className="topbar">
-      <label>Building<select value={buildingId} onChange={event => setSelection({ buildings: buildings.data, id: event.target.value })} aria-label="Selected building">
+      <label>Building<select value={buildingId} disabled={!!leaseId} onChange={event => setSelection({ buildings: buildings.data, id: event.target.value })} aria-label="Selected building">
+        {leaseId && !lease.data && <option value="">{lease.error ? 'Lease building unavailable' : 'Loading lease building...'}</option>}
         {!buildings.data && <option value="" disabled>{buildings.loading ? 'Loading buildings...' : 'Buildings unavailable'}</option>}
         {buildings.data && (profile.data && permits(profile.data, 'Administrator') ? <option value="">All buildings</option> :
           buildings.data.length === 0 && <option value="" disabled>No buildings assigned</option>)}
@@ -179,18 +195,27 @@ function Workspace({ auth, onSignedOut, workspacePath, workOrderId, initialBuild
         <p role="status">Loading your workspace...</p>}
       {profile.data && buildings.data && <Application.Provider value={{
         api, profile: profile.data, buildings: buildings.data, buildingId, revision, unreadCount, refresh, download: saveFile,
-      }}>{!isWorkspaceScreen(page) ? <RouteStatus status={404} /> : allowed ?
-        <Route key={buildingId} route={route} dedicatedRepair={!!workOrderId} /> : <RouteStatus status={403} />}</Application.Provider>}
+      }}>{leaseId ? (lease.loading ? <p role="status">Loading lease...</p> :
+        lease.data ? <section className="card">
+          <h1>Lease for unit {lease.data.unitNumber}</h1>
+          <p>Building: {buildings.data.find(b => b.id === lease.data?.buildingId)?.name}</p>
+          <dl><dt>Start date</dt><dd>{lease.data.from}</dd><dt>End date (exclusive)</dt><dd>{lease.data.until}</dd></dl>
+          <Link href={workspaceUrl('/residents', lease.data.buildingId)}>View all leases in this building</Link>
+        </section> : lease.error instanceof ApiError && (lease.error.status === 403 || lease.error.status === 404) ?
+          <RouteStatus status={lease.error.status} /> :
+          <section><ErrorMessage error={lease.error} /><button onClick={refresh}>Retry loading lease</button></section>) :
+        !isWorkspaceScreen(page) ? <RouteStatus status={404} /> : allowed ?
+        <Route key={buildingId} route={route} dedicatedRepair={!!workOrderId} unitId={unitId} /> : <RouteStatus status={403} />}</Application.Provider>}
     </main></div>
   </div>;
 }
 
-function Route({ route, dedicatedRepair }: { route: string; dedicatedRepair: boolean }) {
+function Route({ route, dedicatedRepair, unitId }: { route: string; dedicatedRepair: boolean; unitId?: string }) {
   const [page, id] = route.split('/');
   switch (page) {
     case 'dashboard': return <DashboardPage />;
     case 'properties': return <PropertiesPage />;
-    case 'map': return <BuildingMapPage />;
+    case 'map': return <BuildingMapPage unitId={unitId} />;
     case 'residents': return <ResidentsPage />;
     case 'work-orders': return id ? <WorkOrderPage key={id} id={id} dedicatedRoute={dedicatedRepair} /> : <MaintenancePage />;
     case 'billing': return <BillingPage />;

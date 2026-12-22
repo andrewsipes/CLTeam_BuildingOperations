@@ -1,4 +1,5 @@
 import { environmentConfig } from "../../../runtime-config.cjs";
+import { createProblem, logFailure } from "../../../http-errors.cjs";
 
 export async function GET() {
   try {
@@ -6,10 +7,14 @@ export async function GET() {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {
-    console.error("Invalid public frontend configuration:", error);
-    return new Response("Application configuration is incomplete.", {
+    const problem = createProblem(
+      500,
+      "Application configuration is incomplete.",
+    );
+    logFailure("configuration", error, problem.body.traceId);
+    return Response.json(problem.body, {
       status: 500,
-      headers: { "Cache-Control": "no-store" },
+      headers: problem.headers,
     });
   }
 }

@@ -9,9 +9,10 @@ The EF Core SQL Server provider and local/demo hosting model are unchanged.
 | Workflow | Boundary |
 | --- | --- |
 | Shared controller writes, including repair transitions and assignment | `Changes.SaveAsync` starts an explicit `ReadCommitted` transaction if there is no active EF transaction. The write, related history, success audit, and outbox records save together. |
-| Lease creation, amendment, and move-in | The controller owns the transaction and takes a unit-row `UPDLOCK, HOLDLOCK` before deciding availability. |
+| Lease creation, amendment, move-in, draft creation/activation, and unit classification | The controller owns the transaction and uses the same unit-row `UPDLOCK, HOLDLOCK` through commit. Draft creation checks classification but does not reserve dates. Activation re-reads the draft and commits its removal, the effective lease, and the audit event together. Changing classification checks for draft and lease references under the guard. |
 | Billing issuance and reading corrections | Issuance uses `Serializable`; it and the reading paths take the building-row lock before changing billing inputs. Financial writes, success audit, and outbox entries commit together. |
-| Scheduled operations | A transaction-owned SQL application lock serializes runs; state changes and delivery commit together, even when they require multiple saves. |
+| Lease cancellation, renewal, and termination | Draft cancellation and linked renewal use the shared unit lock. Termination and activation with membership continuation take the billing-building lock first. Continuation serializes with membership edits, adds new periods only, and commits them and their audit records with activation. Termination preserves issued periods. |
+| Scheduled operations | A transaction-owned SQL application lock serializes runs; state changes and delivery commit together, even when they require multiple saves. Natural lease ending also acquires the unit lock before rechecking the lease and recording its transition. |
 
 When a caller owns a transaction, the shared save helper neither starts
 another one nor commits it. Callers using that helper commit through

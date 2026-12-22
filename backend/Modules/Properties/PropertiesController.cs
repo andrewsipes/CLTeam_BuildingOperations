@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using BuildingOperations.Modules.Occupancy;
 using BuildingOperations.Shared;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -6,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace BuildingOperations.Modules.Properties;
 
 [ApiController, Route("api/v1/buildings")]
-public sealed class PropertiesController(OperationsDbContext db, Access access, Changes changes, ReadCache cache)
+public sealed class PropertiesController(OperationsDbContext db, Access access, Changes changes, ReadCache cache, TimeProvider time)
     : ControllerBase
 {
     [HttpGet]
@@ -25,8 +26,10 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
         await access.RequireAdminAsync(ct);
         var building = new Building
         {
-            Name = request.Name.Trim(), Address = request.Address.Trim(),
-            Contact = request.Contact?.Trim() ?? "", Status = request.Status ?? BuildingStatus.Active
+            Name = request.Name.Trim(),
+            Address = request.Address.Trim(),
+            Contact = request.Contact?.Trim() ?? "",
+            Status = request.Status ?? BuildingStatus.Active
         };
         db.Buildings.Add(building);
         await changes.RecordAsync("building.created", building.Id, building.Id, ct);
@@ -77,8 +80,13 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
     public async Task<IActionResult> AddUnit(Guid id, UnitRequest request, CancellationToken ct)
     {
         await access.RequirePropertyEditorAsync(id, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LeaseRules.LockBuildingAsync(db, id, ct);
         if (!await db.Floors.AnyAsync(f => f.Id == request.FloorId && f.BuildingId == id, ct))
             throw DomainException.NotFound();
+        LayoutRules.RequireSize(LayoutRules.HasFixedSize(request.IsCommonSpace, request.Number), request.Width, request.Height);
+        var bounds = LayoutBounds.From(request.X, request.Y, request.Width, request.Height);
+        await LayoutRules.RequireNoOverlapAsync(db, id, request.FloorId, bounds, ct);
         var unit = new Unit
         {
             BuildingId = id,
@@ -93,9 +101,11 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
             Height = request.Height,
             IsCommonSpace = request.IsCommonSpace
         };
+        bounds.Apply(unit);
         db.Units.Add(unit);
         await changes.RecordAsync("unit.created", unit.Id, id, ct);
         await changes.SaveAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Created($"/api/v1/buildings/{id}/units/{unit.Id}", unit);
     }
 
@@ -112,16 +122,81 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
         {
             Floors = await db.Floors.AsNoTracking().Where(f => f.BuildingId == id)
                 .OrderBy(f => f.Number).ToListAsync(ct),
-            Units = await db.Units.AsNoTracking().Where(u => u.BuildingId == id)
-                .OrderBy(u => u.Number).ToListAsync(ct)
+            Units = await db.Units.AsNoTracking().Where(u => u.BuildingId == id && u.DeletedAt == null)
+                .OrderBy(u => u.Number).Select(u => new Unit
+                {
+                    Id = u.Id,
+                    Version = u.Version,
+                    BuildingId = u.BuildingId,
+                    FloorId = u.FloorId,
+                    Number = u.Number,
+                    Area = u.Area,
+                    Type = u.Type,
+                    Rooms = u.Rooms,
+                    X = u.X,
+                    Y = u.Y,
+                    Width = u.Width,
+                    Height = u.Height,
+                    IsCommonSpace = u.IsCommonSpace
+                }).ToListAsync(ct),
+            Features = await db.LayoutFeatures.AsNoTracking().Where(f => f.BuildingId == id)
+                .OrderBy(f => f.Id).ToListAsync(ct)
         });
-        var unitIds = await db.Units.Where(u => u.BuildingId == id).Select(u => u.Id).ToListAsync(ct);
+        var units = await db.Units.AsNoTracking().Where(u => u.BuildingId == id && u.DeletedAt == null)
+            .Select(u => new { u.Id, u.IsCommonSpace, Unavailable = u.UnavailableReason != null }).ToListAsync(ct);
         var today = access.Today;
-        var occupied = staff ? await db.Leases.Where(l => !l.Cancelled && unitIds.Contains(l.UnitId) &&
-            l.From <= today && l.Until > today).Select(l => l.UnitId).Distinct().ToListAsync(ct) : [];
-        return Ok(new PropertyMap(geometry.Floors, geometry.Units, staff ? occupied : null,
-            await visibleWork.Where(w => w.BuildingId == id && w.Status != WorkStatus.Closed &&
-                w.Status != WorkStatus.Cancelled).Select(w => w.UnitId).Distinct().ToListAsync(ct)));
+        var occupied = staff ? await (from o in db.Occupancies
+                                      join l in db.Leases on o.LeaseId equals l.Id
+                                      join u in db.Units on l.UnitId equals u.Id
+                                      where u.BuildingId == id && u.DeletedAt == null && !u.IsCommonSpace && !l.Cancelled &&
+                                          l.From <= today && l.Until > today && o.From <= today &&
+                                          (o.Until == null || o.Until > today)
+                                      select u.Id).Distinct().ToListAsync(ct) : [];
+        var work = await visibleWork.Where(w => w.BuildingId == id && db.Units.Any(u => u.Id == w.UnitId && u.DeletedAt == null) && w.Status != WorkStatus.Resolved &&
+            w.Status != WorkStatus.Closed && w.Status != WorkStatus.Cancelled)
+            .Select(w => new { w.UnitId, w.Status }).Distinct().ToListAsync(ct);
+        var open = work.Select(w => w.UnitId).ToHashSet();
+        var maintenance = work.Where(w => w.Status == WorkStatus.InProgress).Select(w => w.UnitId).ToHashSet();
+        var occupiedIds = occupied.ToHashSet();
+        var statuses = units.Select(u => new UnitStatus(u.Id,
+            staff && !u.IsCommonSpace ? occupiedIds.Contains(u.Id) ? UnitOccupancy.Occupied : UnitOccupancy.Vacant : null,
+            u.Unavailable ? UnitOperation.Unavailable : maintenance.Contains(u.Id) ? UnitOperation.UnderMaintenance :
+                open.Contains(u.Id) ? UnitOperation.OpenIssue : UnitOperation.Normal)).ToList();
+        return Ok(new PropertyMap(geometry.Floors, geometry.Units, staff ? occupied : null, open.ToList(), statuses, geometry.Features));
+    }
+
+    [HttpGet("{id:guid}/units/{unitId:guid}/availability")]
+    [ProducesResponseType<UnitAvailability>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> Availability(Guid id, Guid unitId, CancellationToken ct)
+    {
+        await access.RequirePropertyEditorAsync(id, ct);
+        var unit = await db.Units.AsNoTracking().SingleOrDefaultAsync(u => u.Id == unitId && u.BuildingId == id && u.DeletedAt == null, ct)
+            ?? throw DomainException.NotFound();
+        return Ok(new UnitAvailability(unit.Id, unit.UnavailableReason != null, unit.UnavailableReason, unit.Version));
+    }
+
+    [HttpPut("{id:guid}/units/{unitId:guid}/availability")]
+    [ProducesResponseType<UnitAvailability>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> UpdateAvailability(Guid id, Guid unitId, UnitAvailabilityRequest request, CancellationToken ct)
+    {
+        await access.RequireManagerAsync(id, ct);
+        var unit = await db.Units.SingleOrDefaultAsync(u => u.Id == unitId && u.BuildingId == id, ct)
+            ?? throw DomainException.NotFound();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LeaseRules.LockBuildingAsync(db, id, ct);
+        await LeaseRules.LockUnitAsync(db, unitId, ct);
+        await db.Entry(unit).ReloadAsync(ct);
+        UnitLifecycle.RequireActive(unit);
+        if (request.IsUnavailable == true && string.IsNullOrWhiteSpace(request.Reason) ||
+            request.IsUnavailable == false && !string.IsNullOrEmpty(request.Reason))
+            throw DomainException.Unprocessable("invalid_availability", "Provide a reason when unavailable; clear the reason when restoring availability.");
+        db.Entry(unit).Property(u => u.Version).OriginalValue = request.Version;
+        unit.UnavailableReason = request.IsUnavailable == true ? request.Reason!.Trim() : null;
+        db.Entry(unit).Property(u => u.UnavailableReason).IsModified = true;
+        await changes.RecordAsync("unit.availability_updated", unit.Id, id, ct);
+        await changes.SaveAsync(ct);
+        await changes.CommitAsync(tx, ct);
+        return Ok(new UnitAvailability(unit.Id, unit.UnavailableReason != null, unit.UnavailableReason, unit.Version));
     }
 
     [HttpPut("{id:guid}/floors/{floorId:guid}")]
@@ -142,42 +217,51 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
     public async Task<IActionResult> UpdateUnit(Guid id, Guid unitId, UnitRequest request, CancellationToken ct)
     {
         await access.RequirePropertyEditorAsync(id, ct);
+        if (!await db.Units.AnyAsync(u => u.Id == unitId && u.BuildingId == id, ct))
+            throw DomainException.NotFound();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LeaseRules.LockBuildingAsync(db, id, ct);
+        await LeaseRules.LockUnitAsync(db, unitId, ct);
         var unit = await db.Units.SingleOrDefaultAsync(u => u.Id == unitId && u.BuildingId == id, ct) ?? throw DomainException.NotFound();
+        UnitLifecycle.RequireActive(unit);
+        LayoutRules.RequireSize(LayoutRules.HasFixedSize(request.IsCommonSpace, request.Number), request.Width, request.Height);
         if (!await db.Floors.AnyAsync(f => f.Id == request.FloorId && f.BuildingId == id, ct)) throw DomainException.NotFound();
         if (unit.IsCommonSpace != request.IsCommonSpace &&
-            (await db.Leases.AnyAsync(l => l.UnitId == unitId, ct) || await db.Meters.AnyAsync(m => m.UnitId == unitId, ct) ||
+            (await db.Leases.AnyAsync(l => l.UnitId == unitId, ct) || await db.LeaseDrafts.AnyAsync(l => l.UnitId == unitId, ct) ||
+             await db.Meters.AnyAsync(m => m.UnitId == unitId, ct) ||
              await db.WorkOrders.AnyAsync(w => w.UnitId == unitId, ct) || await db.Ownerships.AnyAsync(o => o.UnitId == unitId, ct) ||
              await db.Statements.AnyAsync(s => s.UnitId == unitId, ct)))
-            throw DomainException.Conflict("unit_in_use", "Cannot change unit/common-area classification after ownership, lease, meter, repair, or billing history references the unit.");
+            throw DomainException.Conflict("unit_in_use", "Cannot change unit/common-area classification after draft, ownership, lease, meter, repair, or billing history references the unit.");
+        var bounds = LayoutBounds.From(request.X, request.Y, request.Width, request.Height);
+        if (unit.FloorId != request.FloorId || bounds != new LayoutBounds(unit.X, unit.Y, unit.Width, unit.Height))
+            await LayoutRules.RequireNoOverlapAsync(db, id, request.FloorId, bounds, ct, excludingUnit: unitId);
         unit.FloorId = request.FloorId;
         unit.Number = request.Number.Trim();
         unit.Area = request.Area;
         unit.Type = request.IsCommonSpace ? null : request.Type ?? unit.Type;
         unit.Rooms = request.IsCommonSpace ? null : request.Rooms ?? unit.Rooms;
-        unit.X = request.X;
-        unit.Y = request.Y;
-        unit.Width = request.Width;
-        unit.Height = request.Height;
+        bounds.Apply(unit);
         unit.IsCommonSpace = request.IsCommonSpace;
         await changes.RecordAsync("unit.updated", unit.Id, id, ct);
         await changes.SaveAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Ok(unit);
     }
 
     [HttpGet("{id:guid}/units")]
     [ProducesResponseType<Page<Unit>>(StatusCodes.Status200OK)]
-    public async Task<IActionResult> Units(Guid id, CancellationToken ct, int page = 1, int pageSize = 25)
+    public async Task<IActionResult> Units(Guid id, CancellationToken ct, int page = 1, int pageSize = 25, bool includeArchived = false)
     {
         if (!await (await access.BuildingsAsync(ct)).AnyAsync(b => b.Id == id, ct)) throw DomainException.NotFound();
         await access.RequireBuildingReaderAsync(id, ct);
-        return Ok(await db.Units.AsNoTracking().Where(u => u.BuildingId == id).OrderBy(u => u.Number)
+        return Ok(await db.Units.AsNoTracking().Where(u => u.BuildingId == id && (includeArchived || u.DeletedAt == null)).OrderBy(u => u.Number)
             .ThenBy(u => u.Id).PageAsync(page, pageSize, ct));
     }
 
     [HttpGet("{id:guid}/maintenance-units")]
     public async Task<IActionResult> MaintenanceUnits(Guid id, CancellationToken ct, int page = 1, int pageSize = 25)
     {
-        var units = db.Units.AsNoTracking().Where(u => u.BuildingId == id);
+        var units = db.Units.AsNoTracking().Where(u => u.BuildingId == id && u.DeletedAt == null);
         if (!await access.IsPropertyEditorAsync(id, ct))
         {
             var own = (await access.ResidentUnitsAsync(ct)).Where(u => u.BuildingId == id);
@@ -208,8 +292,9 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
     {
         await access.RequirePropertyEditorAsync(id, ct);
         var floor = await db.Floors.SingleOrDefaultAsync(f => f.Id == floorId && f.BuildingId == id, ct) ?? throw DomainException.NotFound();
-        if (await db.Units.AnyAsync(u => u.FloorId == floorId, ct) || await db.Announcements.AnyAsync(a => a.FloorId == floorId, ct))
-            throw DomainException.Conflict("floor_in_use", "Only a floor without units or announcement history can be deleted.");
+        if (await db.Units.AnyAsync(u => u.FloorId == floorId, ct) || await db.Announcements.AnyAsync(a => a.FloorId == floorId, ct) ||
+            await db.LayoutFeatures.AnyAsync(f => f.FloorId == floorId, ct))
+            throw DomainException.Conflict("floor_in_use", "Only a floor without units, layout features or announcement history can be deleted.");
         db.Entry(floor).Property(f => f.Version).OriginalValue = request.Version;
         db.Floors.Remove(floor);
         await changes.RecordAsync("floor.deleted", floorId, id, ct);
@@ -221,21 +306,31 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
     public async Task<IActionResult> DeleteUnit(Guid id, Guid unitId, VersionRequest request, CancellationToken ct)
     {
         await access.RequirePropertyEditorAsync(id, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LeaseRules.LockBuildingAsync(db, id, ct);
         var unit = await db.Units.SingleOrDefaultAsync(u => u.Id == unitId && u.BuildingId == id, ct) ?? throw DomainException.NotFound();
-        if (await db.Leases.AnyAsync(l => l.UnitId == unitId, ct) || await db.Ownerships.AnyAsync(o => o.UnitId == unitId, ct) ||
-            await db.Meters.AnyAsync(m => m.UnitId == unitId, ct) || await db.WorkOrders.AnyAsync(w => w.UnitId == unitId, ct) ||
-            await db.Statements.AnyAsync(s => s.UnitId == unitId, ct))
-            throw DomainException.Conflict("unit_in_use", "Only a unit without occupancy, ownership, meter, repair, or billing history can be deleted.");
+        await LeaseRules.LockUnitAsync(db, unitId, ct);
+        await db.Entry(unit).ReloadAsync(ct);
+        UnitLifecycle.RequireActive(unit);
+        await UnitLifecycle.RequireArchivableAsync(db, unitId, access.Today, ct);
         db.Entry(unit).Property(u => u.Version).OriginalValue = request.Version;
-        db.Units.Remove(unit);
+        unit.DeletedAt = time.GetUtcNow();
         await changes.RecordAsync("unit.deleted", unitId, id, ct);
         await changes.SaveAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return NoContent();
     }
 }
 
 public sealed record PropertyMap(IReadOnlyList<Floor> Floors, IReadOnlyList<Unit> Units,
-    IReadOnlyList<Guid>? OccupiedUnitIds, IReadOnlyList<Guid> OpenWorkOrderUnitIds);
+    IReadOnlyList<Guid>? OccupiedUnitIds, IReadOnlyList<Guid> OpenWorkOrderUnitIds,
+    IReadOnlyList<UnitStatus> UnitStatuses, IReadOnlyList<LayoutFeature> Features);
+public enum UnitOccupancy { Occupied, Vacant }
+public enum UnitOperation { Normal, OpenIssue, UnderMaintenance, Unavailable }
+public sealed record UnitStatus(Guid UnitId, UnitOccupancy? Occupancy, UnitOperation OperationalState);
+public sealed record UnitAvailability(Guid UnitId, bool IsUnavailable, string? Reason, byte[] Version);
+public sealed record UnitAvailabilityRequest([Required] bool? IsUnavailable, [StringLength(500)] string? Reason,
+    [Required, MinLength(8), MaxLength(8)] byte[] Version);
 public sealed record BuildingRequest([Required, StringLength(120, MinimumLength = 1)] string Name,
     [Required, StringLength(300, MinimumLength = 1)] string Address,
     [StringLength(200)] string? Contact = null, [EnumDataType(typeof(BuildingStatus))] BuildingStatus? Status = null);

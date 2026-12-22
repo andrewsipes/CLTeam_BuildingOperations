@@ -13,10 +13,12 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
     public DbSet<Building> Buildings => Set<Building>();
     public DbSet<Floor> Floors => Set<Floor>();
     public DbSet<Unit> Units => Set<Unit>();
+    public DbSet<LayoutFeature> LayoutFeatures => Set<LayoutFeature>();
     public DbSet<Household> Households => Set<Household>();
     public DbSet<HouseholdMember> Members => Set<HouseholdMember>();
     public DbSet<UnitOwnership> Ownerships => Set<UnitOwnership>();
     public DbSet<Lease> Leases => Set<Lease>();
+    public DbSet<LeaseDraft> LeaseDrafts => Set<LeaseDraft>();
     public DbSet<Occupancy> Occupancies => Set<Occupancy>();
     public DbSet<SlaPolicy> SlaPolicies => Set<SlaPolicy>();
     public DbSet<ConfigurationEntry> ConfigurationEntries => Set<ConfigurationEntry>();
@@ -49,6 +51,8 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
             }
         }
         b.Entity<Person>().HasOne<Building>().WithMany().HasForeignKey(x => x.BuildingId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Person>().ToTable(t => t.HasCheckConstraint("CK_Person_Contact",
+            "LEN(LTRIM(RTRIM([Email]))) > 0 AND LEN(LTRIM(RTRIM([Phone]))) > 0"));
         b.Entity<UserAccount>().HasIndex(x => x.ObjectId).IsUnique();
         b.Entity<DashboardPreference>().HasOne<UserAccount>().WithMany()
             .HasForeignKey(x => x.UserAccountId).OnDelete(DeleteBehavior.Restrict);
@@ -71,10 +75,23 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         b.Entity<Unit>().HasOne<Floor>().WithMany().HasForeignKey(x => new { x.FloorId, x.BuildingId })
             .HasPrincipalKey(x => new { x.Id, x.BuildingId }).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Unit>().HasAlternateKey(x => new { x.Id, x.BuildingId });
+        b.Entity<LayoutFeature>().HasOne<Floor>().WithMany().HasForeignKey(x => new { x.FloorId, x.BuildingId })
+            .HasPrincipalKey(x => new { x.Id, x.BuildingId }).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<LayoutFeature>().ToTable(t =>
+        {
+            t.HasCheckConstraint("CK_LayoutFeature_Kind", "[Kind] IN (0, 1, 3, 4)");
+            t.HasCheckConstraint("CK_LayoutFeature_FixedSize", "[Kind] NOT IN (0, 1) OR ([Width] = 90 AND [Height] = 80)");
+            t.HasCheckConstraint("CK_LayoutFeature_Geometry",
+                "[X] BETWEEN 0 AND 1000000 AND [Y] BETWEEN 0 AND 1000000 AND " +
+                "[Width] > 0 AND [Width] <= 1000000 AND [Height] > 0 AND [Height] <= 1000000 AND [QuarterTurns] BETWEEN 0 AND 3");
+            t.HasCheckConstraint("CK_LayoutFeature_Label", "LEN(LTRIM(RTRIM([Label]))) > 0");
+        });
         b.Entity<Unit>().HasIndex(x => new { x.BuildingId, x.Number }).IsUnique();
         b.Entity<Unit>().ToTable(t => t.HasCheckConstraint("CK_Unit_Area", "[Area] > 0 AND [Width] > 0 AND [Height] > 0"));
         b.Entity<Unit>().ToTable(t => t.HasCheckConstraint("CK_Unit_Type", "[Type] IS NULL OR [Type] BETWEEN 0 AND 3"));
         b.Entity<Unit>().ToTable(t => t.HasCheckConstraint("CK_Unit_Rooms", "[Rooms] IS NULL OR [Rooms] BETWEEN 0 AND 1000"));
+        b.Entity<Unit>().ToTable(t => t.HasCheckConstraint("CK_Unit_UnavailableReason",
+            "[UnavailableReason] IS NULL OR LEN(LTRIM(RTRIM([UnavailableReason]))) > 0"));
         b.Entity<Building>().Property(x => x.Status).HasConversion<string>().HasMaxLength(40)
             .HasDefaultValue(BuildingStatus.Active);
         b.Entity<Building>().ToTable(t => t.HasCheckConstraint("CK_Building_Status",
@@ -90,7 +107,28 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         b.Entity<Lease>().HasIndex(x => new { x.UnitId, x.From, x.Until });
         b.Entity<Lease>().HasOne<Unit>().WithMany().HasForeignKey(x => x.UnitId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Lease>().HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Lease>().HasOne<Lease>().WithMany().HasForeignKey(x => x.PreviousLeaseId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Lease>().ToTable(t => t.HasCheckConstraint("CK_Lease_Dates", "[Until] > [From] AND [MonthlyRent] >= 0"));
+        const string leaseTermsCheck = "([Currency] IS NULL OR (DATALENGTH([Currency]) = 6 AND " +
+            "[Currency] COLLATE Latin1_General_100_BIN2 LIKE '[A-Z][A-Z][A-Z]')) " +
+            "AND ([Deposit] IS NULL OR ([Currency] IS NOT NULL AND [Deposit] >= 0 AND [Deposit] <= 100000000))";
+        b.Entity<Lease>().Property(l => l.Deposit).HasPrecision(18, 4);
+        b.Entity<Lease>().ToTable(t => t.HasCheckConstraint("CK_Lease_Terms", leaseTermsCheck));
+        b.Entity<Lease>().ToTable(t => t.HasCheckConstraint("CK_Lease_Termination",
+            "([OriginalUntil] IS NULL AND [TerminationReason] IS NULL) OR " +
+            "([OriginalUntil] IS NOT NULL AND [OriginalUntil] > [Until] AND [Cancelled] = 0 " +
+            "AND [TerminationReason] IS NOT NULL AND LEN(LTRIM(RTRIM([TerminationReason]))) > 0)"));
+        b.Entity<Lease>().ToTable(t => t.HasCheckConstraint("CK_Lease_Ended",
+            "[EndedAt] IS NULL OR ([Cancelled] = 0 AND [OriginalUntil] IS NULL " +
+            "AND DATEPART(TZOFFSET, [EndedAt]) = 0 AND CONVERT(date, [EndedAt]) >= [Until])"));
+        b.Entity<Lease>().HasIndex(l => new { l.Until, l.Id })
+            .HasFilter("[EndedAt] IS NULL AND [Cancelled] = 0 AND [OriginalUntil] IS NULL");
+        b.Entity<LeaseDraft>().HasOne<Unit>().WithMany().HasForeignKey(x => x.UnitId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<LeaseDraft>().HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<LeaseDraft>().HasOne<Lease>().WithMany().HasForeignKey(x => x.PreviousLeaseId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<LeaseDraft>().ToTable(t => t.HasCheckConstraint("CK_LeaseDraft_Dates", "[Until] > [From] AND [MonthlyRent] >= 0"));
+        b.Entity<LeaseDraft>().Property(l => l.Deposit).HasPrecision(18, 4);
+        b.Entity<LeaseDraft>().ToTable(t => t.HasCheckConstraint("CK_LeaseDraft_Terms", leaseTermsCheck));
         b.Entity<Occupancy>().HasOne<Lease>().WithMany().HasForeignKey(x => x.LeaseId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Occupancy>().HasIndex(x => x.LeaseId).IsUnique();
         b.Entity<Occupancy>().ToTable(t => t.HasCheckConstraint("CK_Occupancy_Dates", "[Until] IS NULL OR [Until] > [From]"));

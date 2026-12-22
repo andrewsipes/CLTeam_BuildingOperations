@@ -1,5 +1,22 @@
 # M1-M7 relational data model
 
+## M2-04 reversible removal amendment (2026-12-21)
+
+Units now retain nullable `DeletedAt` rather than physically deleting rows
+with completed history. Every existing FK keeps the original identity.
+Active inventory/map/selection/dashboard/future-billing queries filter the
+marker; historical lease, ownership, occupancy, statement and repair joins
+deliberately do not. `includeArchived` is explicit inventory/history discovery,
+not broader authorization. Restore reuses the same row and can place it on
+another floor in the same authorized building without reviving child states.
+The model adds one nullable column; table and relationship counts do not change.
+
+SQL additionally fixes LayoutFeature Kind 0/1 dimensions to 90 by 80.
+Application guards cover legacy common-area aliases and serialize archival
+against lease, ownership, meter, work-order and availability writers using
+the existing unit PK lock. Archive/restore reuse post-commit cache invalidation
+and audit records. No global query filter, new service or history purge is used.
+
 Requirement: [DB-C02 (#109)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/109).
 Reviewed 2026-12-09 against `preview` at
 `1ad9bb440b74dcd7bd2741458db3f35855b49a1f`; `main` was checked at
@@ -9,10 +26,44 @@ see [integrity evidence and validation](data-integrity.md).
 
 ## Scope and sources
 
+**M2-04 floor-draft access pattern (2026-12-21):** the additive batch writer
+uses the existing Buildings lock and floor-scoped Units/LayoutFeatures rows.
+One transaction validates final geometry, persists changed rows, checks each
+rowversion, writes existing Audit entries and invalidates the shared cache
+after commit. This permits swaps without temporary overlapping persisted states.
+The draft is transient client memory, not a document/table or per-user layout.
+No table, column, index, FK, ERD cardinality, migration or normalization change.
+Overlap remains an application invariant, not a SQL exclusion constraint.
+Staged unit deletion reuses the inventory history guard and existing restrictive
+FKs. Building then ordered unit locks serialize the batch with lease creation;
+the same unit guard is used by legacy inventory deletion. No history is cascaded.
+
 This is the implemented SQL Server model, not a proposed NoSQL design or a
-claim that every M1-M7 feature has release acceptance. The 33 application
+claim that every M1-M7 feature has release acceptance. The 35 application
 tables are covered below and in the [column-level data dictionary](data-dictionary.md).
 EF's `__EFMigrationsHistory` is infrastructure bookkeeping, not a domain entity.
+
+**M2-04 shared-layout extension (2026-12-20):** `FloorLayoutFeatures` adds
+`LayoutFeatures` (11 columns including Id/Version), without changing existing
+records. A composite `(FloorId, BuildingId)` FK references Floors, with restricted
+deletion. Structural features have no lease, occupancy, ownership or billing
+relationships. Existing Units remain the operational/billable geometry.
+The geometry cache includes features; role-specific status remains a separate
+projection. A global Administrator or the target building's explicit manager
+can mutate layout, per the final permission clarification. In-map unit creation
+reuses Units, its existing floor/building relationships and inventory endpoint;
+the follow-up adds no table, column, constraint or persistence technology.
+The all-object overlap clarification is application-only: every geometry
+writer holds the shared building SQL update lock through comparison, write
+and audited commit. Same-floor Units/common areas and all LayoutFeatures
+are checked at the existing four-decimal storage scale; touching edges are
+allowed. The lock also serializes concurrent inserts into an empty floor.
+No migration, index, relationship or SQL exclusion constraint is introduced.
+Privileged direct SQL writes remain outside this application invariant.
+The subsequent `RemoveDoorLayoutFeatures` migration removes only rows with
+retired Kind 2 and changes the allowed values to 0, 1, 3 and 4. Other feature
+IDs, rows and relationships are unchanged. Downgrading restores the former
+constraint but cannot recreate intentionally removed door data.
 DB-C02 introduced documentation only. The DB-C03 constraint migration retains
 the same 33 tables and 223 columns; it does not deploy or repair existing data.
 
@@ -25,6 +76,73 @@ status to Active/Inactive strings and defaults new rows to Active. Status is
 not duplicated occupancy/repair state. Existing records keep unknown unit
 attributes null. See the [dated M2 spec](../specs/m2-properties-and-floor-maps.md#m2-01-inventory-extension-2026-12-13)
 and updated dictionary for migration/API defaults and application-only rules.
+
+**M1-03 extension (2026-12-14):** `PersonContacts` adds required bounded
+`People.Email` and `People.Phone`: **33 tables, 229 columns**. Contact data
+belongs to the person, not their optional account or role assignments.
+Shared names, email addresses and phone numbers are allowed; they are not login
+keys. Existing account uniqueness and role scope remain unchanged. SQL rejects
+null/space-only contacts; MVC additionally validates required input, lengths
+and email/phone format. Contact edits use the person's rowversion, including
+unchanged submissions, and redact contact values from audit changes.
+The migration backfills this synthetic demonstration project's old rows with
+deterministic `example.invalid` addresses and reserved fictional phone numbers,
+not inferred real contact details. See [migration/seed rules](migrations-and-seed.md#m1-03-required-person-contacts-2026-12-14).
+
+The selected-contact directory derives overlapping Management/Residents groups
+from existing account roles, recorded `UnitOwnership` and `HouseholdMember`
+rows. Directory flags and the optional account summary are read projections,
+not columns, roles or current-occupancy assertions. See the [directory contract](../specs/m1-identity-and-sessions.md#m1-03-selected-contact-administration-2026-12-15).
+
+**M1-03 deletion follow-up (2026-12-15):** `PersonDeletion` adds nullable
+`People.DeletedAt`: **33 tables, 230 columns**. This row-owned lifecycle marker
+removes the contact from active selectors without deleting its FK graph or
+duplicating history. Deletion disables the optional account and revokes sessions
+in the same application transaction; person/account rowversions prevent stale
+writes. Deletion and account provisioning/invitation serialize on the same
+contact-row update lock through commit. Self-deletion, new relationship/provisioning attempts and reactivation
+are blocked by application rules, not new SQL constraints. No global query
+filter is installed: historical ownership, household, repair and financial
+joins must still resolve retained people. Existing rows default to active null;
+repeat seeds preserve deletion and account status. ADR 002's relational boundary
+and ADR 006's API-owned authorization remain unchanged; neither is newly accepted.
+
+**M3-03 extension (2026-12-15):** `LeaseDrafts` adds a table with seven
+columns (34 tables, 237 columns). Drafts are isolated from effective-lease
+queries. During activation the transaction replaces a draft with a lease
+using the same ID. The migration adds no values to existing leases.
+
+The lifecycle migration adds nullable terms and predecessor IDs to both
+tables, a cancellation timestamp on drafts, and original end and reason on
+leases (34 tables, 248 columns relative to the 237-column activation
+baseline). Predecessor FKs are restrictive and preserve lineage without
+copying prior terms. `Until` remains the only effective end for overlap,
+access, and billing. No rows are backfilled or copied into financial records.
+
+Scheduled ending adds nullable `Leases.EndedAt` (249 columns relative to
+that same baseline) and a filtered worker index. It records processing
+time, not a second effective date, and leaves historical terms intact.
+`LeaseDrafts.ContinueMemberships` adds one column for explicit renewal opt-in
+(250 columns relative to the same baseline). Continued memberships are new
+periods in the existing membership table, not copied people or duplicated lease state.
+
+**M2-02 extension (2026-12-15):** `UnitAvailability` adds nullable
+`Units.UnavailableReason`: **34 application tables, 238 columns**. Null
+means available; a bounded nonblank reason is the single stored manual
+Unavailable marker. No boolean, derived occupancy, repair state or severity
+is duplicated in SQL. Existing relationships/indexes are unchanged.
+Map occupancy joins effective Occupancies and noncancelled effective Leases;
+repair state joins only caller-visible active WorkOrders. A scoped manager
+changes the marker with the unit's rowversion; text is private and audit-redacted.
+It is a display state, not an access/lease/billing switch.
+
+**M4-02 manager override (2026-12-15):** no SQL/model change. The exact
+building manager may choose any different defined WorkStatus and change
+terminal priority. Existing WorkOrders version, History, Audit and Outbox
+retain their relationships and atomic-write semantics. Assigned requires an
+eligible technician. Resolution/deadline fields reflect the current lifecycle;
+priority edits do not restart the original resolved window. This does not
+alter the derived-status rules above or lease/access/billing ownership.
 
 Authoritative sources:
 
@@ -69,13 +187,22 @@ that the full PDF was independently retrieved.
 
 | Conceptual responsibility | Implemented representation and reason |
 |---|---|
-| Identity and role | `People`, `Accounts`, `LocalCredentials`, `Sessions`, `Roles`: separate a person from login identity, credential lifecycle, revocation and additive building-scoped grants. |
-| Property and occupancy | `Buildings`, `Floors`, `Units`, `Households`, `Members`, `Ownerships`, `Leases`, `Occupancies`: distinguish inventory, dated associations, contractual dates and actual occupancy. |
+| Identity and role | `People`, `Accounts`, `LocalCredentials`, `Sessions`, `Roles`: separate a person and contact data from login identity, credential lifecycle, revocation and additive building-scoped grants. |
+| Property and occupancy | `Buildings`, `Floors`, `Units`, `Households`, `Members`, `Ownerships`, `LeaseDrafts`, `Leases`, `Occupancies`: distinguish inventory, draft terms, dated associations, contractual dates and actual occupancy. |
 | Maintenance request and history | `WorkOrders`, `SlaPolicies`, `ConfigurationEntries`, `History`, `Comments`, `Notes`, `Attachments`: isolate policy/configuration, repeated child records and private versus public content. |
 | Utilities and financial history | `Meters`, `Readings`, `ReadingCorrections`, `Tariffs`, `BillingRuns`, `Statements`, `StatementLines`, `Payments`: preserve original measurements, correction history and issued charges without mutable balance copies. |
 | Communication and reporting | `Announcements`, `Outbox`, `Notifications`, `Audit`, `DashboardPreferences`: distinguish publication, retry-safe delivery, recipient state, immutable evidence and account-owned layout. Reports remain authorized projections. |
 
 ## Module coverage and access patterns
+
+M2-07 (2026-12-21) adds read projections across the existing unit, lease,
+membership, ownership, occupancy, repair, meter/correction, statement/run and
+payment relationships. `UnitDetailsController` scopes the exact building/unit
+before domain filtering and bounded SQL pagination. History combines recorded
+periods; it is not a new audit store. Latest corrections and paid totals are
+computed, not persisted copies. Existing FK/date/unique indexes support the
+queries; no new covering-index or load-performance claim is made. There is no
+schema, key, relationship, ERD, SQL constraint or migration change.
 
 All queries below run behind backend role/resource authorization. Foreign
 keys establish existence, not permission. Indexes listed are existing, not
@@ -85,7 +212,7 @@ claims that every predicate has a covering index or measured performance.
 |---|---|---|
 | M1 identity/access | People, Accounts, LocalCredentials, Sessions, Roles; DashboardPreferences also serves M7 | Resolve unique `ObjectId` or normalized local username; join account/person; load additive building grants; look up session by PK and account/revocation index; load one caller-owned layout by account PK. |
 | M2 properties/maps | Buildings, Floors, Units | List authorized buildings with contact and Active/Inactive status, floors by building/level and units/common areas by building/number with type, m² area and rooms; composite floor/unit relationship preserves building identity. Read geometry and derive occupancy/repair markers rather than persist duplicate map state. |
-| M3 occupancy | Households, Members, Ownerships, Leases, Occupancies; shared People/Units | Join person-to-household membership and unit-to-lease intervals; retrieve owners/history. Lease index starts with `UnitId, From, Until`; FK indexes support memberships and ownerships. Unit-row locking, not the date index alone, prevents lease overlap. |
+| M3 occupancy | Households, Members, Ownerships, LeaseDrafts, Leases, Occupancies; shared People/Units | Join person-to-household membership and unit-to-lease intervals; retrieve owners/history. Managers list drafts by the unit's building and target activation by draft ID. Lease index starts with `UnitId, From, Until`; FK indexes support drafts, memberships and ownerships. Unit-row locking, not the date index alone, prevents lease overlap. |
 | M4 maintenance | SlaPolicies, ConfigurationEntries, WorkOrders, History, Comments, Notes, Attachments | Building/status/time queue uses the composite index; technician and reporter have separate FK indexes. Load order children by `WorkOrderId`; enforce private-note/attachment access at the API. Scheduler scans due/auto-close state; no dedicated due-date index is claimed. |
 | M5 utilities/finance | Meters, Readings, ReadingCorrections, Tariffs, BillingRuns, Statements, StatementLines, Payments | Unique serial; unique meter/date and reading/sequence; latest correction per reading; tariff by building/utility/effective date. Building-period and run-unit unique keys support retry-safe issuance. Household history scopes statement reads; payments by statement and actor/idempotency key. |
 | M6 communications | Announcements, Outbox, Notifications | Filter announcements by building/time/audience; worker selects undelivered outbox rows and writes recipient inbox records; unique outbox key deduplicates events. Inbox/unread counts filter account; read state is recipient-owned. |
@@ -99,6 +226,20 @@ Implementation paths: [access](../../backend/Shared/Access.cs),
 [communications](../../backend/Modules/Communications/CommunicationsController.cs),
 [dashboards](../../backend/Modules/Dashboards/DashboardController.cs), and
 [worker](../../backend/Shared/ScheduledOperations.cs).
+
+**M3-06 recipient update (2026-12-17):** expiry reminders join the effective
+lease's household membership to enabled accounts, non-deleted people and
+the unit building's Resident role. Membership must overlap the remaining
+lease interval; current and upcoming tenants qualify, former tenants do not.
+The existing manager/admin query is unioned with this audience before
+enqueuing one event per lease/account. The worker prefilters reminder
+candidates without pending recipients, locks the remaining buildings before
+units, and rechecks the date window, recipients and outbox under the guards.
+The reminder link resolves `Lease.Id` through the same unit lease-history
+authorization rather than deriving scope from the inbox's selected building.
+Existing relational tables, indexes,
+outbox/inbox storage and transaction boundaries are unchanged; there is no
+new tenant list, expiry flag, message-body copy, ERD column or migration.
 
 ## ERD conventions
 
@@ -126,6 +267,20 @@ erDiagram
     Buildings |o--o{ Roles : BuildingId
     Buildings ||--o{ Floors : BuildingId
     Floors ||--o{ Units : "FloorId_BuildingId"
+    Floors ||--o{ LayoutFeatures : "FloorId_BuildingId"
+    LayoutFeatures {
+        uniqueidentifier Id PK
+        uniqueidentifier FloorId FK
+        uniqueidentifier BuildingId FK
+        int Kind
+        string Label
+        decimal X
+        decimal Y
+        decimal Width
+        decimal Height
+        int QuarterTurns
+        rowversion Version
+    }
     Buildings |o--o{ Households : BuildingId
     Households ||--o{ Members : HouseholdId
     People ||--o{ Members : PersonId
@@ -133,6 +288,10 @@ erDiagram
     Units ||--o{ Ownerships : UnitId
     Units ||--o{ Leases : UnitId
     Households ||--o{ Leases : HouseholdId
+    Units ||--o{ LeaseDrafts : UnitId
+    Households ||--o{ LeaseDrafts : HouseholdId
+    Leases |o--o{ LeaseDrafts : PreviousLeaseId
+    Leases |o--o{ Leases : PreviousLeaseId
     Leases ||--o| Occupancies : LeaseId
     Buildings {
         uuid Id PK
@@ -142,6 +301,10 @@ erDiagram
     People {
         uuid Id PK
         uuid BuildingId FK "nullable"
+        string DisplayName
+        string Email "required, not unique"
+        string Phone "required, not unique"
+        datetimeoffset DeletedAt "nullable, logical deletion"
     }
     Accounts {
         uuid Id PK
@@ -181,6 +344,8 @@ erDiagram
         int Rooms "nullable"
         decimal Area "square metres"
         bool IsCommonSpace
+        string UnavailableReason "nullable, private manual marker"
+        datetimeoffset DeletedAt "nullable, removed from active use"
     }
     Households {
         uuid Id PK
@@ -200,12 +365,32 @@ erDiagram
         date From
         date Until "nullable"
     }
+    LeaseDrafts {
+        uuid Id PK
+        uuid UnitId FK
+        uuid HouseholdId FK
+        date From
+        date Until
+        string Currency "nullable"
+        decimal Deposit "nullable"
+        string Notes "nullable, manager-only"
+        uuid PreviousLeaseId FK "nullable"
+        datetime CancelledAt "nullable, UTC"
+        bool ContinueMemberships "renewal opt-in"
+    }
     Leases {
         uuid Id PK
         uuid UnitId FK
         uuid HouseholdId FK
         date From
         date Until
+        string Currency "nullable"
+        decimal Deposit "nullable"
+        string Notes "nullable, manager-only"
+        uuid PreviousLeaseId FK "nullable"
+        date OriginalUntil "nullable"
+        string TerminationReason "nullable, manager-only"
+        datetime EndedAt "nullable, UTC worker timestamp"
     }
     Occupancies {
         uuid Id PK
@@ -519,6 +704,14 @@ limits and the updated write/read access pattern.
 
 ### Transactions and immutable history
 
+**SEC-10 (2026-12-18):** unannotated permission denials reuse Audit with
+`access.denied`/`OperationAttempt`, null building scope and existing actor
+soft references. The embedded failure context adds a developer-defined route
+template, never raw request values. Existing semantic role/sign-in records
+also supply safe operational logs; no second event store is introduced.
+Tables, columns, ERDs, indexes, relationships, access patterns and deliberate
+JSON embedding are unchanged. Failure rows remain administrator-only.
+
 Use the [ADR 002 invariant table](../adr/002-database-engine-and-hosting.md#how-the-current-implementation-enforces-correctness)
 and [audit architecture](audit-capture.md) with this model:
 
@@ -588,7 +781,7 @@ publish a diagram.
 
 | Acceptance point | Evidence |
 |---|---|
-| SQL ERD covering M1-M7 | Three ERDs above, all 33 application tables, plus module/access matrix and explicit application-only references. |
+| SQL ERD covering M1-M7 | Three ERDs above, all 34 application tables, plus module/access matrix and explicit application-only references. |
 | Data dictionary | [Dictionary](data-dictionary.md): every persisted column, SQL type/nullability, keys, relationships, checks, enum values, concurrency and history rules. |
 | Normalize to 3NF where appropriate | 3NF baseline and association/entity boundaries above. |
 | Explain deliberate denormalization/embedding | Decision-by-decision table above, including current limitations and consistency owners. |

@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 & (Join-Path $PSScriptRoot 'Assert-RancherEngine.ps1') -AllowCiEngine
 $curl = Get-Command curl -CommandType Application -TotalCount 1
 $root = Split-Path $PSScriptRoot -Parent
-$project = "buildingops-image-test-$([Guid]::NewGuid().ToString('N'))"
+$project = "building-operations-ci-image-$([Guid]::NewGuid().ToString('N'))"
 $scratch = [IO.Directory]::CreateTempSubdirectory('buildingops-image-test-').FullName
 $override = Join-Path $scratch 'compose.yaml'
 $envFile = Join-Path $scratch 'compose.env'
@@ -51,30 +51,41 @@ try {
         [Environment]::SetEnvironmentVariable($name, $environment[$name])
     }
     New-Item -ItemType File -Path $envFile | Out-Null
-    @"
+    @'
 services:
   frontend:
     ports: !override
       - "127.0.0.1::8090"
+    healthcheck:
+      start_period: 10m
   backend:
+    environment:
+      Cors__Origins__0: "${PUBLIC_ORIGIN:?Set the disposable frontend origin}"
     command: []
     ports: !reset []
-"@ | Set-Content -LiteralPath $override
+'@ | Set-Content -LiteralPath $override
 
     Invoke-TestCompose 'Tagged Compose configuration is invalid' @('config', '--quiet')
     $started = $true
     if (!$LocalImages) {
         Invoke-TestCompose 'Could not pull the tagged app images' @('pull', 'frontend', 'backend', 'migrate')
     }
-    Invoke-TestCompose 'SQL did not become healthy' @('up', '--no-build', '--wait', '--wait-timeout', '180', 'sql')
-    Invoke-TestCompose 'Database migration and application login provisioning failed' @('run', '--rm', '--no-deps', 'migrate')
-    Invoke-TestCompose 'Published images did not become healthy' @('up', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '180')
-    Invoke-TestCompose 'Local admin provisioning failed' @('run', '--rm', '--no-deps', 'backend', '--ensure-local-admin', '--exit')
-    Invoke-TestCompose 'Synthetic seeding failed' @('run', '--rm', '--no-deps', 'backend', '--seed', '--exit')
-
+    Invoke-TestCompose 'Could not allocate the disposable frontend port' @('up', '-d', '--no-deps', '--no-build', '--pull', 'never', 'frontend')
     $address = Invoke-TestCompose 'Cannot find the test website port' @('port', 'frontend', '8090')
     if ($address -notmatch '^127\.0\.0\.1:(\d+)$') { throw 'Expected a dynamically allocated loopback port.' }
     $baseUrl = "http://localhost:$($Matches[1])"
+    $env:PUBLIC_ORIGIN = $baseUrl
+
+    Invoke-TestCompose 'SQL did not become healthy' @('up', '--no-build', '--wait', '--wait-timeout', '180', 'sql')
+    Invoke-TestCompose 'Database migration and application login provisioning failed' @('run', '--rm', '--no-deps', 'migrate')
+    Invoke-TestCompose 'Published images did not become healthy' @('up', '--no-recreate', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '180')
+    Invoke-TestCompose 'Local admin provisioning failed' @('run', '--rm', '--no-deps', 'backend', '--ensure-local-admin', '--exit')
+    Invoke-TestCompose 'Synthetic seeding failed' @('run', '--rm', '--no-deps', 'backend', '--seed', '--exit')
+    Invoke-TestCompose 'Structural layout seeding failed' @('run', '--rm', '--no-deps', 'backend', '--seed-layout-features', '--exit')
+
+    if ((Invoke-TestCompose 'Cannot recheck the test website port' @('port', 'frontend', '8090')) -ne $address) {
+        throw 'The test frontend port changed after configuring the backend origin.'
+    }
     & $curl.Source --fail --silent --show-error --noproxy localhost --max-time 15 `
         --output ([IO.Path]::Combine($scratch, 'ready.json')) "$baseUrl/health/ready"
     if ($LASTEXITCODE -ne 0) { throw 'HTTP readiness through the website, API, and SQL failed.' }
@@ -85,8 +96,7 @@ services:
         'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -d BuildingOperations -b -Q "$1"',
         'sh', $query
     )
-    & (Join-Path $PSScriptRoot 'Test-SignatureScenarios.ps1') -BaseUrl $baseUrl
-    & (Join-Path $PSScriptRoot 'Test-SignatureScenarios.ps1') -BaseUrl $baseUrl -Replay
+    & (Join-Path $PSScriptRoot 'Test-SignatureScenarios.ps1') -BaseUrl $baseUrl -ComposeProjectName $project
     $source = if ($LocalImages) { 'Locally built' } else { 'Pulled' }
     Write-Host "PASS: $source $ImagePrefix app images at $Tag; controlled migration, least-privilege API, PX-08 seed, and both signature scenarios verified."
 }

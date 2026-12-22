@@ -1,4 +1,3 @@
-using System.Net;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using BuildingOperations.Shared;
@@ -7,8 +6,22 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.AspNetCore.Antiforgery;
-using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
+
+static string? NormalizeOrigin(string origin)
+{
+    if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri) ||
+        (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
+        uri.UserInfo.Length > 0 || uri.AbsolutePath != "/" || uri.Query.Length > 0 || uri.Fragment.Length > 0)
+        return null;
+    return uri.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped);
+}
+
+if (args.FirstOrDefault() == "--migrate-hosted")
+{
+    await HostedMigrations.RunAsync(args);
+    return;
+}
 
 if (args.Contains("--health-check"))
 {
@@ -24,23 +37,17 @@ if (args.Contains("--health-check"))
 }
 
 var builder = WebApplication.CreateBuilder(args);
+if (builder.Configuration.GetSection("Hosting:TrustedProxyAddresses").Exists())
+    throw new InvalidOperationException("Hosting:TrustedProxyAddresses has been removed. Remove the setting and see OPS-C04 for supported HTTP hosting.");
 if (builder.Configuration.GetValue<bool>("ForwardedHeaders_Enabled"))
-    throw new InvalidOperationException("Disable ASPNETCORE_FORWARDEDHEADERS_ENABLED and configure Hosting:TrustedProxyAddresses instead.");
-var forwardedScheme = new ForwardedHeadersOptions
-{
-    ForwardedHeaders = ForwardedHeaders.XForwardedProto,
-    ForwardLimit = 1,
-};
-forwardedScheme.KnownIPNetworks.Clear();
-forwardedScheme.KnownProxies.Clear();
-foreach (var entry in builder.Configuration.GetSection("Hosting:TrustedProxyAddresses").GetChildren())
-{
-    if (!IPAddress.TryParse(entry.Value, out var address) || address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any))
-        throw new InvalidOperationException("Hosting:TrustedProxyAddresses must contain individual proxy IP addresses.");
-    forwardedScheme.KnownProxies.Add(address);
-}
+    throw new InvalidOperationException("Disable ASPNETCORE_FORWARDEDHEADERS_ENABLED; client forwarding headers are not trusted.");
+var appServiceHttpsOnly = builder.Configuration.GetValue<bool>("Hosting:AppServiceHttpsOnly");
+if (appServiceHttpsOnly && (string.IsNullOrWhiteSpace(builder.Configuration["WEBSITE_INSTANCE_ID"]) ||
+    (builder.Configuration["Auth:Mode"] ?? "Entra") != "Entra"))
+    throw new InvalidOperationException("Hosting:AppServiceHttpsOnly requires Azure App Service and Entra authentication.");
 builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole();
+SecurityLogging.Configure(builder.Logging);
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
 {
     context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier;
@@ -72,6 +79,7 @@ builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<ReadCache>();
 builder.Services.AddScoped<Changes>();
 builder.Services.AddSingleton<AuditFailureWriter>();
+builder.Services.AddSingleton<SecurityEventLog>();
 builder.Services.AddScoped<ScheduledOperations>();
 builder.Services.AddSingleton<JobHealth>();
 builder.Services.AddHostedService<OperationsWorker>();
@@ -84,6 +92,9 @@ if (localHttp && (!localAuthentication || !builder.Environment.IsDevelopment() |
     localOrigin.Scheme != Uri.UriSchemeHttp || localOrigin.Host != "localhost"))
     throw new InvalidOperationException("Auth:AllowLocalHttp requires Development, Local authentication, and an HTTP localhost public origin.");
 SessionAuthentication.Configure(builder.Services, SessionPolicy.Read(builder.Configuration), localHttp);
+var corsOrigins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
+var allowedOriginKeys = corsOrigins.Select(NormalizeOrigin).OfType<string>()
+    .ToHashSet(StringComparer.OrdinalIgnoreCase);
 if (builder.Configuration["Auth:KeyPath"] is { Length: > 0 } keyPath)
     builder.Services.AddDataProtection().SetApplicationName("BuildingOperations").PersistKeysToFileSystem(new DirectoryInfo(keyPath));
 if (localAuthentication) LocalAuthentication.Configure(builder.Services);
@@ -91,8 +102,7 @@ else MicrosoftAuthentication.Configure(builder.Services, builder.Configuration, 
 builder.Services.AddAuthorization(BuildingPolicies.Configure);
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
 {
-    var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
-    if (origins.Length > 0) policy.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod();
+    if (corsOrigins.Length > 0) policy.WithOrigins(corsOrigins).AllowAnyHeader().AllowAnyMethod();
 }));
 builder.Services.AddRateLimiter(options =>
 {
@@ -110,25 +120,35 @@ builder.Services.AddRateLimiter(options =>
 });
 
 var app = builder.Build();
-if (forwardedScheme.KnownProxies.Count > 0)
+if (appServiceHttpsOnly)
 {
-    // The framework can accept forwarded headers when the connection has no peer address.
-    app.UseWhen(context => context.Connection.RemoteIpAddress is not null,
-        branch => branch.UseForwardedHeaders(forwardedScheme));
+    // HTTPS Only at App Service ingress is the trust boundary, not a request header.
+    app.Use((context, next) =>
+    {
+        context.Request.Scheme = Uri.UriSchemeHttps;
+        return next(context);
+    });
 }
+if (!app.Environment.IsDevelopment()) app.UseHsts();
 app.Use(async (context, next) =>
 {
+    // The exception handler clears headers; retain the value selected by UseHsts.
+    var hsts = context.Response.Headers.StrictTransportSecurity;
     context.Response.OnStarting(() =>
     {
+        if (hsts.Count > 0) context.Response.Headers.StrictTransportSecurity = hsts;
         context.Response.Headers["X-Correlation-ID"] = context.TraceIdentifier;
         context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        context.Response.Headers["Referrer-Policy"] = "no-referrer";
         return Task.CompletedTask;
     });
     using var scope = app.Logger.BeginScope(new Dictionary<string, object>
     { ["CorrelationId"] = context.TraceIdentifier });
     await next();
+    var method = context.Request.Method is "GET" or "HEAD" or "POST" or "PUT" or "PATCH" or "DELETE" or
+        "OPTIONS" or "CONNECT" or "TRACE" ? context.Request.Method : "OTHER";
     app.Logger.LogInformation("HTTP {Method} completed {StatusCode} ({CorrelationId})",
-        context.Request.Method, context.Response.StatusCode, context.TraceIdentifier);
+        method, context.Response.StatusCode, context.TraceIdentifier);
 });
 app.UseExceptionHandler();
 app.UseStatusCodePages();
@@ -144,6 +164,10 @@ if (localAuthentication || !app.Environment.IsEnvironment("Testing"))
         if (!HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method) &&
             !HttpMethods.IsOptions(context.Request.Method))
         {
+            var origin = context.Request.Headers["Origin"];
+            var originKey = origin.Count == 1 ? NormalizeOrigin(origin[0] ?? string.Empty) : null;
+            if (origin.Count > 0 && (originKey is null || !allowedOriginKeys.Contains(originKey)))
+                throw new DomainException(400, "invalid_csrf", "Refresh the page and retry the request.");
             try { await context.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(context); }
             catch (AntiforgeryValidationException)
             {
@@ -164,7 +188,13 @@ if (app.Environment.IsDevelopment())
 }
 app.MapControllers();
 app.MapHealthChecks("/health/ready").AllowAnonymous();
-app.MapGet("/health/live", () => Results.Ok(new { status = "live" })).AllowAnonymous();
+app.MapGet("/health/live", (HttpContext context) =>
+{
+    if (Environment.GetEnvironmentVariable("DELIVERY_BUILD_ID") is { Length: > 0 } build)
+        context.Response.Headers["X-Backend-Build"] = build;
+    context.Response.Headers.CacheControl = "no-store";
+    return TypedResults.Ok(new LivenessResponse("live"));
+}).AllowAnonymous();
 app.MapOpenApi().RequireAuthorization();
 
 var bootstrap = args.Contains("--bootstrap");
@@ -172,7 +202,7 @@ var ensureLocalAdmin = args.Contains("--ensure-local-admin");
 if (bootstrap && ensureLocalAdmin)
     throw new InvalidOperationException("Choose either --bootstrap or --ensure-local-admin, not both.");
 if (args.Contains("--migrate") || args.Contains("--seed") || args.Contains("--provision-app-login") || bootstrap || ensureLocalAdmin ||
-    args.Contains("--seed-role-tests") || args.Contains("--seed-dashboard-tests"))
+    args.Contains("--seed-role-tests") || args.Contains("--seed-dashboard-tests") || args.Contains("--seed-layout-features"))
 {
     try
     {
@@ -194,6 +224,13 @@ if (args.Contains("--migrate") || args.Contains("--seed") || args.Contains("--pr
                 app.Services.GetRequiredService<TimeProvider>());
             app.Logger.LogInformation(created ? "Created the PX-08 synthetic demo fixtures." :
                 "PX-08 demo fixtures already exist; passwords and workflow progress were preserved.");
+        }
+        if (args.Contains("--seed-layout-features"))
+        {
+            var created = await DemoLayoutFeatures.SeedAsync(db, app.Configuration, app.Environment,
+                app.Services.GetRequiredService<TimeProvider>());
+            app.Logger.LogInformation(created ? "Added synthetic structural layout features without changing units." :
+                "Structural layout examples were previously initialized; saved edits were preserved.");
         }
         if (args.Contains("--seed-role-tests"))
         {
@@ -220,3 +257,5 @@ if (args.Contains("--migrate") || args.Contains("--seed") || args.Contains("--pr
 if (!args.Contains("--exit")) await app.RunAsync();
 
 public partial class Program;
+
+internal sealed record LivenessResponse(string Status);

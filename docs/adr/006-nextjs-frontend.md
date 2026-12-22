@@ -1,5 +1,29 @@
 # ADR 006: Next.js frontend baseline
 
+> M2-07 implementation note (2026-12-21): the existing unit route reads typed
+> backend unit projections with independently paginated domain sections, not
+> a full-map download. The existing modal adds a full-page link. Account/scope
+> isolation, browser-memory caching and API authorization stay within the
+> current boundary; no service, persistent aggregate, dependency or framework
+> decision changes. See the M2-07 section of the properties spec and rendering
+> strategy. This ADR remains Proposed.
+
+> M2-04 implementation note (2026-12-20): `/map/[id]` extends the existing
+> dynamic workspace route pattern for a read-only unit destination. Client
+> interactions and the scoped map API remain within the established frontend/API
+> boundary. The route preserves validated sign-in return state; no rendering,
+> caching, persistence, authentication-provider or deployment decision changes.
+> This note does not change the ADR's approval status. Verification and scope:
+> [M2-04](../testing/m2-04-interactive-floor-map.md).
+
+> Shared-layout follow-up (2026-12-20): the properties client now edits a local
+> placement draft and sends explicit versioned writes to the existing .NET API.
+> SQL stores shared geometry in Units and the additive LayoutFeatures table;
+> browser storage does not become an authority. Existing building authorization,
+> application audit capture and geometry-cache invalidation are reused. The schema
+> extension is documented in the model/dictionary; it introduces no new service,
+> persistence technology or realtime channel and does not accept this proposed ADR.
+
 - Status: Proposed
 - Requirement: [FE-C01 (#80)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/80)
 
@@ -42,3 +66,24 @@ See the [FE-C02 rendering strategy](../architecture/frontend-rendering-strategy.
 for the proposed routes, component boundaries, and freshness rules.
 See the [FE-C01 spec](../specs/fe-c01-frontend-foundation.md) for the adoption
 plan and behavior-parity checks.
+
+## SEC-05 implementation update (2026-12-15)
+
+The same-origin frontend proxy forwards the browser's `Origin` header to the
+API. For unsafe requests, the API checks a supplied origin against the existing
+`Cors:Origins` allowlist and still requires antiforgery validation. Deployments
+must configure the public frontend origin in that list. CORS preflight and
+mutation tests cover configured and untrusted origins. This documents an
+implementation control; it does not select a new frontend or identity
+architecture, and this ADR remains Proposed.
+
+## SEC-13 self-profile read
+
+The resident profile widget reads the signed-in person's contact details
+separately from session bootstrap. This response is `no-store` and bypasses
+the app's in-memory workspace cache. The backend compares the widget's
+expected account with the authenticated account; cross-tab notifications
+invalidate the view but are not the authorization boundary. The existing
+session boundary and dashboard rendering model stay in place. See the
+[rendering strategy](../architecture/frontend-rendering-strategy.md)
+and [privacy and retention design](../operations/privacy-and-retention.md).

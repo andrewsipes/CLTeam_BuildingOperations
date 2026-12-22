@@ -6,26 +6,46 @@ const path = require('node:path');
 const { pipeline } = require('node:stream');
 
 const { environmentConfig } = require('./runtime-config.cjs');
+const { createProblem, logFailure } = require('./http-errors.cjs');
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml',
   '.png': 'image/png', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.woff2': 'font/woff2' };
 const hopByHop = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
   'te', 'trailer', 'transfer-encoding', 'upgrade']);
-function end(response, status, message) {
-  response.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
-  response.end(message);
+function end(response, status, message, error, boundary) {
+  const problem = createProblem(status, message);
+  if (error !== undefined) logFailure(boundary, error, problem.body.traceId);
+  response.writeHead(status, problem.headers);
+  response.end(JSON.stringify(problem.body));
+}
+function responseTrace(response) {
+  const traceId = response.getHeader('X-Correlation-ID');
+  return typeof traceId === 'string' ? traceId : undefined;
 }
 function cleanHeaders(headers) {
   const excluded = new Set([...hopByHop, ...(headers.connection || '').toLowerCase().split(',').map(s => s.trim())]);
   return Object.fromEntries(Object.entries(headers).filter(([name]) => !excluded.has(name.toLowerCase())));
 }
-function createServer({ root = '.', backend, config, nextOrigin }) {
+function upstreamResponseHeaders(headers) {
+  const result = cleanHeaders(headers);
+  // The public frontend, not the upstream, owns its origin's HSTS policy.
+  delete result['strict-transport-security'];
+  return result;
+}
+function createServer({ root = '.', backend, config, nextOrigin, env = process.env, buildId = env.DELIVERY_BUILD_ID }) {
   const base = path.resolve(root);
   const target = new URL(backend);
   if (!['http:', 'https:'].includes(target.protocol) || target.pathname !== '/' || target.username || target.password)
     throw new Error('BACKEND_BASE_URL must be an HTTP(S) origin without credentials or a path.');
+  const { mode } = environmentConfig(env);
+  const httpsOnly = env.Hosting__AppServiceHttpsOnly?.trim().toLowerCase();
+  if (httpsOnly !== undefined && httpsOnly !== 'true' && httpsOnly !== 'false')
+    throw new Error('Hosting__AppServiceHttpsOnly must be true or false.');
+  if (httpsOnly === 'true' && (!env.WEBSITE_INSTANCE_ID?.trim() || mode !== 'Entra' || target.protocol !== 'https:'))
+    throw new Error('Hosting__AppServiceHttpsOnly requires Azure App Service, Entra authentication, and an HTTPS BACKEND_BASE_URL.');
   const transport = target.protocol === 'https:' ? https : http;
   return http.createServer({ requestTimeout: 120000, headersTimeout: 15000 }, async (request, response) => {
+    if (httpsOnly === 'true') response.setHeader('Strict-Transport-Security', 'max-age=2592000');
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Referrer-Policy', 'no-referrer');
     response.setHeader('X-Frame-Options', 'DENY');
@@ -33,6 +53,8 @@ function createServer({ root = '.', backend, config, nextOrigin }) {
     let pathname, incoming;
     try { incoming = new URL(request.url, 'http://localhost'); pathname = decodeURIComponent(incoming.pathname); }
     catch { end(response, 400, 'Invalid request path.'); return; }
+    if (pathname === '/health/live' && buildId)
+      response.setHeader('X-Frontend-Build', buildId);
     if (nextOrigin) {
       const destination = new URL(nextOrigin);
       destination.pathname = incoming.pathname;
@@ -43,15 +65,15 @@ function createServer({ root = '.', backend, config, nextOrigin }) {
           'x-forwarded-host': request.headers.host,
           'x-forwarded-proto': 'http' },
       }, result => {
-        response.writeHead(result.statusCode, cleanHeaders(result.headers));
-        pipeline(result, response, () => {});
+        response.writeHead(result.statusCode, upstreamResponseHeaders(result.headers));
+        pipeline(result, response, error => { if (error) logFailure('frontend', error, responseTrace(response)); });
       });
-      upstream.on('error', () => {
-        if (!response.headersSent) end(response, 502, 'The frontend is starting. Retry shortly.');
-        else response.destroy();
+      upstream.on('error', error => {
+        if (!response.headersSent) end(response, 502, 'The frontend is starting. Retry shortly.', error, 'frontend');
+        else { logFailure('frontend', error, responseTrace(response)); response.destroy(); }
       });
       request.on('aborted', () => upstream.destroy());
-      request.on('error', () => upstream.destroy());
+      request.on('error', error => { logFailure('frontend', error, responseTrace(response)); upstream.destroy(); });
       response.on('close', () => { if (!response.writableFinished) upstream.destroy(); });
       request.pipe(upstream);
       return;
@@ -63,17 +85,16 @@ function createServer({ root = '.', backend, config, nextOrigin }) {
       const upstream = transport.request(upstreamUrl, {
         method: request.method, headers: { ...cleanHeaders(request.headers), host: target.host },
       }, result => {
-        response.writeHead(result.statusCode, { ...cleanHeaders(result.headers), 'cache-control': 'no-store' });
-        pipeline(result, response, error => { if (error) console.error('API response stream failed:', error.code); });
+        response.writeHead(result.statusCode, { ...upstreamResponseHeaders(result.headers), 'cache-control': 'no-store' });
+        pipeline(result, response, error => { if (error) logFailure('api', error, responseTrace(response)); });
       });
       upstream.setTimeout(30000, () => upstream.destroy(new Error('API request timeout')));
       upstream.on('error', error => {
-        console.error('API connection failed:', error.code || 'timeout');
-        if (!response.headersSent) end(response, 502, 'The backend is unavailable. Check backend health and retry.');
-        else response.destroy();
+        if (!response.headersSent) end(response, 502, 'The backend is unavailable. Check backend health and retry.', error, 'api');
+        else { logFailure('api', error, responseTrace(response)); response.destroy(); }
       });
       request.on('aborted', () => upstream.destroy());
-      request.on('error', error => { console.error('API request stream failed:', error.code); upstream.destroy(); });
+      request.on('error', error => { logFailure('api', error, responseTrace(response)); upstream.destroy(); });
       response.on('close', () => { if (!response.writableFinished) upstream.destroy(); });
       request.pipe(upstream);
       return;
@@ -98,10 +119,10 @@ function createServer({ root = '.', backend, config, nextOrigin }) {
         'Cache-Control': pathname.startsWith('/static/') ? 'public, max-age=31536000, immutable' : 'no-cache',
         'Content-Length': stat.size });
       if (request.method === 'HEAD') response.end();
-      else pipeline(createReadStream(file), response, error => { if (error) console.error('Asset stream failed:', error.code); });
+      else pipeline(createReadStream(file), response, error => { if (error) logFailure('frontend', error, responseTrace(response)); });
     } catch (error) {
       if (error.code === 'ENOENT' || error.code === 'ENOTDIR') end(response, 404, 'Not found.');
-      else { console.error('Asset read failed:', error.code); end(response, 500, 'Asset could not be read.'); }
+      else end(response, 500, 'Asset could not be read.', error, 'frontend');
     }
   });
 }
@@ -114,15 +135,14 @@ if (require.main === module) {
       .then(result => { process.exitCode = result.ok ? 0 : 1; })
       .catch(() => { process.exitCode = 1; });
   } else {
-    environmentConfig(process.env);
     const { spawn } = require('node:child_process');
     const nextPort = Number(process.env.NEXT_INTERNAL_PORT || 3000);
+    const server = createServer({ backend: process.env.BACKEND_BASE_URL || 'http://localhost:8080',
+      nextOrigin: `http://127.0.0.1:${nextPort}` });
     const next = spawn(process.execPath, [path.join(__dirname, 'server.js')], {
       env: { ...process.env, HOSTNAME: '127.0.0.1', PORT: String(nextPort) },
       stdio: 'inherit',
     });
-    const server = createServer({ backend: process.env.BACKEND_BASE_URL || 'http://localhost:8080',
-      nextOrigin: `http://127.0.0.1:${nextPort}` });
     server.listen(port, '0.0.0.0', () =>
       console.log(`Building Operations HTTP frontend listening on port ${port} (Next.js upstream 127.0.0.1:${nextPort} is internal)`));
     const stop = () => { next.kill('SIGTERM'); server.close(() => process.exit(0)); };

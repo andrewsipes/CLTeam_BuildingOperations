@@ -9,12 +9,24 @@ export interface Building extends Entity { name: string; address: string; contac
 export type UnitType = 'Apartment' | 'Commercial' | 'Storage' | 'Parking';
 export interface Floor extends Entity { number: number; name: string }
 export interface Unit extends Entity {
+  deletedAt?: string | null;
   buildingId: string; floorId: string; number: string; area: number;
   x: number; y: number; width: number; height: number; isCommonSpace: boolean;
   type?: UnitType | null; rooms?: number | null;
 }
 export interface BuildingMap {
   floors: Floor[]; units: Unit[]; occupiedUnitIds: string[] | null; openWorkOrderUnitIds: string[];
+  unitStatuses: UnitStatus[];
+  features?: LayoutFeature[];
+}
+export type LayoutFeatureKind = 'Stairwell' | 'Elevator' | 'Corridor' | 'Wall';
+export interface LayoutFeature extends Entity {
+  buildingId: string; floorId: string; kind: LayoutFeatureKind; label: string;
+  x: number; y: number; width: number; height: number; quarterTurns: number;
+}
+export interface UnitStatus {
+  unitId: string; occupancy: 'Occupied' | 'Vacant' | null;
+  operationalState: 'Normal' | 'OpenIssue' | 'UnderMaintenance' | 'Unavailable';
 }
 export interface WorkOrder extends Entity {
   buildingId: string; unitId: string; title: string; description: string;
@@ -26,7 +38,7 @@ export interface WorkDetail {
   workOrder: WorkOrder; assignedTechnician: { id: string; displayName: string } | null;
   history: { status: WorkStatus; at: string; actorName?: string | null }[];
   comments: TextEntry[]; attachments: { id: string; contentType: string }[];
-  canReopen: boolean; reopenUntil: string | null;
+  canReopen: boolean; reopenUntil: string | null; unitArchived?: boolean;
 }
 export interface Statement extends Entity { unitId: string; householdId: string; total: number; overdue: boolean }
 export interface StatementDetail { statement: Statement; lines: { description: string; amount: number }[]; paid: number }
@@ -34,10 +46,6 @@ export interface Preview { unitId: string; householdId: string; total: number; l
 export interface Person { id: string; displayName: string; accountId?: string | null }
 export interface Account extends Entity { personId: string; objectId: string; enabled: boolean; userName?: string | null }
 export interface Household extends Entity { name: string }
-export interface Lease extends Entity {
-  unitId: string; householdId: string; householdName: string; unitNumber?: string; from: string; until: string; monthlyRent: number; cancelled: boolean;
-}
-export interface BuildingLease extends Lease { unitNumber: string; residentNames: string[] }
 export interface Ownership extends Entity { unitId: string; personId: string; personName: string; from: string; until: string | null }
 export interface HouseholdMember extends Entity { personName: string; from: string; until: string | null }
 export interface Occupancy extends Entity { leaseId: string; householdName: string; from: string; until: string | null }

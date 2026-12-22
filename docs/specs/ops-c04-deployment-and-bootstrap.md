@@ -98,11 +98,10 @@ This update supersedes the December 9 frontend-to-API HTTPS arrangement for
 issue #315. In local Compose, the API listens on HTTP at `backend:8080`, with
 `http://localhost:8080` available only through a loopback host binding. The
 Next.js proxy reads `BACKEND_BASE_URL`, defaulting to `http://localhost:8080`
-for host-run development; Compose sets it to `http://backend:8080`. PaaS
-deployments must configure the reachable backend origin and terminate public
-TLS at the platform edge. The backend no longer redirects or rejects HTTP
-based on the connection scheme. Secure, HttpOnly, SameSite cookies and
-antiforgery validation remain enabled.
+for host-run development; Compose sets it to `http://backend:8080`. The
+backend uses a Kestrel HTTP listener in local Compose and App Service. See
+the hosted transport update below for the supported TLS boundary. Secure,
+HttpOnly, SameSite cookies and antiforgery validation remain enabled.
 
 The public frontend listener also uses HTTP behind TLS offload. Production
 startup still requires the explicit `ALLOW_INSECURE_HTTP=true` setting when
@@ -122,20 +121,43 @@ uses the local HttpOnly, SameSite=Strict CSRF cookie without Secure. The
 `__Host-` Secure session cookie is unchanged. Deployment does not enable this
 local override.
 
-For separate App Services, configure `BACKEND_BASE_URL` as the backend
-service's public HTTPS origin. Each App Service terminates TLS before it
-reaches its container. The API accepts only the immediate trusted peer's
-forwarded scheme, before authentication and antiforgery run. The peer
-allowlist is explicit and off by default; local Compose does not use it.
-See the [frontend hosting configuration](../../frontend/README.md#frontend-https-and-cookie-sessions)
-for the settings. Hosted verification must confirm the proxy peer, header
-behavior, Secure CSRF cookie, and a complete browser sign-in. No database or
-authorization contract changes.
 On 2026-12-10, the API [base image](../../backend/Dockerfile) moved to
 ASP.NET Core/.NET `10.0.16` on the same Ubuntu Noble chiseled-extra variant
 to address High runtime findings. The upstream image still contains
 `libc6=2.39-0ubuntu8.12`, so retain the existing `2.39-0ubuntu8.13` overlay.
 The SDK, frontend image, and release gates are unchanged.
+
+## Hosted TLS and retirement of proxy IP settings (2026-12-16)
+
+For Entra hosting with TLS offload to Kestrel HTTP, this release supports
+App Service HTTPS Only ingress. On separate App Services, point
+`BACKEND_BASE_URL` at the backend's public HTTPS origin. Verify HTTPS Only
+and that application traffic cannot reach the container directly, then opt
+in with `Hosting__AppServiceHttpsOnly=true`. The backend does not trust
+forwarding headers. The setting is off by default and is not used by local
+Compose.
+
+The former `Hosting:TrustedProxyAddresses` configuration is retired, and
+startup rejects it rather than silently ignoring it. Entra hosts that
+offload TLS to Kestrel HTTP outside App Service are no longer supported
+by this release. Move that deployment to verified App Service HTTPS Only
+ingress before upgrading, or stay on the previous image until migration.
+Do not enable broad forwarded-header handling or the local HTTP auth
+override as a substitute.
+
+For [SEC-06 (#211)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/211),
+enable the same sticky opt-in on the frontend after separately verifying its
+HTTPS Only ingress. The frontend and HTTPS backend emit host-only, 30-day
+HSTS; App Service, not the containers, enforces public HTTP-to-HTTPS
+redirection. Local Compose remains HTTP without HSTS. Frontend HTML retains
+its nonce-based CSP with `frame-ancestors 'none'`. Verify the exact serving
+revision against the [transport and header checklist](../operations/app-service-delivery.md#sec-06-transport-and-header-checks).
+
+For this cutover, deploy directly to each destination slot without swapping.
+Follow the [slot cutover and rollback steps](../../frontend/README.md#frontend-https-and-cookie-sessions).
+Before restoring traffic on the destination, verify HTTPS enforcement, the
+Secure CSRF cookie, and a complete browser sign-in and write. No database
+or authorization contract changes.
 
 ## Test cases
 

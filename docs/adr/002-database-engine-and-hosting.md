@@ -7,6 +7,32 @@
 
 ## Context
 
+### M2-04 reversible unit removal (2026-12-21; proposed status unchanged)
+
+The additive UnitArchivalAndFixedLayoutSizes migration retains each Unit ID
+and its history, adding nullable DeletedAt instead of cascading removal.
+Active access paths filter it explicitly; authorized history joins retain it.
+Archive and restore use the existing SQL transaction, building/unit locks,
+rowversion, audit and post-commit cache invalidation. New operational writes
+share the unit lock to prevent a removal race. A fixed-size feature constraint
+and preflighted geometry normalization apply existing 90 by 80 core defaults.
+Expansion collisions abort migration; downgrade refuses while archived rows
+exist, rather than silently making them active. This does not approve hosted
+migration execution, change database/hosting technology, or authorize reseeding.
+
+### M1-03 model extension (2026-12-14; proposed status unchanged)
+
+Required email/phone live only on People, preserving the existing optional
+one-to-one account and separate additive role relations. Contact values are
+not unique login identifiers: households may share them. SQL enforces NOT NULL,
+length and non-space checks; MVC validates email/phone syntax. Person edits
+use their own rowversion and redact contact values from audit changes.
+The additive `PersonContacts` migration backfills this demonstration project's
+synthetic old rows without changing IDs or access grants. No new service,
+storage engine, authentication flow or embedding strategy is introduced.
+See the [updated model](../architecture/data-model.md), [dictionary](../architecture/data-dictionary.md)
+and [migration/seed boundary](../architecture/migrations-and-seed.md#m1-03-required-person-contacts-2026-12-14).
+
 Building Operations stores related buildings, units, people, household
 memberships, leases, meters, readings, tariffs, billing runs, statements, and
 payments. A statement must remain attributable to the household that was billed,
@@ -25,6 +51,15 @@ preference. No measured workload currently justifies paying the complexity
 cost of a distributed, partitioned financial system.
 
 ## Decision
+
+**M2-02 extension (2026-12-15):** keep derived occupancy and repair states
+as live relational projections. Persist only nullable, bounded
+`Units.UnavailableReason` for the manager-owned manual marker; null is
+available, avoiding a redundant boolean and inconsistent state combinations.
+The additive migration changes no FK/index or hosting boundary. SQL rejects
+space-only reasons; the API additionally rejects all whitespace, enforces
+manager scope and uses Unit rowversion. The field is audit-redacted and
+excluded from shared geometry. This ADR remains **Proposed**.
 
 **M3-02 update (2026-12-14):** retain the existing normalized Ownerships
 unit/person/date relation and SQL date-order constraint. Do not introduce an
@@ -105,13 +140,26 @@ rollback verification. The engine and hosting decision is unchanged.
 | Invariant | Implemented mechanism and source |
 | --- | --- |
 | Related records exist and history is retained | [OperationsDbContext](../../backend/Shared/OperationsDbContext.cs) defines foreign keys with restricted deletion, date/value checks, and unique keys. [Entities](../../backend/Shared/Entities.cs) use SQL `rowversion` through `[Timestamp]` to detect stale edits. Resource authorization remains in the backend. |
-| No overlapping non-cancelled leases | [LeaseRules](../../backend/Modules/Occupancy/LeaseRules.cs) locks the unit row with `UPDLOCK, HOLDLOCK` inside the caller's transaction, including when no lease exists yet. It rejects `existing.From < requested.Until && existing.Until > requested.From`. Dates are half-open `[From, Until)`, so adjacent leases are allowed. [Lease creation/amendment](../../backend/Modules/Occupancy/OccupancyController.cs) and [resident move-in](../../backend/Modules/Occupancy/ResidentsController.cs) use this shared rule. |
+| No overlapping non-cancelled leases | [LeaseRules](../../backend/Modules/Occupancy/LeaseRules.cs) locks the unit row with `UPDLOCK, HOLDLOCK` inside the caller's transaction, including when no lease exists yet. It rejects `existing.From < requested.Until && existing.Until > requested.From`. Dates are half-open `[From, Until)`, so adjacent leases are allowed. [Lease creation/amendment](../../backend/Modules/Occupancy/OccupancyController.cs), [resident move-in](../../backend/Modules/Occupancy/ResidentsController.cs), and [draft activation](../../backend/Modules/Occupancy/LeaseDraftsController.cs) use this shared rule. Drafts are stored separately; a draft is consumed only when the effective lease commits. |
 | Exact financial calculation | [BillingCalculator](../../backend/Modules/Billing/BillingCalculator.cs) uses C# `decimal`, rounds money to two places away from zero, prorates rent by actual calendar days, and uses largest-remainder allocation with stable GUID tie-breaking. Shared allocations sum to the original charge. SQL decimal properties use precision 18, scale 4; final money values are rounded before storage. |
 | Consistent, all-or-nothing billing issuance | [BillingController](../../backend/Modules/Billing/BillingController.cs) uses a serializable transaction and a building-row update/hold lock. It requires exactly one non-cancelled lease covering the entire period for each residential unit, exact boundary readings, and an applicable tariff without a mid-period change. Issuance saves the run, statements, lines, audit, and outbox together. |
 | Retry-safe financial writes | Unique building/from/until and run/unit keys back issuance. Identical issuance replays return the original run; changed inputs and overlapping issued periods conflict. Optional submitted preview fingerprints reject a changed calculation. Payments lock the account and statement, use a unique actor/idempotency key, and reject overpayment. Payments are simulated, not a bank integration. |
 | Issued history cannot be silently rewritten | EF guards and the [immutable-history migration](../../backend/Migrations/ImmutableHistory.cs) protect issued financial records and other append-only history. Statement financial content cannot change; its overdue flag can. Lease/member edits affecting issued history are also rejected by the occupancy API. |
 
 Foreign keys and a lease date index alone do **not** prevent interval overlaps.
+Draft creation and unit reclassification also take the unit lock. This
+keeps the residential-unit requirement stable while a draft is added or
+promoted; no new database-wide isolation or exclusion constraint is implied.
+
+Lease terms are nullable columns on drafts and effective leases. Activation
+copies them under the existing transaction. No existing amount is assigned
+a currency, and no deposit or note is copied into financial history.
+Optional predecessor FKs preserve renewal lineage. Draft cancellation and
+activation use the same unit lock; lease termination takes the billing-building
+lock before the unit lock and uses the existing effective end field.
+Scheduled ending uses the existing jobs lock and unit guard to record a
+nullable UTC timestamp without rewriting lease or financial dates.
+
 That guarantee depends on every lease writer following the shared transactional
 locking protocol. Likewise, triggers protect changes to existing history, not
 the correctness of arbitrary inserted charges. Direct SQL writers must not
@@ -181,6 +229,19 @@ terminates TLS before the request reaches its container. The backend
 processes only the original scheme from explicitly configured immediate
 proxy IPs. Validate this trust boundary in the actual deployment; do not
 assume a universal App Service proxy IP range.
+
+**App Service HTTPS ingress follow-up (2026-12-16):** This supersedes the
+December 11 static proxy IP guidance for App Service, not the local Compose
+transport. For hosted Entra applications, the backend can explicitly rely on
+verified App Service HTTPS Only ingress and does not trust forwarding
+headers. Follow the [slot configuration and upgrade order](../../frontend/README.md#frontend-https-and-cookie-sessions)
+and verify that application traffic cannot reach the container directly.
+This does not change the database decision or the ADR's Proposed status.
+
+**SEC-06 transport policy follow-up:** The public frontend opts into HSTS
+under the same verified ingress assumption. HTTPS backend responses also
+carry HSTS outside Development. HSTS is host-only and does not replace
+HTTPS Only or prove the edge settings. See the [hosted acceptance checks](../operations/app-service-delivery.md#sec-06-transport-and-header-checks).
 
 ### Local browser transport update (2026-12-09; superseded by the update above)
 

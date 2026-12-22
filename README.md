@@ -23,12 +23,17 @@ SQL schema, access patterns, and deliberate normalization exceptions (DB-C02).
 The [DB-C03 integrity evidence](docs/architecture/data-integrity.md) covers SQL
 constraints, lease concurrency, migration safety, and focused/full test commands.
 
+The [SEC-01 threat model](docs/architecture/threat-model.md) records data flows,
+trust boundaries, STRIDE threats, existing mitigations and residual risks.
+Its version and review status distinguish source/test evidence from deployment
+verification; it is not blanket security or production acceptance.
+
 The local deployment has three long-running containers and a one-shot database initializer:
 
 ```text
 Browser: http://localhost:8090
     -> HTTP Next.js web app + same-origin API proxy (loopback only)
-    -> HTTPS ASP.NET Core API
+    -> HTTP ASP.NET Core API (private Compose network; loopback host binding)
     -> SQL Server (persistent named volume, no published database port)
 ```
 
@@ -501,11 +506,14 @@ then redeploy without `-Bootstrap`.
 #### Production status
 
 This Compose deployment is for **local development/demo**, not a hardened public
-internet deployment. For production, use Entra authentication, terminate HTTPS appropriately, configure trusted proxy handling
-for the actual hosting environment, use a least-privilege runtime database login
+internet deployment. For production, use Entra authentication and enforce
+HTTPS at ingress. For separate App Services, follow the
+[HTTPS Only and backend slot configuration](frontend/README.md#frontend-https-and-cookie-sessions)
+instead of configuring proxy IPs or trusting forwarding headers. Use a least-privilege runtime database login
 separate from the migration owner, supply configuration from a secret store,
-restrict `Cors:Origins` and `AllowedHosts`, and persist ASP.NET configuration
-outside the image. Compose uses SA and a trusted self-signed SQL certificate
+set `Cors:Origins` to the exact public frontend origin(s) (unsafe requests with
+a supplied Origin outside this allowlist are rejected), restrict `AllowedHosts`,
+and persist ASP.NET configuration outside the image. Compose uses SA and a trusted self-signed SQL certificate
 **only for local development**. Do not expose the database port.
 
 ### API guide
@@ -738,16 +746,28 @@ in the resident-facing detail response.
   Downloads reauthorize the work order, use generated names and attachment
   disposition, and set `nosniff`. Original filenames are not persisted.
 - Backend console logging stays at `Information` for application events by
-  default. EF Core's database command category is disabled so SQL statements
-  are not printed to the console. Request completion and API error JSON logs
+  default. Only `Program`, `BuildingOperations.*` and host-lifetime categories
+  are permitted; framework HTTP, identity, EF and backchannel logs remain
+  excluded even under provider-specific Trace overrides. JSON console scopes
+  stay disabled to exclude ambient request paths. Request completion and API error JSON logs
   include `State.CorrelationId`, which matches `X-Correlation-ID` and
   ProblemDetails `traceId`. These log entries omit request bodies, tokens,
   query text, and exception messages. Database failures log the application
   error code, exception types, SQL error number when available, and stack frames
-  without source file paths. EF Core's duplicate save and query exception
-  events are suppressed because their messages can embed submitted values.
+  without source file paths. Security events log failed sign-ins, permission
+  denials and committed role changes using safe IDs and correlation, not
+  contact values or audit change sets. Previously unannotated 401/403 denials
+  reuse the existing audit writer without duplicating annotated failures.
+  See [security logging and its limits](docs/architecture/audit-capture.md#sec-10-security-event-coverage-2026-12-18).
   `/health/live` checks the process; `/health/ready` checks SQL connectivity.
 - Authorized CSV export is bounded to 10,000 rows and escapes spreadsheet formulas.
+
+### Privacy and retention
+
+Use synthetic data only. Residents can read their own stored contact details in
+**My profile & access**. See [SEC-13 privacy and retention](docs/operations/privacy-and-retention.md)
+for field purposes, lifecycle rules and the erasure design. Logical deletion is
+not erasure, and no automated retention or erasure job is provided.
 
 ### Architecture decisions
 
@@ -779,6 +799,12 @@ this is not a released-image SBOM.
 | Node.js and frontend images | Node.js [`24.22.3`](https://github.com/nodejs/node/blob/v24.22.3/LICENSE) build image and Node.js 24 on Debian 13 Distroless for runtime; both digests in the [frontend Dockerfile](frontend/Dockerfile) | Node.js: MIT plus bundled notices. [Distroless project: Apache-2.0](https://github.com/GoogleContainerTools/distroless/blob/main/LICENSE); the image is a collection of components with separate terms. |
 | Rancher Desktop and Docker Compose | Local tooling; installed versions are not pinned in the repository | [Rancher Desktop](https://github.com/rancher-sandbox/rancher-desktop/blob/main/LICENSE) and [Docker Compose](https://github.com/docker/compose/blob/main/LICENSE) projects: Apache-2.0. Check the installed builds and their bundled notices separately. |
 
+**CI scanner tooling (SEC-08, 2026-12-15).** Trivy `0.70.0` and direct
+`aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514`
+(v0.2.6) use Apache-2.0 at their exact source revisions. See the
+[artifact/maintenance evidence and review-stage approval](docs/dependency-vetting.md#sec-08-direct-ci-installer-review-stage-approval).
+These are CI tools, not additions to the application package counts below.
+
 **Frontend.** The published archives for the [direct npm dependencies](frontend/package.json)
 matched the registry and [lockfile](frontend/package-lock.json) digests.
 Licenses below are the exact artifact's declarations; the ESLint Next
@@ -793,6 +819,12 @@ configuration uses the [MIT license at the exact upstream tag](https://github.co
 | API code generation | [`openapi-typescript@7.13.0`](https://www.npmjs.com/package/openapi-typescript/v/7.13.0) | MIT |
 | Lint and format | [`eslint@9.39.5`](https://www.npmjs.com/package/eslint/v/9.39.5); [`eslint-config-next@16.4.6`](https://www.npmjs.com/package/eslint-config-next/v/16.4.6); [`prettier@3.10.1`](https://www.npmjs.com/package/prettier/v/3.10.1) | MIT |
 | Tests | [`vitest@4.1.12`](https://www.npmjs.com/package/vitest/v/4.1.12); [`jsdom@27.4.0`](https://www.npmjs.com/package/jsdom/v/27.4.0); [`@testing-library/dom@10.4.2`](https://www.npmjs.com/package/@testing-library/dom/v/10.4.2); [`@testing-library/jest-dom@6.9.1`](https://www.npmjs.com/package/@testing-library/jest-dom/v/6.9.1); [`@testing-library/react@16.3.3`](https://www.npmjs.com/package/@testing-library/react/v/16.3.3) | MIT |
+
+**FE-C11 test-tool update (2026-12-14).** The development and CI suite uses
+[`@playwright/test@1.65.2`](https://www.npmjs.com/package/@playwright/test/v/1.65.2),
+with `playwright` and `playwright-core` at `1.65.2`, under the
+[Apache-2.0 license](https://github.com/microsoft/playwright/blob/v1.65.2/LICENSE).
+The browser and test tooling are not shipped in the runtime image.
 
 **Backend.** Verified the exact installed package metadata in the NuGet
 archives for the [API](backend/backend.csproj) and [test project](backend.Tests/backend.Tests.csproj).
@@ -887,6 +919,9 @@ identity/API responses; they are not real-tenant browser end-to-end evidence.
 The earlier CRA lockfile required CFS-visible transitive versions. The merged
 Next.js lockfile is validated separately; installs must continue using the
 configured feed.
+
+The backend CI job checks whitespace formatting for changed C# files in
+`backend` and `backend.Tests`. It does not reformat untouched legacy files.
 
 Validate the local runtime guard without starting containers:
 

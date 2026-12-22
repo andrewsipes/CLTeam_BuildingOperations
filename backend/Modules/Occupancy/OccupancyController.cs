@@ -21,27 +21,22 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     }
 
     [HttpGet("buildings/{buildingId:guid}/leases")]
-    public async Task<IActionResult> BuildingLeases(Guid buildingId, CancellationToken ct, int page = 1, int pageSize = 25)
+    public async Task<ActionResult<Page<BuildingLeaseTermsResponse>>> BuildingLeases(Guid buildingId, CancellationToken ct,
+        int page = 1, int pageSize = 25)
     {
         await access.RequireBuildingReaderAsync(buildingId, ct);
+        var manager = await access.IsManagerAsync(buildingId, ct);
         return Ok(await db.Leases.AsNoTracking().Where(l => db.Units.Any(u => u.Id == l.UnitId && u.BuildingId == buildingId))
-            .OrderByDescending(l => l.From).ThenBy(l => l.Id).Select(l => new
-            {
-                l.Id,
-                l.UnitId,
-                l.HouseholdId,
-                l.From,
-                l.Until,
-                l.MonthlyRent,
-                l.Cancelled,
-                l.Version,
-                UnitNumber = db.Units.Where(u => u.Id == l.UnitId).Select(u => u.Number).First(),
-                HouseholdName = db.Households.Where(h => h.Id == l.HouseholdId).Select(h => h.Name).First(),
-                ResidentNames = db.People.Where(p => db.Members.Any(m => m.PersonId == p.Id &&
+            .OrderByDescending(l => l.From).ThenBy(l => l.Id).Select(l => new BuildingLeaseTermsResponse(
+                l.Id, l.UnitId, l.HouseholdId, l.From, l.Until, l.MonthlyRent, l.Cancelled, l.Version,
+                db.Units.Where(u => u.Id == l.UnitId).Select(u => u.Number).First(),
+                db.Households.Where(h => h.Id == l.HouseholdId).Select(h => h.Name).First(),
+                db.People.Where(p => db.Members.Any(m => m.PersonId == p.Id &&
                     m.HouseholdId == l.HouseholdId && m.From < l.Until &&
                     (m.Until == null || m.Until > l.From)))
-                    .OrderBy(p => p.DisplayName).ThenBy(p => p.Id).Select(p => p.DisplayName).ToList()
-            }).PageAsync(page, pageSize, ct));
+                    .OrderBy(p => p.DisplayName).ThenBy(p => p.Id).Select(p => p.DisplayName).ToList(),
+                l.Currency, l.Deposit, manager ? l.Notes : null, l.PreviousLeaseId,
+                l.OriginalUntil, manager ? l.TerminationReason : null, l.EndedAt)).PageAsync(page, pageSize, ct));
     }
 
     [HttpPost("households")]
@@ -63,6 +58,8 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     {
         var building = await access.HouseholdBuildingAsync(id, ct);
         await access.RequireManagerAsync(building, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LeaseRules.LockBuildingAsync(db, building, ct);
         if (!await access.BuildingPeople(building).AnyAsync(p => p.Id == request.PersonId, ct))
             throw DomainException.Forbidden();
         if (request.Until is { } end && end <= request.From)
@@ -73,6 +70,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         db.Members.Add(member);
         await changes.RecordAsync("household.member_added", member.Id, building, ct);
         await changes.SaveAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Created($"/api/v1/households/{id}/members/{member.Id}", member);
     }
 
@@ -96,6 +94,8 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     {
         var unit = await db.Units.FindAsync([id], ct) ?? throw DomainException.NotFound();
         await access.RequireManagerAsync(unit.BuildingId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LeaseRules.LockUnitAsync(db, id, ct);
         RequireOwnershipDates(request.From, request.Until);
         if (!await db.People.AnyAsync(p => p.Id == request.PersonId, ct)) throw DomainException.NotFound();
         if (!await access.BuildingPeople(unit.BuildingId).AnyAsync(p => p.Id == request.PersonId, ct))
@@ -104,6 +104,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         db.Ownerships.Add(owner);
         await changes.RecordAsync("ownership.recorded", owner.Id, unit.BuildingId, ct);
         await changes.SaveAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Created($"/api/v1/units/{id}/owners/{owner.Id}", owner);
     }
 
@@ -112,24 +113,26 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     [ProducesResponseType<Lease>(StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateLease(Guid id, LeaseRequest request, CancellationToken ct)
     {
-        var unit = await db.Units.FindAsync([id], ct) ?? throw DomainException.NotFound();
-        await access.RequireManagerAsync(unit.BuildingId, ct);
-        LeaseRules.RequireValidRequest(unit, request.From, request.Until);
-        if (!await db.Households.AnyAsync(h => h.Id == request.HouseholdId, ct)) throw DomainException.NotFound();
-        if (!await db.Households.AnyAsync(h => h.Id == request.HouseholdId &&
-            (h.BuildingId == unit.BuildingId || h.BuildingId == null && db.Leases.Any(l => l.HouseholdId == h.Id &&
-                db.Units.Any(u => u.Id == l.UnitId && u.BuildingId == unit.BuildingId))) &&
-            !db.Leases.Any(l => l.HouseholdId == h.Id && db.Units.Any(u => u.Id == l.UnitId && u.BuildingId != unit.BuildingId)), ct))
-            throw DomainException.Forbidden();
+        var buildingId = await db.Units.Where(u => u.Id == id).Select(u => (Guid?)u.BuildingId).SingleOrDefaultAsync(ct)
+            ?? throw DomainException.NotFound();
+        await access.RequireManagerAsync(buildingId, ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LeaseRules.RequireAvailableAsync(db, id, request.From, request.Until, ct);
+        await LeaseRules.LockUnitAsync(db, id, ct);
+        var unit = await db.Units.SingleOrDefaultAsync(u => u.Id == id && u.BuildingId == buildingId, ct)
+            ?? throw DomainException.NotFound();
+        LeaseRules.RequireValidRequest(unit, request.From, request.Until);
+        await LeaseRules.RequireHouseholdInBuildingAsync(db, request.HouseholdId, buildingId, ct);
+        await LeaseRules.RequireNoOverlapUnderUnitLockAsync(db, id, request.From, request.Until, ct);
         var lease = new Lease
         {
             UnitId = id,
             HouseholdId = request.HouseholdId,
             From = request.From,
             Until = request.Until,
-            MonthlyRent = request.MonthlyRent
+            MonthlyRent = request.MonthlyRent,
+            Currency = request.Terms?.CurrencyCode,
+            Deposit = request.Terms?.StoredDeposit,
+            Notes = request.Terms?.StoredNotes
         };
         db.Leases.Add(lease);
         await changes.RecordAsync("lease.created", lease.Id, unit.BuildingId, ct);
@@ -180,29 +183,29 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     }
 
     [HttpGet("units/{id:guid}/leases")]
-    public async Task<IActionResult> Leases(Guid id, CancellationToken ct, int page = 1, int pageSize = 25)
+    public async Task<ActionResult<Page<UnitLeaseTermsResponse>>> Leases(Guid id, CancellationToken ct,
+        int page = 1, int pageSize = 25)
     {
         var unit = await db.Units.FindAsync([id], ct) ?? throw DomainException.NotFound();
-        var query = db.Leases.AsNoTracking().Where(l => l.UnitId == id);
-        if (!await access.IsPropertyEditorAsync(unit.BuildingId, ct))
-        {
-            var user = await access.AccountAsync(ct);
-            query = query.Where(l => db.Members.Any(m => m.HouseholdId == l.HouseholdId && m.PersonId == user.PersonId &&
-                m.From < l.Until && (m.Until == null || m.Until > l.From)) &&
-                db.Roles.Any(r => r.UserAccountId == user.Id && r.Role == Role.Resident && r.BuildingId == unit.BuildingId));
-        }
-        return Ok(await query.OrderByDescending(l => l.From).ThenBy(l => l.Id).Select(l => new
-        {
-            l.Id,
-            l.UnitId,
-            l.HouseholdId,
-            l.From,
-            l.Until,
-            l.MonthlyRent,
-            l.Cancelled,
-            l.Version,
-            HouseholdName = db.Households.Where(h => h.Id == l.HouseholdId).Select(h => h.Name).First()
-        }).PageAsync(page, pageSize, ct));
+        var query = await access.ReadableLeasesAsync(unit, ct);
+        var manager = await access.IsManagerAsync(unit.BuildingId, ct);
+        return Ok(await query.OrderByDescending(l => l.From).ThenBy(l => l.Id).Select(l => new UnitLeaseTermsResponse(
+            l.Id, l.UnitId, l.HouseholdId, l.From, l.Until, l.MonthlyRent, l.Cancelled, l.Version,
+            db.Households.Where(h => h.Id == l.HouseholdId).Select(h => h.Name).First(),
+            l.Currency, l.Deposit, l.OriginalUntil, manager ? l.TerminationReason : null, l.EndedAt)).PageAsync(page, pageSize, ct));
+    }
+
+    [HttpGet("leases/{id:guid}")]
+    [ProducesResponseType<LeaseReminderTarget>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    public async Task<ActionResult<LeaseReminderTarget>> GetLease(Guid id, CancellationToken ct)
+    {
+        var unit = await db.Units.AsNoTracking().SingleOrDefaultAsync(u =>
+            db.Leases.Any(l => l.Id == id && l.UnitId == u.Id), ct) ?? throw DomainException.NotFound();
+        var query = await access.ReadableLeasesAsync(unit, ct);
+        return Ok(await query.Where(l => l.Id == id)
+            .Select(l => new LeaseReminderTarget(l.Id, unit.BuildingId, unit.Number, l.From, l.Until))
+            .SingleOrDefaultAsync(ct) ?? throw DomainException.NotFound());
     }
 
     [HttpPost("leases/{id:guid}/occupancy")]
@@ -251,6 +254,8 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
             throw DomainException.Unprocessable("invalid_occupancy", "Use an end date after the start.");
         if (lease.Cancelled)
             throw DomainException.Conflict("invalid_occupancy", "Occupancy cannot be recorded on a cancelled lease.");
+        if (lease.OriginalUntil is not null && until is null)
+            throw DomainException.Conflict("invalid_occupancy", "Occupancy on a terminated lease requires an end date.");
         if (from < lease.From || from >= lease.Until || until > lease.Until)
             throw DomainException.Conflict("invalid_occupancy", "Occupancy must be within the lease period.");
     }
@@ -277,6 +282,8 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
 
     [HttpPut("leases/{id:guid}")]
     [AuditOperation("lease.updated", nameof(Lease))]
+    [ProducesResponseType<Lease>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict, "application/problem+json")]
     public async Task<IActionResult> UpdateLease(Guid id, LeaseUpdateRequest request, CancellationToken ct)
     {
         var lease = await db.Leases.SingleOrDefaultAsync(l => l.Id == id, ct) ?? throw DomainException.NotFound();
@@ -285,18 +292,17 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         if (request.Until <= request.From)
             throw DomainException.Unprocessable("invalid_lease", "The lease end must be after its start.");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT [Id] FROM [Buildings] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {unit.BuildingId}", ct);
-        var billedUntil = await (from s in db.Statements
-                                 join r in db.BillingRuns on s.BillingRunId equals r.Id
-                                 where s.UnitId == unit.Id && s.HouseholdId == lease.HouseholdId &&
-                                     r.From < lease.Until && r.Until > lease.From
-                                 select (DateOnly?)r.Until).MaxAsync(ct);
+        await LockLeaseChangesAsync(unit, lease, ct);
+        if (lease.EndedAt is not null)
+            throw DomainException.Conflict("lease_ended", "An ended lease cannot be amended. Create a linked renewal for a new term.");
+        if (lease.OriginalUntil is not null)
+            throw DomainException.Conflict("lease_terminated", "A terminated lease cannot be amended.");
+        var billedUntil = await LastBilledBoundaryAsync(lease, ct);
         if (billedUntil is { } billed && (request.Cancelled || request.From != lease.From ||
             request.MonthlyRent != lease.MonthlyRent || request.Until < billed))
             throw DomainException.Conflict("issued_period", "Issued lease periods and rent are immutable. You may end or extend the lease after its last billed boundary.");
         if (!request.Cancelled)
-            await LeaseRules.RequireAvailableAsync(db, unit.Id, request.From, request.Until, ct, id);
+            await LeaseRules.RequireNoOverlapUnderUnitLockAsync(db, unit.Id, request.From, request.Until, ct, id);
         var occupancy = await db.Occupancies.SingleOrDefaultAsync(o => o.LeaseId == id, ct);
         if (occupancy is not null && !request.Cancelled)
         {
@@ -320,12 +326,77 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         return Ok(lease);
     }
 
+    [HttpPost("leases/{id:guid}/terminate")]
+    [AuditOperation("lease.terminated", nameof(Lease))]
+    [ProducesResponseType<LeaseTerminationResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity, "application/problem+json")]
+    public async Task<IActionResult> TerminateLease(Guid id, LeaseTerminationRequest request, CancellationToken ct)
+    {
+        var lease = await db.Leases.SingleOrDefaultAsync(l => l.Id == id, ct) ?? throw DomainException.NotFound();
+        var unit = await db.Units.SingleAsync(u => u.Id == lease.UnitId, ct);
+        await access.RequireManagerAsync(unit.BuildingId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockLeaseChangesAsync(unit, lease, ct);
+
+        var today = access.Today;
+        if (lease.Cancelled || lease.OriginalUntil is not null || today < lease.From || today >= lease.Until)
+            throw DomainException.Conflict("lease_not_active", "Only an active lease without a recorded termination can be terminated.");
+        if (request.EffectiveOn < today || request.EffectiveOn <= lease.From || request.EffectiveOn >= lease.Until)
+            throw DomainException.Unprocessable("invalid_termination_date",
+                "Use today or a future date after the lease start and before its current end.");
+        if (await LastBilledBoundaryAsync(lease, ct) is { } billed && request.EffectiveOn < billed)
+            throw DomainException.Conflict("issued_period", "Termination cannot shorten an issued billing period.");
+
+        var occupancy = await db.Occupancies.SingleOrDefaultAsync(o => o.LeaseId == id, ct);
+        if (occupancy is not null)
+        {
+            if (occupancy.From >= request.EffectiveOn)
+                throw DomainException.Conflict("occupancy_outside_lease", "Update the occupancy dates before terminating this lease.");
+            if (occupancy.Until is null || occupancy.Until > request.EffectiveOn)
+            {
+                occupancy.Until = request.EffectiveOn;
+                await changes.RecordAsync("occupancy.updated", occupancy.Id, unit.BuildingId, ct);
+            }
+        }
+
+        db.Entry(lease).Property(l => l.Version).OriginalValue = request.Version;
+        var originalUntil = lease.Until;
+        var reason = request.Reason.Trim();
+        lease.OriginalUntil = originalUntil;
+        lease.Until = request.EffectiveOn;
+        lease.TerminationReason = reason;
+        await changes.RecordAsync("lease.terminated", id, unit.BuildingId, ct);
+        await changes.SaveAsync(ct);
+        await changes.CommitAsync(tx, ct);
+        return Ok(new LeaseTerminationResponse(lease.Id, lease.Until, originalUntil, reason, lease.Version));
+    }
+
+    private async Task LockLeaseChangesAsync(Unit unit, Lease lease, CancellationToken ct)
+    {
+        await LeaseRules.LockBuildingAsync(db, unit.BuildingId, ct);
+        await LeaseRules.LockUnitAsync(db, unit.Id, ct);
+        await db.Entry(lease).ReloadAsync(ct);
+    }
+
+    private Task<DateOnly?> LastBilledBoundaryAsync(Lease lease, CancellationToken ct) =>
+        (from s in db.Statements
+         join r in db.BillingRuns on s.BillingRunId equals r.Id
+         where s.UnitId == lease.UnitId && s.HouseholdId == lease.HouseholdId &&
+             r.From < lease.Until && r.Until > lease.From
+         select (DateOnly?)r.Until).MaxAsync(ct);
+
     [HttpPut("units/{unitId:guid}/owners/{id:guid}")]
     [ProducesResponseType<UnitOwnership>(StatusCodes.Status200OK)]
     public async Task<IActionResult> UpdateOwner(Guid unitId, Guid id, OwnershipUpdateRequest request, CancellationToken ct)
     {
         var unit = await db.Units.SingleOrDefaultAsync(u => u.Id == unitId, ct) ?? throw DomainException.NotFound();
         await access.RequireManagerAsync(unit.BuildingId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LeaseRules.LockUnitAsync(db, unitId, ct);
         var owner = await db.Ownerships.SingleOrDefaultAsync(o => o.Id == id && o.UnitId == unitId, ct) ?? throw DomainException.NotFound();
         RequireOwnershipDates(request.From, request.Until);
         db.Entry(owner).Property(o => o.Version).OriginalValue = request.Version;
@@ -334,6 +405,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         db.Entry(owner).Property(o => o.From).IsModified = true;
         await changes.RecordAsync("ownership.updated", id, unit.BuildingId, ct);
         await changes.SaveAsync(ct);
+        await changes.CommitAsync(tx, ct);
         return Ok(owner);
     }
 
@@ -363,8 +435,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
         if (request.Until <= request.From)
             throw DomainException.Unprocessable("invalid_dates", "Until must be after From.");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT [Id] FROM [Buildings] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {building}", ct);
+        await LeaseRules.LockBuildingAsync(db, building, ct);
         if (await (from s in db.Statements
                    join r in db.BillingRuns on s.BillingRunId equals r.Id
                    where s.HouseholdId == householdId && member.From <= r.From &&
@@ -383,6 +454,7 @@ public sealed class OccupancyController(OperationsDbContext db, Access access, C
     }
 }
 
+public sealed record LeaseReminderTarget(Guid Id, Guid BuildingId, string UnitNumber, DateOnly From, DateOnly Until);
 public sealed record HouseholdRequest([Required, StringLength(120)] string Name, Guid? BuildingId = null);
 public sealed record HouseholdUpdateRequest([Required, StringLength(120)] string Name,
     [Required, MinLength(8), MaxLength(8)] byte[] Version);
@@ -394,7 +466,21 @@ public sealed record OwnershipUpdateRequest([property: JsonRequired] DateOnly Fr
 public sealed record OwnershipResponse(Guid Id, Guid UnitId, Guid PersonId, DateOnly From, DateOnly? Until,
     byte[] Version, string PersonName);
 public sealed record LeaseRequest(Guid HouseholdId, DateOnly From, DateOnly Until,
-    [Range(typeof(decimal), "0", "100000000")] decimal MonthlyRent);
+    [Range(typeof(decimal), "0", "100000000")] decimal MonthlyRent, LeaseTermsRequest? Terms = null);
+public sealed record LeaseTerminationRequest([property: JsonRequired] DateOnly EffectiveOn,
+    [Required, StringLength(LeaseTerminationRequest.ReasonLimit)] string Reason,
+    [Required, MinLength(8), MaxLength(8)] byte[] Version)
+{
+    internal const int ReasonLimit = 400;
+}
+public sealed record LeaseTerminationResponse(Guid Id, DateOnly EffectiveOn, DateOnly OriginalUntil, string Reason, byte[] Version);
+public sealed record BuildingLeaseTermsResponse(Guid Id, Guid UnitId, Guid HouseholdId, DateOnly From, DateOnly Until,
+    decimal MonthlyRent, bool Cancelled, byte[] Version, string UnitNumber, string HouseholdName,
+    List<string> ResidentNames, string? Currency, decimal? Deposit, string? Notes, Guid? PreviousLeaseId,
+    DateOnly? OriginalUntil, string? TerminationReason, DateTimeOffset? EndedAt);
+public sealed record UnitLeaseTermsResponse(Guid Id, Guid UnitId, Guid HouseholdId, DateOnly From, DateOnly Until,
+    decimal MonthlyRent, bool Cancelled, byte[] Version, string HouseholdName, string? Currency, decimal? Deposit,
+    DateOnly? OriginalUntil, string? TerminationReason, DateTimeOffset? EndedAt);
 public sealed record OccupancyRequest(DateOnly From, DateOnly? Until);
 public sealed record LeaseUpdateRequest(DateOnly From, DateOnly Until,
     [Range(typeof(decimal), "0", "100000000")] decimal MonthlyRent, bool Cancelled,

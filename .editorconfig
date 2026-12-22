@@ -11,6 +11,10 @@ trim_trailing_whitespace = true
 [*.cs]
 indent_size = 4
 
+# Preserve the original BOM in these immutable, integrated migration files.
+[backend/Migrations/{20261214210119_PersonContacts,20261215144844_LeaseDrafts,20261215153716_PersonDeletion,20261216145414_LeaseLifecycleTerms,20261216152633_LeaseScheduledEnding,20261216170931_LeaseRenewalMemberships}.cs]
+charset = utf-8-bom
+
 [*.ps1]
 indent_size = 4
 

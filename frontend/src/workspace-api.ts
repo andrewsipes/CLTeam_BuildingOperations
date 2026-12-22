@@ -7,17 +7,13 @@ type UndocumentedPages = {
   '/announcements': Model.Announcement;
   '/billing-runs': Model.BillingRun;
   '/buildings/{buildingId}/households': Model.Household;
-  '/buildings/{buildingId}/leases': Model.BuildingLease;
   '/buildings/{id}/maintenance-units': Model.Unit;
-  '/buildings/{buildingId}/people': Model.Person;
   '/buildings/{buildingId}/residents': Model.Person;
   '/buildings/{buildingId}/technicians': Model.Person;
   '/households/{id}/members': Model.HouseholdMember;
   '/meters': Model.Meter;
-  '/people': Model.Person;
   '/statements': Model.Statement;
   '/tariffs': Model.Tariff;
-  '/units/{id}/leases': Model.Lease;
   '/units/{id}/occupancy': Model.Occupancy;
   '/work-orders': Model.WorkOrder;
   '/work-orders/{id}/internal-notes': Model.TextEntry;
@@ -32,7 +28,6 @@ type UndocumentedReads = { [P in keyof UndocumentedPages]: Model.Page<Undocument
   '/settings/catalog': Model.CatalogEntry[];
   '/settings/sla': Model.Sla[];
   '/statements/{id}': Model.StatementDetail;
-  '/work-orders/{id}': Model.WorkDetail;
 };
 
 type UndocumentedPostResults = {

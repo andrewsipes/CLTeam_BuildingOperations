@@ -38,9 +38,30 @@ application boundary. These are not falsely described as SQL CHECKs.
 
 ## Lease non-overlap boundary
 
-Every availability-changing API writer uses
-[LeaseRules.RequireAvailableAsync](../../backend/Modules/Occupancy/LeaseRules.cs):
-lease creation, resident move-in, amendment and reactivation.
+Every API writer adding or changing a reservation uses the lock and
+half-open predicate in [LeaseRules](../../backend/Modules/Occupancy/LeaseRules.cs):
+lease creation, resident move-in, amendment, reactivation and draft activation.
+Creating a draft does not reserve dates. Activation takes the unit lock before
+re-reading the draft, then applies the same overlap check before promoting it
+to a lease and deleting the draft in the same transaction. A conflict leaves
+the draft intact.
+The unit's residential/common-area classification is read under the same
+guard by draft creation, activation, direct creation and move-in. A unit
+update holds the guard across the classification check and commit, so it
+cannot miss a draft moving into `Leases` or race a new draft into common space.
+
+Renewal creation and activation validate the predecessor under the unit lock.
+A renewal draft makes no reservation. Activation preserves its predecessor
+and new terms, then applies the same non-overlap predicate. Cancellation
+retains the draft and is mutually exclusive with activation under that lock.
+Termination takes the billing-building lock first, then the unit lock, and
+cannot shorten an issued boundary. A valid occupancy adjustment and the
+lease termination commit together.
+
+The worker takes the jobs lock, then the unit lock to recheck eligibility
+for natural ending. The unit lock serializes the marker with amendments and
+termination. Repeated ticks skip ended rows; an amendment cannot reopen
+one. `Until` still releases the reservation without waiting for the worker.
 
 1. Begin an explicit SQL transaction. The helper now throws
    `InvalidOperationException` if this precondition is missing or isolation is

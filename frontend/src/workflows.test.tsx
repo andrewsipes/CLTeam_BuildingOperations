@@ -82,6 +82,21 @@ test('repair details distinguish loading and API failure from missing history an
   expect(screen.getByText('No status history recorded.')).toBeVisible();
 });
 
+test('removed-unit repair history remains readable without assignment or reopening controls', async () => {
+  const api = vi.fn(async (path: string) => path === '/work-orders/repair' ?
+    { workOrder: { ...work, status: 'Closed' }, unitArchived: true, canReopen: false,
+      assignedTechnician: null, reopenUntil: null, history: [{ status: 'Closed', at: work.dueAt }],
+      comments: [], attachments: [] } : path.endsWith('/map') ? { units: [], floors: [] } :
+      { items: [], total: 0, page: 1, pageSize: 25 });
+  workspace(<WorkOrderPage id="repair" />, api, 'BuildingManager');
+  expect(await screen.findByRole('heading', { name: work.title })).toBeVisible();
+  expect(screen.getByText(/new work and assignments require restoring the original unit/)).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Status history' })).toBeVisible();
+  expect(screen.queryByRole('form', { name: 'Assign technician' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Reopen repair' })).not.toBeInTheDocument();
+  expect(screen.queryByText(/A building manager can update its status/)).not.toBeInTheDocument();
+});
+
 test('a resident can close their resolved repair but never fetches staff notes', async () => {
   const api = vi.fn().mockImplementation(async (path: string) => path === '/work-orders/repair'
     ? { workOrder: work, history: [{ status: 'Resolved', at: work.dueAt }], comments: [], attachments: [],
@@ -112,14 +127,17 @@ test.each<Role>(['Administrator', 'BuildingManager'])('%s can explicitly reject 
     ? { workOrder: { ...work, status: 'Submitted' }, history: [], comments: [], attachments: [], canReopen: false, reopenUntil: null }
     : path.includes('internal-notes') || path.includes('technicians') ? { items: [], total: 0 } : { units: [], floors: [] });
   workspace(<WorkOrderPage id="repair" />, api, role, 'staff');
-  fireEvent.click(await screen.findByRole('button', { name: 'Reject repair' }));
+  if (role === 'BuildingManager') {
+    fireEvent.change(await screen.findByLabelText('Repair status'), { target: { value: 'Cancelled' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Update status' }));
+  } else fireEvent.click(await screen.findByRole('button', { name: 'Reject repair' }));
   await waitFor(() => expect(api).toHaveBeenCalledWith('/work-orders/repair/transitions', 'POST',
     { status: 'Cancelled', version: work.version }));
   expect(screen.queryByRole('button', { name: 'Confirm and close' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Reopen repair' })).not.toBeInTheDocument();
 });
 test.each<Role>(['Administrator', 'BuildingManager', 'Technician', 'Resident'])(
-  '%s cannot confirm or reopen another residents repair', async role => {
+  '%s does not receive another residents confirmation buttons', async role => {
     const api = vi.fn().mockImplementation(async (path: string) => path === '/work-orders/repair'
       ? { workOrder: work, history: [], comments: [], attachments: [], canReopen: false, reopenUntil: '2026-12-10T10:00:00Z' }
       : path.includes('internal-notes') || path.includes('technicians') ? { items: [], total: 0 } : { units: [], floors: [] });
@@ -128,7 +146,98 @@ test.each<Role>(['Administrator', 'BuildingManager', 'Technician', 'Resident'])(
     expect(screen.queryByRole('button', { name: 'Reject repair' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Confirm and close' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reopen repair' })).not.toBeInTheDocument();
+    expect(!!screen.queryByLabelText('Repair status')).toBe(role === 'BuildingManager');
   });
+test.each([
+  { from: 'OnHold', target: 'Resolved' }, { from: 'Closed', target: 'InProgress' }, { from: 'Cancelled', target: 'Submitted' },
+] as const)('a building manager can change $from to $target from the top repair panel', async ({ from, target }) => {
+  const api = vi.fn(async (path: string) => path === '/work-orders/repair'
+    ? { workOrder: { ...work, status: from }, history: [], comments: [], attachments: [], canReopen: false }
+    : path.endsWith('/map') ? { units: [], floors: [] } : { items: [], total: 0 });
+  workspace(<WorkOrderPage id="repair" />, api, 'BuildingManager', 'manager');
+  const panel = await screen.findByRole('region', { name: 'Repair management' });
+  expect(panel.compareDocumentPosition(screen.getByRole('heading', { name: 'Status history' })) &
+    Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const status = within(panel).getByLabelText('Repair status');
+  expect(status).toHaveValue(from);
+  expect(within(panel).getByLabelText('Priority')).toBeVisible();
+  expect(within(panel).getByRole('button', { name: 'Refresh repair' })).toBeVisible();
+  fireEvent.change(status, { target: { value: target } });
+  fireEvent.click(within(panel).getByRole('button', { name: 'Update status' }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith('/work-orders/repair/transitions', 'POST',
+    { status: target, version: work.version }));
+});
+test('manager status validation and conflicts retain the selection and never show success', async () => {
+  const api = vi.fn(async (path: string, method?: string) => {
+    if (method === 'POST') throw new ApiError(409, 'This repair changed. Refresh before trying again.');
+    return path === '/work-orders/repair'
+      ? { workOrder: { ...work, status: 'OnHold' }, history: [], comments: [], attachments: [] }
+      : path.endsWith('/map') ? { units: [], floors: [] } : { items: [], total: 0 };
+  });
+  const refresh = vi.fn();
+  workspace(<WorkOrderPage id="repair" />, api, 'BuildingManager', 'manager', refresh);
+  const status = await screen.findByLabelText('Repair status');
+  fireEvent.click(screen.getByRole('button', { name: 'Update status' }));
+  expect(await screen.findByText('Choose a different repair status.')).toBeVisible();
+  expect(api.mock.calls.filter(([, method]) => method === 'POST')).toHaveLength(0);
+  fireEvent.change(status, { target: { value: 'Closed' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Update status' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('This repair changed.');
+  expect(status).toHaveValue('Closed');
+  expect(refresh).not.toHaveBeenCalled();
+  expect(screen.queryByText('Completed successfully.')).not.toBeInTheDocument();
+});
+test('repair management disables competing changes and refresh during save and reloads the current values', async () => {
+  const gate = Promise.withResolvers<void>();
+  let current: WorkOrder = { ...work, status: 'Closed' };
+  const api = vi.fn().mockImplementation(async (path: string, method?: string) => {
+    if (method === 'PUT') {
+      await gate.promise;
+      current = { ...current, priority: 'Urgent', version: 'AAAAAAAAAAI=' };
+      return current;
+    }
+    return path === '/work-orders/repair'
+      ? { workOrder: current, history: [], comments: [], attachments: [] }
+      : path.endsWith('/map') ? { units: [], floors: [] } : { items: [], total: 0 };
+  });
+  function Repair() {
+    const [revision, setRevision] = React.useState(0);
+    return <Application.Provider value={{
+      api, profile: { id: 'manager', personId: 'person', roles: [{ id: 'grant', role: 'BuildingManager', buildingId: 'building' }] },
+      buildings: [], buildingId: 'building', revision, unreadCount: 0, refresh: () => setRevision(n => n + 1), download: vi.fn(),
+    }}><WorkOrderPage id="repair" /></Application.Provider>;
+  }
+  render(<Repair />);
+  fireEvent.change(await screen.findByLabelText('Priority'), { target: { value: 'Urgent' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Change priority' }));
+  expect(await screen.findByRole('button', { name: 'Working...' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Refresh repair' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Update status' })).toBeDisabled();
+  expect(screen.getByLabelText('Repair status')).toBeDisabled();
+  gate.resolve();
+  await waitFor(() => expect(screen.getByLabelText('Priority')).toHaveValue('Urgent'));
+  await waitFor(() => expect(screen.getByLabelText('Repair status')).toBeEnabled());
+  expect(api).toHaveBeenCalledWith('/work-orders/repair/priority', 'PUT', { priority: 'Urgent', version: work.version });
+  fireEvent.change(screen.getByLabelText('Repair status'), { target: { value: 'InProgress' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Update status' }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith('/work-orders/repair/transitions', 'POST',
+    { status: 'InProgress', version: 'AAAAAAAAAAI=' }));
+});
+test('the main Maintenance filter module keeps search, status, sorting and links to individual repairs', async () => {
+  const api = vi.fn(async (path: string) => path === '/maintenance-categories' ? [] :
+    { items: path.startsWith('/work-orders?') ? [work] : [], total: path.startsWith('/work-orders?') ? 1 : 0, page: 1, pageSize: 25 });
+  workspace(<MaintenancePage />, api, 'Administrator', 'admin');
+  const filters = screen.getByRole('region', { name: 'Find a repair' });
+  fireEvent.change(within(filters).getByLabelText('Search repairs'), { target: { value: 'Synthetic leak' } });
+  fireEvent.change(within(filters).getByLabelText('Status'), { target: { value: 'OnHold' } });
+  await waitFor(() => expect(api.mock.calls.some(([path]) => {
+    const url = new URL(path, 'http://localhost');
+    return url.pathname === '/work-orders' && url.searchParams.get('status') === 'OnHold' &&
+      url.searchParams.get('search') === 'Synthetic leak';
+  })).toBe(true));
+  expect(await screen.findByRole('link', { name: /Synthetic leak/ })).toHaveAttribute('href', '/work-orders/repair?buildingId=building');
+  expect(within(filters).getByRole('button', { name: 'Refresh' })).toBeVisible();
+});
 test('expired reopening is unavailable and transition errors are displayed instead of reporting success', async () => {
   const api = vi.fn().mockImplementation(async (path: string, method?: string) => {
     if (method === 'POST') throw new Error('This repair changed. Refresh before trying again.');

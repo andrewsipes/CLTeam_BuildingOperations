@@ -1,6 +1,12 @@
 # Secrets and workload identity
 
-This guide covers [OPS-C06 (#121)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/121).
+This guide covers [OPS-C06 (#121)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/121)
+and [SEC-08 (#212)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/212).
+Use the [rotation and exposure-response runbook](secret-rotation.md) for
+issuer-side changes, revocation, consumer cutover, verification and recovery.
+Creating a DPAPI store or editing deployment configuration is not password rotation.
+The runbook stages a candidate from the confirmed project's active DPAPI store
+without requiring the operator to recover or re-enter unaffected passwords.
 
 ## Scan before committing
 
@@ -93,7 +99,9 @@ success or failure, including restoring **absent**, not just empty, variables.
 Compose still mounts the application/demo passwords at runtime; the API does not
 receive the SQL administrator password. Running `docker compose` directly, the
 Bash launcher, and separate scenario scripts do **not** automatically decrypt
-the Windows store. For authorized automated scenario replay, scope decryption:
+the Windows store. For the browser scenarios on an authorized,
+freshly seeded disposable project, scope decryption and use that project's
+seed reference date and loopback origin:
 
 ```powershell
 Import-Module .\scripts\LocalSecrets.psm1
@@ -134,3 +142,77 @@ Do not reuse the Preview identity for Release. Before enabling Release,
 verify its separate identity and `acr-release` rules: authorized version
 tags only, a required reviewer, and no self-approval. Verify each environment
 with a successful Azure Login step in its own publishing run.
+
+## Hosted SQL connectivity check
+
+The [publish workflow](../../.github/workflows/publish-images.yml) can run the
+SQL probe in a separate job after publishing and verifying the images. The
+probe reads schema metadata and EF migration IDs only; it does not migrate,
+seed, or read application rows. PR CI still uses disposable SQL.
+
+Before enabling it:
+
+- Reuse `acr-preview` for the `preview` branch and `acr-release` for validated
+  Release tags. Keep required reviewers and prevent self-review in `acr-release`.
+  The probe shares its publishing environment's approval boundary: another
+  workflow authorized to use that environment can request a token for the
+  same OIDC subject. A separate job and identity do not change that boundary.
+- Add `SQL_AZURE_CLIENT_ID`, `SQL_RESOURCE_GROUP`, `SQL_SERVER`, and
+  `SQL_DATABASE` to each environment. Reuse its existing `AZURE_TENANT_ID` and
+  `AZURE_SUBSCRIPTION_ID`. Bind a separate Entra identity per target to
+  `repo:andrewsipes/CLTeam_BuildingOperations:environment:acr-preview` or
+  `repo:andrewsipes/CLTeam_BuildingOperations:environment:acr-release` with
+  audience `api://AzureADTokenExchange`. Do not reuse the ACR publisher or API identity.
+
+  | Variable or setting | Preview | Production |
+  | --- | --- | --- |
+  | GitHub environment | `acr-preview` | `acr-release` |
+  | Probe identity | `clteam-preview-sql-probe` | `clteam-prod-sql-probe` |
+  | `SQL_RESOURCE_GROUP` | `CLTeam_BuildingOperations-rg` | `CLTeam_BuildingOperations-rg` |
+  | `SQL_SERVER` | `cltteam-building-operations-sql-server` | `cltteam-building-operations-sql-server` |
+  | `SQL_DATABASE` | `cltteam-building-operations-sql` | `cltteam-building-operations-sql` |
+  | Repository enable flag | `ENABLE_PREVIEW_SQL_PROBE` | `ENABLE_PRODUCTION_SQL_PROBE` |
+
+- For the [shared hosting configuration](app-service-delivery.md), grant
+  both probe identities these Azure management operations only at the
+  retained logical server scope:
+  server read, Entra-only setting read
+  (`Microsoft.Sql/servers/azureADOnlyAuthentications/read`), and
+  `Microsoft.Sql/servers/firewallRules/read`, `/write`, and `/delete` (all
+  under the same `Microsoft.Sql/servers/firewallRules` prefix).
+  Firewall write can change any rule at this scope; the workflow's `/32`
+  restriction is not an Azure RBAC constraint. Keep this identity off PR jobs.
+- An authorized SQL administrator must separately create the identity's
+  contained user in the matching database. For this read-only probe it needs `CONNECT`,
+  `VIEW DEFINITION` on the database to distinguish hidden metadata from absent
+  objects, and `SELECT` on `dbo.__EFMigrationsHistory` if that table exists.
+  Do not grant data reader, schema changes, or owner privileges. Azure RBAC
+  and GitHub OIDC do not grant SQL database access.
+- After the workflow is merged and the target's network path and grants are
+  approved, set its **repository Actions variable** to `true`. Leave the
+  Production flag unset until the Preview probe succeeds. Setting a flag does
+  not trigger a run; the next successful publication for that target runs
+  the probe. Do not create a Release tag just to test the probe.
+
+The runner queries `https://api.ipify.org` over HTTPS and trusts it to report
+the runner's public IPv4 accurately. The global-address check does not prove
+ownership: an incorrect response could allow a different host to reach the
+SQL endpoint, but that host would still need Entra authentication and DB
+grants. The workflow adds a server rule for that one IP, then asks SQL to
+accept an Entra token over an encrypted, certificate-validated connection.
+It never uses the shared GitHub Actions CIDRs. If HTTPS and SQL traffic leave
+the runner through different IPs, the probe fails rather than broadening the
+rule. If firewall denials persist, the probe allows a full five minutes for
+propagation before its final attempt. Identity, TLS, and query errors aren't
+retried. The token file is private to the runner UID, ephemeral, and not a
+workflow artifact.
+
+The workflow serializes and queues runs per target and removes the current
+rule even after ordinary failure or cancellation. A hard runner loss can
+leave a rule behind; Azure SQL firewall rules don't expire. The next
+approved run prunes stale rules matching
+`gha-preview-probe-<run-id>-<attempt>` or `gha-release-probe-<run-id>-<attempt>`
+for its own target and the single-IP shape, before eligibility or IP discovery
+checks. If no retry is planned, an operator should remove that exact stale
+rule in Azure Portal after confirming its run isn't active. Reserve this
+prefix for the workflow only.

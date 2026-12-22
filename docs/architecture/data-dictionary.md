@@ -1,5 +1,23 @@
 # M1-M7 SQL data dictionary
 
+## M2-04 archive/restore amendment (2026-12-21)
+
+`Units.DeletedAt` is nullable SQL `datetimeoffset`: null means active,
+otherwise the UTC removal timestamp. The original primary key, floor/building
+FKs, rowversion and all historical relationships remain. There is deliberately
+no global EF filter: active views filter explicitly; authorized history can
+still join removed units. No new table, relationship or index is introduced.
+The model adds one column. Restore clears this marker under the existing
+building/unit locks with an explicit rowversion; it does not recreate children.
+
+`CK_LayoutFeature_FixedSize` enforces Width=90 and Height=80 for Kind 0/1
+in SQL. Recognized legacy common-area unit labels use the equivalent
+application rule, not a new SQL label-based constraint. The forward migration
+preflights final geometry and aborts on expansion overlap; generic Stairwell
+labels become Stairs. Positions, custom structural labels and histories remain.
+Active relationship and unissued-billing guards are transactional application
+rules, not cascading deletes or database-wide soft-delete filters.
+
 Part of [DB-C02 (#109)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/109).
 Read with the [ERDs, access patterns and normalization decisions](data-model.md).
 Reviewed 2026-12-09 at preview `1ad9bb440b74dcd7bd2741458db3f35855b49a1f`.
@@ -11,9 +29,31 @@ same 33 tables from 223 to 227 columns. Added fields, checks and legacy-null
 semantics are recorded in the M2 section below; relationships/indexes remain
 unchanged.
 
+**M1-03 update (2026-12-14):** `PersonContacts` extends the same 33 tables
+to 229 columns. The two required person-contact columns below do not change
+account cardinality or role scope.
+
+**M1-03 deletion follow-up (2026-12-15):** `PersonDeletion` adds nullable
+`People.DeletedAt`: 33 tables, 230 columns. Existing rows remain active (null).
+
 ## Reading the dictionary
 
-The 33 headings below use physical table names, with the C# entity in parentheses.
+**M2-04 whole-floor transaction (2026-12-21):** no dictionary/schema change.
+The additional `removedUnits` transport collection carries existing Unit Id
+and Version values, not a new column. Draft-only removal lists are client memory.
+Deletion checks existing lease/draft/ownership/meter/repair/statement references;
+restrictive SQL foreign keys remain unchanged.
+The floor batch API reuses existing Unit/LayoutFeature Id, Version, floor and
+building keys and decimal geometry columns. Client-generated IDs apply only
+to new rows; existing versioned rows cannot be overwritten by creation.
+Final-arrangement overlap checks run under the existing building update lock,
+with audited all-or-nothing commit. Draft collections exist only in the API
+request/client memory, not in SQL or browser storage.
+
+**M2-02 update (2026-12-15):** after the M3 draft table, `UnitAvailability`
+adds one nullable column: **34 application tables, 238 columns**.
+
+The 35 table headings below use physical table names, with the C# entity in parentheses.
 SQL types/nullability come from the
 [EF snapshot](../../backend/Migrations/OperationsDbContextModelSnapshot.cs);
 business meanings come from [entities](../../backend/Shared/Entities.cs) and
@@ -24,6 +64,25 @@ No sample customer values, credentials or runtime data are included.
 Every table **except DashboardPreferences** includes both common columns below.
 They are defined once rather than omitted implicitly from the inventory.
 DashboardPreferences has its own PK and explicitly repeats Version.
+
+### LayoutFeatures (LayoutFeature; M2-04, 2026-12-20)
+
+Includes the common Id/Version columns defined below.
+
+| Column | SQL type | Null | Meaning |
+|---|---|---|---|
+| BuildingId | uniqueidentifier | No | Scope repeated in the composite floor FK; not independent authorization. |
+| FloorId | uniqueidentifier | No | `(FloorId, BuildingId)` references Floors `(Id, BuildingId)`; restricted deletion. |
+| Kind | int | No | CHECK 0 Stairwell, 1 Elevator, 3 Corridor, 4 Wall; JSON uses names. Removed value 2 is not reused. |
+| Label | nvarchar(100) | No | Required trimmed display label; nonblank SQL CHECK; audit-redacted text. |
+| X, Y | decimal(18,4) | No | Nonnegative top-left SVG coordinates, each at most 1,000,000. |
+| Width, Height | decimal(18,4) | No | Positive bounds, each at most 1,000,000. |
+| QuarterTurns | int | No | CHECK 0-3; rotates the feature symbol within its saved bounds. |
+
+Nonunique index `(FloorId, BuildingId)` supports the FK. Features are shared
+building geometry, not account preferences or inventory Units. No status,
+occupancy or financial state is copied here. Feature writes use application
+audit capture; this migration does not add database audit triggers.
 
 | Common column | SQL type | Null | Meaning / generation |
 |---|---|---|---|
@@ -99,8 +158,27 @@ Shared with M3. One person can have no account or one account.
 |---|---|---|---|
 | `BuildingId` | `uniqueidentifier` | Yes | FK -> Buildings.Id; management scope, not necessarily current residence. Null supports global/legacy people. |
 | `DisplayName` | `nvarchar(120)` | No | Current person's display name; not a historical snapshot in audit views. |
+| `Email` | `nvarchar(254)` | No | Required contact address; MVC EmailAddress validation; not a login key and not unique. |
+| `Phone` | `nvarchar(50)` | No | Required contact number; MVC Phone validation; not unique. |
+| `DeletedAt` | `datetimeoffset` | Yes | UTC logical-deletion time; null means active. Application hides deleted contacts from active selectors and blocks authorization/provisioning. Historical joins retain the row. |
 
-Indexes: nonunique `(BuildingId)`. No unique-name constraint.
+Indexes: nonunique `(BuildingId)`. No unique-name or unique-contact constraint.
+`CK_Person_Contact` rejects SQL null/space-only contacts (nulls also fail NOT NULL).
+Email/phone syntax is application validation, not a SQL-format guarantee.
+Person updates require the common 8-byte rowversion even for unchanged values;
+account/role versions are independent. Audit changes redact DisplayName,
+Email and Phone. Authorized global administrators read/edit global people;
+building managers read/edit scoped people, and residents read only their own
+person row through the existing building authorization projection.
+Administrator deletion uses the common person rowversion and blocks self-deletion.
+It sets DeletedAt, disables the optional account and revokes sessions atomically;
+no relationship rows or credentials are erased. Account versions are advanced
+even if already disabled, so stale re-enable attempts fail. This cross-table
+policy is application-only, not a SQL CHECK, trigger, global query filter or
+changed FK. Audit retains DeletedAt while continuing to redact contact values.
+SEC-13 adds a read-only projection of `DisplayName`, `Email`, and `Phone`
+for the signed-in person's own account. No column, constraint, index, or
+relationship changes. See [field purposes and retention](../operations/privacy-and-retention.md).
 
 ### Accounts (UserAccount)
 
@@ -214,20 +292,41 @@ principal key for Units' composite FK.
 | `Width` | `decimal(18,4)` | No | Positive rectangle width; application initializer 1. |
 | `Height` | `decimal(18,4)` | No | Positive rectangle height; application initializer 1. |
 | `IsCommonSpace` | `bit` | No | Common area versus individually managed unit of any UnitType. Common-area labels include stairwell, basement, elevator and roof; no closed label enum. |
+| `UnavailableReason` | `nvarchar(500)` | Yes | Private manual availability marker: null means available; a reason means Unavailable. Scoped manager writes only, with the unit rowversion. Not serialized through ordinary Unit/map responses. |
 
 Unique index `(BuildingId, Number)`; nonunique `(FloorId, BuildingId)`.
 Alternate key `(Id, BuildingId)` targets the composite work-order and meter FKs.
 `CK_Unit_Area`: `Area > 0 AND Width > 0 AND Height > 0`.
 No SQL bound on X/Y or map overlap. Occupied/open-repair indicators are derived.
+The M2-04 overlap clarification (2026-12-20) adds an application check against
+both Units/common areas and LayoutFeatures on the same floor, protected by
+the existing building SQL update lock through commit. Geometry is rounded
+to the existing four-decimal scale; touching edges/corners are permitted.
+Creates and changed geometry/floor cannot introduce overlap. Retained data
+is not repaired automatically; metadata-only legacy edits remain possible.
+Privileged direct SQL writes are not covered by this application check.
+`CK_Unit_UnavailableReason` permits null or a value with non-space content
+under SQL LTRIM/RTRIM/LEN semantics. MVC/domain validation additionally rejects
+all-whitespace reasons, trims accepted input and requires the marker/reason
+combination. Clearing writes null. No SQL CHECK infers physical occupancy,
+authorizes a manager or blocks leases/work while unavailable.
 `CK_Unit_Type`: Type is null or between 0 and 3. `CK_Unit_Rooms`: Rooms
 is null or between 0 and 1000. API writes clear Type/Rooms for common areas;
 that cross-field rule is application-only, not a SQL CHECK. Older non-common
 create requests default to Apartment/0; omitted update fields preserve recorded
 values. Common areas are excluded from billing by their flag, not by nullability.
-The application blocks changing common-area classification after ownership,
-lease, meter, work-order or statement references exist. No new FK/index.
+The application blocks changing common-area classification after draft, ownership,
+lease, meter, work-order or statement references exist. Draft creation, lease
+writes and unit classification use the same unit-row lock.
 
 ## M3: households, ownership, leases and occupancy
+
+M2-07 read-projection note (2026-12-21): unit-detail occupancy, section permissions,
+current lease, effective reading values, payment totals and dated history are
+computed API fields, not database columns. History uses existing From/Until
+periods, including exclusive ends; it does not invent an event timestamp for
+cancellation or ownership changes. No stored type/nullability, key, index,
+denormalization, retention rule or constraint changes.
 
 ### Households (Household)
 
@@ -273,6 +372,29 @@ Nonunique indexes `(UnitId)`, `(PersonId)`.
 `CK_Owner_Dates`: `Until IS NULL OR Until > From`.
 No ownership-share percentage or unique-owner rule exists.
 
+### LeaseDrafts (LeaseDraft)
+
+| Column | SQL type | Null | Meaning |
+|---|---|---|---|
+| `UnitId` | `uniqueidentifier` | No | FK -> Units.Id; the unit determines manager scope. |
+| `HouseholdId` | `uniqueidentifier` | No | FK -> Households.Id; same-building scope is checked by the API. |
+| `From` | `date` | No | Inclusive proposed start. |
+| `Until` | `date` | No | Exclusive proposed end. |
+| `MonthlyRent` | `decimal(18,4)` | No | Proposed monthly rent. |
+| `Currency` | `nvarchar(3)` | Yes | Uppercase, three-letter rent and deposit label; null when not recorded. |
+| `Deposit` | `decimal(18,4)` | Yes | Agreed amount, 0 to 100,000,000; null when not recorded. Not a charge or payment. |
+| `Notes` | `nvarchar(1000)` | Yes | Optional plain-text lease notes visible only to scoped managers; not copied verbatim into audit. |
+| `PreviousLeaseId` | `uniqueidentifier` | Yes | Restrictive FK to `Leases.Id`; null for independent drafts. |
+| `CancelledAt` | `datetimeoffset` | Yes | UTC cancellation time. Cancelled drafts remain in manager history and cannot activate. |
+| `ContinueMemberships` | `bit` | No | Renewal-only manager opt-in to add new periods on activation; existing drafts default to false. |
+
+Separate indexes support `UnitId`, `HouseholdId`, and `PreviousLeaseId`. `CK_LeaseDraft_Dates`
+requires `Until > From AND MonthlyRent >= 0`. Drafts may overlap and do not
+participate in effective-lease queries. Activation moves the terms and ID to
+`Leases` in one transaction under the unit lock. The migration does not backfill
+drafts; rolling it back drops unactivated drafts. A unit referenced by a draft
+cannot be deleted or converted to common space while that draft exists.
+
 ### Leases (Lease)
 
 | Column | SQL type | Null | Meaning / reference |
@@ -283,9 +405,27 @@ No ownership-share percentage or unique-owner rule exists.
 | `Until` | `date` | No | Exclusive lease end. |
 | `MonthlyRent` | `decimal(18,4)` | No | Nonnegative agreed monthly rent. |
 | `Cancelled` | `bit` | No | Cancellation flag; no separate Draft/Active/Ended state column. |
+| `Currency` | `nvarchar(3)` | Yes | Same lease terms as above, copied on draft activation. |
+| `Deposit` | `decimal(18,4)` | Yes | Same lease terms as above, copied on draft activation. |
+| `Notes` | `nvarchar(1000)` | Yes | Same manager-only terms as above, copied on draft activation. |
+| `PreviousLeaseId` | `uniqueidentifier` | Yes | Indexed restrictive self-FK; carried from a linked renewal draft. |
+| `OriginalUntil` | `date` | Yes | Original exclusive end before termination. The effective end is still `Until`. |
+| `TerminationReason` | `nvarchar(400)` | Yes | Scoped-manager termination reason, redacted in audit. |
+| `EndedAt` | `datetimeoffset` | Yes | UTC timestamp of the natural Ended transition, written by the worker. |
 
 Nonunique indexes `(UnitId, From, Until)`, `(HouseholdId)`.
 `CK_Lease_Dates`: `Until > From AND MonthlyRent >= 0`.
+`CK_Lease_Terms` and `CK_LeaseDraft_Terms` enforce uppercase currency format
+and bound deposits to records with a currency. No historical values are inferred.
+`CK_Lease_Termination` requires a paired original end and reason on a
+non-cancelled lease, with the original end later than `Until`.
+`CK_Lease_Ended` ensures Ended is exclusive of cancellation and early
+termination and is recorded at or after `Until` in UTC. The filtered
+`(Until, Id)` index supports bounded scans of unprocessed leases.
+Rolling back scheduled ending drops the marker, not contractual dates.
+Rollback removes the new metadata but does not undo shortened dates or
+preserve cancellation protection for drafts under old code. Back up or
+review the data before any rollback.
 Non-overlap uses the shared unit-row transactional lock/rule; no SQL exclusion
 constraint. The helper requires an explicit transaction held through the write
 and commit, rejects dirty-read/snapshot isolation, and pins `PK_Units` for lease
@@ -359,6 +499,15 @@ Nonunique indexes `(BuildingId, Status, CreatedAt)`, `(UnitId, BuildingId)`, `(R
 `CK_WorkOrder_Enums`: `Status BETWEEN 0 AND 7 AND Priority BETWEEN 0 AND 3`.
 State transitions, reporter scope, category kind, technician role and deadlines
 remain application rules.
+
+Manager override clarification (2026-12-15): the exact scoped building manager
+may select any distinct defined status and edit priority in any status.
+Assigned requires an eligible technician. Entering Resolved sets ResolvedAt
+and AutoCloseAt; leaving clears AutoCloseAt, retaining an existing ResolvedAt
+only for Closed. Closing without prior resolution does not invent a timestamp.
+For resolved priority edits, AutoCloseAt remains anchored to ResolvedAt and
+the current policy's minimum seven-day reopen window. Other-role rules and
+the existing SQL schema are unchanged.
 
 ### History (StatusHistory)
 
@@ -563,6 +712,18 @@ Unique index `(Key)`; nonunique `(DeliveredAt)`. No separate notification FK:
 worker assigns `Notifications.Id = Outbox.Id` by convention. No external
 email/Teams payload or transport is modeled.
 
+For M3-06, `Kind = lease.expiring` uses
+`Key = lease-expiry:{leaseId}:{accountId}` and the lease as `ResourceId`.
+The recipient is an existing eligible manager/admin or an enabled,
+non-deleted same-building resident whose membership overlaps the remaining
+lease period, including upcoming membership. It is an application query
+rule, not a new SQL constraint. The date is not part of the key, so changing
+the end date does not resend a notice to the same account. Enqueueing and
+inbox delivery retain the existing worker transaction. One SQL query
+discovers all upcoming leases with a missing recipient key using the
+existing unique outbox key. The worker reuses the query under the guards
+for each candidate unit before enqueueing. No columns change.
+
 ### Notifications (Notification)
 
 | Column | SQL type | Null | Meaning / reference |
@@ -598,6 +759,13 @@ or ResourceId FK. Administrator global scope includes unscoped records;
 managers require their explicit building. Actor display names are joined from
 current Accounts/People, not persisted in audit. Metadata search excludes
 ChangesJson. See [audit architecture](audit-capture.md).
+
+**SEC-10 context (2026-12-18):** `access.denied` classifies previously unannotated
+401/403 failures as `OperationAttempt`; annotated failures retain their action.
+`ChangesJson.endpoint` is the developer-defined route template, not a concrete
+path, query string or body. Existing status/code/committed fields remain.
+No new column, key, index, SQL constraint or field containing personal data is
+added; these JSON/action rules are application enforcement, not SQL checks.
 
 Dashboards use DashboardPreferences for presentation and derived SQL
 aggregates for data. There is no separate dashboard-balance, CSV-export,

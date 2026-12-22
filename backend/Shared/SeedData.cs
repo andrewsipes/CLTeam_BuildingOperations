@@ -40,6 +40,8 @@ public static class SeedData
             string.IsNullOrWhiteSpace(userName) || userName.Length > 64))
             throw new InvalidOperationException("Local bootstrap requires LocalAdmin:Password (12-128 characters) and a username of 1-64 characters.");
         var person = new Person { DisplayName = "Initial administrator" };
+        person.Email = SyntheticContacts.Email(person.Id);
+        person.Phone = SyntheticContacts.Phone;
         var account = new UserAccount { ObjectId = oid, PersonId = person.Id };
         db.People.Add(person);
         db.Accounts.Add(account);
@@ -78,19 +80,33 @@ public static class SeedData
             {
                 var building = new Building
                 {
-                    Name = $"Example Building {b}", Address = $"{b} Example Lane",
-                    Contact = $"Building {b} office - office{b}@example.invalid", Status = BuildingStatus.Active
+                    Name = $"Example Building {b}",
+                    Address = $"{b} Example Lane",
+                    Contact = $"Building {b} office - office{b}@example.invalid",
+                    Status = BuildingStatus.Active
                 };
                 var floor = new Floor { BuildingId = building.Id, Number = 1, Name = "First floor" };
                 db.Buildings.Add(building);
                 db.Floors.Add(floor);
                 for (var i = 1; i <= 3; i++)
                 {
-                    var unit = new Unit { BuildingId = building.Id, FloorId = floor.Id, Number = $"1{i:00}",
-                        Type = UnitType.Apartment, Rooms = i, Area = 60 + i * 10,
-                        X = (i - 1) * 100, Y = 0, Width = 90, Height = 80 };
+                    var unit = new Unit
+                    {
+                        BuildingId = building.Id,
+                        FloorId = floor.Id,
+                        Number = $"1{i:00}",
+                        Type = UnitType.Apartment,
+                        Rooms = i,
+                        Area = 60 + i * 10,
+                        X = (i - 1) * 100,
+                        Y = 0,
+                        Width = 90,
+                        Height = 80
+                    };
                     var household = new Household { Name = $"Synthetic household {b}-{i}" };
                     var person = new Person { DisplayName = $"Synthetic resident {b}-{i}" };
+                    person.Email = SyntheticContacts.Email(person.Id);
+                    person.Phone = SyntheticContacts.Phone;
                     var today = DateOnly.FromDateTime(DateTime.UtcNow);
                     db.Units.Add(unit);
                     db.Households.Add(household);

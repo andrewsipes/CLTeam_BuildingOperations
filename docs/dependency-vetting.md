@@ -105,3 +105,25 @@ not an OSI approval or a jury-approved ARC-10 exception. Recheck if the
 version, relationship, or license changes. `mdn-data@2.27.1` comes through
 jsdom and is not covered by this decision. Data-scope treatment and
 released-image component and notice verification remain open under ARC-10.
+
+## SEC-08 direct CI installer (review-stage approval)
+
+On 2026-12-15 the engineer explicitly chose:
+**"Preserve the CLI refactor and approve direct use of the exact setup-trivy
+commit above"**, referring to
+`aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514`
+(v0.2.6), installing the project's existing Trivy **0.70.0**.
+The [SEC-08 review discussion](https://github.com/andrewsipes/CLTeam_BuildingOperations/pull/343#discussion_r4935649450)
+and PR dependency section record the approval and scope.
+
+| Check | Exact evidence / decision |
+| --- | --- |
+| Need and scope | Install the same Trivy CLI before the new image-secret/context gates, then reuse it for existing vulnerability steps. This is a new direct CI action reference, not a new app dependency or scanner version. No scanner container or additional socket mount remains in the implementation. |
+| Identity | The existing [pinned trivy-action](https://github.com/aquasecurity/trivy-action/blob/ed142fd0673e97e23eac54620cfb913e5ce36c25/action.yaml) already references this exact installer commit internally. Direct use pins the same commit, not a mutable action tag. |
+| Maintenance | [Installer upstream](https://github.com/aquasecurity/setup-trivy) was active/not archived when checked on 2026-12-15; its last reported push was 2026-11-09. [Trivy v0.70.0](https://github.com/aquasecurity/trivy/releases/tag/v0.70.0) is the existing selected release, not a claim that it is the latest or a blanket approval of upgrades. |
+| Exact-version license | Both the [installer at the pinned commit](https://github.com/aquasecurity/setup-trivy/blob/3fb12ec12f41e471780db15c232d5dd185dcb514/LICENSE) and [Trivy v0.70.0](https://github.com/aquasecurity/trivy/blob/v0.70.0/LICENSE) were verified as Apache-2.0. Retain applicable license/copyright/NOTICE material if redistributing covered artifacts; the CI tooling is not added to application images. |
+| Approval timing | **Review-stage approval**, after the earlier implementation/prototype had been used. This does not retroactively establish pre-adoption approval. A proposed Docker distribution was separately considered and approved, then superseded by the engineer's explicit choice to preserve the published CLI refactor. |
+
+This approval is limited to that direct action commit, the existing CLI version,
+and SEC-08 validation/delivery gates. It does not approve future dependencies,
+live credential rotation, unrelated Docker resources or cloud access changes.

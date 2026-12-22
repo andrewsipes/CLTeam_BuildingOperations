@@ -41,9 +41,133 @@ public sealed class MigrationSeedTests : IAsyncLifetime
     private IConfiguration Config(string date = "2026-12-10", string seed = "42") =>
         new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["Auth:Mode"] = "Local", ["Demo:Password"] = password,
-            ["Demo:ReferenceDate"] = date, ["Demo:RandomSeed"] = seed
+            ["Auth:Mode"] = "Local",
+            ["Demo:Password"] = password,
+            ["Demo:ReferenceDate"] = date,
+            ["Demo:RandomSeed"] = seed
         }).Build();
+
+    [Theory]
+    [InlineData("below")]
+    [InlineData("diverged")]
+    [InlineData("check")]
+    [InlineData("unreviewed")]
+    public async Task HostedGateRejectsUnsafeHistoryWithoutChangingIt(string scenario)
+    {
+        const string baseline = "20261213200857_BuildingStatusOptions";
+        const string unreviewed = "20990101000000_Unreviewed";
+        await db.GetService<IMigrator>().MigrateAsync(scenario == "below"
+            ? "20261213172625_PropertyInventory" : baseline);
+        if (scenario == "diverged")
+            await db.Database.ExecuteSqlRawAsync(
+                "INSERT INTO dbo.__EFMigrationsHistory (MigrationId, ProductVersion) VALUES ('20990101000000_Unreviewed','10.0.12')");
+        var before = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
+        if (scenario == "unreviewed")
+        {
+            var changed = db.Database.GetMigrations().Append(unreviewed).ToArray();
+            var error = Assert.Throws<InvalidOperationException>(() => HostedMigrations.RequiresMigration(changed, before, apply: true));
+            Assert.Contains("exceed the authorized batch", error.Message);
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(
+                () => HostedMigrations.VerifyAsync(db, apply: scenario != "check"));
+            Assert.Contains(scenario == "check" ? "Pending hosted migrations" : "reviewed baseline", error.Message);
+        }
+        Assert.Equal(before, await db.Database.GetAppliedMigrationsAsync());
+        Assert.Equal(0, await db.Database.SqlQueryRaw<int>(
+            "SELECT COUNT(*) AS [Value] FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.People') AND name = N'Email'").SingleAsync());
+    }
+
+    [Theory]
+    [InlineData("20261213200857_BuildingStatusOptions")]
+    [InlineData("20261215191500_UnitAvailability")]
+    public async Task HostedGateRequiresReviewOfLayoutMigrationBeforeExpandingHostedBatch(string startingMigration)
+    {
+        await db.GetService<IMigrator>().MigrateAsync(startingMigration);
+        var before = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => HostedMigrations.VerifyAsync(db, apply: true));
+        Assert.Contains("exceed the authorized batch", error.Message);
+        Assert.Equal(before, await db.Database.GetAppliedMigrationsAsync());
+    }
+
+    [Fact]
+    public async Task DoorRemovalDeletesOnlyDoorsPreservesOtherDataAndPreventsRecreation()
+    {
+        await db.Database.MigrateAsync();
+        await DemoSeedData.SeedAsync(db, Config(), Development, TimeProvider.System);
+        await db.GetService<IMigrator>().MigrateAsync("20261220160755_FloorLayoutFeatures");
+        var floor = await db.Floors.FirstAsync();
+        var retained = new LayoutFeature
+        {
+            BuildingId = floor.BuildingId,
+            FloorId = floor.Id,
+            Kind = LayoutFeatureKind.Corridor,
+            Label = "Retained corridor",
+            X = 35.125m,
+            Y = 40,
+            Width = 100,
+            Height = 20
+        };
+        db.LayoutFeatures.Add(retained);
+        await db.SaveChangesAsync();
+        var doorId = Guid.NewGuid();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO [LayoutFeatures] ([Id], [BuildingId], [FloorId], [Kind], [Label], [X], [Y], [Width], [Height], [QuarterTurns])
+            VALUES ({doorId}, {floor.BuildingId}, {floor.Id}, 2, N'Legacy door', 10, 20, 24, 16, 0)
+            """);
+        var retainedBefore = JsonSerializer.Serialize(
+            await db.LayoutFeatures.AsNoTracking().SingleAsync(f => f.Id == retained.Id));
+        var unitsBefore = await db.Database.SqlQueryRaw<string>(
+            "SELECT (SELECT * FROM [Units] ORDER BY [Id] FOR JSON PATH) AS [Value]").SingleAsync();
+        var leasesBefore = JsonSerializer.Serialize(await db.Leases.AsNoTracking().OrderBy(l => l.Id).ToListAsync());
+        await db.Database.MigrateAsync();
+        db.ChangeTracker.Clear();
+        Assert.False(db.Database.HasPendingModelChanges());
+        Assert.Equal(retainedBefore, JsonSerializer.Serialize(Assert.Single(await db.LayoutFeatures.ToListAsync())));
+        Assert.Equal(unitsBefore, await db.Database.SqlQueryRaw<string>(
+            "SELECT (SELECT * FROM [Units] ORDER BY [Id] FOR JSON PATH) AS [Value]").SingleAsync());
+        Assert.Equal(leasesBefore, JsonSerializer.Serialize(await db.Leases.AsNoTracking().OrderBy(l => l.Id).ToListAsync()));
+        await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO [LayoutFeatures] ([Id], [BuildingId], [FloorId], [Kind], [Label], [X], [Y], [Width], [Height], [QuarterTurns])
+            VALUES ({doorId}, {floor.BuildingId}, {floor.Id}, 2, N'Disallowed door', 10, 20, 24, 16, 0)
+            """));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FixedLayoutSizeUpgradePreservesIdentityAndFailsAtomicallyIfExpansionWouldOverlap(bool overlap)
+    {
+        await db.Database.MigrateAsync();
+        await DemoSeedData.SeedAsync(db, Config(), Development, TimeProvider.System);
+        var unit = await db.Units.AsNoTracking().Where(u => !u.IsCommonSpace).FirstAsync();
+        await db.GetService<IMigrator>().MigrateAsync("20261220171111_RemoveDoorLayoutFeatures");
+        var id = Guid.NewGuid();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO [LayoutFeatures] ([Id], [BuildingId], [FloorId], [Kind], [Label], [X], [Y], [Width], [Height], [QuarterTurns])
+            VALUES ({id}, {unit.BuildingId}, {unit.FloorId}, 0, N'Stairwell', 600, 0, 52, 80, 0)
+            """);
+        if (overlap)
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE [Units] SET [X] = 665, [Y] = 0, [Width] = 20, [Height] = 20 WHERE [Id] = {unit.Id}");
+            var failure = await Assert.ThrowsAsync<SqlException>(() => db.Database.MigrateAsync());
+            Assert.Equal(51000, failure.Number);
+            Assert.Equal(52m, await db.Database.SqlQuery<decimal>(
+                $"SELECT [Width] AS [Value] FROM [LayoutFeatures] WHERE [Id] = {id}").SingleAsync());
+            Assert.Equal(0, await db.Database.SqlQueryRaw<int>(
+                "SELECT COUNT(*) AS [Value] FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.Units') AND name = N'DeletedAt'").SingleAsync());
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE [Units] SET [X] = {unit.X}, [Y] = {unit.Y}, [Width] = {unit.Width}, [Height] = {unit.Height} WHERE [Id] = {unit.Id}");
+        }
+        await db.Database.MigrateAsync();
+        var feature = await db.LayoutFeatures.AsNoTracking().SingleAsync(f => f.Id == id);
+        Assert.Equal((90m, 80m, 600m, 0m, "Stairs"), (feature.Width, feature.Height, feature.X, feature.Y, feature.Label));
+        Assert.Equal(68, await db.Units.CountAsync());
+        Assert.Equal(60, await db.Leases.CountAsync());
+        Assert.Null((await db.Units.AsNoTracking().SingleAsync(u => u.Id == unit.Id)).DeletedAt);
+    }
 
     [Fact]
     public async Task EmptyDatabaseMigratesAndSeedMeetsPx08WithoutResettingDemoProgress()
@@ -56,6 +180,19 @@ public sealed class MigrationSeedTests : IAsyncLifetime
         Assert.Equal(2, await db.Buildings.CountAsync());
         Assert.Equal(60, await db.Units.CountAsync(u => !u.IsCommonSpace));
         Assert.Equal(8, await db.Units.CountAsync(u => u.IsCommonSpace));
+        var initialUnits = await db.Units.AsNoTracking().OrderBy(u => u.Id).ToListAsync();
+        Assert.True(await DemoLayoutFeatures.SeedAsync(db, Config(), Development, TimeProvider.System));
+        Assert.All(Enum.GetValues<LayoutFeatureKind>().Where(k => k != LayoutFeatureKind.Wall),
+            kind => Assert.True(db.LayoutFeatures.Any(f => f.Kind == kind)));
+        var placed = await db.LayoutFeatures.FirstAsync();
+        placed.X = 41.125m;
+        await db.SaveChangesAsync();
+        var featureCount = await db.LayoutFeatures.CountAsync();
+        Assert.False(await DemoLayoutFeatures.SeedAsync(db, Config(), Development, TimeProvider.System));
+        Assert.Equal(featureCount, await db.LayoutFeatures.CountAsync());
+        Assert.Equal(41.125m, await db.LayoutFeatures.Where(f => f.Id == placed.Id).Select(f => f.X).SingleAsync());
+        Assert.Equal(JsonSerializer.Serialize(initialUnits),
+            JsonSerializer.Serialize(await db.Units.AsNoTracking().OrderBy(u => u.Id).ToListAsync()));
         Assert.All(await db.Buildings.ToListAsync(), b =>
         {
             Assert.EndsWith("@example.invalid", b.Contact);
@@ -72,7 +209,7 @@ public sealed class MigrationSeedTests : IAsyncLifetime
             Assert.InRange(u.Rooms.Value, 0, 1000);
         });
         foreach (var building in await db.Buildings.Select(b => b.Id).ToListAsync())
-            Assert.Equal(new[] { "Basement", "Elevator", "Roof", "Stairwell" },
+            Assert.Equal(new[] { "Basement", "Elevator", "Roof", "Stairs" },
                 await db.Units.Where(u => u.BuildingId == building && u.IsCommonSpace).OrderBy(u => u.Number).Select(u => u.Number).ToArrayAsync());
         Assert.All(await db.Units.Where(u => u.IsCommonSpace).ToListAsync(), u =>
         {
@@ -80,6 +217,11 @@ public sealed class MigrationSeedTests : IAsyncLifetime
             Assert.Null(u.Rooms);
         });
         Assert.True(await db.People.CountAsync() >= 100);
+        Assert.All(await db.People.ToListAsync(), p =>
+        {
+            Assert.Equal(SyntheticContacts.Email(p.Id), p.Email);
+            Assert.Equal(SyntheticContacts.Phone, p.Phone);
+        });
         Assert.Equal(300, await db.WorkOrders.CountAsync());
         Assert.Equal(Enum.GetValues<WorkStatus>().Order(), (await db.WorkOrders.Select(w => w.Status).Distinct().ToListAsync()).Order());
         Assert.Equal(720, await db.Statements.CountAsync());
@@ -123,11 +265,31 @@ public sealed class MigrationSeedTests : IAsyncLifetime
         }
         var leak = await db.WorkOrders.SingleAsync(w => w.Id == DemoSeedData.Id(5000));
         leak.Status = WorkStatus.Triaged;
+        unit.X = 25.125m;
+        unit.Y = 40.0625m;
+        unit.Width = 75.5m;
+        unit.Height = 70.25m;
+        var editedGeometry = (unit.X, unit.Y, unit.Width, unit.Height);
+        var editedPerson = await db.People.SingleAsync(p => p.Id == DemoSeedData.Id(2032));
+        editedPerson.Email = "edited-demo@example.invalid";
+        editedPerson.Phone = "+1 202-555-0199";
+        var deletedAt = DateTimeOffset.UtcNow;
+        editedPerson.DeletedAt = deletedAt;
+        var deletedAccount = await db.Accounts.SingleAsync(a => a.PersonId == editedPerson.Id);
+        deletedAccount.Enabled = false;
         await db.SaveChangesAsync();
         var hash = (await db.LocalCredentials.FirstAsync()).PasswordHash;
         Assert.False(await DemoSeedData.SeedAsync(db, Config(), Development, TimeProvider.System));
         Assert.Equal(WorkStatus.Triaged, (await db.WorkOrders.SingleAsync(w => w.Id == leak.Id)).Status);
         Assert.Equal(hash, (await db.LocalCredentials.FirstAsync()).PasswordHash);
+        var retainedUnit = await db.Units.AsNoTracking().SingleAsync(u => u.Id == unit.Id);
+        Assert.Equal(editedGeometry, (retainedUnit.X, retainedUnit.Y, retainedUnit.Width, retainedUnit.Height));
+        await db.Entry(editedPerson).ReloadAsync();
+        Assert.Equal("edited-demo@example.invalid", editedPerson.Email);
+        Assert.Equal("+1 202-555-0199", editedPerson.Phone);
+        Assert.Equal(deletedAt, editedPerson.DeletedAt);
+        await db.Entry(deletedAccount).ReloadAsync();
+        Assert.False(deletedAccount.Enabled);
         Assert.Equal(300, await db.WorkOrders.CountAsync());
         Assert.Equal(63, await db.Ownerships.CountAsync());
         await Assert.ThrowsAsync<InvalidOperationException>(() => DemoSeedData.SeedAsync(db, Config(seed: "43"), Development, TimeProvider.System));
@@ -135,20 +297,130 @@ public sealed class MigrationSeedTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task EarlierDemoFixtureIsRejectedWithoutReplacingExistingInventory()
+    public async Task UnitAvailabilityUpgradePreservesInventoryAndRequiresNonblankBoundedReasons()
+    {
+        var migrations = db.Database.GetMigrations().ToArray();
+        var index = Array.FindIndex(migrations, m => m.EndsWith("_UnitAvailability", StringComparison.Ordinal));
+        Assert.True(index > 0);
+        await db.GetService<IMigrator>().MigrateAsync(migrations[index - 1]);
+        var building = Guid.NewGuid();
+        var floor = Guid.NewGuid();
+        var unit = Guid.NewGuid();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT Buildings (Id, Name, Address, Contact, Status) VALUES ({building}, N'Upgrade fixture', N'Synthetic', N'Office', N'Active')");
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT Floors (Id, BuildingId, Number, Name) VALUES ({floor}, {building}, 1, N'First floor')");
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT Units (Id, BuildingId, FloorId, Number, Area, X, Y, Width, Height, IsCommonSpace) VALUES ({unit}, {building}, {floor}, N'U1', 70, 0, 0, 90, 80, 0)");
+        var version = await db.Units.Where(u => u.Id == unit).Select(u => u.Version).SingleAsync();
+        await db.Database.MigrateAsync();
+        var saved = await db.Units.AsNoTracking().SingleAsync();
+        Assert.Equal(unit, saved.Id);
+        Assert.Equal(version, saved.Version);
+        Assert.Equal("U1", saved.Number);
+        Assert.Equal(70, saved.Area);
+        Assert.Null(saved.UnavailableReason);
+        foreach (var reason in new[] { "", "   ", new string('x', 501) })
+            await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE Units SET UnavailableReason = {reason} WHERE Id = {unit}"));
+        Assert.False(db.Database.HasPendingModelChanges());
+    }
+
+    [Fact]
+    public async Task RequiredContactsUpgradePreservesExistingPeopleAccountsAndRoles()
+    {
+        var migrations = db.Database.GetMigrations().ToArray();
+        var contactsIndex = Array.FindIndex(migrations, m => m.EndsWith("_PersonContacts", StringComparison.Ordinal));
+        Assert.True(contactsIndex > 0);
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync(migrations[contactsIndex - 1]);
+        var personId = Guid.NewGuid();
+        var accountId = Guid.NewGuid();
+        var objectId = Guid.NewGuid();
+        var roleId = Guid.NewGuid();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT People (Id, DisplayName) VALUES ({personId}, N'Synthetic upgrade person')");
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT Accounts (Id, PersonId, ObjectId, Enabled) VALUES ({accountId}, {personId}, {objectId}, 1)");
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT Roles (Id, UserAccountId, Role, BuildingId) VALUES ({roleId}, {accountId}, 0, NULL)");
+        await db.Database.MigrateAsync();
+        var person = await db.People.SingleAsync();
+        Assert.Equal(personId, person.Id);
+        Assert.Equal("Synthetic upgrade person", person.DisplayName);
+        Assert.Equal(SyntheticContacts.Email(personId), person.Email);
+        Assert.Equal(SyntheticContacts.Phone, person.Phone);
+        Assert.Null(person.DeletedAt);
+        var account = await db.Accounts.SingleAsync();
+        Assert.Equal(accountId, account.Id);
+        Assert.Equal(personId, account.PersonId);
+        Assert.Equal(objectId, account.ObjectId);
+        Assert.Equal(roleId, (await db.Roles.SingleAsync()).Id);
+        person.Email = "preserved@example.invalid";
+        person.Phone = "+1 202-555-0199";
+        await db.SaveChangesAsync();
+        await db.Database.MigrateAsync();
+        await db.Entry(person).ReloadAsync();
+        Assert.Equal("preserved@example.invalid", person.Email);
+        Assert.Equal("+1 202-555-0199", person.Phone);
+        foreach (var (email, phone) in new[] { ("", SyntheticContacts.Phone), ("valid@example.invalid", " ") })
+        {
+            var error = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync(
+                $"INSERT People (Id, DisplayName, Email, Phone) VALUES ({Guid.NewGuid()}, N'Invalid', {email}, {phone})"));
+            Assert.Equal(547, error.Number);
+            Assert.Contains("CK_Person_Contact", error.Message);
+        }
+        Assert.False(db.Database.HasPendingModelChanges());
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task EarlierDemoFixtureIsRejectedWithoutReplacingExistingInventory(int version)
     {
         await db.Database.MigrateAsync();
-        db.Buildings.Add(new Building { Id = DemoSeedData.AuroraId, Name = "Retained demo progress",
-            Address = "Synthetic", Contact = "Retained office", Status = BuildingStatus.Active });
-        db.Audit.Add(new AuditEntry { Action = "demo.seeded", ResourceId = DemoSeedData.AuroraId,
-            At = DateTimeOffset.UtcNow, CorrelationId = "demo-seed-v1",
-            ChangesJson = """{"version":1,"seed":42,"referenceDate":"2026-12-10"}""" });
+        db.Buildings.Add(new Building
+        {
+            Id = DemoSeedData.AuroraId,
+            Name = "Retained demo progress",
+            Address = "Synthetic",
+            Contact = "Retained office",
+            Status = BuildingStatus.Active
+        });
+        var floor = new Floor { BuildingId = DemoSeedData.AuroraId, Number = 1, Name = "Retained floor" };
+        var unit = new Unit
+        {
+            BuildingId = DemoSeedData.AuroraId,
+            FloorId = floor.Id,
+            Number = "Retained stairwell",
+            Area = 12.5m,
+            IsCommonSpace = true,
+            X = 17.125m,
+            Y = 11.0625m,
+            Width = 90,
+            Height = 80
+        };
+        db.Floors.Add(floor);
+        db.Units.Add(unit);
+        db.Audit.Add(new AuditEntry
+        {
+            Action = "demo.seeded",
+            ResourceId = DemoSeedData.AuroraId,
+            At = DateTimeOffset.UtcNow,
+            CorrelationId = $"demo-seed-v{version}",
+            ChangesJson = $$"""{"version":{{version}},"seed":42,"referenceDate":"2026-12-10"}"""
+        });
         await db.SaveChangesAsync();
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             DemoSeedData.SeedAsync(db, Config(), Development, TimeProvider.System));
         Assert.Contains("new disposable database", error.Message);
         Assert.Equal("Retained demo progress", (await db.Buildings.SingleAsync()).Name);
-        Assert.Empty(await db.Units.ToListAsync());
+        var retained = await db.Units.AsNoTracking().SingleAsync();
+        Assert.Equal(unit.Id, retained.Id);
+        Assert.Equal(unit.Version, retained.Version);
+        Assert.Equal(floor.Id, retained.FloorId);
+        Assert.Equal((17.125m, 11.0625m, 90m, 80m),
+            (retained.X, retained.Y, retained.Width, retained.Height));
         Assert.Empty(await db.LocalCredentials.ToListAsync());
     }
 
@@ -166,9 +438,14 @@ public sealed class MigrationSeedTests : IAsyncLifetime
             """);
         if (hasMarker)
         {
-            db.Audit.Add(new AuditEntry { Action = "demo.seeded", ResourceId = DemoSeedData.AuroraId,
-                At = DateTimeOffset.UtcNow, CorrelationId = "demo-seed-v2",
-                ChangesJson = """{"version":2,"seed":42,"referenceDate":"2026-12-10"}""" });
+            db.Audit.Add(new AuditEntry
+            {
+                Action = "demo.seeded",
+                ResourceId = DemoSeedData.AuroraId,
+                At = DateTimeOffset.UtcNow,
+                CorrelationId = "demo-seed-v2",
+                ChangesJson = """{"version":2,"seed":42,"referenceDate":"2026-12-10"}"""
+            });
             await db.SaveChangesAsync();
         }
         else
@@ -186,6 +463,40 @@ public sealed class MigrationSeedTests : IAsyncLifetime
         Assert.Equal(2, await db.Buildings.CountAsync());
         Assert.Equal("demo-seed-v2", (await db.Audit.SingleAsync()).CorrelationId);
         Assert.Empty(await db.LocalCredentials.ToListAsync());
+    }
+
+    [Fact]
+    public async Task DemoLayoutsPersistDistinctNonoverlappingRectanglesOnEveryFloor()
+    {
+        await db.Database.MigrateAsync();
+        await DemoSeedData.SeedAsync(db, Config(), Development, TimeProvider.System);
+        var floors = await db.Floors.AsNoTracking().ToListAsync();
+        var units = await db.Units.AsNoTracking().ToListAsync();
+        Assert.Equal(16, floors.Count);
+        Assert.All(floors, floor =>
+        {
+            var shapes = units.Where(u => u.FloorId == floor.Id).ToArray();
+            Assert.NotEmpty(shapes);
+            Assert.All(shapes, shape =>
+            {
+                Assert.Equal(floor.BuildingId, shape.BuildingId);
+                Assert.True(shape.X >= 0 && shape.Y >= 0 && shape.Width > 0 && shape.Height > 0);
+            });
+            for (var i = 0; i < shapes.Length; i++)
+                for (var j = i + 1; j < shapes.Length; j++)
+                {
+                    var a = shapes[i];
+                    var b = shapes[j];
+                    Assert.True(a.X + a.Width <= b.X || b.X + b.Width <= a.X ||
+                        a.Y + a.Height <= b.Y || b.Y + b.Height <= a.Y,
+                        $"Overlapping seeded shapes {a.Number} and {b.Number} on {floor.Name}.");
+                }
+            var counterpart = floors.Single(f => f.BuildingId != floor.BuildingId && f.Number == floor.Number);
+            var otherShapes = units.Where(u => u.FloorId == counterpart.Id).OrderBy(u => u.Number)
+                .Select(u => (u.X, u.Y, u.Width, u.Height, u.IsCommonSpace));
+            Assert.False(shapes.OrderBy(u => u.Number)
+                .Select(u => (u.X, u.Y, u.Width, u.Height, u.IsCommonSpace)).SequenceEqual(otherShapes));
+        });
     }
 
     [Fact]
@@ -216,7 +527,21 @@ public sealed class MigrationSeedTests : IAsyncLifetime
         {
             Buildings = await context.Buildings.OrderBy(b => b.Id).Select(b => new { b.Id, b.Contact, b.Status }).ToListAsync(),
             Floors = await context.Floors.OrderBy(f => f.Id).Select(f => new { f.Id, f.Number, f.Name }).ToListAsync(),
-            Units = await context.Units.OrderBy(u => u.Id).Select(u => new { u.Id, u.Area, u.Number, u.Type, u.Rooms, u.IsCommonSpace, u.FloorId }).ToListAsync(),
+            Units = await context.Units.OrderBy(u => u.Id).Select(u => new
+            {
+                u.Id,
+                u.BuildingId,
+                u.FloorId,
+                u.Area,
+                u.Number,
+                u.Type,
+                u.Rooms,
+                u.IsCommonSpace,
+                u.X,
+                u.Y,
+                u.Width,
+                u.Height
+            }).ToListAsync(),
             People = await context.People.OrderBy(p => p.Id).Select(p => new { p.Id, p.DisplayName }).ToListAsync(),
             Ownerships = await context.Ownerships.OrderBy(o => o.Id)
                 .Select(o => new { o.Id, o.UnitId, o.PersonId, o.From, o.Until }).ToListAsync(),
@@ -252,8 +577,13 @@ public sealed class MigrationSeedTests : IAsyncLifetime
             "ALTER TABLE [dbo].[Buildings] ADD [UnauthorizedColumn] int NULL"));
         await Assert.ThrowsAsync<SqlException>(() => application.Database.ExecuteSqlRawAsync(
             "DELETE FROM [dbo].[__EFMigrationsHistory] WHERE 1 = 0"));
-        var audit = new AuditEntry { Action = "demo.permission_checked", ResourceId = building.Id,
-            At = DateTimeOffset.UtcNow, CorrelationId = "permission-test" };
+        var audit = new AuditEntry
+        {
+            Action = "demo.permission_checked",
+            ResourceId = building.Id,
+            At = DateTimeOffset.UtcNow,
+            CorrelationId = "permission-test"
+        };
         application.Audit.Add(audit);
         await application.SaveChangesAsync();
         await Assert.ThrowsAsync<SqlException>(() => application.Database.ExecuteSqlInterpolatedAsync(
@@ -261,12 +591,65 @@ public sealed class MigrationSeedTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task PreviousReleaseSchemaUpgradesWithoutLosingExistingDataOrInsertingDemoData()
+    public async Task LeaseLifecycleUpgradePreservesDraftAndLeaseWithoutInferringNewValues()
     {
-        // v0.1.0; CI resolves this from the previous release tag instead of assuming a fixed baseline.
-        var baseline = Environment.GetEnvironmentVariable("MIGRATION_BASELINE") ?? "20261202233726_MeterRetirement";
+        await db.GetService<IMigrator>().MigrateAsync("20261215191500_UnitAvailability");
+        var building = Guid.NewGuid();
+        var floor = Guid.NewGuid();
+        var unit = Guid.NewGuid();
+        var household = Guid.NewGuid();
+        var lease = Guid.NewGuid();
+        var draftId = Guid.NewGuid();
+        var from = new DateOnly(2026, 1, 1);
+        var until = from.AddYears(1);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO [Buildings] ([Id], [Name], [Address])
+                VALUES ({building}, N'Upgrade sentinel', N'Synthetic address');
+            INSERT INTO [Floors] ([Id], [BuildingId], [Number], [Name])
+                VALUES ({floor}, {building}, 4, N'Synthetic floor');
+            INSERT INTO [Units] ([Id], [BuildingId], [FloorId], [Number], [Area], [X], [Y], [Width], [Height], [IsCommonSpace])
+                VALUES ({unit}, {building}, {floor}, N'4B', 60, 0, 0, 5, 10, 0);
+            INSERT INTO [Households] ([Id], [Name], [BuildingId])
+                VALUES ({household}, N'Synthetic household', {building});
+            INSERT INTO [Leases] ([Id], [UnitId], [HouseholdId], [From], [Until], [MonthlyRent], [Cancelled])
+                VALUES ({lease}, {unit}, {household}, {from}, {until}, 842.1234, 0);
+            INSERT INTO [LeaseDrafts] ([Id], [UnitId], [HouseholdId], [From], [Until], [MonthlyRent])
+                VALUES ({draftId}, {unit}, {household}, {until}, {until.AddYears(1)}, 941.4321);
+            """);
+
+        await db.Database.MigrateAsync();
+        var stored = await db.Leases.AsNoTracking().SingleAsync();
+        Assert.Equal((lease, unit, household, from, until, 842.1234m, false),
+            (stored.Id, stored.UnitId, stored.HouseholdId, stored.From, stored.Until, stored.MonthlyRent, stored.Cancelled));
+        Assert.Null(stored.OriginalUntil);
+        Assert.Null(stored.TerminationReason);
+        Assert.Null(stored.EndedAt);
+        Assert.Null(stored.PreviousLeaseId);
+        Assert.Null(stored.Currency);
+        Assert.Null(stored.Deposit);
+        Assert.Null(stored.Notes);
+        var draft = await db.LeaseDrafts.AsNoTracking().SingleAsync();
+        Assert.Equal((draftId, unit, household, until, until.AddYears(1), 941.4321m),
+            (draft.Id, draft.UnitId, draft.HouseholdId, draft.From, draft.Until, draft.MonthlyRent));
+        Assert.Null(draft.CancelledAt);
+        Assert.Null(draft.PreviousLeaseId);
+        Assert.Null(draft.Currency);
+        Assert.Null(draft.Deposit);
+        Assert.Null(draft.Notes);
+        Assert.False(db.Database.HasPendingModelChanges());
+    }
+
+    [Theory]
+    [InlineData("20261202233726_MeterRetirement")]
+    [InlineData("20261213200857_BuildingStatusOptions")]
+    [InlineData(null)]
+    public async Task PreviousReleaseSchemaUpgradesWithoutLosingExistingDataOrInsertingDemoData(string? baseline)
+    {
+        baseline ??= Environment.GetEnvironmentVariable("MIGRATION_BASELINE") ?? "20261202233726_MeterRetirement";
         Assert.Contains(baseline, db.Database.GetMigrations());
         await db.GetService<IMigrator>().MigrateAsync(baseline);
+        var requiresClassification = !(await db.Database.GetAppliedMigrationsAsync())
+            .Contains("20261213200857_BuildingStatusOptions");
         var id = Guid.NewGuid();
         var floorId = Guid.NewGuid();
         var unitId = Guid.NewGuid();
@@ -292,12 +675,15 @@ public sealed class MigrationSeedTests : IAsyncLifetime
             INSERT INTO [StatementLines] ([Id], [StatementId], [Description], [Amount])
                 VALUES ({lineId}, {statementId}, N'Retained rent', 1234.56);
             """);
-        await db.GetService<IMigrator>().MigrateAsync("20261213172625_PropertyInventory");
-        var classification = await Assert.ThrowsAsync<SqlException>(() => db.Database.MigrateAsync());
-        Assert.Contains("Classify existing building statuses", classification.Message);
-        Assert.Equal("Not recorded", await db.Database.SqlQueryRaw<string>(
-            "SELECT [Status] AS [Value] FROM [Buildings]").SingleAsync());
-        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [Buildings] SET [Status] = N'Inactive' WHERE [Id] = {id}");
+        if (requiresClassification)
+        {
+            await db.GetService<IMigrator>().MigrateAsync("20261213172625_PropertyInventory");
+            var classification = await Assert.ThrowsAsync<SqlException>(() => db.Database.MigrateAsync());
+            Assert.Contains("Classify existing building statuses", classification.Message);
+            Assert.Equal("Not recorded", await db.Database.SqlQueryRaw<string>(
+                "SELECT [Status] AS [Value] FROM [Buildings]").SingleAsync());
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [Buildings] SET [Status] = N'Inactive' WHERE [Id] = {id}");
+        }
         await db.Database.MigrateAsync();
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         var sentinel = await db.Buildings.SingleAsync();
@@ -305,7 +691,7 @@ public sealed class MigrationSeedTests : IAsyncLifetime
         Assert.Equal("Upgrade sentinel", sentinel.Name);
         Assert.Equal("Synthetic retained address", sentinel.Address);
         Assert.Equal("", sentinel.Contact);
-        Assert.Equal(BuildingStatus.Inactive, sentinel.Status);
+        Assert.Equal(requiresClassification ? BuildingStatus.Inactive : BuildingStatus.Active, sentinel.Status);
         Assert.Null((await db.Units.SingleAsync()).Type);
         Assert.Null((await db.Units.SingleAsync()).Rooms);
         Assert.Equal(floorId, (await db.Units.SingleAsync()).FloorId);
@@ -314,6 +700,9 @@ public sealed class MigrationSeedTests : IAsyncLifetime
         Assert.Equal(unitId, lease.UnitId);
         Assert.Equal(householdId, lease.HouseholdId);
         Assert.Equal(1234.56m, lease.MonthlyRent);
+        Assert.Null(lease.Currency);
+        Assert.Null(lease.Deposit);
+        Assert.Null(lease.Notes);
         var statement = await db.Statements.SingleAsync();
         Assert.Equal(statementId, statement.Id);
         Assert.Equal(runId, statement.BillingRunId);

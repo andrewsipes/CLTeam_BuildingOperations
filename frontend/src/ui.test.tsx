@@ -56,3 +56,27 @@ test('starts a new collection path on page one without requesting the old page',
     '/api/v1/work-orders?status=Resolved&page=1&pageSize=25', expect.any(Object),
   );
 });
+
+test('a collection retries the same filtered page after an API outage', async () => {
+  const retry = Promise.withResolvers<Response>();
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(Response.json({ items: [{ id: 'first' }], total: 26, pageSize: 25 }))
+    .mockResolvedValueOnce(Response.json({ detail: 'Records temporarily unavailable.' }, { status: 503 }))
+    .mockReturnValueOnce(retry.promise);
+  vi.stubGlobal('fetch', fetchMock);
+  render(<Collection api={request} path="/work-orders?status=Assigned" revision={0}>{item => item.id}</Collection>);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Records temporarily unavailable.');
+  expect(screen.queryByText('No records found.')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry loading records' }));
+  expect(screen.getByRole('status')).toHaveTextContent('Loading...');
+  retry.resolve(Response.json({ items: [{ id: 'recovered' }], total: 26, pageSize: 25 }));
+  expect(await screen.findByText('recovered')).toBeVisible();
+  expect(screen.getByText('Page 2 · 26 records')).toBeVisible();
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+    '/api/v1/work-orders?status=Assigned&page=1&pageSize=25',
+    '/api/v1/work-orders?status=Assigned&page=2&pageSize=25',
+    '/api/v1/work-orders?status=Assigned&page=2&pageSize=25',
+  ]);
+});

@@ -1,5 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 
@@ -42,9 +44,13 @@ public static class MicrosoftAuthentication
             options.RequireHttpsMetadata = true;
             options.TokenValidationParameters = new TokenValidationParameters
             {
-                ValidateIssuer = true, ValidIssuer = $"https://login.microsoftonline.com/{tenant}/v2.0",
-                ValidateAudience = true, ValidateLifetime = true, ValidateIssuerSigningKey = true,
-                NameClaimType = "oid", ClockSkew = TimeSpan.FromMinutes(1)
+                ValidateIssuer = true,
+                ValidIssuer = $"https://login.microsoftonline.com/{tenant}/v2.0",
+                ValidateAudience = true,
+                ValidateLifetime = true,
+                ValidateIssuerSigningKey = true,
+                NameClaimType = "oid",
+                ClockSkew = TimeSpan.FromMinutes(1)
             };
             options.Events = new OpenIdConnectEvents
             {
@@ -85,7 +91,19 @@ public static class MicrosoftAuthentication
             401, "microsoft_sign_in_failed");
         response.StatusCode = 401;
         response.Headers.CacheControl = "no-store";
-        await response.WriteAsJsonAsync(new { title = "Microsoft sign-in failed.",
-            detail = "Sign in again or ask an administrator to verify your enabled account and sign-in configuration." });
+        var context = response.HttpContext;
+        if (context.Features.Get<IStatusCodePagesFeature>() is { } statusPages)
+            statusPages.Enabled = false;
+        await context.RequestServices.GetRequiredService<IProblemDetailsService>().TryWriteAsync(new ProblemDetailsContext
+        {
+            HttpContext = context,
+            ProblemDetails = new ProblemDetails
+            {
+                Status = 401,
+                Title = "microsoft_sign_in_failed",
+                Type = "urn:building-operations:problem:microsoft_sign_in_failed",
+                Detail = "Sign in again or ask an administrator to verify your enabled account and sign-in configuration."
+            }
+        });
     }
 }

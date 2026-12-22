@@ -10,7 +10,7 @@ afterEach(() => {
 });
 
 test('the client binds detail and nested list routes to distinct responses and types mutation bodies', () => {
-  expectTypeOf<ReadResult<`/work-orders/${string}`>>().toEqualTypeOf<WorkDetail>();
+  expectTypeOf<ReadResult<`/work-orders/${string}`>>().toExtend<WorkDetail>();
   expectTypeOf<ReadResult<`/work-orders/${string}/internal-notes?pageSize=100`>>().toEqualTypeOf<Page<TextEntry>>();
   expectTypeOf<Parameters<typeof post<`/work-orders/${string}/comments`>>[2]>().toEqualTypeOf<{ text: string }>();
   expectTypeOf<Parameters<typeof post<`/work-orders/${string}/transitions`>>[2]>().toEqualTypeOf<{ status: WorkStatus; version: string }>();
@@ -69,6 +69,23 @@ test('only successful writes invalidate cached data and pre-write responses cann
   await Promise.all([before, sameRead]);
   expect(await read(api, '/notifications/unread-count')).toEqual({ count: 2 });
   expect(fetchMock.mock.calls.filter(([path]) => path.endsWith('unread-count'))).toHaveLength(2);
+});
+
+test('reads workspace identity and contact details fresh instead of caching them', async () => {
+  const first = { displayName: 'Synthetic resident', email: 'before@example.invalid', phone: '+1 202-555-0101' };
+  const second = { ...first, email: 'after@example.invalid' };
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(Response.json({ id: 'before' }))
+    .mockResolvedValueOnce(Response.json(first))
+    .mockResolvedValueOnce(Response.json({ id: 'after' }))
+    .mockResolvedValueOnce(Response.json(second)));
+  const cache = createWorkspaceCache();
+  cache.activate('resident');
+  const api = cache.forScope('resident', request);
+  expect((await read(api, '/me')).id).toBe('before');
+  expect(await read(api, '/me/profile')).toEqual(first);
+  expect((await read(api, '/me')).id).toBe('after');
+  expect(await read(api, '/me/profile')).toEqual(second);
 });
 
 test('a late request from a replaced permission scope does not restore its cache', async () => {

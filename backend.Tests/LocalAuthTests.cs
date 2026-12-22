@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace BuildingOperations.Tests;
@@ -60,37 +61,124 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
         client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
     }
 
+    [Fact]
+    public async Task CorsPreflightAllowsOnlyConfiguredOrigins()
+    {
+        using var client = Client();
+
+        async Task<HttpResponseMessage> PreflightAsync(string origin)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Options, "/api/v1/auth/logout");
+            request.Headers.Add("Origin", origin);
+            request.Headers.Add("Access-Control-Request-Method", "POST");
+            request.Headers.Add("Access-Control-Request-Headers", "content-type,x-csrf-token");
+            return await client.SendAsync(request);
+        }
+
+        using var allowed = await PreflightAsync("https://localhost:8090");
+        Assert.Equal(HttpStatusCode.NoContent, allowed.StatusCode);
+        Assert.Equal("https://localhost:8090",
+            Assert.Single(allowed.Headers.GetValues("Access-Control-Allow-Origin")));
+        Assert.False(allowed.Headers.Contains("Access-Control-Allow-Credentials"));
+
+        using var denied = await PreflightAsync("https://untrusted.example");
+        Assert.Equal(HttpStatusCode.NoContent, denied.StatusCode);
+        Assert.False(denied.Headers.Contains("Access-Control-Allow-Origin"));
+        Assert.False(denied.Headers.Contains("Access-Control-Allow-Credentials"));
+    }
+
     [Theory]
-    [InlineData("192.0.2.10", "https", true)]
-    [InlineData("192.0.2.10", "https, http", false)]
-    [InlineData("192.0.2.11", "https", false)]
-    [InlineData(null, "https", false)]
-    public async Task SecureCsrfUsesOnlyTheTrustedImmediateProxyScheme(string? peer, string proto, bool secure)
+    [InlineData("https://localhost:8090", HttpStatusCode.NoContent)]
+    [InlineData("HTTPS://LOCALHOST:8090", HttpStatusCode.NoContent)]
+    [InlineData("https://untrusted.example", HttpStatusCode.BadRequest)]
+    public async Task UnsafeRequestsValidateSuppliedOriginWithCsrfToken(string origin, HttpStatusCode expectedStatus)
+    {
+        await BootstrapAsync();
+        using var client = Client();
+        await CsrfAsync(client);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/v1/auth/login",
+            new { userName = "admin", password })).StatusCode);
+        await CsrfAsync(client);
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/logout");
+        request.Headers.Add("Origin", origin);
+        using var response = await client.SendAsync(request);
+        Assert.Equal(expectedStatus, response.StatusCode);
+
+        if (expectedStatus == HttpStatusCode.BadRequest)
+        {
+            Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+            var correlationId = Assert.Single(response.Headers.GetValues("X-Correlation-ID"));
+            Assert.Equal(correlationId, problem.GetProperty("traceId").GetString());
+            Assert.Equal("urn:building-operations:problem:invalid_csrf", problem.GetProperty("type").GetString());
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/me")).StatusCode);
+        }
+        else
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/me")).StatusCode);
+        }
+    }
+
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(true, "http")]
+    [InlineData(false, "https")]
+    public async Task SecureCsrfUsesAppServiceIngressOptInNotForwardedHeaders(bool appServiceHttpsOnly, string? proto)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
-        await using var proxied = new LocalFactory(db.Database.GetConnectionString()!, password, trustedProxy: "192.0.2.10");
+        await using var proxied = new LocalFactory(db.Database.GetConnectionString()!, password,
+            appServiceHttpsOnly: appServiceHttpsOnly, authMode: appServiceHttpsOnly ? "Entra" : "Local");
         var context = await proxied.Server.SendAsync(request =>
         {
-            request.Connection.RemoteIpAddress = peer is null ? null : IPAddress.Parse(peer);
             request.Request.Scheme = "http";
             request.Request.Host = new HostString("backend.example.test");
             request.Request.Path = "/api/v1/auth/csrf";
-            request.Request.Headers["X-Forwarded-Proto"] = proto;
+            if (proto is not null) request.Request.Headers["X-Forwarded-Proto"] = proto;
         });
 
-        if (secure)
+        Assert.Equal("nosniff", context.Response.Headers["X-Content-Type-Options"].ToString());
+        Assert.Equal("no-referrer", context.Response.Headers["Referrer-Policy"].ToString());
+        if (appServiceHttpsOnly)
         {
             Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+            Assert.Equal("max-age=2592000", Assert.Single(context.Response.Headers["Strict-Transport-Security"]));
             var cookie = Assert.Single(context.Response.Headers.SetCookie)!;
             Assert.StartsWith("__Host-buildingops.csrf=", cookie, StringComparison.Ordinal);
             Assert.Contains("; secure", cookie, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("httponly", cookie, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("samesite=strict", cookie, StringComparison.OrdinalIgnoreCase);
         }
         else
         {
             Assert.Equal(StatusCodes.Status500InternalServerError, context.Response.StatusCode);
+            Assert.False(context.Response.Headers.ContainsKey("Strict-Transport-Security"));
             Assert.False(context.Response.Headers.ContainsKey("Set-Cookie"));
         }
+    }
+
+    [Theory]
+    [InlineData(null, "Entra")]
+    [InlineData("test-worker", "Local")]
+    public void AppServiceHttpsOptInRequiresAnAppServiceInstanceAndEntra(string? appServiceInstanceId, string authMode)
+    {
+        using var invalid = new LocalFactory("Server=localhost;Database=Unused", password,
+            appServiceHttpsOnly: true, appServiceInstanceId: appServiceInstanceId, authMode: authMode);
+        var failure = Assert.Throws<InvalidOperationException>(() => invalid.CreateClient());
+        Assert.Contains("Hosting:AppServiceHttpsOnly requires Azure App Service", failure.Message);
+    }
+
+    [Theory]
+    [InlineData("Hosting:TrustedProxyAddresses:0", false)]
+    [InlineData("Hosting:TrustedProxyAddresses", true)]
+    public void ObsoleteTrustedProxyConfigurationIsRejectedAtStartup(string key, bool appServiceHttpsOnly)
+    {
+        using var invalid = new LocalFactory("Server=localhost;Database=Unused", password,
+            appServiceHttpsOnly: appServiceHttpsOnly, authMode: "Entra",
+            legacyProxySetting: new KeyValuePair<string, string>(key, "192.0.2.1"));
+        var failure = Assert.Throws<InvalidOperationException>(() => invalid.CreateClient());
+        Assert.Contains("Hosting:TrustedProxyAddresses has been removed", failure.Message);
     }
 
     [Fact]
@@ -118,6 +206,38 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
         var session = Assert.Single(login.Headers.GetValues("Set-Cookie"));
         Assert.StartsWith(SessionAuthentication.CookieName + "=", session, StringComparison.Ordinal);
         Assert.Contains("; secure", session, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task FailedLocalSignInLogsOnlySafeMetadataAndReusesTheExistingAudit()
+    {
+        using var client = Client();
+        await CsrfAsync(client);
+        var logs = new ApiTests.FailureLogCapture(LogLevel.Trace);
+        factory.Services.GetRequiredService<ILoggerFactory>().AddProvider(logs);
+        const string personal = "synthetic-private-user@example.invalid";
+        const string sensitive = "synthetic-private-payload";
+        client.DefaultRequestHeaders.Add("Authorization", "Bearer " + sensitive);
+        using var response = await client.PostAsJsonAsync("/api/v1/auth/login?token=" + sensitive,
+            new { userName = personal, password = sensitive, fileContents = sensitive });
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        var correlation = Assert.Single(response.Headers.GetValues("X-Correlation-ID"));
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("invalid_credentials", problem.GetProperty("title").GetString());
+        Assert.Equal(correlation, problem.GetProperty("traceId").GetString());
+        var log = Assert.Single(logs.Entries, entry => entry.State.Contains(new("CorrelationId", correlation)) &&
+            entry.State.Contains(new("SecurityEvent", "sign_in.failed")));
+        Assert.False(log.HasException);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var audit = await db.Audit.SingleAsync(a => a.CorrelationId == correlation);
+        Assert.Equal("session.signed_in", audit.Action);
+        Assert.Equal("Anonymous", audit.ActorType);
+        Assert.Null(audit.ActorId);
+        Assert.Equal("Failure", audit.Outcome);
+        var captured = logs.Serialized + audit.ChangesJson;
+        Assert.DoesNotContain(personal, captured);
+        Assert.DoesNotContain(sensitive, captured);
     }
 
     [Fact]
@@ -171,6 +291,31 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task LocalLoginAllowsSignInAndThrottlesTheEleventhRequest()
+    {
+        await BootstrapAsync();
+        using var client = Client();
+        await CsrfAsync(client);
+
+        var successfulLogin = await client.PostAsJsonAsync("/api/v1/auth/login",
+            new { userName = "admin", password });
+        Assert.Equal(HttpStatusCode.OK, successfulLogin.StatusCode);
+
+        await CsrfAsync(client);
+        for (var attempt = 0; attempt < 9; attempt++)
+        {
+            using var rejectedLogin = await client.PostAsJsonAsync("/api/v1/auth/login",
+                new { userName = "admin", password = "incorrect" });
+            Assert.Equal(HttpStatusCode.Unauthorized, rejectedLogin.StatusCode);
+        }
+
+        using var throttledLogin = await client.PostAsJsonAsync("/api/v1/auth/login",
+            new { userName = "admin", password = "incorrect" });
+        Assert.Equal(HttpStatusCode.TooManyRequests, throttledLogin.StatusCode);
+        Assert.Single(throttledLogin.Headers.GetValues("X-Correlation-ID"));
+    }
+
+    [Fact]
     public async Task FailureAfterLocalSignInCommitPreservesTheCommittedSessionAndAudit()
     {
         await BootstrapAsync();
@@ -180,7 +325,8 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
         using var body = new MemoryStream();
         var context = new DefaultHttpContext
         {
-            RequestServices = services, TraceIdentifier = $"local-after-commit-{Guid.NewGuid():N}"
+            RequestServices = services,
+            TraceIdentifier = $"local-after-commit-{Guid.NewGuid():N}"
         };
         context.Request.Scheme = "https";
         context.Response.Body = body;
@@ -360,6 +506,14 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
         Assert.Equal(5, await db.LocalCredentials.CountAsync());
         Assert.Equal(6, await db.WorkOrders.CountAsync(w => w.BuildingId == RoleTestData.BuildingId));
         Assert.Equal(2, await db.Statements.CountAsync());
+        var person = await db.People.FirstAsync(p => p.BuildingId == RoleTestData.BuildingId);
+        person.Email = "edited-role@example.invalid";
+        person.Phone = "+1 202-555-0199";
+        await db.SaveChangesAsync();
+        await SeedRoleTestsAsync();
+        await db.Entry(person).ReloadAsync();
+        Assert.Equal("edited-role@example.invalid", person.Email);
+        Assert.Equal("+1 202-555-0199", person.Phone);
         var credential = await db.LocalCredentials.SingleAsync(c => c.UserAccountId == RoleTestData.AccountId(Role.Technician));
         credential.PasswordHash = new Microsoft.AspNetCore.Identity.PasswordHasher<LocalCredential>()
             .HashPassword(credential, Guid.NewGuid().ToString());
@@ -374,7 +528,12 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
         using var admin = Client();
         await LoginForProvisioning(admin, "admin", password);
         Assert.True((await admin.GetFromJsonAsync<JsonElement>("/api/v1/me")).GetProperty("localAccountsEnabled").GetBoolean());
-        var personResponse = await admin.PostAsJsonAsync("/api/v1/people", new { displayName = "Local login test" });
+        var personResponse = await admin.PostAsJsonAsync("/api/v1/people", new
+        {
+            displayName = "Local login test",
+            email = "local-login@example.invalid",
+            phone = SyntheticContacts.Phone
+        });
         personResponse.EnsureSuccessStatusCode();
         var personId = (await personResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var body = new { personId, userName = "newlocal", password = "password" };
@@ -400,6 +559,47 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync("/api/v1/accounts/local",
             new { personId, userName = "replacement", password = "password" })).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await user.GetAsync("/api/v1/me")).StatusCode);
+    }
+
+    [Fact]
+    public async Task DeletedContactsRejectExistingCookiesNewSignInsAndLocalProvisioning()
+    {
+        await BootstrapAsync();
+        using var admin = Client();
+        await LoginForProvisioning(admin, "admin", password);
+        Assert.True((await admin.GetFromJsonAsync<JsonElement>("/api/v1/me")).GetProperty("localAccountsEnabled").GetBoolean());
+        foreach (var withLogin in new[] { true, false })
+        {
+            using var created = await admin.PostAsJsonAsync("/api/v1/people", new
+            {
+                displayName = "Deleted local contact",
+                email = "deleted-local@example.invalid",
+                phone = SyntheticContacts.Phone
+            });
+            created.EnsureSuccessStatusCode();
+            var person = await created.Content.ReadFromJsonAsync<JsonElement>();
+            var personId = person.GetProperty("id").GetGuid();
+            using var user = Client();
+            if (withLogin)
+            {
+                (await admin.PostAsJsonAsync("/api/v1/accounts/local",
+                    new { personId, userName = "deletedlocal", password })).EnsureSuccessStatusCode();
+                await LoginForProvisioning(user, "deletedlocal", password);
+                (await user.GetAsync("/api/v1/me")).EnsureSuccessStatusCode();
+            }
+            using var deleted = await admin.SendAsync(new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/people/{personId}")
+            { Content = JsonContent.Create(new { version = person.GetProperty("version").GetString() }) });
+            Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsJsonAsync("/api/v1/accounts/local",
+                new { personId, userName = "replacementlocal", password })).StatusCode);
+            if (withLogin)
+            {
+                Assert.Equal(HttpStatusCode.Unauthorized, (await user.GetAsync("/api/v1/me")).StatusCode);
+                await CsrfAsync(user);
+                Assert.Equal(HttpStatusCode.Unauthorized, (await user.PostAsJsonAsync("/api/v1/auth/login",
+                    new { userName = "deletedlocal", password })).StatusCode);
+            }
+        }
     }
 
     [Fact]
@@ -508,7 +708,9 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
         Assert.Single(await db.Roles.Where(r => r.Role == Role.Administrator).ToListAsync());
     }
 
-    private sealed class LocalFactory(string connection, string password, bool localHttp = false, string? trustedProxy = null)
+    private sealed class LocalFactory(string connection, string password, bool localHttp = false,
+        bool appServiceHttpsOnly = false, string? appServiceInstanceId = "test-worker", string authMode = "Local",
+        KeyValuePair<string, string>? legacyProxySetting = null)
         : WebApplicationFactory<Program>
     {
         public TestClock Clock { get; } = new();
@@ -517,12 +719,14 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
         {
             var settings = new Dictionary<string, string?>
             {
-                ["Auth:Mode"] = "Local",
+                ["Auth:Mode"] = authMode,
                 ["Auth:AllowLocalHttp"] = localHttp.ToString(),
                 ["Auth:PublicOrigin"] = localHttp ? "http://localhost:8090" : null,
                 [HostDefaults.EnvironmentKey] = localHttp ? Environments.Development : "Testing",
             };
-            if (trustedProxy is not null) settings["Hosting:TrustedProxyAddresses:0"] = trustedProxy;
+            settings["Hosting:AppServiceHttpsOnly"] = appServiceHttpsOnly.ToString();
+            settings["WEBSITE_INSTANCE_ID"] = appServiceHttpsOnly ? appServiceInstanceId : null;
+            if (legacyProxySetting is { } legacy) settings[legacy.Key] = legacy.Value;
             builder.ConfigureHostConfiguration(config => config.AddInMemoryCollection(settings));
             return base.CreateHost(builder);
         }
@@ -532,7 +736,7 @@ public sealed partial class LocalAuthTests : IAsyncLifetime
             builder.UseEnvironment(localHttp ? Environments.Development : "Testing");
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Auth:Mode"] = "Local",
+                ["Auth:Mode"] = authMode,
                 ["LocalAdmin:UserName"] = "admin",
                 ["LocalAdmin:Password"] = password,
                 ["ConnectionStrings:Operations"] = connection,

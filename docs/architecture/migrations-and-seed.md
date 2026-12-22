@@ -1,9 +1,78 @@
 # DB-C04: migrations and reproducible synthetic seed
 
+Hosted App Service delivery uses a separate, one-shot migration command
+with federated SQL authentication, not runtime API database permissions.
+See the [hosted deployment runbook](../operations/app-service-delivery.md)
+for the approved migration boundary, opt-in and recovery checks.
+
 Part of [DB-C04 (#111)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/111)
 and [PX-08 (#198)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/198).
 See the [spec](../specs/db-c04-migrations-and-seed.md) and
 [proposed initialization decision](../adr/009-controlled-database-initialization.md).
+
+## Immutable migration source formatting
+
+Integrated migration source must remain byte-for-byte unchanged, including
+encoding and line endings. The append-only check in
+[`Test-MigrationPolicy.ps1`](../../scripts/Test-MigrationPolicy.ps1) applies
+even to formatting-only edits.
+
+The root [`.editorconfig`](../../.editorconfig) preserves UTF-8 with BOM and
+the default LF endings for the six existing migration source files named explicitly in its
+legacy-encoding rule. These files remain subject to C# whitespace validation;
+they are not excluded from the formatter. All other C# files, including new
+migrations, retain the default UTF-8 without BOM and LF convention. Do not
+normalize an integrated migration or extend the legacy rule to new migrations.
+Run both the migration-policy check against the current integration target and
+the complete formatting selection against the release target before promotion.
+This source-format convention changes no migration operation, schema, seed,
+API contract, data-model relationship or dictionary entry.
+
+## M2-02 manual availability (2026-12-15)
+
+`20261215191500_UnitAvailability` adds nullable nvarchar(500)
+`Units.UnavailableReason` and its non-space CHECK. No backfill, reset or reseed
+is required: existing units remain without a manual marker, and their IDs,
+layout, relationships and rowversions are retained. Current seed paths leave
+the reason null and repeat seeding preserves subsequent edits.
+Derived occupancy/repair states are not migration data or stored columns.
+Down removes the reason column and therefore loses manual marker/reason data;
+it is not a harmless rollback. See the retained-inventory upgrade and
+pending-model checks in MigrationSeedTests.
+
+## M1-03 required person contacts (2026-12-14)
+
+Deletion follow-up (2026-12-15): `20261215153716_PersonDeletion` adds nullable
+`People.DeletedAt` with no backfill or destructive change. Existing contacts,
+identities and all relationship/history rows remain intact and active by default.
+Deletion later records the timestamp, disables the account and revokes sessions
+through application logic. All seed constructors naturally leave DeletedAt null;
+existing seed markers preserve deletion, edited contacts, disabled logins and
+scenario progress on rerun. No reset/reseed is needed or permitted for deployment.
+Rolling this migration down loses deletion markers; do not treat rollback as a
+supported contact restore or re-enable disabled accounts automatically.
+
+`20261214210119_PersonContacts` is an additive upgrade: add nullable bounded
+columns, backfill, make them NOT NULL, then enforce `CK_Person_Contact`.
+For this synthetic-data project only, existing people receive
+`person-{lowercase-id-without-hyphens}@example.invalid` and the reserved
+fictional `+1 202-555-0100`. These are placeholders, not actual contact details
+or email-delivery targets. IDs, accounts, credentials, roles, memberships and
+scenario progress are retained. Rerunning migrations does not overwrite edited
+contacts; rolling this migration down removes the two contact columns/data.
+
+`SyntheticContacts` supplies identical conventions to bootstrap, demo,
+role-test, dashboard-test and integration fixtures. Existing seed markers and
+idempotent early returns remain unchanged: repeat seeding must not reset edited
+contacts or in-progress scenarios. On every required-field/model change,
+review all five fixture paths, update the model/snapshot/migration and docs
+together, then verify clean initialization, an upgrade preserving links and
+repeat seeding. Never reset a retained database to make a new constraint pass.
+Use verified contacts and a reviewed backfill plan before adapting this
+synthetic-only migration to a real-data deployment.
+
+See [MigrationSeedTests](../../backend.Tests/MigrationSeedTests.cs) and
+[identity integration tests](../../backend.Tests/PersonIdentityTests.cs).
 
 ## Run from source or matching Release images
 
@@ -18,6 +87,11 @@ never in command arguments, screenshots, scripts, or source control. Set:
 | `DEMO_PASSWORD` | 12-128 characters for seeding; may remain empty when not seeding; mounted as `demo_password` |
 | `DEMO_REFERENCE_DATE` | Optional `yyyy-MM-dd`; default is UTC today on first seed |
 | `DEMO_RANDOM_SEED` | Integer; default `42` |
+
+For existing credentials, follow the [SEC-08 rotation runbook](../operations/secret-rotation.md).
+Changing a mounted password, rerunning initialization or reseeding does not
+rotate an existing SQL login or local account. Preserve retained data and
+coordinate the issuer change with the consumer secret source and verification.
 
 For identical business data, use the same reference date, random seed, and code
 revision on independent empty databases. SQL rowversions and salted password
@@ -91,6 +165,23 @@ in place. Schema upgrades preserve inventory and unknown new unit fields as null
 Following the engineer's building-status clarification, new demo data records
 Aurora as Active and Cedar as Inactive.
 
+**M2-03 (2026-12-16):** fresh demo fixture version 3 additionally makes the
+buildings' persisted rectangle layouts different. Aurora keeps its horizontal
+five-unit rows. Cedar uses a two-row layout, a side-column stairwell, a
+second-row elevator, and different basement/roof shapes. Every floor has stored
+unit/common-area geometry; dimensions are diagram units, independent of `Area`.
+The 16 floor IDs, 68 inventory IDs, Aurora 4B, random-call sequence and all
+nongeometry fixture data remain stable. Layout coordinates now participate in
+the seed reproducibility fingerprint.
+
+Repeat version-3 seeding remains a no-op, including after layout edits. Version-1
+and version-2 markers are refused with a new-disposable-database instruction;
+existing layouts and progress are never upgraded/reset by seeding. To inspect
+the new synthetic layouts, initialize a separate disposable database/Compose
+project. Do not delete retained volumes or reseed the ordinary application.
+Normal schema migration/startup does not require the new seed and does not
+change existing geometry. See the [M2-03 verification record](../testing/m2-03-floor-layout-data.md).
+
 `BuildingStatusOptions` is an additive upgrade after `PropertyInventory`.
 It preserves the existing column and changes only the original Cedar
 `Under refurbishment` fixture value when its reserved ID/name and v2 audit
@@ -125,27 +216,28 @@ completed month `[M-1, M)` is deliberately unissued.
 5. Ana sees her 4B statement and can submit a simulated payment. Reusing the
    issuance inputs or the payment key does not duplicate financial records.
 
-Automated HTTP end-to-end replay through the HTTPS website/API proxy uses
-separate real cookie sessions and CSRF tokens, not test-auth headers:
+The FE-C11 Playwright suite drives both scenarios through the local website
+and its API proxy. It uses separate browser contexts and real cookie sessions,
+not test-auth headers. Install locked frontend dependencies and Chromium first
+(`npm ci` and `npm exec -- playwright install chromium` from `frontend`):
 
 ```powershell
 .\scripts\Test-SignatureScenarios.ps1 -BaseUrl http://localhost:8090
 ```
 
-Supply `DEMO_PASSWORD` through the process environment. Set `DEMO_REFERENCE_DATE`
-or pass `-ReferenceDate` to match a fixed-date seed. This runner creates a new
-repair and issues/pays the reserved month; it is **not read-only**. Run only on an
-authorized disposable demo stack. It does not drive a browser or establish all
-UI accessibility or browser-interaction acceptance criteria. It does verify photo
-upload/download byte integrity, the active apartment map marker, personal
+Supply `DEMO_PASSWORD` and the matching `DEMO_REFERENCE_DATE` through the process
+environment. Run only on a freshly seeded disposable demo stack: the suite
+creates a repair and issues/pays the reserved month. It verifies role/name
+semantics and keyboard submission, not full WCAG or screen-reader conformance.
+It verifies photo upload/download byte integrity, the active apartment map marker, personal
 notification scoping, and normal background delivery of repair/billing/payment
 notifications, with a bounded 90-second wait rather than bypassing the worker.
 
 The [published-image smoke harness](../../scripts/Test-PublishedImages.ps1)
-allocates its own database, certificates and dynamic port, runs both scenarios,
-repeats them against the same database, and removes only its disposable project.
-The payment key is the statement ID, so a second invocation can confirm the
-same payment rather than attempting an overpayment. `-LocalImages` tests an already-built
+allocates its own database and dynamic loopback port, runs both scenarios,
+and removes only its disposable project. The suite replays the exact
+issuance and payment requests before checking that the outcomes and balance
+are unchanged. `-LocalImages` tests an already-built
 matching image pair without a registry pull. Default mode still requires a pull.
 
 ## Migration naming and review

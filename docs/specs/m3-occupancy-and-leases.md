@@ -8,6 +8,18 @@
 
 ## Problem and scope
 
+### Required move-in contacts (2026-12-14, M1-03)
+
+Atomic move-in now requires Email and Phone as well as the existing resident,
+household and lease fields. The same person validation used by standalone
+creation rejects invalid contacts before any person, household or lease is
+written. Existing transaction, date, overlapping-lease and permission rules
+are unchanged. Move-in still does not provision a login or grant a role.
+Building-person edits require the person's current Version and return the
+updated contacts and Version; administrators have a separate global editor.
+Contacts are visible only through the existing authorized people projection;
+the resident/technician name lookup is not expanded into a contact directory.
+
 Building managers need to record who occupies or owns each unit and for
 which dates. Residents need scoped access to their own history, and
 historical changes must not invalidate issued billing.
@@ -107,3 +119,362 @@ regressions, frontend checks, and local deployment evidence are recorded in the
 [verification update](../testing/m3-02-unit-ownership.md#integration-and-deployment-update-2026-12-14).
 Manual browser acceptance and human approval remain outstanding; neither the
 broader M3 workflow nor issue closure is claimed.
+
+## M3-03 / M3-04: draft activation (2026-12-15)
+
+[M3-03 (#27)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/27)
+adds an explicit Draft-to-Active path for a manager leasing a residential unit
+to an existing household in the same building. Drafts can overlap each other
+and effective leases. They use an independent `LeaseDrafts` table, so saving a
+draft does not reserve the unit or affect occupancy, resident access, billing,
+or scheduled reminders. Dates remain half-open: `[From, Until)`.
+
+The Residents & leases page saves drafts and shows them in a building-scoped
+list. The manager reviews the unit and dates before activating. Activation
+preserves the draft ID, inserts an effective lease, removes the draft, records
+the audit event, and commits under the unit lock. A conflicting activation
+returns `409 lease_overlap` and retains the draft. A consumed draft is not
+available for activation again (`404`). Cross-building and non-manager access
+is denied by the same scoped manager policy used for other lease writes.
+
+The existing v1 immediate lease creation and move-in requests keep their
+published semantics. Existing leases are not backfilled; their date-based
+reads and issued billing history are unchanged. This slice does not add draft
+cancellation, early termination, renewal, currency, deposit, notes, or
+scheduled transition to Ended. Lease expiry and tenant reminders remain
+separate [M3-06 (#30)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/30)
+and [BE-C08 (#104)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/104) work.
+
+For [M3-04 (#28)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/28),
+the [SQL integration tests](../../backend.Tests/LeaseIntegrityTests.cs) race
+two overlapping draft activations and also race activation against immediate
+creation. Each race expects one effective lease, one overlap conflict and
+retention of any losing draft. The tests also check that resident lease
+visibility and the map do not reflect a draft before activation.
+
+### Related requirements and regression checks
+
+| Requirement | Impact and evidence |
+| --- | --- |
+| [DB-C03 (#110)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/110) | The existing transaction boundary and half-open non-overlap predicate are retained. The [integrity](../architecture/data-integrity.md) and [transaction](../architecture/sql-transactions-and-pooling.md) specs now include draft activation alongside the legacy writers. |
+| [M3-02 (#26)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/26) | The shared Residents & leases page gains a draft section; the ownership form, dated records and owner-based access rules are unchanged. Preserve the [M3-02 regression checks](../testing/m3-02-unit-ownership.md). |
+| [FE-C11 (#96)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/96) | The same [Playwright suite](../../frontend/e2e/signature-scenarios.spec.ts) gains a supplemental manager draft test. The existing repair and month-end scenarios remain unchanged. |
+| [ARC-08 (#208)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/208) | [API conventions](../architecture/api-conventions.md), [OpenAPI](../openapi/v1.json), and the [generated client](../../frontend/src/generated/openapi.ts) describe the additive routes. Legacy request and response contracts stay in place. |
+
+Local verification based on Preview `1598640e81ad795a824719251175946ed148a1aa`:
+10 focused tests passed on isolated SQL Server, including both activation
+races, building scope, and the draft-to-effective-lease transition. The full
+backend regression run passed 313/313 before the OpenAPI metadata-only
+follow-up. With the final metadata, all 19 API contract tests passed, including
+snapshot freshness and the documented `201` lease and `409` ProblemDetails
+responses for activation. All 170 frontend tests and eight proxy tests passed;
+the production build, generated-client check, and ARC-08 comparison against
+that Preview revision also passed.
+
+The [Playwright suite](../../frontend/e2e/signature-scenarios.spec.ts)
+passed 3/3 on a disposable Rancher Compose stack with real SQL Server and
+synthetic PX-08 data. In Chromium, the manager saved and reloaded two drafts,
+activated one, saw a conflict for the other, and reloaded again to confirm
+the resulting lease and retained draft. The resident did not see the draft
+section. The original repair and month-end scenarios also passed. The run
+retained `m3-drafts-saved.png` and `m3-activation-conflict.png` under local
+`artifacts/playwright/`; it does not verify any deployed Release.
+
+### Review follow-up (2026-12-15)
+
+The draft response, audit, and SQL row use identical rent normalized to four
+fractional digits. The review UI shows all significant stored digits and
+names the activation control with the household, unit, dates, and rent.
+Activation results survive list reloads and receive keyboard focus, so a
+delayed conflict remains visible even if another activation succeeds first.
+
+Draft creation, activation, and unit classification share the same unit
+guard through commit. The SQL suite observes the blocked request before a
+simulated activation commits or a unit becomes common space, then verifies
+that the waiting request rejects the now-invalid change. Direct lease
+creation and move-in also check classification under the guard.
+
+Preview `a63bfe8` incorporates M1-03 contact fields and FE-C10 retry
+behavior; both remain intact. The existing `LeaseDrafts` migration ID is
+retained because it has already run on a local stack. It is additive and
+independent of Preview's person-contact and person-deletion migrations.
+
+On the integrated branch, 15 focused SQL/contract cases, all 19 API contract
+tests, 72 frontend tests, and all three Chromium scenarios passed. Chromium
+verified full-precision review and focus after activation; the component
+test verifies a delayed conflict after another draft refreshes the list.
+The generated client and ARC-08 compatibility against Preview also passed.
+
+### Integrated lease lifecycle (2026-12-16)
+
+Managers can create a linked renewal draft from a non-cancelled lease.
+The source determines unit and household; the form defaults to the prior
+lease's exclusive end and permits a later start. The manager chooses the
+new dates and terms. Known currency is prefilled; a deposit or note is not
+silently copied from the old contract. Activation rechecks the predecessor
+under the unit lock, applies normal overlap checks, and retains the link.
+
+Renewal can explicitly continue household memberships ending on the
+predecessor's exclusive end. This is opt-in. On activation the server
+rechecks the current predecessor and memberships, adds a new period bounded
+to the renewal, and leaves original membership history unchanged. Deleted
+contacts, earlier departures, and people with already planned membership
+overlapping the renewal are not copied. No account or role is provisioned.
+
+Managers can cancel an unactivated draft. The timestamp is retained, the
+draft stays in manager history, and it cannot activate or reserve dates.
+The retained reference still prevents unit deletion and reclassification.
+Activation and cancellation serialize under the shared unit lock.
+
+Managers can terminate an active lease with a reason and exclusive effective
+date of today (UTC) or later, strictly between start and current end. The
+original end is retained. The building lock precedes the unit lock so
+termination cannot shorten an issued period. Occupancy is shortened only
+when the resulting interval is valid. A scheduled termination remains
+effective until its date; recorded terminations cannot be undone by amending
+the legacy lease route.
+
+New draft, renewal and move-in forms record a three-letter currency code. An optional
+deposit is an agreed amount in that currency, not a charge, receipt, refund,
+or change to statement calculations. An explicit zero differs from an
+omitted deposit. No historical currency or deposit is inferred. Existing v1
+clients may still omit terms, and the legacy amendment preserves them.
+
+The manager can review notes on drafts and recorded leases. Notes are bounded
+plain text for lease handoffs; do not enter sensitive personal information.
+They are retained with the lease, restricted to managers for its building,
+and redacted from audit, as is the manager-only termination reason. Residents retain the same lease access and can
+read their own currency and deposit, but not notes. Activation carries all
+three fields without changing the existing overlap or billing checks.
+
+Checked Preview `399da098e18461547de1dc9d7ea4ab209e7ac1d0` and Main
+`d6d2cd42d320769a2423d2a514f62be58f082e39`. This slice preserves M3-04
+activation, M3-07 lease scope, M2-02 date-based occupancy, M5 issued history,
+and M7 structured audit. This combines the four unpublished slices in one
+additive migration from Preview. Scheduled Ended and reminder behavior
+remain out of scope (#30 / BE-C08).
+
+Renewal and termination forms retain their inputs on a same-resource refresh;
+success and non-field errors go to a focusable result outside the reloadable
+rows. Lease amendments accept the same four fractional rent digits as drafts.
+
+Local verification: 28 focused backend cases (including migration and
+lifecycle), 10 lease-lock cases, 19 API contract tests, 68 frontend tests,
+and all five Playwright scenarios passed. The combined browser scenario
+scheduled termination, activated a linked renewal with new terms, rejected
+the competing draft for overlap, then cancelled it and reloaded to verify
+history and absence of an activation control. The upgrade fixture verified
+that existing drafts and leases keep their ID, dates, and rent with the new
+fields unset. This is local evidence, not merged or deployed Release evidence.
+
+### Scheduled transition to Ended (2026-12-16)
+
+The existing worker marks naturally expired effective leases **Ended** at
+its first successful processing at or after their exclusive end date in UTC.
+`EndedAt` records when the transition was persisted; `Until` remains the
+effective end for occupancy, access, overlap, and billing, even before the
+worker runs. This applies to retained expired leases too, without a migration
+backfill. Cancelled or early-terminated leases and all drafts are excluded.
+
+The worker processes a bounded batch, using the existing jobs lock and the
+same unit lock as lease amendments. It rechecks eligibility after acquiring
+the unit lock and writes a single System `lease.ended` audit event with the
+state change in the same transaction. An ended lease cannot be amended or
+reopened; a scoped manager can start a linked renewal instead.
+
+This delivers the Ended transition portion of M3-06 (#30). The existing
+manager reminders are unchanged; tenant reminders and the full BE-C08
+job-health acceptance are not included.
+
+Verified locally on Preview `399da098e18461547de1dc9d7ea4ab209e7ac1d0`
+(Main checked at `d6d2cd42d320769a2423d2a514f62be58f082e39`): 15 focused
+SQL cases, 19 API contract tests, 68 frontend tests, and all five Playwright
+scenarios passed. The fixed-clock SQL case verifies the UTC boundary,
+terminal exclusions, concurrent and repeated runs, the System audit event,
+and renewal as the next allowed action. The browser case waits for the real
+worker, reloads the history, and sees Ended with the renewal action but no
+amendment control. API compatibility and migration policy passed.
+
+### M3-06: tenant expiry reminders (2026-12-17)
+
+This update supersedes the earlier manager-only reminder limitation, not
+its historical verification claims. Checked Preview
+`81d2feeb016f1ad74cacd0cbe845114d8d7802cd` and Main
+`d6d2cd42d320769a2423d2a514f62be58f082e39`. The existing natural Ended
+transition, SQL jobs/unit locks, audit, and transactional outbox are reused.
+
+The worker selects non-cancelled, not-yet-ended effective leases with
+`today UTC < Until <= today UTC + 30 days`. A lease whose exclusive end
+is today is no longer upcoming; the existing ending job handles it.
+Drafts never produce reminders. A scheduled early termination uses its
+recorded effective end while that end is still upcoming.
+
+Recipients are the existing enabled manager/admin audience plus enabled
+accounts for non-deleted people with the building's Resident role and a
+household membership overlapping the remaining lease interval. The approved
+policy includes current and upcoming tenants, but excludes former members,
+membership starting at or after the lease end, and membership ending at or
+before the lease start. Ownership alone, a technician role alone, or a
+Resident role for another building does not qualify.
+
+Delivery is **in-app only**, using the existing `lease.expiring` kind and
+`lease-expiry:{leaseId}:{accountId}` key. A manager who is also a tenant
+receives one notice. The key stays unchanged when the end date is amended,
+so existing manager notices are not resent and tenant notices are once per
+lease/account, not once per date or worker run. A newly eligible account can
+receive its first notice on a later run while the lease remains upcoming.
+People without accounts cannot receive an inbox notice; no account or role
+is automatically provisioned and no email/SMS delivery is added.
+
+Recipient eligibility is evaluated when enqueuing. Existing inbox history
+is not erased after membership or role changes; notifications carry only
+kind, resource ID and delivery metadata, and opening lease data still requires
+normal resource authorization. The review follow-up holds the building guard
+before the unit guard and rereads the candidate lease while both are held.
+It skips reminder locks when no eligible recipient lacks an outbox key.
+One set-based SQL query discovers the pending leases regardless of how many
+upcoming leases are already settled.
+For the remaining candidates it rechecks the recipient set and existing
+keys under the guards, so newly eligible tenants can receive their first
+notice on a later run. A concurrent extension outside the window must not
+consume the original lease's reminder key.
+
+The inbox link opens the exact lease at `/residents?leaseId={id}`. The
+authorized `GET /leases/{id}` response supplies the building, unit and
+recorded dates; the building selected in the inbox is not used to resolve
+the lease. The authorized building becomes the workspace selection and is
+retained when following the link to its lease list. Inaccessible and unknown
+leases return the same not-found response.
+Local and Microsoft sign-in can return to this link without granting access.
+The existing notification schema, database, service and transport are unchanged.
+See the updated
+[API conventions](../architecture/api-conventions.md),
+[model](../architecture/data-model.md), [dictionary](../architecture/data-dictionary.md)
+and [threat model](../architecture/threat-model.md).
+
+Focused SQL/API acceptance cases in [ApiTests](../../backend.Tests/ApiTests.cs)
+cover exact tenant/manager recipients, private inbox/read actions, the
+exclusive UTC window and day-30 inclusion, existing-key compatibility,
+concurrent/repeated runs, end-date amendment, and atomic rollback/retry of
+notification delivery and Ended state. Existing
+`ScheduledLeaseEndingUsesExclusiveUtcBoundaryAndIsFinal` covers the natural
+end transition, terminal exclusions, audit, and finality. These checks do
+not complete the separate BE-C08 workstream or certify a deployed Release.
+
+#### Local acceptance ledger (2026-12-17)
+
+| Criterion | Result and evidence |
+| --- | --- |
+| M3-04: clear overlap error, including racing activations | Verified on unchanged Preview `81d2fee`: 28/28 `LeaseIntegrity` SQL cases passed, including activation-vs-activation, activation-vs-create, all supported API writers, observed unit-lock contention and commit/rollback. No implementation change was needed. |
+| M3-06: upcoming window and manager/tenant delivery | Verified locally: exact eligible recipients, day 30 included, expired-on-today excluded, current/upcoming membership, disabled/deleted/wrong-role/wrong-building exclusions, and newly enabled recipients. |
+| M3-06: once per lease/account | Verified locally: dual-role recipients, duplicate membership, existing manager keys, date amendments, concurrent and repeated runs, and unchanged read state. |
+| M3-06: natural Ended transition | Existing UTC-boundary/finality test passed; a notification-write failure also rolls back the Ended transition and success audit, and a retry commits once. |
+| Inbox authorization and browser flow | SQL/API checks cover private reads and denied cross-account mutations. Chromium verified real manager/tenant worker delivery, one tenant reminder, mark-read, navigation to authorized leases, no later duplicates, and the existing renewal/cancellation/Ended flow. |
+| Publication and closure | The local verification above preceded PR publication. Hosted CI and merged-target results are tracked separately on the PR; these local results do not establish deployed Release verification or authorize closure. |
+
+Final focused SQL/API run: **28/28 passed**, including the three new
+`LeaseExpiry` cases, existing scheduler/ending regressions and API contract
+tests (including OpenAPI snapshot freshness). From the repository root,
+with the existing Rancher endpoint selected for this process:
+
+```powershell
+$env:DOCKER_CONTEXT = 'default'
+.\scripts\Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~LeaseExpiry|FullyQualifiedName~ScheduledLeaseEnding|FullyQualifiedName~AutoCloseExpiryLeaseReminderAndOverdueJobsAreRepeatable|FullyQualifiedName~ScheduledAuditUsesSystem|FullyQualifiedName~ScheduledJobsAreIdempotent|FullyQualifiedName~ApiContractTests'
+```
+
+The M3-04 baseline TRX is
+`artifacts/tests/_346578c30750_2026-12-17_19_25_16_net10.0.trx`;
+the final M3-06/contract TRX is
+`artifacts/tests/_a32b066ce06b_2026-12-17_19_39_18_net10.0.trx`.
+These ignored local results are not hosted artifacts.
+
+The extended [M3 browser scenario](../../frontend/e2e/signature-scenarios.spec.ts)
+passed **1/1** against current-source production images, isolated SQL and
+synthetic PX-08 data at `http://localhost:18096`, using
+`npm run test:e2e -- --grep 'M3: lease lifecycle' --reporter=list`.
+The [synthetic tenant reminder screenshot](../testing/evidence/m3-06-tenant-expiry/m3-06-tenant-expiry-reminder.png)
+shows the notification before the resident marked it read.
+The disposable project's containers, volumes and network were removed;
+retained application stacks were not changed. The unrelated repair and
+month-end browser scenarios were not rerun.
+
+Frontend lint, typecheck, format check and the production image build passed.
+All **39** API-convention checker tests passed, and the compatibility report
+against the checked Preview revision has zero failures. Its **40 existing
+success-metadata gaps** remain visible and are not credited as fixed.
+
+### PR #355 review follow-up
+
+The hosted combined scenario reached the reminder, then timed out after a
+session request was rate-limited. The Playwright lifecycle and cross-building
+reminder checks are now separate cases so the existing disposable runner
+restarts the backend between them. The reminder case starts with Aurora
+selected and opens the exact Cedar 1A lease, checks the recorded end date,
+and verifies the resident can mark the notice read. Production throttles,
+test timeouts, and the per-scenario restart policy are unchanged.
+
+On the review revision, all **8/8** browser scenarios passed using the
+same restart-per-scenario runner as hosted CI against isolated Rancher
+Compose and synthetic PX-08 SQL. The [inbox reminder](../testing/evidence/m3-06-tenant-expiry/m3-06-cedar-reminder.png)
+and [Cedar lease details](../testing/evidence/m3-06-tenant-expiry/m3-06-scoped-lease.png)
+are from this run. The two focused SQL/API runs passed **44/44**, including
+observed worker lock contention during an amendment, the former-tenant
+boundary, the redacted lease detail, safe Microsoft return destinations,
+and regenerated OpenAPI freshness. Frontend lint, typecheck, formatting,
+client freshness, and **37/37** workspace tests passed. The API compatibility
+report still has zero failures and 40 existing metadata gaps. This does
+not replace hosted CI or deployed Release evidence.
+
+The second review follow-up was checked against Preview `0a6f632` and
+Main `d6d2cd4`. A SQL regression holds the candidate building's write guard
+while the worker completes a run with no pending reminders. The existing
+amendment race still verifies the guarded recheck. The workspace regression
+keeps the same mounted component across the detail-to-list transition,
+and Chromium verifies that the Cedar 1A lease still appears after following
+the list link. **8/8** focused SQL tests, **38/38** workspace tests, **8/8**
+Chromium scenarios, and the new Preview C# whitespace gate passed locally.
+No additional API or database contract changes were needed.
+
+The final review follow-up replaces the per-lease prefilter with one SQL
+query and reuses the same recipient and outbox-key predicates for the
+guarded unit recheck. On isolated SQL Server, the new regression measured
+the same number of reads in a settled worker run with one and five upcoming
+leases. All **10/10** focused SQL cases passed, including lock avoidance,
+the amendment race, and delivery to newly eligible tenants.
+
+### Preview integration verification (2026-12-21)
+
+The integration baseline is Preview
+`4dfde0233a95a701066a940379b028f3367ab3f9`; Main was checked at
+`d6d2cd42d320769a2423d2a514f62be58f082e39`. Lease-detail sign-in returns
+and Preview's map-unit returns coexist. Each GUID hint is used only for its
+fixed destination; neither grants access. The regenerated OpenAPI/client
+retain both parameters and the scoped lease read. Existing recipient,
+deduplication, Ended, map privacy and building-authorization rules remain.
+No new schema, access pattern, service boundary or ADR decision is introduced.
+
+Agent-run verification passed 56 focused SQL/sign-in/contract cases, 41
+workspace cases, 39 API-checker cases and six documentation-checker cases.
+Frontend lint, formatting, type checking, client freshness and production
+build passed. All five changed C# files passed whitespace verification on
+their staged LF representation in the pinned Linux SDK; the native Windows
+checkout check reported CRLF line-ending differences.
+
+On fresh disposable PX-08 SQL and production Compose images, Chromium passed
+the map-detail sign-in/privacy case followed by the cross-building lease
+reminder case, with a backend restart between them. This preserves CI order:
+the reminder case grants the resident another building role, so running it
+first would invalidate the map case's denied-building fixture. The disposable
+port was explicitly allowlisted in that stack's CORS configuration; production
+CORS and authorization were unchanged. The stack and volumes were removed.
+These two cases do not represent a rerun of the full browser suite.
+
+The refreshed ARC-08 report covers 126 operations with zero failures and 39
+existing success-metadata gaps; it does not certify complete legacy metadata.
+The [failed frontend image scan](https://github.com/andrewsipes/CLTeam_BuildingOperations/actions/runs/50373565345/job/155406495482)
+reported HIGH `CVE-2026-146838` in `libc6` `2.41-12+deb13u6`.
+The [Debian tracker](https://security-tracker.debian.org/tracker/CVE-2026-146838)
+listed that Trixie version as vulnerable without a fixed Trixie version.
+The maintainer chose to keep the security gate blocking until a supported
+fix is available. No image, dependency, ignore-list or scan-policy change
+was made. Hosted CI and human approval remain outstanding.

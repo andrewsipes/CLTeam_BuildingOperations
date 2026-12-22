@@ -48,7 +48,8 @@ public sealed class CurrentAccount(OperationsDbContext db)
         var local = principal.Identity.AuthenticationType == LocalAuthentication.Scheme;
         if (!Guid.TryParse(principal.FindFirstValue(local ? ClaimTypes.NameIdentifier : "oid"), out var id))
             return null;
-        account = await db.Accounts.SingleOrDefaultAsync(x => (local ? x.Id == id : x.ObjectId == id) && x.Enabled, ct);
+        account = await db.Accounts.SingleOrDefaultAsync(x => (local ? x.Id == id : x.ObjectId == id) && x.Enabled &&
+            db.People.Any(p => p.Id == x.PersonId && p.DeletedAt == null), ct);
         resolvedPrincipal = principal;
         return account;
     }

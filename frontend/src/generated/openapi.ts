@@ -23,13 +23,254 @@ export interface paths {
                 /** @description OK */
                 200: {
                     headers: {
+                        /** @description Opaque delivery build ID, present on CI-published backend images. */
+                        "X-Backend-Build"?: string;
+                        /** @description Liveness is not cacheable (no-store). */
+                        "Cache-Control": string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LivenessResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/floors/{floorId}/layout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    floorId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["FloorLayoutRequest"];
+                    "text/json": components["schemas"]["FloorLayoutRequest"];
+                    "application/*+json": components["schemas"]["FloorLayoutRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["FloorLayoutResult"];
+                        "application/json": components["schemas"]["FloorLayoutResult"];
+                        "text/json": components["schemas"]["FloorLayoutResult"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/layout-features": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LayoutFeatureRequest"];
+                    "text/json": components["schemas"]["LayoutFeatureRequest"];
+                    "application/*+json": components["schemas"]["LayoutFeatureRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        /** @description URI reference identifying the resource created by the request. */
+                        Location: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["LayoutFeature"];
+                        "application/json": components["schemas"]["LayoutFeature"];
+                        "text/json": components["schemas"]["LayoutFeature"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/layout-features/{featureId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    featureId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["LayoutFeature"];
+                        "application/json": components["schemas"]["LayoutFeature"];
+                        "text/json": components["schemas"]["LayoutFeature"];
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    featureId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LayoutFeatureUpdate"];
+                    "text/json": components["schemas"]["LayoutFeatureUpdate"];
+                    "application/*+json": components["schemas"]["LayoutFeatureUpdate"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["LayoutFeature"];
+                        "application/json": components["schemas"]["LayoutFeature"];
+                        "text/json": components["schemas"]["LayoutFeature"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    featureId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["VersionRequest"];
+                    "text/json": components["schemas"]["VersionRequest"];
+                    "application/*+json": components["schemas"]["VersionRequest"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
                         [name: string]: unknown;
                     };
                     content?: never;
                 };
             };
         };
-        put?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/units/{unitId}/layout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    unitId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["UnitLayoutRequest"];
+                    "text/json": components["schemas"]["UnitLayoutRequest"];
+                    "application/*+json": components["schemas"]["UnitLayoutRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["Unit"];
+                        "application/json": components["schemas"]["Unit"];
+                        "text/json": components["schemas"]["Unit"];
+                    };
+                };
+            };
+        };
         post?: never;
         delete?: never;
         options?: never;
@@ -255,6 +496,7 @@ export interface paths {
                 query?: {
                     page?: number | string;
                     pageSize?: number | string;
+                    includeArchived?: boolean;
                 };
                 header?: never;
                 path: {
@@ -348,6 +590,76 @@ export interface paths {
             };
         };
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/units/{unitId}/availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    unitId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["UnitAvailability"];
+                        "application/json": components["schemas"]["UnitAvailability"];
+                        "text/json": components["schemas"]["UnitAvailability"];
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    unitId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["UnitAvailabilityRequest"];
+                    "text/json": components["schemas"]["UnitAvailabilityRequest"];
+                    "application/*+json": components["schemas"]["UnitAvailabilityRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["UnitAvailability"];
+                        "application/json": components["schemas"]["UnitAvailability"];
+                        "text/json": components["schemas"]["UnitAvailability"];
+                    };
+                };
+            };
+        };
         post?: never;
         delete?: never;
         options?: never;
@@ -537,6 +849,219 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/buildings/{buildingId}/units/{unitId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    buildingId: string;
+                    unitId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["UnitDetailResponse"];
+                        "application/json": components["schemas"]["UnitDetailResponse"];
+                        "text/json": components["schemas"]["UnitDetailResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{buildingId}/units/{unitId}/work-orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    past?: boolean;
+                    page?: number | string;
+                    pageSize?: number | string;
+                };
+                header?: never;
+                path: {
+                    buildingId: string;
+                    unitId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PageOfUnitWorkOrder"];
+                        "application/json": components["schemas"]["PageOfUnitWorkOrder"];
+                        "text/json": components["schemas"]["PageOfUnitWorkOrder"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{buildingId}/units/{unitId}/meters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    page?: number | string;
+                    pageSize?: number | string;
+                };
+                header?: never;
+                path: {
+                    buildingId: string;
+                    unitId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PageOfUnitMeter"];
+                        "application/json": components["schemas"]["PageOfUnitMeter"];
+                        "text/json": components["schemas"]["PageOfUnitMeter"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{buildingId}/units/{unitId}/statements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    page?: number | string;
+                    pageSize?: number | string;
+                };
+                header?: never;
+                path: {
+                    buildingId: string;
+                    unitId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PageOfUnitStatement"];
+                        "application/json": components["schemas"]["PageOfUnitStatement"];
+                        "text/json": components["schemas"]["PageOfUnitStatement"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{buildingId}/units/{unitId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    page?: number | string;
+                    pageSize?: number | string;
+                };
+                header?: never;
+                path: {
+                    buildingId: string;
+                    unitId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PageOfUnitHistoryRecord"];
+                        "application/json": components["schemas"]["PageOfUnitHistoryRecord"];
+                        "text/json": components["schemas"]["PageOfUnitHistoryRecord"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/buildings/{buildingId}/people": {
         parameters: {
             query?: never;
@@ -563,7 +1088,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["PageOfPersonCreatedResponse"];
+                        "application/json": components["schemas"]["PageOfPersonCreatedResponse"];
+                        "text/json": components["schemas"]["PageOfPersonCreatedResponse"];
+                    };
                 };
             };
         };
@@ -626,9 +1155,9 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["PersonRequest"];
-                    "text/json": components["schemas"]["PersonRequest"];
-                    "application/*+json": components["schemas"]["PersonRequest"];
+                    "application/json": components["schemas"]["UpdatePersonRequest"];
+                    "text/json": components["schemas"]["UpdatePersonRequest"];
+                    "application/*+json": components["schemas"]["UpdatePersonRequest"];
                 };
             };
             responses: {
@@ -637,11 +1166,434 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["PersonCreatedResponse"];
+                        "application/json": components["schemas"]["PersonCreatedResponse"];
+                        "text/json": components["schemas"]["PersonCreatedResponse"];
+                    };
                 };
             };
         };
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{buildingId}/lease-drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    page?: number | string;
+                    pageSize?: number | string;
+                };
+                header?: never;
+                path: {
+                    buildingId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PageOfLeaseDraftResponse"];
+                        "application/json": components["schemas"]["PageOfLeaseDraftResponse"];
+                        "text/json": components["schemas"]["PageOfLeaseDraftResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    buildingId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LeaseDraftRequest"];
+                    "text/json": components["schemas"]["LeaseDraftRequest"];
+                    "application/*+json": components["schemas"]["LeaseDraftRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        /** @description URI reference identifying the resource created by the request. */
+                        Location: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["LeaseDraftResponse"];
+                        "application/json": components["schemas"]["LeaseDraftResponse"];
+                        "text/json": components["schemas"]["LeaseDraftResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ValidationProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{buildingId}/lease-drafts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    buildingId: string;
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["LeaseDraftResponse"];
+                        "application/json": components["schemas"]["LeaseDraftResponse"];
+                        "text/json": components["schemas"]["LeaseDraftResponse"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{buildingId}/leases/{id}/renewal-drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    buildingId: string;
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LeaseRenewalRequest"];
+                    "text/json": components["schemas"]["LeaseRenewalRequest"];
+                    "application/*+json": components["schemas"]["LeaseRenewalRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        /** @description URI reference identifying the resource created by the request. */
+                        Location: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["LeaseDraftResponse"];
+                        "application/json": components["schemas"]["LeaseDraftResponse"];
+                        "text/json": components["schemas"]["LeaseDraftResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ValidationProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{buildingId}/lease-drafts/{id}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    buildingId: string;
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        /** @description URI reference identifying the resource created by the request. */
+                        Location: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["Lease"];
+                        "application/json": components["schemas"]["Lease"];
+                        "text/json": components["schemas"]["Lease"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{buildingId}/lease-drafts/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    buildingId: string;
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -712,7 +1664,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["PageOfBuildingLeaseTermsResponse"];
+                        "application/json": components["schemas"]["PageOfBuildingLeaseTermsResponse"];
+                        "text/json": components["schemas"]["PageOfBuildingLeaseTermsResponse"];
+                    };
                 };
             };
         };
@@ -978,7 +1934,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["PageOfUnitLeaseTermsResponse"];
+                        "application/json": components["schemas"]["PageOfUnitLeaseTermsResponse"];
+                        "text/json": components["schemas"]["PageOfUnitLeaseTermsResponse"];
+                    };
                 };
             };
         };
@@ -1080,6 +2040,92 @@ export interface paths {
                         "text/plain": components["schemas"]["UnitOwnership"];
                         "application/json": components["schemas"]["UnitOwnership"];
                         "text/json": components["schemas"]["UnitOwnership"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/leases/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["LeaseReminderTarget"];
+                        "application/json": components["schemas"]["LeaseReminderTarget"];
+                        "text/json": components["schemas"]["LeaseReminderTarget"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LeaseUpdateRequest"];
+                    "text/json": components["schemas"]["LeaseUpdateRequest"];
+                    "application/*+json": components["schemas"]["LeaseUpdateRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["Lease"];
+                        "application/json": components["schemas"]["Lease"];
+                        "text/json": components["schemas"]["Lease"];
+                    };
+                };
+                /** @description Lease amendment conflict, including lease_ended, lease_terminated, issued_period, lease_overlap, occupancy_outside_lease, or concurrent_change. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
                     };
                 };
             };
@@ -1218,7 +2264,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/leases/{id}": {
+    "/api/v1/leases/{id}/terminate": {
         parameters: {
             query?: never;
             header?: never;
@@ -1226,7 +2272,8 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put: {
+        put?: never;
+        post: {
             parameters: {
                 query?: never;
                 header?: never;
@@ -1237,9 +2284,9 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["LeaseUpdateRequest"];
-                    "text/json": components["schemas"]["LeaseUpdateRequest"];
-                    "application/*+json": components["schemas"]["LeaseUpdateRequest"];
+                    "application/json": components["schemas"]["LeaseTerminationRequest"];
+                    "text/json": components["schemas"]["LeaseTerminationRequest"];
+                    "application/*+json": components["schemas"]["LeaseTerminationRequest"];
                 };
             };
             responses: {
@@ -1248,11 +2295,59 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["LeaseTerminationResponse"];
+                        "application/json": components["schemas"]["LeaseTerminationResponse"];
+                        "text/json": components["schemas"]["LeaseTerminationResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ValidationProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
                 };
             };
         };
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1464,7 +2559,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["WorkOrderDetail"];
+                        "application/json": components["schemas"]["WorkOrderDetail"];
+                        "text/json": components["schemas"]["WorkOrderDetail"];
+                    };
                 };
             };
         };
@@ -1507,7 +2606,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["WorkOrder"];
+                        "application/json": components["schemas"]["WorkOrder"];
+                        "text/json": components["schemas"]["WorkOrder"];
+                    };
                 };
             };
         };
@@ -1588,7 +2691,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["WorkOrder"];
+                        "application/json": components["schemas"]["WorkOrder"];
+                        "text/json": components["schemas"]["WorkOrder"];
+                    };
                 };
             };
         };
@@ -2031,6 +3138,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    expectedAccountId: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        /** @description Personal contact details are not cacheable (no-store). */
+                        "Cache-Control": string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["SelfProfileResponse"];
+                        "application/json": components["schemas"]["SelfProfileResponse"];
+                        "text/json": components["schemas"]["SelfProfileResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ValidationProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/people": {
         parameters: {
             query?: never;
@@ -2043,6 +3218,8 @@ export interface paths {
                 query?: {
                     page?: number | string;
                     pageSize?: number | string;
+                    group?: string;
+                    q?: string;
                 };
                 header?: never;
                 path?: never;
@@ -2055,7 +3232,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["PageOfPersonDirectoryResponse"];
+                        "application/json": components["schemas"]["PageOfPersonDirectoryResponse"];
+                        "text/json": components["schemas"]["PageOfPersonDirectoryResponse"];
+                    };
                 };
             };
         };
@@ -2091,6 +3272,99 @@ export interface paths {
             };
         };
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/people/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PersonDirectoryResponse"];
+                        "application/json": components["schemas"]["PersonDirectoryResponse"];
+                        "text/json": components["schemas"]["PersonDirectoryResponse"];
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["UpdatePersonRequest"];
+                    "text/json": components["schemas"]["UpdatePersonRequest"];
+                    "application/*+json": components["schemas"]["UpdatePersonRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PersonCreatedResponse"];
+                        "application/json": components["schemas"]["PersonCreatedResponse"];
+                        "text/json": components["schemas"]["PersonCreatedResponse"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["VersionRequest"];
+                    "text/json": components["schemas"]["VersionRequest"];
+                    "application/*+json": components["schemas"]["VersionRequest"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -2678,6 +3952,8 @@ export interface paths {
                     next?: string;
                     repair?: string;
                     buildingId?: string;
+                    unit?: string;
+                    leaseId?: string;
                 };
                 header?: never;
                 path?: never;
@@ -4130,6 +5406,37 @@ export interface components {
             /** Format: byte */
             version: string;
         };
+        BuildingLeaseTermsResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            unitId: string;
+            /** Format: uuid */
+            householdId: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            until: string;
+            /** Format: double */
+            monthlyRent: number | string;
+            cancelled: boolean;
+            /** Format: byte */
+            version: string;
+            unitNumber: string;
+            householdName: string;
+            residentNames: string[];
+            currency: null | string;
+            /** Format: double */
+            deposit: null | number | string;
+            notes: null | string;
+            /** Format: uuid */
+            previousLeaseId: null | string;
+            /** Format: date */
+            originalUntil: null | string;
+            terminationReason: null | string;
+            /** Format: date-time */
+            endedAt: null | string;
+        };
         /**
          * @example {
          *       "name": "Example Apartments",
@@ -4217,6 +5524,14 @@ export interface components {
             width: string;
             height: string;
         };
+        DirectoryAccountResponse: {
+            /** Format: uuid */
+            id: string;
+            enabled: boolean;
+            /** Format: byte */
+            version: string;
+            userName: null | string;
+        };
         FinanceSnapshot: {
             /** Format: double */
             outstandingBalance: number | string;
@@ -4235,10 +5550,55 @@ export interface components {
             /** Format: byte */
             version: string;
         };
+        FloorFeatureMove: {
+            /** Format: uuid */
+            id: string;
+            layout: components["schemas"]["LayoutFeatureUpdate"];
+        };
+        FloorFeatureRemoval: {
+            /** Format: uuid */
+            id: string;
+            /** Format: byte */
+            version: string;
+        };
+        FloorLayoutRequest: {
+            units: components["schemas"]["FloorUnitMove"][];
+            features: components["schemas"]["FloorFeatureMove"][];
+            newUnits: components["schemas"]["FloorNewUnit"][];
+            newFeatures: components["schemas"]["FloorNewFeature"][];
+            removedFeatures: components["schemas"]["FloorFeatureRemoval"][];
+            removedUnits?: components["schemas"]["FloorUnitRemoval"][];
+            restoredUnits?: components["schemas"]["FloorUnitMove"][];
+        };
+        FloorLayoutResult: {
+            units: components["schemas"]["Unit"][];
+            features: components["schemas"]["LayoutFeature"][];
+        };
+        FloorNewFeature: {
+            /** Format: uuid */
+            id: string;
+            feature: components["schemas"]["LayoutFeatureRequest"];
+        };
+        FloorNewUnit: {
+            /** Format: uuid */
+            id: string;
+            unit: components["schemas"]["UnitRequest"];
+        };
         FloorRequest: {
             /** Format: int32 */
             number: number | string;
             name: string;
+        };
+        FloorUnitMove: {
+            /** Format: uuid */
+            id: string;
+            layout: components["schemas"]["UnitLayoutRequest"];
+        };
+        FloorUnitRemoval: {
+            /** Format: uuid */
+            id: string;
+            /** Format: byte */
+            version: string;
         };
         HomeSnapshot: {
             /** Format: uuid */
@@ -4294,6 +5654,64 @@ export interface components {
             /** Format: int32 */
             consecutiveFailures: number | string;
         };
+        LayoutFeature: {
+            /** Format: uuid */
+            buildingId: string;
+            /** Format: uuid */
+            floorId: string;
+            kind: components["schemas"]["LayoutFeatureKind"];
+            label: string;
+            /** Format: double */
+            x: number | string;
+            /** Format: double */
+            y: number | string;
+            /** Format: double */
+            width: number | string;
+            /** Format: double */
+            height: number | string;
+            /** Format: int32 */
+            quarterTurns: number | string;
+            /** Format: uuid */
+            id: string;
+            /** Format: byte */
+            version: string;
+        };
+        /** @enum {string} */
+        LayoutFeatureKind: "Stairwell" | "Elevator" | "Corridor" | "Wall";
+        LayoutFeatureRequest: {
+            /** Format: uuid */
+            floorId?: string;
+            kind: components["schemas"]["LayoutFeatureKind"];
+            label: string;
+            /** Format: double */
+            x?: number | string;
+            /** Format: double */
+            y?: number | string;
+            /** Format: double */
+            width?: number | string;
+            /** Format: double */
+            height?: number | string;
+            /** Format: int32 */
+            quarterTurns?: number | string;
+        };
+        LayoutFeatureUpdate: {
+            /** Format: byte */
+            version: string;
+            /** Format: uuid */
+            floorId?: string;
+            kind: components["schemas"]["LayoutFeatureKind"];
+            label: string;
+            /** Format: double */
+            x?: number | string;
+            /** Format: double */
+            y?: number | string;
+            /** Format: double */
+            width?: number | string;
+            /** Format: double */
+            height?: number | string;
+            /** Format: int32 */
+            quarterTurns?: number | string;
+        };
         Lease: {
             /** Format: uuid */
             unitId?: string;
@@ -4306,10 +5724,55 @@ export interface components {
             /** Format: double */
             monthlyRent?: number | string;
             cancelled?: boolean;
+            currency?: null | string;
+            /** Format: double */
+            deposit?: null | number | string;
+            /** Format: uuid */
+            previousLeaseId?: null | string;
+            /** Format: date-time */
+            endedAt?: null | string;
             /** Format: uuid */
             id?: string;
             /** Format: byte */
             version?: string;
+        };
+        LeaseDraftRequest: {
+            /** Format: uuid */
+            unitId: string;
+            /** Format: uuid */
+            householdId: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            until: string;
+            /** Format: double */
+            monthlyRent: number | string;
+            terms?: null | components["schemas"]["LeaseTermsRequest"];
+        };
+        LeaseDraftResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            unitId: string;
+            /** Format: uuid */
+            householdId: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            until: string;
+            /** Format: double */
+            monthlyRent: number | string;
+            unitNumber: string;
+            householdName: string;
+            currency: null | string;
+            /** Format: double */
+            deposit: null | number | string;
+            notes: null | string;
+            /** Format: date-time */
+            cancelledAt: null | string;
+            /** Format: uuid */
+            previousLeaseId: null | string;
+            continueMemberships: boolean;
         };
         LeaseExpirySnapshot: {
             /** Format: int32 */
@@ -4320,6 +5783,27 @@ export interface components {
             within90Days: number | string;
             upcoming: components["schemas"]["LeaseSnapshot"][];
         };
+        LeaseReminderTarget: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            buildingId: string;
+            unitNumber: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            until: string;
+        };
+        LeaseRenewalRequest: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            until: string;
+            /** Format: double */
+            monthlyRent: number | string;
+            terms?: null | components["schemas"]["LeaseTermsRequest"];
+            continueMemberships?: boolean;
+        };
         LeaseRequest: {
             /** Format: uuid */
             householdId: string;
@@ -4329,6 +5813,7 @@ export interface components {
             until: string;
             /** Format: double */
             monthlyRent: number | string;
+            terms?: null | components["schemas"]["LeaseTermsRequest"];
         };
         LeaseSnapshot: {
             /** Format: uuid */
@@ -4337,6 +5822,30 @@ export interface components {
             household: string;
             /** Format: date */
             until: string;
+        };
+        LeaseTerminationRequest: {
+            /** Format: date */
+            effectiveOn: string;
+            reason: string;
+            /** Format: byte */
+            version: string;
+        };
+        LeaseTerminationResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            effectiveOn: string;
+            /** Format: date */
+            originalUntil: string;
+            reason: string;
+            /** Format: byte */
+            version: string;
+        };
+        LeaseTermsRequest: {
+            currency: string;
+            /** Format: double */
+            deposit?: null | number | string;
+            notes?: null | string;
         };
         LeaseUpdateRequest: {
             /** Format: date */
@@ -4348,6 +5857,9 @@ export interface components {
             cancelled: boolean;
             /** Format: byte */
             version: string;
+        };
+        LivenessResponse: {
+            status: string;
         };
         LocalAccountCreatedResponse: {
             /** Format: uuid */
@@ -4475,6 +5987,9 @@ export interface components {
             until: string;
             /** Format: double */
             monthlyRent: number | string;
+            email: string;
+            phone: string;
+            terms?: null | components["schemas"]["LeaseTermsRequest"];
         };
         MoveInResponse: {
             /** Format: uuid */
@@ -4582,6 +6097,24 @@ export interface components {
             /** Format: int32 */
             total: number | string;
         };
+        PageOfBuildingLeaseTermsResponse: {
+            items: components["schemas"]["BuildingLeaseTermsResponse"][];
+            /** Format: int32 */
+            pageNumber: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
+        PageOfLeaseDraftResponse: {
+            items: components["schemas"]["LeaseDraftResponse"][];
+            /** Format: int32 */
+            pageNumber: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
         PageOfMeterReadingCorrection: {
             items: components["schemas"]["MeterReadingCorrection"][];
             /** Format: int32 */
@@ -4609,6 +6142,24 @@ export interface components {
             /** Format: int32 */
             total: number | string;
         };
+        PageOfPersonCreatedResponse: {
+            items: components["schemas"]["PersonCreatedResponse"][];
+            /** Format: int32 */
+            pageNumber: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
+        PageOfPersonDirectoryResponse: {
+            items: components["schemas"]["PersonDirectoryResponse"][];
+            /** Format: int32 */
+            pageNumber: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
         PageOfReadingView: {
             items: components["schemas"]["ReadingView"][];
             /** Format: int32 */
@@ -4620,6 +6171,51 @@ export interface components {
         };
         PageOfUnit: {
             items: components["schemas"]["Unit"][];
+            /** Format: int32 */
+            pageNumber: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
+        PageOfUnitHistoryRecord: {
+            items: components["schemas"]["UnitHistoryRecord"][];
+            /** Format: int32 */
+            pageNumber: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
+        PageOfUnitLeaseTermsResponse: {
+            items: components["schemas"]["UnitLeaseTermsResponse"][];
+            /** Format: int32 */
+            pageNumber: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
+        PageOfUnitMeter: {
+            items: components["schemas"]["UnitMeter"][];
+            /** Format: int32 */
+            pageNumber: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
+        PageOfUnitStatement: {
+            items: components["schemas"]["UnitStatement"][];
+            /** Format: int32 */
+            pageNumber: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
+        PageOfUnitWorkOrder: {
+            items: components["schemas"]["UnitWorkOrder"][];
             /** Format: int32 */
             pageNumber: number | string;
             /** Format: int32 */
@@ -4645,9 +6241,27 @@ export interface components {
             /** Format: uuid */
             id: string;
             displayName: string;
+            email: string;
+            phone: string;
+            /** Format: byte */
+            version: string;
+        };
+        PersonDirectoryResponse: {
+            /** Format: uuid */
+            id: string;
+            displayName: string;
+            email: string;
+            phone: string;
+            /** Format: byte */
+            version: string;
+            isOwner: boolean;
+            isResident: boolean;
+            account: null | components["schemas"]["DirectoryAccountResponse"];
         };
         PersonRequest: {
             displayName: string;
+            email: string;
+            phone: string;
         };
         PlatformDashboard: {
             /** Format: int32 */
@@ -4687,6 +6301,8 @@ export interface components {
             units: components["schemas"]["Unit"][];
             occupiedUnitIds: null | string[];
             openWorkOrderUnitIds: string[];
+            unitStatuses: components["schemas"]["UnitStatus"][];
+            features: components["schemas"]["LayoutFeature"][];
         };
         PropertySnapshot: {
             name: string;
@@ -4760,6 +6376,11 @@ export interface components {
             role: components["schemas"]["Role"];
             /** Format: uuid */
             buildingId: null | string;
+        };
+        SelfProfileResponse: {
+            displayName: string;
+            email: string;
+            phone: string;
         };
         SessionResponse: {
             signedIn: boolean;
@@ -4848,6 +6469,8 @@ export interface components {
             version: string;
         };
         Unit: {
+            /** Format: date-time */
+            deletedAt: null | string;
             /** Format: uuid */
             buildingId: string;
             /** Format: uuid */
@@ -4872,6 +6495,118 @@ export interface components {
             /** Format: byte */
             version: string;
         };
+        UnitAvailability: {
+            /** Format: uuid */
+            unitId: string;
+            isUnavailable: boolean;
+            reason: null | string;
+            /** Format: byte */
+            version: string;
+        };
+        UnitAvailabilityRequest: {
+            isUnavailable: null | boolean;
+            reason: null | string;
+            /** Format: byte */
+            version: string;
+        };
+        UnitCurrentLease: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            until: string;
+            /** Format: double */
+            monthlyRent: number | string;
+            currency: null | string;
+            /** Format: double */
+            deposit: null | number | string;
+        };
+        UnitDetailPermissions: {
+            lease: boolean;
+            meters: boolean;
+            statements: boolean;
+            history: boolean;
+        };
+        UnitDetailResponse: {
+            /** Format: uuid */
+            id: string;
+            number: string;
+            type: null | components["schemas"]["UnitType"];
+            /** Format: double */
+            area: number | string;
+            /** Format: int32 */
+            rooms: null | number | string;
+            isCommonSpace: boolean;
+            buildingName: string;
+            floorName: string;
+            archived: boolean;
+            occupancy: null | components["schemas"]["UnitOccupancy"];
+            operationalState: components["schemas"]["UnitOperation"];
+            currentLease: null | components["schemas"]["UnitCurrentLease"];
+            permissions: components["schemas"]["UnitDetailPermissions"];
+        };
+        UnitHistoryRecord: {
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            until: null | string;
+            cancelled: boolean;
+        };
+        UnitLayoutRequest: {
+            /** Format: double */
+            x: number | string;
+            /** Format: double */
+            y: number | string;
+            /** Format: double */
+            width: number | string;
+            /** Format: double */
+            height: number | string;
+            /** Format: byte */
+            version: string;
+        };
+        UnitLeaseTermsResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            unitId: string;
+            /** Format: uuid */
+            householdId: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            until: string;
+            /** Format: double */
+            monthlyRent: number | string;
+            cancelled: boolean;
+            /** Format: byte */
+            version: string;
+            householdName: string;
+            currency: null | string;
+            /** Format: double */
+            deposit: null | number | string;
+            /** Format: date */
+            originalUntil: null | string;
+            terminationReason: null | string;
+            /** Format: date-time */
+            endedAt: null | string;
+        };
+        UnitMeter: {
+            /** Format: uuid */
+            id: string;
+            serialNumber: string;
+            utility: string;
+            /** Format: date */
+            retiredOn: null | string;
+            recentReadings: components["schemas"]["UnitRecentReading"][];
+        };
+        /** @enum {null|string} */
+        UnitOccupancy: "Occupied" | "Vacant" | null;
+        /** @enum {string} */
+        UnitOperation: "Normal" | "OpenIssue" | "UnderMaintenance" | "Unavailable";
         UnitOwnership: {
             /** Format: uuid */
             unitId?: string;
@@ -4885,6 +6620,15 @@ export interface components {
             id?: string;
             /** Format: byte */
             version?: string;
+        };
+        UnitRecentReading: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            date: string;
+            /** Format: double */
+            value: number | string;
+            corrected: boolean;
         };
         UnitRequest: {
             /** Format: uuid */
@@ -4906,11 +6650,52 @@ export interface components {
             /** Format: int32 */
             rooms?: null | number | string;
         };
+        UnitStatement: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            until: string;
+            /** Format: date-time */
+            issuedAt: string;
+            /** Format: date */
+            dueDate: string;
+            /** Format: double */
+            total: number | string;
+            /** Format: double */
+            paid: number | string;
+            overdue: boolean;
+        };
+        UnitStatus: {
+            /** Format: uuid */
+            unitId: string;
+            occupancy: null | components["schemas"]["UnitOccupancy"];
+            operationalState: components["schemas"]["UnitOperation"];
+        };
         /** @enum {null|string} */
         UnitType: "Apartment" | "Commercial" | "Storage" | "Parking" | null;
+        UnitWorkOrder: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            status: components["schemas"]["WorkStatus"];
+            priority: components["schemas"]["Priority"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            dueAt: string;
+        };
         UnreadNotificationCountResponse: {
             /** Format: int32 */
             count: number | string;
+        };
+        UpdatePersonRequest: {
+            displayName: string;
+            email: string;
+            phone: string;
+            /** Format: byte */
+            version: string;
         };
         UpdateRoleRequest: {
             role: components["schemas"]["Role"];
@@ -4919,9 +6704,39 @@ export interface components {
             /** Format: byte */
             version: string;
         };
+        ValidationProblemDetails: {
+            type?: null | string;
+            title?: null | string;
+            /** Format: int32 */
+            status?: null | number | string;
+            detail?: null | string;
+            instance?: null | string;
+            errors?: {
+                [key: string]: string[];
+            };
+        };
         VersionRequest: {
             /** Format: byte */
             version: string;
+        };
+        WorkAttachmentEntry: {
+            /** Format: uuid */
+            id: string;
+            contentType: string;
+        };
+        WorkCommentEntry: {
+            /** Format: uuid */
+            id: string;
+            text: string;
+            /** Format: date-time */
+            at: string;
+            authorName: null | string;
+        };
+        WorkHistoryEntry: {
+            status: components["schemas"]["WorkStatus"];
+            /** Format: date-time */
+            at: string;
+            actorName: null | string;
         };
         WorkloadSnapshot: {
             /** Format: int32 */
@@ -4968,8 +6783,53 @@ export interface components {
             /** Format: byte */
             version?: string;
         };
+        WorkOrderDetail: {
+            workOrder: components["schemas"]["WorkOrderSnapshot"];
+            unitArchived: boolean;
+            assignedTechnician: null | components["schemas"]["WorkTechnician"];
+            canReopen: boolean;
+            /** Format: date-time */
+            reopenUntil: null | string;
+            history: components["schemas"]["WorkHistoryEntry"][];
+            comments: components["schemas"]["WorkCommentEntry"][];
+            attachments: components["schemas"]["WorkAttachmentEntry"][];
+        };
+        WorkOrderSnapshot: {
+            /** Format: uuid */
+            id: string;
+            /** Format: byte */
+            version: string;
+            /** Format: uuid */
+            buildingId: string;
+            /** Format: uuid */
+            unitId: string;
+            /** Format: uuid */
+            reportedBy: string;
+            /** Format: uuid */
+            technicianId: null | string;
+            /** Format: uuid */
+            categoryId: null | string;
+            title: string;
+            description: string;
+            status: components["schemas"]["WorkStatus"];
+            priority: components["schemas"]["Priority"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            dueAt: string;
+            /** Format: date-time */
+            resolvedAt: null | string;
+            /** Format: date-time */
+            autoCloseAt: null | string;
+            slaBreached: boolean;
+        };
         /** @enum {string} */
         WorkStatus: "Submitted" | "Triaged" | "Assigned" | "InProgress" | "Resolved" | "Closed" | "Cancelled" | "OnHold";
+        WorkTechnician: {
+            /** Format: uuid */
+            id: string;
+            displayName: string;
+        };
     };
     responses: never;
     parameters: never;

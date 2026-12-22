@@ -106,6 +106,17 @@
   persistence, authentication, caching, messaging, or deployment architecture
   must add or update the relevant ADR and architecture docs in the same PR.
   Do not mark a proposed decision accepted without approval.
+- Assess the [SEC-01 threat model](docs/architecture/threat-model.md) on every
+  PR, even after SEC-01 is Done. Changes to identity, authorization, data flows,
+  personal data, uploads/exports, ingress, secrets/keys, storage, workers/caches
+  or delivery authority must update affected threats, mitigations, evidence and
+  residual-risk ownership in the same PR; otherwise explain why it is unaffected.
+  Preserve stable threat IDs and distinguish verified controls from assumptions.
+  Before the final capstone hand-in, include or link the exact final reviewed
+  model revision in the actual submission index/README, or its canonical release
+  record if that is the submission vehicle. This does not require a separate
+  submission document or a new weekly release for every PR; model maintenance
+  continues after the reviewed baseline work item is Done.
 - For every design or architecture change, review
   `docs/architecture/data-model.md` and `docs/architecture/data-dictionary.md`.
   Update affected ERDs, module/access-pattern coverage, columns and types,
@@ -123,6 +134,17 @@
 
 - Before creating or reopening a PR, confirm that the user explicitly authorized
   that action. Do not infer permission from a request to commit or fix issues.
+- After pushing changes to a branch with an existing open PR, update that PR's
+  description to reflect the complete current diff, not just the latest commit.
+  Keep the summary, behavior changes, architecture impact, validation commands
+  and actual results, applicable screenshots, and task-hour totals current.
+  Read the existing description and applicable PR template first; preserve the
+  required headings, comments, checklist items, ordering, and still-valid content.
+  Remove or correct stale claims and read the description back to verify the
+  update. An issue or PR comment is not a substitute. Treat this maintenance as
+  part of a commit-and-push request unless the user explicitly excludes PR
+  updates; if excluded or blocked, report that the description remains stale.
+  This does not authorize creating or reopening a PR.
 - Use the [Appendix D contributor templates](docs/templates/README.md) for
   feature PRs, weekly release PRs, ADRs, and feature specs. Assign directly
   relevant tasks to the contributing engineer and record this change's

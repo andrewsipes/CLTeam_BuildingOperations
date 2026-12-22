@@ -19,6 +19,24 @@ namespace BuildingOperations.Tests;
 public sealed class ApiContractTests
 {
     [Fact]
+    public async Task HostedLivenessIsNonCacheableAndDocumentsOptionalBuildHeader()
+    {
+        using var factory = new ContractFactory();
+        using var client = Client(factory);
+        using var live = await client.GetAsync("/health/live");
+        Assert.Equal(HttpStatusCode.OK, live.StatusCode);
+        Assert.True(live.Headers.CacheControl?.NoStore == true);
+        Assert.Equal("live", JsonNode.Parse(await live.Content.ReadAsStringAsync())?["status"]?.GetValue<string>());
+
+        Authenticate(client);
+        var document = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"));
+        var headers = document?["paths"]?["/health/live"]?["get"]?["responses"]?["200"]?["headers"];
+        Assert.Equal("string", headers?["X-Backend-Build"]?["schema"]?["type"]?.GetValue<string>());
+        Assert.False(headers?["X-Backend-Build"]?["required"]?.GetValue<bool>() ?? false);
+        Assert.True(headers?["Cache-Control"]?["required"]?.GetValue<bool>());
+    }
+
+    [Fact]
     public void LocalDatabaseConfigurationDoesNotUseAzureOverrides()
     {
         const string connection = "Server=unused;Database=unused;Integrated Security=true;Pooling=false;Max Pool Size=43;TrustServerCertificate=true";
@@ -78,39 +96,6 @@ public sealed class ApiContractTests
             scope.ServiceProvider.GetRequiredService<OperationsDbContext>());
         Assert.Contains(expectedError, error.Message);
         Assert.DoesNotContain("synthetic-input", error.ToString());
-    }
-
-    [Fact]
-    public async Task OpenApiRequiresAuthenticationAndDoesNotAcceptBearerTokens()
-    {
-        using var factory = new ContractFactory();
-        using var client = Client(factory);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/openapi/v1.json")).StatusCode);
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "synthetic-token");
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/openapi/v1.json")).StatusCode);
-        Authenticate(client);
-        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/openapi/v1.json")).StatusCode);
-    }
-
-    [Fact]
-    public async Task DevelopmentSwaggerUiAndItsDocumentRequireAuthentication()
-    {
-        using var factory = new ContractFactory("Development");
-        using var client = Client(factory);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/swagger/index.html")).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/swagger/swagger-ui-bundle.js")).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/openapi/v1.json")).StatusCode);
-
-        Authenticate(client);
-        var redirect = await client.GetAsync("/swagger");
-        Assert.Equal(HttpStatusCode.MovedPermanently, redirect.StatusCode);
-        var page = await client.GetAsync(redirect.Headers.Location);
-        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
-        Assert.Equal("text/html", page.Content.Headers.ContentType?.MediaType);
-        Assert.Contains("index.js", await page.Content.ReadAsStringAsync());
-        Assert.Contains("../openapi/v1.json", await client.GetStringAsync("/swagger/index.js"));
-        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/swagger/swagger-ui-bundle.js")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/openapi/v1.json")).StatusCode);
     }
 
     [Theory]
@@ -202,6 +187,19 @@ public sealed class ApiContractTests
         var document = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"))!;
         var paths = document["paths"]!;
         const string schemaRoot = "#/components/schemas/";
+        var selfProfileOperation = paths["/api/v1/me/profile"]!["get"]!;
+        var expectedAccount = Assert.Single(selfProfileOperation["parameters"]!.AsArray());
+        Assert.Equal("expectedAccountId", (string?)expectedAccount!["name"]);
+        Assert.Equal("query", (string?)expectedAccount["in"]);
+        Assert.Equal(true, (bool?)expectedAccount["required"]);
+        Assert.Equal("uuid", (string?)expectedAccount["schema"]!["format"]);
+        var selfProfile = selfProfileOperation["responses"]!;
+        Assert.Equal(schemaRoot + "SelfProfileResponse", (string?)selfProfile["200"]!["content"]!["application/json"]!["schema"]!["$ref"]);
+        Assert.True((bool?)selfProfile["200"]!["headers"]!["Cache-Control"]!["required"]);
+        Assert.Contains("no-store", (string?)selfProfile["200"]!["headers"]!["Cache-Control"]!["description"]);
+        Assert.Equal(schemaRoot + "ValidationProblemDetails", (string?)selfProfile["400"]!["content"]!["application/problem+json"]!["schema"]!["$ref"]);
+        Assert.Equal(schemaRoot + "ProblemDetails", (string?)selfProfile["401"]!["content"]!["application/problem+json"]!["schema"]!["$ref"]);
+        Assert.Equal(schemaRoot + "ProblemDetails", (string?)selfProfile["403"]!["content"]!["application/problem+json"]!["schema"]!["$ref"]);
         Assert.Equal(schemaRoot + "SessionResponse", (string?)paths["/api/v1/auth/session"]!["get"]!["responses"]!["200"]!["content"]!["application/json"]!["schema"]!["$ref"]);
         Assert.Equal(schemaRoot + "LoginResponse", (string?)paths["/api/v1/auth/login"]!["post"]!["responses"]!["200"]!["content"]!["application/json"]!["schema"]!["$ref"]);
         Assert.Equal(schemaRoot + "PageOfNotification", (string?)paths["/api/v1/notifications"]!["get"]!["responses"]!["200"]!["content"]!["application/json"]!["schema"]!["$ref"]);
@@ -210,13 +208,54 @@ public sealed class ApiContractTests
         Assert.Contains("kind", schemas["Notification"]!["required"]!.AsArray().Select(value => (string?)value));
     }
 
-    private static HttpClient Client(ContractFactory factory) => factory.CreateClient(
+    [Fact]
+    public async Task OpenApiDescribesLeaseDraftActivationAndOverlap()
+    {
+        using var factory = new ContractFactory();
+        using var client = Client(factory);
+        Authenticate(client);
+        var document = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"))!;
+        var responses = document["paths"]!["/api/v1/buildings/{buildingId}/lease-drafts/{id}/activate"]!["post"]!["responses"]!;
+        Assert.Equal(true, (bool?)responses["201"]!["headers"]!["Location"]!["required"]);
+        Assert.Equal("#/components/schemas/Lease", (string?)responses["201"]!["content"]!["application/json"]!["schema"]!["$ref"]);
+        Assert.Equal("#/components/schemas/ProblemDetails", (string?)responses["409"]!["content"]!["application/problem+json"]!["schema"]!["$ref"]);
+    }
+
+    [Fact]
+    public async Task OpenApiDescribesLeaseTermsValidationAndAmendmentConflicts()
+    {
+        using var factory = new ContractFactory();
+        using var client = Client(factory);
+        Authenticate(client);
+        var document = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"))!;
+        var terms = document["components"]!["schemas"]!["LeaseTermsRequest"]!;
+        Assert.Contains("currency", terms["required"]!.AsArray().Select(value => (string?)value));
+        var fields = terms["properties"]!;
+        Assert.Equal("^[A-Za-z]{3}$", (string?)fields["currency"]!["pattern"]);
+        Assert.Equal(0m, (decimal?)fields["deposit"]!["minimum"]);
+        Assert.Equal(100000000m, (decimal?)fields["deposit"]!["maximum"]);
+        Assert.Equal(1000, (int?)fields["notes"]!["maxLength"]);
+        var renewal = document["components"]!["schemas"]!["LeaseRenewalRequest"]!;
+        Assert.DoesNotContain("continueMemberships", renewal["required"]!.AsArray().Select(value => (string?)value));
+        Assert.Equal(0m, (decimal?)renewal["properties"]!["monthlyRent"]!["minimum"]);
+        Assert.Equal(100000000m, (decimal?)renewal["properties"]!["monthlyRent"]!["maximum"]);
+        var termination = document["components"]!["schemas"]!["LeaseTerminationRequest"]!;
+        Assert.Equal(400, (int?)termination["properties"]!["reason"]!["maxLength"]);
+        var responses = document["paths"]!["/api/v1/leases/{id}"]!["put"]!["responses"]!;
+        Assert.Equal("#/components/schemas/Lease", (string?)responses["200"]!["content"]!["application/json"]!["schema"]!["$ref"]);
+        var conflict = responses["409"]!;
+        Assert.Equal("#/components/schemas/ProblemDetails", (string?)conflict["content"]!["application/problem+json"]!["schema"]!["$ref"]);
+        Assert.Contains("lease_ended", (string?)conflict["description"]);
+        Assert.Contains("lease_terminated", (string?)conflict["description"]);
+    }
+
+    internal static HttpClient Client(ContractFactory factory) => factory.CreateClient(
         new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
 
-    private static void Authenticate(HttpClient client) =>
+    internal static void Authenticate(HttpClient client) =>
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Test", ApiFactory.AdminOid.ToString());
 
-    private sealed class ContractFactory(string environment = "Testing",
+    internal sealed class ContractFactory(string environment = "Testing",
         string connection = "Server=unused;Database=unused;Integrated Security=true", bool useAzureSql = false) : WebApplicationFactory<Program>
     {
         protected override IHost CreateHost(IHostBuilder builder)
@@ -248,5 +287,43 @@ public sealed class ApiContractTests
                 options.DefaultChallengeScheme = "Test";
             }).AddScheme<AuthenticationSchemeOptions, TestAuthHandler>("Test", _ => { }));
         }
+    }
+
+}
+
+public sealed partial class ApiTests
+{
+    [Fact]
+    public async Task OpenApiRequiresAuthenticationAndDoesNotAcceptBearerTokens()
+    {
+        using var client = factory.Client();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/openapi/v1.json")).StatusCode);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "synthetic-token");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/openapi/v1.json")).StatusCode);
+        ApiContractTests.Authenticate(client);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/openapi/v1.json")).StatusCode);
+    }
+
+    [Fact]
+    public async Task DevelopmentSwaggerUiAndItsDocumentRequireAuthentication()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        using var development = new ApiContractTests.ContractFactory("Development", db.Database.GetConnectionString()!);
+        using var client = ApiContractTests.Client(development);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/swagger/index.html")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/swagger/swagger-ui-bundle.js")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/openapi/v1.json")).StatusCode);
+
+        ApiContractTests.Authenticate(client);
+        var redirect = await client.GetAsync("/swagger");
+        Assert.Equal(HttpStatusCode.MovedPermanently, redirect.StatusCode);
+        var page = await client.GetAsync(redirect.Headers.Location);
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        Assert.Equal("text/html", page.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("index.js", await page.Content.ReadAsStringAsync());
+        Assert.Contains("../openapi/v1.json", await client.GetStringAsync("/swagger/index.js"));
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/swagger/swagger-ui-bundle.js")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/openapi/v1.json")).StatusCode);
     }
 }

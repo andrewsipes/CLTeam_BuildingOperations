@@ -4,12 +4,16 @@ import { Application } from './context';
 import { DashboardPage } from './dashboard';
 import { Profile, Role, WorkOrder } from './types';
 import { managerDashboard, platformDashboard, residentDashboard } from './test/dashboard-data';
+import { openSessionChangeChannel } from './auth';
+import { ApiError } from './api';
 
 beforeEach(() => window.localStorage.clear());
 
 const grant = (role: Role, buildingId = 'building') => ({
   id: `${role}-${buildingId}`, role, buildingId: role === 'Administrator' ? null : buildingId,
 });
+const contact = { displayName: 'Synthetic resident', email: 'resident@example.invalid', phone: '+1 202-555-0101' };
+const contactPath = '/me/profile?expectedAccountId=user';
 const repair = (id: string, changes: Partial<WorkOrder> = {}): WorkOrder => ({
   id, version: 'v1', buildingId: 'building', unitId: 'unit', title: id, description: '',
   status: 'Assigned', priority: 'Normal', dueAt: '2026-12-04T10:00:00Z',
@@ -20,6 +24,8 @@ function setup(roles: Profile['roles'], work: WorkOrder[] = [], responses: Recor
   const layouts = new Map<string, unknown>();
   const api = vi.fn().mockImplementation(async (path: string, method?: string, body?: { layout: unknown }) => {
     if (path in responses) return responses[path];
+    if (path === '/me') return { id: userId, personId: 'person', roles };
+    if (path.startsWith('/me/profile?')) return contact;
     if (path === '/me/dashboard-layout') {
       if (method === 'PUT') layouts.set(userId, { layout: structuredClone(body!.layout), version: `v${++layoutVersion}` });
       return layouts.get(userId) || { layout: { order: [], sizes: {}, hidden: [] }, version: null };
@@ -36,6 +42,7 @@ function setup(roles: Profile['roles'], work: WorkOrder[] = [], responses: Recor
       units: ['unit', 'other-unit'].map((id, i) => ({ id, floorId: 'floor', number: `10${i + 1}`,
         x: i * 100, y: 0, width: 90, height: 80 })),
       openWorkOrderUnitIds: ['unit', 'other-unit'], occupiedUnitIds: ['other-unit'],
+      unitStatuses: ['unit', 'other-unit'].map(unitId => ({ unitId, occupancy: 'Occupied', operationalState: 'OpenIssue' })),
     };
     return { items: [], total: 0 };
   });
@@ -72,7 +79,123 @@ test('resident home shows personal requests and relevant destinations without st
   expect(screen.queryByText('Unit Lobby')).not.toBeInTheDocument();
   expect(screen.getByText('No announcements available.')).toBeInTheDocument();
   expect(screen.queryByRole('link', { name: /audit|assign|configuration/i })).not.toBeInTheDocument();
-  expect(api.mock.calls.every(([path]) => /^\/(me\/dashboard-layout|dashboard|work-orders|announcements|notifications)/.test(path))).toBe(true);
+  expect(api.mock.calls.every(([path]) => /^\/(me(?:$|\/(?:dashboard-layout|profile))|dashboard|work-orders|announcements|notifications)/.test(path))).toBe(true);
+});
+
+test('resident contact details recover independently and disappear when the account changes', async () => {
+  const first = Promise.withResolvers<typeof contact>();
+  const responses: Record<string, unknown> = { [contactPath]: first.promise };
+  const { api, rerender, View } = setup([grant('Resident')], [], responses);
+  const widget = () => within(screen.getByRole('region', { name: 'My profile & access' }));
+  expect(widget().getByRole('status')).toHaveTextContent('Loading your contact details');
+  await waitFor(() => expect(api).toHaveBeenCalledWith(contactPath));
+  first.reject(new Error('Synthetic contact read failed'));
+  expect(await widget().findByRole('alert')).toHaveTextContent('Synthetic contact read failed');
+  expect(widget().getByText(/current role assignments/)).toBeVisible();
+  responses[contactPath] = contact;
+  rerender(<View revision={1} />);
+  expect(await widget().findByText(contact.email)).toBeVisible();
+  expect(widget().getByText(contact.displayName)).toBeVisible();
+  expect(widget().getByText(contact.phone)).toBeVisible();
+
+  const next = Promise.withResolvers<typeof contact>();
+  responses['/me/profile?expectedAccountId=second-user'] = next.promise;
+  rerender(<View revision={1} userId="second-user" />);
+  expect(widget().queryByText(contact.email)).not.toBeInTheDocument();
+  next.resolve({ ...contact, email: 'second-resident@example.invalid' });
+  expect(await widget().findByText('second-resident@example.invalid')).toBeVisible();
+});
+
+test('refresh clears contact details and waits for a verified workspace account', async () => {
+  const identity = Promise.withResolvers<{ id: string }>();
+  const responses: Record<string, unknown> = {};
+  const { api, rerender, View } = setup([grant('Resident')], [], responses);
+  expect(await screen.findByText(contact.email)).toBeVisible();
+  api.mockClear();
+  responses['/me'] = identity.promise;
+  responses[contactPath] = { ...contact, email: 'different-resident@example.invalid' };
+  rerender(<View revision={1} />);
+  expect(screen.queryByText(contact.email)).not.toBeInTheDocument();
+  await waitFor(() => expect(api).toHaveBeenCalledWith('/me'));
+  expect(api.mock.calls.some(([path]) => path.startsWith('/me/profile'))).toBe(false);
+  identity.resolve({ id: 'different-account' });
+  expect(await screen.findByRole('alert')).toHaveTextContent('Your signed-in account changed.');
+  expect(screen.queryByText('different-resident@example.invalid')).not.toBeInTheDocument();
+  expect(api.mock.calls.some(([path]) => path.startsWith('/me/profile'))).toBe(false);
+});
+
+test('an account change during the contact request discards the response', async () => {
+  const pending = Promise.withResolvers<typeof contact>();
+  const responses: Record<string, unknown> = { [contactPath]: pending.promise };
+  const { api } = setup([grant('Resident')], [], responses);
+  await waitFor(() => expect(api).toHaveBeenCalledWith(contactPath));
+  responses['/me'] = { id: 'different-account' };
+  pending.resolve({ ...contact, email: 'different-resident@example.invalid' });
+  expect(await screen.findByRole('alert')).toHaveTextContent('Your signed-in account changed.');
+  expect(screen.queryByText('different-resident@example.invalid')).not.toBeInTheDocument();
+});
+
+test('a contact request from a transient account switch is bound to the workspace account', async () => {
+  const rejected = Promise.withResolvers<typeof contact>();
+  const differentEmail = 'different-resident@example.invalid';
+  const { api } = setup([grant('Resident')], [], {
+    '/me/profile': { ...contact, email: differentEmail },
+    [contactPath]: rejected.promise,
+  });
+  // Both /me calls would see the original account; the cookie is different only on the contact request.
+  await waitFor(() => expect(api).toHaveBeenCalledWith(contactPath));
+  rejected.reject(new ApiError(403, 'The requested operation is not permitted.'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('The requested operation is not permitted.');
+  expect(screen.queryByText(differentEmail)).not.toBeInTheDocument();
+});
+
+test('cross-tab and visibility changes clear contact details until reverified', async () => {
+  const responses: Record<string, unknown> = {};
+  const { api } = setup([grant('Resident')], [], responses);
+  const channel = openSessionChangeChannel()!;
+  try {
+    expect(await screen.findByText(contact.email)).toBeVisible();
+    const identity = Promise.withResolvers<{ id: string }>();
+    responses['/me'] = identity.promise;
+    channel.postMessage(null);
+    await waitFor(() => expect(screen.queryByText(contact.email)).not.toBeInTheDocument());
+    identity.resolve({ id: 'user' });
+    expect(await screen.findByText(contact.email)).toBeVisible();
+
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    try {
+      fireEvent(document, new Event('visibilitychange'));
+      expect(screen.queryByText(contact.email)).not.toBeInTheDocument();
+      api.mockClear();
+      hidden.mockReturnValue(false);
+      responses['/me'] = Promise.resolve({ id: 'signed-out' });
+      fireEvent(document, new Event('visibilitychange'));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Your signed-in account changed.');
+      expect(api.mock.calls.some(([path]) => path.startsWith('/me/profile'))).toBe(false);
+    } finally { hidden.mockRestore(); }
+  } finally { channel.close(); }
+});
+
+test('without BroadcastChannel, blur clears contacts and focus requires fresh identity', async () => {
+  vi.stubGlobal('BroadcastChannel', undefined);
+  const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  try {
+    const responses: Record<string, unknown> = {};
+    const { api } = setup([grant('Resident')], [], responses);
+    expect(await screen.findByText(contact.email)).toBeVisible();
+    focus.mockReturnValue(false);
+    fireEvent.blur(window);
+    expect(screen.queryByText(contact.email)).not.toBeInTheDocument();
+    api.mockClear();
+    responses['/me'] = { id: 'different-account' };
+    focus.mockReturnValue(true);
+    fireEvent.focus(window);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your signed-in account changed.');
+    expect(api.mock.calls.some(([path]) => path.startsWith('/me/profile'))).toBe(false);
+  } finally {
+    focus.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });
 test('technician map reports pending assignments after floor geometry is ready', async () => {
   const work = Promise.withResolvers<{ items: WorkOrder[]; total: number }>();

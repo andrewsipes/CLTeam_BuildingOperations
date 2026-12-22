@@ -1,10 +1,136 @@
 # FE-C02: Frontend rendering strategy
 
+### M2-07 complete unit page (2026-12-21)
+
+The existing dynamic `/map/[id]?buildingId=...` shell now loads a typed,
+unit-scoped summary rather than the whole map. After summary authorization,
+independent paginated collections load work, meters/readings, statements and
+recorded period history. Each has loading, empty, error/retry and populated
+states; summary 403/404 and section restrictions remain distinct. Request
+identities include account transport, building, unit and mutation revision;
+scope changes clear old data and late responses cannot overwrite a new scope.
+Expanding meter history reuses the existing reading endpoint and pagination.
+Lease, reading, retirement, billing-period, due-date and history calendar dates
+are displayed as ISO dates without timezone conversion. Actual issued/work
+timestamps retain localized time display.
+
+Normal map activation retains the previously requested modal summary and its
+filters. An accessible **Open full unit details** link opens the complete page;
+Tab/Shift+Tab wrap across both Close and the link, and Escape still restores
+the opener. Modified clicks retain direct unit links. Existing sign-in return,
+direct navigation and refresh behavior are retained. The API, not permission
+flags or hidden controls, authorizes every independently requested section.
+No new storage, framework, dependency, SSR authentication or polling is added.
+
+### M2-04 reversible unit removal (2026-12-21)
+
+The existing client floor editor adds an options-first Restore removed unit
+dialog using the typed, paginated units endpoint. Loading, error/retry, empty
+and populated states are distinct. Selection identifies the retained record
+by ID, and restoration remains a local draft until the atomic floor Save.
+Cancel performs no restore/delete write. History optionally loads removed
+units without adding them to active work/assignment selectors; archived
+history hides lease and ownership/occupancy mutation controls. Repair detail
+uses the API's unitArchived flag to hide management controls. The API remains
+the authority and rejects stale or archived writes even from another tab.
+Core size fields are absent for structural stairs/elevators and read-only
+for matching legacy common areas. No browser-storage authority or new route
+is introduced.
+
 - Status: Route inventory below reflects FE-C03; authenticated SSR changes below are proposals.
 - Requirement: [FE-C02 (#88)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/88)
 - Framework: [ADR 006: Next.js frontend baseline](../adr/006-nextjs-frontend.md)
 
 ## Current behavior
+
+**M2-04 floor-wide draft (2026-12-21, supersedes per-object saving below):**
+Edit mode owns one local draft for every object on the selected floor.
+Selection never saves, cancels or prompts. Save sends a single typed atomic
+floor request; Cancel restores the entire floor. Floor changes/Finish editing
+ask only when the floor is dirty. Additions and unit/feature removals are staged;
+an incomplete new unit can be removed without losing other edits. Off-selection
+errors still disable Save and show feedback. Failed saves retain all values
+and original versions; clean refreshes accept authoritative geometry, while
+dirty refreshes do not silently overwrite the draft.
+One wrapping Layout toolbar groups object creation/deletion, canvas sizing,
+snapping and selection using native keyboard controls (not an ARIA toolbar
+with missing arrow-key behavior). Saved-unit deletion is confirmed and staged;
+unused-unit authorization/history checks remain server-side.
+Structural creation uses a native modal dialog for kind/label/rotation/size,
+then adds the completed object to the existing floor draft. Native modal focus
+containment and Escape/Cancel restore the opener without losing floor edits.
+Creation fields are shared with the selected-object editor.
+Creation-only stairs/elevator presets use 90 by 80 layout units (the confirmed
+Floor 1 reference). Untouched size fields follow the selected kind's preset;
+customized fields are preserved. Existing draft/saved-object editing does not
+reapply presets or rewrite persisted geometry.
+Shared tooltip content uses bold labels and separate occupancy/maintenance rows
+in normal and edit mode, preserving role-filtered status and existing portal,
+hover, focus and dismissal behavior. Missing values are not invented.
+
+The editable SVG has a fixed-height canvas and a session-stable viewBox.
+Pointer-down freezes its inverse screen transform; selection, feedback and
+pointer release cannot refit it. Fit floor/More canvas space explicitly resize
+the view, and adding an object expands the canvas to contain it. A visible
+10-unit grid, non-scaling borders and invalid-object outlines clarify boundaries.
+Drag snaps to nearby grid/object edges within six screen pixels; Alt bypasses
+snapping. Numeric fields and keyboard increments remain exact. Pointer cancel
+restores pre-gesture geometry/dirty state. Stable keyed SVG ordering preserves
+focus. The shared ActionForm reports pending synchronously before its React
+transition, preventing competing edits/scope changes throughout the batch save.
+The API remains the authority for access, conflicts and final geometry.
+No browser-storage persistence, new service boundary or real-time push is added;
+ADR 006 remains proposed and unchanged.
+
+**M2-04 in-map unit creation (2026-12-20):** Edit floor layout now includes
+Add unit. It reuses Properties' unit-classification fields, the typed creation
+endpoint and standard form errors. A local draft appears in the same SVG and
+is draggable/keyboard-positionable; no creation occurs before explicit Save.
+The returned unit remains selected and visible while the map refresh is pending,
+without duplicate drawings. Later saves use its rowversion and geometry-only
+endpoint. Cancel and failed-save behavior preserve the existing draft contract.
+Both entry points use Administrator or exact-building BuildingManager visibility;
+the API independently enforces those grants. No schema, route, authentication,
+deployment architecture, browser-storage authority or service boundary changes.
+
+**M2-04 shared-layout editor (2026-12-20, latest review):** `/map` offers
+administrator or assigned-manager in-place editing of its standard map; the separate Properties
+placement editor is superseded. The shared map shell retains its horizontal
+legend and floor controls and hosts one editable drawing for the selected floor.
+Normal and editable unit drawings share the same renderer, status colors and
+labels. The selected floor and rendering scale carry across modes. Status
+filters temporarily show all objects during editing, then resume their prior value.
+The standalone desktop map uses 85% width and a 20rem height cap; small screens
+retain full width. This does not shrink or rewrite stored geometry.
+Drag, keyboard arrows and exact numeric controls edit a local draft; only Save
+writes the building-scoped versioned API. This local draft is not browser
+storage or a user-specific saved layout. All map consumers render the database
+feature collection. Corridors/walls sit below Units; stairs/elevators sit
+above. Saved full-floor bounds remain stable under status filters.
+Door-removal refinement (2026-12-20): doors are no longer supported in viewing
+maps, placement previews or feature choices. The API/model and seed also omit
+them; a follow-up migration removes previously stored door-feature rows.
+The Map entry point and editor appear for administrators and the target building's manager;
+API enforcement remains independent of UI visibility. Neither real-time push
+nor the separate auto-refresh backlog is introduced.
+Editor interaction correction (2026-12-20): a first pointer gesture selects
+and moves any unit or structural feature; the root SVG remains mounted across
+selection so pointer capture is retained. An empty new-feature draft no longer
+covers existing objects. Hover and keyboard focus expose an adjacent, viewport-
+bounded details tooltip in the placement preview; Escape dismisses it.
+Focused objects can be selected and moved with the keyboard. Unsaved-selection
+confirmation, explicit Save/Cancel, versioned writes and role checks remain.
+Pointer movement also establishes hover when scrolling or rendering places an
+object beneath the pointer without a new enter event; it does not undo Escape
+dismissal. Selecting a structural feature preserves keyboard focus even when
+the feature moves to the selected drawing layer.
+This correction changes no API, database schema, cache, authentication or
+deployment boundary; the data model and dictionary remain accurate.
+The map read retains successfully loaded data during same-building refresh so a
+successful Save does not unmount Edit mode. Account/building changes still
+invalidate the scoped cache, and changing buildings remounts the map. Finish
+editing and floor changes protect unsaved drafts; pending writes disable those
+controls. Backend authorization and rowversion checks remain authoritative.
 
 [`/`](../../frontend/src/app/page.tsx),
 [`/sign-in`](../../frontend/src/app/sign-in/page.tsx),
@@ -19,6 +145,13 @@ checks and data loading. `/#notifications` and `/#work-orders` still work.
 the same request-time shell and browser data loading as the maintenance list.
 Both legacy repair bookmarks still work. Links from the maintenance list
 carry the selected building as a navigation hint, not an authorization grant.
+Lease reminders link to `/residents?leaseId={id}` in the existing workspace
+shell. After session initialization, the browser resolves the authorized
+lease by ID and saves its building as the workspace selection, so returning
+to the building's lease list retains the authorized scope. Missing or inaccessible
+leases show not found; unexpected errors offer a retry. The inbox selection
+does not determine the target. Local and Microsoft sign-in preserve the
+validated lease ID as a return hint without granting resource access.
 The other workspace screens are also available at their own paths: `/dashboard`,
 `/properties`, `/map`, `/residents`, `/billing`, `/announcements`, `/audit`,
 `/administration`, and `/settings`. They retain current client data loading.
@@ -27,8 +160,74 @@ destination. Role-restricted screens show access denied without loading their
 page data. Unknown paths and missing repairs have a not-found view; unexpected
 rendering failures have a retryable error boundary.
 The [browser API client](../../frontend/src/api.ts) fetches with `no-store`.
+M1-03 administration uses two server-filtered contact directories and an on-demand
+selected-person read rather than downloading unrelated account records.
+The modules stack vertically with Management first.
+Each group has a top search box, independent retry and an all-matches contact
+dropdown with separate View/Edit buttons. Selection alone does not fetch details;
+View opens details and Edit opens the form directly in the same modal shell.
+Search changes clear only their module's choice. Pending/failed reads and
+removed selections disable the actions rather than targeting stale results.
+Contact/account/role actions appear only for the selected person; reads refresh
+after confirmed mutations. A top-level Add a contact button opens a creation
+dialog; existing contacts open in a native modal dialog, with role editing
+inside that same dialog. Native modal background inertness is supplemented by
+explicit Tab/Shift+Tab boundary wrapping; lifecycle cleanup restores scrolling
+and opener focus.
+There are no visible paging controls. The existing typed all-pages reader loads
+matching API batches of 100 before enabling selection; a later-batch failure is
+an error rather than a partial successful list. No cache or routing change.
+The edit dialog offers confirmed, versioned logical deletion; it disables
+self-deletion by person ID and blocks concurrent save/delete, repeat submission,
+and dismissal while pending. Success closes the dialog and refreshes both groups;
+failure preserves the draft. The backend independently enforces self-protection,
+retains history, disables login and revokes sessions in one transaction. See the
+updated [data model](data-model.md), [dictionary](data-dictionary.md), and
+[API contract](api-conventions.md#m1-03-person-contracts-2026-12-14).
+Directory membership is derived from existing grants,
+ownerships and household members, not cached in a new table or permission role.
+Selection changes discard obsolete read results and unmount the previous editor.
+See the [identity contract](../specs/m1-identity-and-sessions.md#m1-03-selected-contact-administration-2026-12-15).
 `/config.json`, `/api/*`, `/openapi/*`, and `/health/*` are request-time
-handlers, not pages. Leave their response and authorization behavior unchanged.
+handlers, not pages. Preserve upstream response and authorization behavior.
+The [SEC-11 boundary contract](api-conventions.md#authentication-and-frontend-boundaries-sec-11-2026-12-14)
+adds safe correlated ProblemDetails for frontend-generated errors without changing
+rendering, session handling, data access, or the boundaries in ADR 006.
+
+The resident dashboard fetches [self-profile contact details](api-conventions.md#sec-13-self-service-contact-details)
+in the browser, separately from session bootstrap and building summaries. The
+response is not shared or stored in the workspace read cache or browser storage.
+The existing profile widget handles loading, failure, and refresh without
+replacing role information or the rest of the dashboard. No rendering or
+hosting decision in ADR 006 changes.
+
+### SEC-04: Plain-text output and Content Security Policy
+
+[SEC-04 (#135)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/135)
+does not add a rich-text surface. Repair descriptions, comments, staff notes,
+and announcement bodies are length-validated strings, not HTML or Markdown.
+Angle brackets and ampersands are preserved as text; React encodes them when
+rendering. The allowed set of rich-text elements and attributes is empty
+because these fields are never parsed as markup. This is not a sanitizer.
+If formatted content is introduced, define an explicit server-side element,
+attribute, and URL allowlist and test it before rendering any rich content.
+
+The [Next proxy](../../frontend/src/proxy.ts) sends an **enforcing** CSP on the
+landing, sign-in, and workspace document routes, including direct repair
+details. The policy matches the nonce Next uses on framework scripts, changes
+on each response, and marks matching responses `no-store`. Production does
+not allow `unsafe-inline` or `unsafe-eval` scripts. Do not assume the same
+policy covers unlisted framework fallback documents, static files, API route
+handlers or a hosted ingress. Any new screen must maintain its document-level
+CSP; deployed HTTPS and edge headers are tracked separately in [SEC-06 (#211)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/211).
+
+The [repair browser scenarios](../../frontend/e2e/repair-management.spec.ts)
+submit ordinary text containing literal markup through the actual form and
+reload the persisted repair. The browser verifies the same text is visible,
+no formatting element was created, the document has an enforced policy, and
+the HTML script nonces match a different header nonce on each full request.
+The [SQL-backed API cases](../../backend.Tests/ApiTests.cs) cover invalid
+input, persisted JSON text, literal title search and escaped CSV output.
 
 ## Proposed routes
 
@@ -53,6 +252,54 @@ or widget. A prerendered shell contains no account, session, or deployment data.
 | `#settings` | `/settings` | Request-rendered shell; the client loads SLA policies and the maintenance/utility catalog separately. | Each list shows loading, empty, error with resource-specific retry, or populated results. A save refreshes the workspace as before. The API still authorizes reads and writes. |
 
 ## Implementation and verification
+
+### FE-C09: Responsive role flows
+
+[FE-C09 (#94)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/94)
+reuses the signature browser suite for the viewport checks below. Each flow
+checks for page-level horizontal overflow. Wide tables can still scroll
+within their containers; the technician test reaches and taps the queue's
+action without widening the document.
+
+| Roles | Viewport (CSS px) | Representative browser evidence |
+|---|---|---|
+| Resident, technician | 360 × 800, touch enabled | Scoped floor map, repair report and closure, assigned-work queue action, simulated payment and zero balance |
+| Manager | 768 × 1024 and 1440 × 900 | Repair assignment at tablet width, billing preview and reachable issuance control at both widths |
+| Administrator | 768 × 1024 and 1440 × 900 | People directory and contact dialog; cancel returns focus to the opener |
+
+PR CI and published-image verification retain synthetic screenshots from the
+same suite. These checks cover representative Chromium flows at the stated
+widths, not a physical-device matrix or the separate FE-C08 accessibility audit.
+
+Local Playwright evidence: [resident repair closure](../testing/evidence/fe-c09/resident-phone.png)
+and [technician queue](../testing/evidence/fe-c09/technician-phone.png) on phone;
+manager billing on [tablet](../testing/evidence/fe-c09/manager-tablet.png) and
+[desktop](../testing/evidence/fe-c09/manager-desktop.png); administrator contact
+dialog on [tablet](../testing/evidence/fe-c09/administrator-tablet.png) and
+[desktop](../testing/evidence/fe-c09/administrator-desktop.png).
+
+### FE-C10: Recover from frontend and API failures
+
+[FE-C10 (#95)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/95)
+reuses the existing route error boundary. Its retry clears workspace reads
+before refetching the route so a cached response cannot repeat the same
+render failure. This does not change the cache's normal scope or lifetime.
+If runtime configuration or the initial session check fails, retry the
+connection in place before showing sign-in. A paginated collection can retry its failed
+read without changing the route, building, filters, or page. A failed
+read remains distinct from an empty result, and retry never resubmits a
+write. The inbox uses the API and scheduled delivery; there is no realtime
+browser connection to reconnect. Use the existing inbox refresh to fetch
+new notifications, and add reconnect and fallback evidence if a realtime
+channel is introduced later.
+
+Synthetic Playwright evidence from the production frontend:
+sign-in [outage](../testing/evidence/fe-c10/sign-in-failed.png) and
+[recovery](../testing/evidence/fe-c10/sign-in-recovered.png);
+inbox [outage](../testing/evidence/fe-c10/inbox-failed.png) and
+[recovery](../testing/evidence/fe-c10/inbox-recovered.png);
+floor-map [route fallback](../testing/evidence/fe-c10/route-failed.png) and
+[recovery](../testing/evidence/fe-c10/route-recovered.png).
 
 ### FE-C06: Optimistic interactions
 
@@ -168,6 +415,11 @@ to verify direct access, role-aware navigation, sign-in, and error states.
   a failed read is not cached. Sign-out, expiry and scope changes discard the
   cache. Session and access bootstrap, downloads, and writes are not cached.
   HTTP requests still use `no-store`, and nothing is added to browser storage.
+  The resident contact widget bypasses the cache for both account verification
+  and contact reads. It clears on tab/session changes (or window blur if
+  cross-tab messaging is unavailable) and rechecks before rendering. The API
+  binds the contact request to the account expected by the widget even if
+  the shared session cookie switches again during the surrounding reads.
 - Paginated collections show loading, populated, empty, and error states.
   The inbox demonstrates all four with synthetic data:
   [loading](../images/fe-c04-inbox-loading.png),
@@ -178,3 +430,33 @@ to verify direct access, role-aware navigation, sign-in, and error states.
   prerendered; compare server responses for two differently scoped accounts on
   the dashboard; and verify the map and its list remain in sync on scope changes
   and refresh. This PR records the strategy, not those runtime results.
+
+### M2-04 route extension (2026-12-20)
+
+The standalone floor map is an interactive client view inside the existing
+dynamic, authenticated workspace. Native SVG links navigate to the dynamic
+`/map/[id]` frontend route with the selected building. The route uses the existing
+App/role/building bootstrap and the same typed, scoped `/buildings/{id}/map`
+read as the map, not a new map-data API or unscoped unit lookup. Sign-in carries a
+validated unit ID and fixed `map` destination; the existing Microsoft challenge
+endpoint validates the optional unit parameter and preserves that destination.
+There is no arbitrary return URL.
+
+Only the interactive view receives floor/status controls and focusable links.
+Embedded dashboard and staff inventory maps keep their image semantics. Filters
+preserve full-floor coordinates; current response values drive geometry, labels,
+tooltips and details. No polling, persistent browser storage, cache policy,
+service boundary or delivery change is introduced. The existing ERD and data
+dictionary remain accurate: no columns, relationships, constraints or access
+patterns outside the existing authorized map read are added.
+
+Review refinement (2026-12-20): normal map activation now opens a native modal
+dialog, retaining filters and the current URL. The direct unit route remains a
+bookmark/modified-click fallback. Both reuse the same read-only detail fields
+and scoped map response; no new API, storage, cache or authorization boundary is
+introduced. A separate visual legend shares the drawing's palette. Hover
+tooltips render in a body portal with fixed, viewport-clamped positioning;
+keyboard tooltips anchor to the focused SVG unit. Native dialog modality, focus
+restoration and scroll locking follow the existing contact-dialog pattern.
+The previously assessed data model, dictionary and threat boundaries are
+unchanged by this presentation-only refinement.

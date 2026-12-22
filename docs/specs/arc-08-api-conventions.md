@@ -88,6 +88,26 @@ Policy, metadata, documentation, and all other compatibility checks still
 block on failure. This does not change application behavior or waive release
 review.
 
+**2026-12-15, M1-03 CI remediation:** reuse that same fail-closed mechanism
+for the engineer-required contact inputs and existing building-person edit
+version. The [M1-03 transition record](../architecture/api-conventions.md#m1-03-required-contact-transition-2026-12-15)
+pins the actual target SHA, exact contract and all 27 diagnostics, retains
+them visibly in the report, and documents consumer/data migration. Tests
+verify that another base, even a description-only document change, a new
+required input or a security change cannot reuse this record. Existing
+legacy gaps stay reported. This changes neither runtime behavior nor the
+data model/dictionary; human rollout review remains necessary.
+
+**2026-12-21, Week 3 release remediation:** the maintainer approved an additional
+[exact transition record](../architecture/api-conventions.md#week-3-release-transition-2026-12-21)
+for actual Main `d6d2cd42d320769a2423d2a514f62be58f082e39` and the contract
+at Preview `b58ed9a8b3ca8b3a314b2ceeba3209e09b3a9a41`.
+The original target's parsed baseline and the 27 M1-03 diagnostics are unchanged;
+the release contract also contains subsequent additions. Preserve both older
+records, report every diagnostic and legacy gap, and reject another base,
+description-only document change, additional required input or security change.
+This changes checker evidence only, not runtime requirements or release approval.
+
 ## Test plan
 
 Use Node's existing built-in test runner, with synthetic contracts and actual

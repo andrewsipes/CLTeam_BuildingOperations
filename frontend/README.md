@@ -101,8 +101,8 @@ loopback. The local Compose stack serves the frontend over HTTP at
 `http://localhost:8080`. The frontend container calls the backend service at
 `http://backend:8080`; host-run frontend development defaults to
 `http://localhost:8080`. Set `BACKEND_BASE_URL` to the reachable API origin in
-deployed environments. PaaS TLS termination protects the public connection;
-the application containers listen on HTTP behind that boundary.
+deployed environments. On App Service, TLS termination protects the public
+connection; the application containers listen on HTTP behind that boundary.
 Local Compose runs Local authentication without certificate setup. Use
 `localhost` for the browser so it accepts the Secure session cookie on loopback.
 Local Development uses a separate HttpOnly, SameSite=Strict CSRF cookie and
@@ -112,26 +112,47 @@ policy; do not enable `Auth__AllowLocalHttp` there.
 For separate App Services, enable **HTTPS Only** on both apps. The frontend
 uses `BACKEND_BASE_URL` for the backend App Service's public `https://`
 origin. Set `ALLOW_INSECURE_HTTP=true` on the frontend so it listens over
-HTTP behind the TLS-terminating edge.
+HTTP behind the TLS-terminating edge. After verifying HTTPS Only and that
+the frontend container is not directly reachable, set the sticky frontend
+setting `Hosting__AppServiceHttpsOnly=true`. This opts the public frontend
+origin into HSTS (`max-age=2592000`, exact host only, no preload), not HTTP
+redirection. The frontend requires App Service, Entra mode and an HTTPS
+`BACKEND_BASE_URL` for this setting; it does not rely on forwarded headers
+to decide when to send HSTS. Leave it unset for local Compose.
 
 On the backend, set `Auth__PublicOrigin` to the frontend's public HTTPS
-origin and leave `Auth__AllowLocalHttp` unset. Set
-`Hosting__TrustedProxyAddresses__0` (and `__1`, etc.) to the actual immediate
-proxy peer IPs verified for that deployment, not the public app IPs or the
-frontend's outbound IPs. The proxy must overwrite the scheme header or append
-its authoritative value last. The API reads only the rightmost
-`X-Forwarded-Proto` value from those peers; it does not read the forwarded
-host or client address. Do not set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`,
-which would enable broader framework defaults.
+origin and leave `Auth__AllowLocalHttp` unset. Once **HTTPS Only** is
+verified on the backend app or slot, set the sticky setting
+`Hosting__AppServiceHttpsOnly=true`. Use it only when the container receives
+application traffic exclusively through App Service HTTPS ingress. The API
+requires an App Service instance and Entra mode for this opt-in and does not
+trust forwarded headers. It cannot verify the control-plane HTTPS Only
+setting itself. Do not publish the container port directly or disable
+HTTPS Only while this setting is active.
 
-App Service has no universal proxy IP allowlist. In a staging slot, use
-restricted server diagnostics to observe `HttpContext.Connection.RemoteIpAddress`
-before forwarded headers run. Verify those addresses and the edge's header
-behavior independently before adding them to the list. An observed address is
-not proof of a stable range. If peers rotate without a documented trust
-boundary, use an ingress design that supplies one rather than automatically
-trusting observed peers. Local Compose needs no proxy list and does not
-verify Entra sign-in.
+**Do not use a slot swap, swap with preview, or auto swap for this cutover.**
+A separate slot is for verification only. During
+[swap warm-up](https://learn.microsoft.com/azure/app-service/deploy-staging-slots#what-happens-during-a-swap),
+App Service applies the destination's sticky settings to the source before
+routing traffic; testing with the source slot's settings does not verify
+that configuration.
+
+Deploy directly to each destination slot, including production, during a
+maintenance window. Keep user traffic off the slot while switching the image
+and settings. On that destination, set sticky
+`Hosting__AppServiceHttpsOnly=true` and remove `Hosting__TrustedProxyAddresses`
+and all indexed entries before starting the new backend image; it refuses to
+start with legacy settings. If rolling back, keep user traffic off the slot
+until the previous image and its matching configuration are restored.
+
+Before restoring user traffic, verify on the destination that HTTP redirects to HTTPS,
+HTTPS `/api/v1/auth/csrf` returns `200` with a Secure antiforgery cookie, and
+a fresh Entra sign-in and authenticated write succeed through the frontend.
+Verify the [SEC-06 transport and header checks](../docs/operations/app-service-delivery.md#sec-06-transport-and-header-checks)
+on the serving image pair.
+Do not enable `ASPNETCORE_FORWARDEDHEADERS_ENABLED`. Local Compose does not
+use this hosting opt-in. See [OPS-C04](../docs/specs/ops-c04-deployment-and-bootstrap.md#hosted-tls-and-retirement-of-proxy-ip-settings-2026-12-16)
+for migration from other hosts.
 
 Do not expose the internal Next.js port (3000).
 Compose checks local HTTP readiness with `/nodejs/bin/node server.cjs --health-check`.
@@ -143,7 +164,17 @@ belongs in the frontend. Requests use Secure/HttpOnly cookies and CSRF headers.
 The backend owns authorization and the repair reopening deadline; the UI
 consumes `canReopen` and `reopenUntil` rather than calculating seven days locally.
 
-CI/offline builders must install this lockfile and copy `server.cjs` and
-`runtime-config.cjs` beside standalone `server.js`, along with `.next/static`
+Frontend-generated failures, including backend/Next.js unavailability and invalid
+public configuration, return safe ProblemDetails with matching `traceId` and
+`X-Correlation-ID`, `no-store`, and no body for HEAD. Failure diagnostics use
+fixed classifications and allow-listed network codes, never raw exception objects
+or messages. Upstream API errors and correlation pass through unchanged. A stream
+that fails after headers are sent is terminated, not rewritten. See the
+[SEC-11 error contract](../docs/architecture/api-conventions.md#authentication-and-frontend-boundaries-sec-11-2026-12-14).
+This changes error payloads only; rendering, cookies, CSRF, authorization and data
+access remain unchanged.
+
+CI/offline builders must install this lockfile and copy `server.cjs`,
+`runtime-config.cjs` and `http-errors.cjs` beside standalone `server.js`, along with `.next/static`
 and `public`. The Dockerfile does this automatically. Regenerate any offline npm
 cache after these dependency changes.

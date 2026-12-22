@@ -6,6 +6,12 @@
 .env
 .env.*
 !.env.example
+.npmrc
+*.pem
+*.key
+*.pfx
+*.p12
+*.dpapi.json
 .vs/
 *.user
 *.bak

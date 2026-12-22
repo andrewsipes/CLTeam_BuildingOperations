@@ -40,15 +40,25 @@ public static class RoleTestData
             }
             if (credential is not null || await db.Accounts.AnyAsync(a => a.Id == accountId || a.ObjectId == Id(100 + (int)role)))
                 throw new InvalidOperationException($"The reserved role-test identity {userName} is already in use.");
-            var person = new Person { Id = Id(10 + (int)role), BuildingId = role == Role.Resident ? BuildingId : null,
-                DisplayName = $"Test {role}" };
+            var person = new Person
+            {
+                Id = Id(10 + (int)role),
+                BuildingId = role == Role.Resident ? BuildingId : null,
+                DisplayName = $"Test {role}",
+                Email = SyntheticContacts.Email(Id(10 + (int)role)),
+                Phone = SyntheticContacts.Phone
+            };
             db.People.Add(person);
             db.Accounts.Add(new UserAccount { Id = accountId, PersonId = person.Id, ObjectId = Id(100 + (int)role) });
             credential = new LocalCredential { UserAccountId = accountId, UserName = userName, NormalizedUserName = userName.ToUpperInvariant() };
             credential.PasswordHash = hasher.HashPassword(credential, password);
             db.LocalCredentials.Add(credential);
-            db.Roles.Add(new RoleAssignment { UserAccountId = accountId, Role = role,
-                BuildingId = role == Role.Administrator ? null : BuildingId });
+            db.Roles.Add(new RoleAssignment
+            {
+                UserAccountId = accountId,
+                Role = role,
+                BuildingId = role == Role.Administrator ? null : BuildingId
+            });
         }
         if (exists)
         {
@@ -72,6 +82,8 @@ public static class RoleTestData
         };
         db.Units.AddRange(units);
         var otherPerson = new Person { DisplayName = "Test resident awaiting invitation", BuildingId = BuildingId };
+        otherPerson.Email = SyntheticContacts.Email(otherPerson.Id);
+        otherPerson.Phone = SyntheticContacts.Phone;
         db.People.Add(otherPerson);
         var households = new List<Household>();
         for (var index = 0; index < 2; index++)
@@ -79,8 +91,14 @@ public static class RoleTestData
             var household = new Household { BuildingId = BuildingId, Name = $"Role test household {index + 1}" };
             households.Add(household);
             var personId = index == 0 ? Id(10 + (int)Role.Resident) : otherPerson.Id;
-            var lease = new Lease { UnitId = units[index].Id, HouseholdId = household.Id,
-                From = month.AddYears(-1), Until = index == 0 ? month.AddYears(1) : today.AddDays(14), MonthlyRent = 1100 };
+            var lease = new Lease
+            {
+                UnitId = units[index].Id,
+                HouseholdId = household.Id,
+                From = month.AddYears(-1),
+                Until = index == 0 ? month.AddYears(1) : today.AddDays(14),
+                MonthlyRent = 1100
+            };
             db.Households.Add(household);
             db.Members.Add(new HouseholdMember { PersonId = personId, HouseholdId = household.Id, From = lease.From });
             db.Leases.Add(lease);
@@ -96,13 +114,26 @@ public static class RoleTestData
             db.Readings.Add(new MeterReading { MeterId = meter.Id, Date = month.AddMonths(index - 2), Value = 100 + index * 10 });
             db.Readings.Add(new MeterReading { MeterId = sharedMeter.Id, Date = month.AddMonths(index - 2), Value = 200 + index * 10 });
         }
-        var run = new BillingRun { BuildingId = BuildingId, From = month.AddMonths(-2), Until = month.AddMonths(-1),
-            SharedCost = 100, Allocation = AllocationMethod.Equal, DueDate = month.AddDays(-1), IssuedAt = now.AddDays(-2) };
+        var run = new BillingRun
+        {
+            BuildingId = BuildingId,
+            From = month.AddMonths(-2),
+            Until = month.AddMonths(-1),
+            SharedCost = 100,
+            Allocation = AllocationMethod.Equal,
+            DueDate = month.AddDays(-1),
+            IssuedAt = now.AddDays(-2)
+        };
         db.BillingRuns.Add(run);
         for (var index = 0; index < 2; index++)
         {
-            var statement = new Statement { BillingRunId = run.Id, UnitId = units[index].Id, HouseholdId = households[index].Id,
-                Total = index == 0 ? 1180 : 1160 };
+            var statement = new Statement
+            {
+                BillingRunId = run.Id,
+                UnitId = units[index].Id,
+                HouseholdId = households[index].Id,
+                Total = index == 0 ? 1180 : 1160
+            };
             db.Statements.Add(statement);
             db.StatementLines.AddRange(
                 new StatementLine { StatementId = statement.Id, Description = "Rent", Amount = 1100 },
@@ -115,31 +146,74 @@ public static class RoleTestData
             WorkStatus.InProgress, WorkStatus.OnHold, WorkStatus.Resolved })
         {
             var assigned = status is not (WorkStatus.Submitted or WorkStatus.Triaged);
-            var work = new WorkOrder { BuildingId = BuildingId, UnitId = units[0].Id, ReportedBy = AccountId(Role.Resident),
-                TechnicianId = assigned ? AccountId(Role.Technician) : null, Status = status,
-                Title = $"Role test: {status}", Description = "Synthetic repair for testing role-specific actions.",
-                CreatedAt = now.AddDays(-4), DueAt = now.AddHours(-2),
+            var work = new WorkOrder
+            {
+                BuildingId = BuildingId,
+                UnitId = units[0].Id,
+                ReportedBy = AccountId(Role.Resident),
+                TechnicianId = assigned ? AccountId(Role.Technician) : null,
+                Status = status,
+                Title = $"Role test: {status}",
+                Description = "Synthetic repair for testing role-specific actions.",
+                CreatedAt = now.AddDays(-4),
+                DueAt = now.AddHours(-2),
                 ResolvedAt = status == WorkStatus.Resolved ? now.AddMinutes(-5) : null,
-                AutoCloseAt = status == WorkStatus.Resolved ? now.AddDays(3) : null };
+                AutoCloseAt = status == WorkStatus.Resolved ? now.AddDays(3) : null
+            };
             db.WorkOrders.Add(work);
-            db.History.Add(new StatusHistory { WorkOrderId = work.Id, Status = status,
-                ActorId = AccountId(assigned ? Role.Technician : Role.BuildingManager), At = now.AddMinutes(-5) });
-            db.Comments.Add(new WorkComment { WorkOrderId = work.Id, AuthorId = AccountId(Role.BuildingManager),
-                Text = "Resident-visible test comment.", At = now });
-            db.Notes.Add(new InternalNote { WorkOrderId = work.Id, AuthorId = AccountId(Role.BuildingManager),
-                Text = "Private test note: residents must never see this.", At = now });
+            db.History.Add(new StatusHistory
+            {
+                WorkOrderId = work.Id,
+                Status = status,
+                ActorId = AccountId(assigned ? Role.Technician : Role.BuildingManager),
+                At = now.AddMinutes(-5)
+            });
+            db.Comments.Add(new WorkComment
+            {
+                WorkOrderId = work.Id,
+                AuthorId = AccountId(Role.BuildingManager),
+                Text = "Resident-visible test comment.",
+                At = now
+            });
+            db.Notes.Add(new InternalNote
+            {
+                WorkOrderId = work.Id,
+                AuthorId = AccountId(Role.BuildingManager),
+                Text = "Private test note: residents must never see this.",
+                At = now
+            });
         }
         foreach (var role in Enum.GetValues<Role>())
         {
-            db.Notifications.Add(new Notification { UserAccountId = AccountId(role), ResourceId = BuildingId,
-                Kind = "role_test.ready", At = now });
-            db.Announcements.Add(new Announcement { BuildingId = BuildingId, FloorId = role == Role.Technician ? Id(3) : null,
-                TargetRole = role, Title = $"Role test: {role} notice", Body = "Synthetic role-targeted announcement.",
-                PublishAt = now.AddMinutes(-1), ExpiresAt = now.AddDays(30) });
+            db.Notifications.Add(new Notification
+            {
+                UserAccountId = AccountId(role),
+                ResourceId = BuildingId,
+                Kind = "role_test.ready",
+                At = now
+            });
+            db.Announcements.Add(new Announcement
+            {
+                BuildingId = BuildingId,
+                FloorId = role == Role.Technician ? Id(3) : null,
+                TargetRole = role,
+                Title = $"Role test: {role} notice",
+                Body = "Synthetic role-targeted announcement.",
+                PublishAt = now.AddMinutes(-1),
+                ExpiresAt = now.AddDays(30)
+            });
         }
-        db.Audit.Add(new AuditEntry { ActorId = AccountId(Role.Administrator), BuildingId = BuildingId,
-            ResourceId = BuildingId, EntityType = nameof(Building), Action = "role_tests.seeded",
-            ChangesJson = "{\"operation\":\"seed\",\"synthetic\":true}", CorrelationId = "role-test-seed", At = now });
+        db.Audit.Add(new AuditEntry
+        {
+            ActorId = AccountId(Role.Administrator),
+            BuildingId = BuildingId,
+            ResourceId = BuildingId,
+            EntityType = nameof(Building),
+            Action = "role_tests.seeded",
+            ChangesJson = "{\"operation\":\"seed\",\"synthetic\":true}",
+            CorrelationId = "role-test-seed",
+            At = now
+        });
         await db.SaveChangesAsync();
         await tx.CommitAsync();
     }
