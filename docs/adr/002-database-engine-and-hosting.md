@@ -7,6 +7,19 @@
 
 ## Context
 
+### DB-C06 programmable reconciliation (2026-12-22; proposed status unchanged)
+
+Keep authorized business writes and billing calculations in the backend.
+Add a nonmaterialized balance view and two inline table-valued functions for
+read-only SQL reconciliation, reusing the existing hybrid payment audit trigger
+rather than duplicating captures. No new store, EF model/table/column/index,
+runtime grant, API route or hosted migration authorization is introduced.
+Functions use explicit building/date parameters, not caller authorization or
+historical as-of accounting. Real-SQL tests cover precise aggregation, retained
+history, scope, trigger rollback and repeatable Up/Down/idempotent deployment.
+See the [object contract](../architecture/programmable-data-objects.md).
+This amendment does not accept this ADR or complete broader M5/M7/DB-C09 work.
+
 ### DB-C05 measured index replacement (2026-12-22; proposed status unchanged)
 
 Keep SQL Server/EF and the existing normalized/transactional outbox design.
