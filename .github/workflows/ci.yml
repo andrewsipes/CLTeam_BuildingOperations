@@ -25,6 +25,9 @@ jobs:
       - name: Test Windows DPAPI and secret environment cleanup
         shell: pwsh
         run: ./scripts/Test-LocalSecrets.ps1
+      - name: Test QA-02 evidence reporting with synthetic fixtures
+        shell: pwsh
+        run: ./scripts/Test-QA02.Tests.ps1
 
   frontend:
     name: Frontend build, test, and audit

@@ -883,6 +883,11 @@ and notice verification remain outstanding.
 
 ### Tests
 
+For QA-02's revision-pinned verification report and required human keyboard/
+screen-reader evidence, see the [verification runner and checklist](docs/testing/qa-02-verification.md).
+Missing manual or Preview/Release image evidence remains pending and makes the
+runner exit unsuccessfully; automated accessibility checks do not replace it.
+
 With the local-mode application running, verify the deployed website/API/SQL
 path (PowerShell 7; prompts for the administrator password):
 
