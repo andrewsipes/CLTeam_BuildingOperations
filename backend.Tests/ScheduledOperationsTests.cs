@@ -320,6 +320,7 @@ public sealed partial class ApiTests
                 @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;
             IF @result < 0 THROW 51000, 'Could not acquire the test jobs lock.', 1;
             """);
+        var holder = await db.Database.SqlQuery<short>($"SELECT @@SPID AS [Value]").SingleAsync();
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Jobs:Enabled"] = "true"
@@ -331,11 +332,19 @@ public sealed partial class ApiTests
             configuration, loggers.CreateLogger<OperationsWorker>(), health, TimeProvider.System);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await worker.StartAsync(timeout.Token);
-        try { await WaitForScheduledLogAsync(() => health.Snapshot().Status == "Running", timeout.Token); }
+        try
+        {
+            while (await db.Database.SqlQuery<int>($"""
+                SELECT COUNT(*) AS [Value] FROM sys.dm_exec_requests
+                WHERE blocking_session_id = {holder}
+                """).SingleAsync(timeout.Token) == 0)
+                await Task.Delay(25, timeout.Token);
+            Assert.Equal("Running", health.Snapshot().Status);
+        }
         finally { await worker.StopAsync(CancellationToken.None); }
         await held.RollbackAsync();
         var cancelled = logs.Entries.Where(entry => entry.State.Contains(new("Outcome", "Cancelled"))).ToArray();
-        Assert.Equal(5, cancelled.Length);
+        Assert.True(cancelled.Length == 5, logs.Serialized);
         Assert.All(cancelled, entry =>
         {
             Assert.Contains(new KeyValuePair<string, object?>("CommitConfirmed", false), entry.State);

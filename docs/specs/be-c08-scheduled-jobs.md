@@ -164,6 +164,31 @@ records during lock contention. They verify matching run IDs, UTC times,
 unknown versus committed counts, rollback/recovery, and private-error exclusion.
 No hosted or full-backend-suite result is claimed.
 
+**Preview integration follow-up (2026-12-22):** the earlier hosted run and
+the combined-branch SQL selection reproduced a shutdown race: cancelling
+an executing SQL command can produce SqlClient error 0 instead of
+`OperationCanceledException`. Normalize only when every reported SQL error has
+number 0, class 11 and state 0 and the supplied token is cancelled. The driver
+was observed returning two identical cancellation errors; requiring exactly
+one incorrectly retained the failure classification. Other SQL errors
+retain failure auditing and `BatchFailed` reporting. The cancellation
+regression now waits for SQL to confirm the blocked session before shutdown,
+rather than relying on process-local Running state. Before the fix, this
+deterministic regression failed with five `BatchFailed` records and SQL error 0:
+`artifacts/tests/_fd4b905e835a_2026-12-22_16_17_28_net10.0.trx`.
+
+After the correction, the original filter below extended with
+`|FullyQualifiedName~IndexTuningTests` passed **29/29**, including cancellation,
+real-worker failure/recovery and both inherited DB-C05 index tests:
+`artifacts/tests/_f5e11fccf76a_2026-12-22_16_28_24_net10.0.trx`.
+API-checker regressions remained **41/41**; compatibility remained **131**
+operations with the same 39 existing metadata gaps. Migration policy passed
+with Preview's **24** migrations and unchanged integrated history.
+Final changed-file C# whitespace checks passed for both projects;
+all **265** local links in the eleven changed Markdown files resolved.
+These results supersede the earlier local validation counts, not its dated
+failure evidence. Hosted integration-head CI is recorded in the PR.
+
 Executed from the repository root:
 
 ```powershell

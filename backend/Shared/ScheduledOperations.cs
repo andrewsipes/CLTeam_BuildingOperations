@@ -1,6 +1,7 @@
 using BuildingOperations.Modules.Billing;
 using BuildingOperations.Modules.Maintenance;
 using BuildingOperations.Modules.Occupancy;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace BuildingOperations.Shared;
@@ -19,6 +20,12 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
         correlationId = runId.ToString("N");
         var startedAt = time.GetUtcNow();
         try { return await ExecuteAsync(runId, startedAt, ct); }
+        // SqlClient can report cancellation of an executing command as a client-side SQL error.
+        catch (SqlException exception) when (ct.IsCancellationRequested && exception.Errors.Count > 0 &&
+            exception.Errors.Cast<SqlError>().All(error => error.Number == 0 && error.Class == 11 && error.State == 0))
+        {
+            throw new OperationCanceledException("The scheduled operation was cancelled.", exception, ct);
+        }
         catch (Exception exception) when (exception is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             await failures.WriteSystemAsync("scheduled.run", runId, correlationId, ApiErrors.Describe(exception).Code);

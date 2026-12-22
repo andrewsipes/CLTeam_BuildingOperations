@@ -39,6 +39,10 @@ new durable cluster-wide scheduler ledger.
 See [the job contract and test evidence](../specs/be-c08-scheduled-jobs.md).
 This BE-C08 amendment does not change the EF model, isolation policy,
 database engine, pool settings or API contracts.
+For shutdown during an executing SQL command, normalize only when all SqlClient
+errors match client-side error 0/class 11/state 0 and the operation token is
+cancelled, including duplicated cancellation errors. This preserves outcome reporting without treating
+other SQL errors as cancellation or changing transaction ownership.
 
 **DB-C05 (2026-12-22):** the [inbox/outbox index replacements](index-tuning.md)
 change physical read access, not these transaction, pinned PK-lock, application-lock

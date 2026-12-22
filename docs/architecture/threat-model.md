@@ -454,6 +454,12 @@ counts, not false successes for earlier stages. Cancellation records Cancelled,
 not Success or a processing failure. A failed acknowledgment alone cannot prove
 database rollback. The separate failure audit and redacted worker Error log
 remain; the worker's failure correlation matches the run ID.
+During shutdown, SqlClient errors are normalized to cancellation only when
+every error is 0/class 11/state 0 and the operation token is cancelled,
+including duplicate cancellation signals; other SQL errors still follow
+failure auditing and logging. The regression waits for a verified SQL lock
+wait before cancellation, covering the driver-error path rather than only
+cancellation before command execution.
 Health is instance-local and resets on restart; protected log collection
 and retention remain the operations/audit owner's R2 responsibility.
 The backend/domain owner maintains T2/idempotency and recipient scoping;
