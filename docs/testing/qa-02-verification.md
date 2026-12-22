@@ -55,15 +55,17 @@ version's publishing-run evidence separately under OPS-C05.
 |---|---|---|
 | Unit | Backend `DomainTests` plus `npm run test:server` | Named representative execution, not a coverage-percentage claim |
 | Real-database integration | `ApiTests` through the full `Test-Backend.ps1` suite | Real disposable SQL; test-principal cases are not live Entra sign-in |
-| Database | Integrity, migration/seed, transaction and lease-integrity classes | Fresh TRX required; no stale results or skipped/non-passing backend cases accepted |
+| Database | Raw-write integrity, explicit transaction, lease-serialization methods in `ApiTests`; `MigrationSeedTests` | Fresh TRX required; no stale results or skipped/non-passing backend cases accepted |
 | Component | `npm test` | Synthetic browser/API dependencies, not real SQL or browser rendering |
 | End-to-end | Existing published-image runner and signature scenarios | Successful tested versions recorded separately |
-| Authorization | Permission and local-authentication classes; four-role browser flows | Backend resource authorization remains authoritative |
+| Authorization | `ApiTests.RoleMatrixEnforcesReadAndConfigurationBoundaries`, `LocalAuthTests`; four-role browser flows | Backend resource authorization remains authoritative |
 | Accessibility | Existing browser assertions plus supplied human checklist | Automated assertions do not prove screen-reader behavior or full WCAG conformance |
 | Post-deployment | Both new Preview and Release pulled-pair migrations/startup/browser checks | Disposable image deployment; live hosting remains separately authorized |
 
-The runner's classes are representative mappings into the **unfiltered**
-backend suite, not a replacement test suite. Every required class must execute
+The runner's selectors are representative mappings into the **unfiltered**
+backend suite, not a replacement test suite. Integrity, transaction, lease and
+permission files contribute to the partial `ApiTests` class; their filenames
+are not runtime class names. Every required selector must match executed,
 passing cases in the fresh TRX. A command failure, stale/missing TRX, source
 mismatch or missing version cannot produce an overall pass.
 

@@ -34,15 +34,20 @@ param([switch]$KeepResults)
 if ($state.mode -eq 'stale-trx') { return }
 $path = Join-Path (Split-Path $PSScriptRoot -Parent) 'artifacts/tests'
 [void][IO.Directory]::CreateDirectory($path)
-$classes = @('DomainTests','ApiTests','IntegrityTests','MigrationSeedTests','TransactionTests',
-    'LeaseIntegrityTests','PermissionTests','LocalAuthTests')
-if ($state.mode -eq 'missing-class') { $classes = $classes | Where-Object { $_ -ne 'PermissionTests' } }
+$tests = @('DomainTests.Rule','ApiTests.Request','ApiTests.IntegrityConstraintsRejectInvalidRawWrites',
+    'MigrationSeedTests.Seed','ApiTests.SharedSaveOwnsAnExplicitTransactionOnlyWhenNeeded',
+    'ApiTests.LeaseIntegritySerializesAnEmptyUnitAndRechecksAfterCommitOrRollback',
+    'ApiTests.RoleMatrixEnforcesReadAndConfigurationBoundaries','LocalAuthTests.LocalLogin')
+if ($state.mode -eq 'missing-representative') {
+    $tests = $tests | Where-Object { $_ -ne 'ApiTests.RoleMatrixEnforcesReadAndConfigurationBoundaries' }
+}
 $definitions = ''
 $results = ''
-foreach ($class in $classes) {
-    $definitions += "<UnitTest id='$class'><TestMethod className='Synthetic.$class' /></UnitTest>"
+foreach ($test in $tests) {
+    $class, $method = $test.Split('.')
+    $definitions += "<UnitTest id='$test'><TestMethod className='Synthetic.$class' name='$method' /></UnitTest>"
     $outcome = if ($state.mode -eq 'skipped-test' -and $class -eq 'DomainTests') { 'NotExecuted' } else { 'Passed' }
-    $results += "<UnitTestResult testId='$class' outcome='$outcome' />"
+    $results += "<UnitTestResult testId='$test' outcome='$outcome' />"
 }
 "<TestRun xmlns='http://microsoft.com/schemas/VisualStudio/TeamTest/2010'><TestDefinitions>$definitions</TestDefinitions><Results>$results</Results></TestRun>" |
     Set-Content -LiteralPath (Join-Path $path "$([guid]::NewGuid()).trx")
@@ -53,7 +58,7 @@ if ($state.mode -eq 'smoke-failure') { throw 'Synthetic registry/smoke failure.'
 if ($args -contains '-LocalImages') { throw 'Registry pull must not be bypassed.' }
 $state.smokes++
 '@ | Set-Content -LiteralPath (Join-Path $fixture 'scripts/Test-PublishedImages.ps1')
-    foreach ($case in @('success', 'missing-evidence', 'stale-trx', 'missing-class', 'skipped-test',
+    foreach ($case in @('success', 'missing-evidence', 'stale-trx', 'missing-representative', 'skipped-test',
             'component-failure', 'server-failure', 'smoke-failure', 'wrong-image-source', 'stale-manual', 'incomplete-manual', 'timezone-less-manual', 'dirty')) {
         $state.mode = $case
         $state.smokes = 0
@@ -95,7 +100,7 @@ $state.smokes++
         if ($case -eq 'missing-evidence' -and ($report.status -ne 'pending' -or $state.smokes -ne 0)) {
             throw 'Missing evidence must remain pending without starting a deployment.'
         }
-        if ($case -in @('stale-trx', 'missing-class', 'skipped-test') -and $report.checks.authorization.status -ne 'failed') {
+        if ($case -in @('stale-trx', 'missing-representative', 'skipped-test') -and $report.checks.authorization.status -ne 'failed') {
             throw 'Incomplete backend evidence was accepted.'
         }
         if ($case -eq 'server-failure' -and $report.checks.unit.status -ne 'failed') {

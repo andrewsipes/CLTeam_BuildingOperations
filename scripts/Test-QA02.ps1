@@ -51,14 +51,16 @@ try {
     $backend = Invoke-Check 'backend' '.\scripts\Test-Backend.ps1 -KeepResults' {
         & (Join-Path $PSScriptRoot 'Test-Backend.ps1') -KeepResults
     }
-    $backendClasses = @{
-        unit = @('DomainTests')
-        'real-database-integration' = @('ApiTests')
-        database = @('IntegrityTests', 'MigrationSeedTests', 'TransactionTests', 'LeaseIntegrityTests')
-        authorization = @('PermissionTests', 'LocalAuthTests')
+    $backendSelectors = @{
+        unit = @('^DomainTests\.')
+        'real-database-integration' = @('^ApiTests\.')
+        database = @('^ApiTests\.IntegrityConstraintsRejectInvalidRawWrites$', '^MigrationSeedTests\.',
+            '^ApiTests\.SharedSaveOwnsAnExplicitTransactionOnlyWhenNeeded$',
+            '^ApiTests\.LeaseIntegritySerializesAnEmptyUnitAndRechecksAfterCommitOrRollback$')
+        authorization = @('^ApiTests\.RoleMatrixEnforcesReadAndConfigurationBoundaries$', '^LocalAuthTests\.')
     }
     $counts = @{}
-    foreach ($level in $backendClasses.Keys) {
+    foreach ($level in $backendSelectors.Keys) {
         $counts[$level] = 0
         $checks[$level] = [ordered]@{
             status = 'failed'; command = $backend.command; revision = $revision
@@ -74,21 +76,21 @@ try {
             $definitions = @{}
             foreach ($definition in $trx.SelectNodes("//*[local-name()='TestDefinitions']/*[local-name()='UnitTest']")) {
                 $method = $definition.SelectSingleNode("*[local-name()='TestMethod']")
-                $definitions[$definition.id] = ($method.className -split ',')[0].Split('.')[-1]
+                $definitions[$definition.id] = "$(($method.className -split ',')[0].Split('.')[-1]).$($method.name)"
             }
             $results = @($trx.SelectNodes("//*[local-name()='Results']/*[local-name()='UnitTestResult']"))
             if ($results.Count -eq 0 -or @($results | Where-Object outcome -NE 'Passed').Count) {
                 throw [IO.InvalidDataException]::new('Backend TRX is empty or contains failed/skipped/non-passing tests.')
             }
-            foreach ($level in $backendClasses.Keys) {
-                foreach ($class in $backendClasses[$level]) {
-                    $matched = @($results | Where-Object { $definitions[$_.testId] -ceq $class })
-                    if ($matched.Count -eq 0) { throw [IO.InvalidDataException]::new("Required backend test class did not execute: $class") }
+            foreach ($level in $backendSelectors.Keys) {
+                foreach ($selector in $backendSelectors[$level]) {
+                    $matched = @($results | Where-Object { $definitions[$_.testId] -cmatch $selector })
+                    if ($matched.Count -eq 0) { throw [IO.InvalidDataException]::new("Required backend test selector did not execute: $selector") }
                     $counts[$level] += $matched.Count
                 }
             }
         }
-        foreach ($level in $backendClasses.Keys) {
+        foreach ($level in $backendSelectors.Keys) {
             $checks[$level].status = $parsed.status
             $checks[$level].detail = $parsed.detail
             $checks[$level].passedTests = $counts[$level]
