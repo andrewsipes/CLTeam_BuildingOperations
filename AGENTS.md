@@ -5,6 +5,13 @@
 - The Next.js App Router frontend calls the ASP.NET Core API. Keep domain
   rules, resource authorization, and SQL Server access in the backend.
   Follow the [frontend instructions](frontend/AGENTS.md) when editing Next.js.
+- Before changing backend module ownership or dependencies, read the
+  [module boundary contract](docs/architecture/api-module-boundaries.md) and
+  [Proposed API-style ADR](docs/adr/001-controller-modular-monolith.md).
+  Keep the ownership/import table and executable boundary checks synchronized.
+  Do not broaden an import allowlist merely to silence a failing check;
+  document and review the intended collaboration. Shared persistence is not
+  a separate security boundary.
 - For backend endpoints, reuse MVC request validation and the central
   `ApiExceptionHandler` rather than formatting errors per controller. Use
   `400` for binding or request-validation failures, `422` for well-formed

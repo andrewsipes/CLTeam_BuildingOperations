@@ -17,6 +17,7 @@ test run, a release certification, or proof of spec-first authorship.
 | 9 | [OPS-C08: Release notes and records](ops-c08-release-records.md) | Local draft generation, Main/SemVer validation, team checklist, and historical v0.1.0 sample; no promotion or publication |
 | 10 | [DB-C05: Query index plan and evidence](../architecture/index-tuning.md) | Ten source-backed query patterns, two measured index replacements and paired actual SQL plans; M6 contracts retained |
 | 11 | [BE-C08: Reliable scheduled operations](be-c08-scheduled-jobs.md) | Reuses existing jobs/health; resolution-aware deduplication, bounded pending reminders, guarded overdue checks and committed-run logs |
+| 12 | [BE-C01: API style and module boundaries](../architecture/api-module-boundaries.md) | Existing .NET 10 controller monolith, Proposed ADR 001, seven logical modules and compiled dependency checks |
 
 The [FE-C01 spec](fe-c01-frontend-foundation.md) already covers the frontend
 foundation. Its documented plan preceded the integration PR, not the earlier

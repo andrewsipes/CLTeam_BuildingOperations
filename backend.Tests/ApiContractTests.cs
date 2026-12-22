@@ -4,8 +4,10 @@ using System.Text.Json.Nodes;
 using BuildingOperations.Shared;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.OpenApi;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -18,6 +20,23 @@ namespace BuildingOperations.Tests;
 
 public sealed class ApiContractTests
 {
+    [Theory]
+    [InlineData("Testing")]
+    [InlineData("Development")]
+    [InlineData("Production")]
+    public void BusinessEndpointsUseControllersWithOnlyExplicitInfrastructureExceptions(string environment)
+    {
+        using var factory = new ContractFactory(environment);
+        using var client = Client(factory);
+        var endpoints = factory.Services.GetRequiredService<EndpointDataSource>()
+            .Endpoints.OfType<RouteEndpoint>().ToArray();
+        Assert.NotEmpty(endpoints);
+        Assert.Contains(endpoints, endpoint => endpoint.Metadata.GetMetadata<ControllerActionDescriptor>() is not null);
+        Assert.All(endpoints.Where(endpoint => endpoint.Metadata.GetMetadata<ControllerActionDescriptor>() is null),
+            endpoint => Assert.Contains(endpoint.RoutePattern.RawText,
+                new[] { "/health/live", "/health/ready", "/openapi/{documentName}.json" }));
+    }
+
     [Fact]
     public async Task HostedLivenessIsNonCacheableAndDocumentsOptionalBuildHeader()
     {

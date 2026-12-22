@@ -23,6 +23,11 @@ SQL schema, access patterns, and deliberate normalization exceptions (DB-C02).
 The [DB-C03 integrity evidence](docs/architecture/data-integrity.md) covers SQL
 constraints, lease concurrency, migration safety, and focused/full test commands.
 
+The [API module boundaries](docs/architecture/api-module-boundaries.md) and
+[Proposed API-style ADR 001](docs/adr/001-controller-modular-monolith.md)
+record why this is a controller-based modular monolith, its seven logical
+code modules, allowed imports and executable boundary checks.
+
 The [SEC-01 threat model](docs/architecture/threat-model.md) records data flows,
 trust boundaries, STRIDE threats, existing mitigations and residual risks.
 Its version and review status distinguish source/test evidence from deployment
