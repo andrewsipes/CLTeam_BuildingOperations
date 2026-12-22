@@ -30,6 +30,16 @@
   for the package, exact version, and purpose before adding, installing, or
   using it. Link that approval in the PR description. Routine restores and
   use of existing framework APIs do not require new approval.
+- Before committing a runtime, toolchain, dependency, OS/libc or build-command
+  change, cross-check the actual Dockerfile, CI and helper-script pins against
+  current local-development/setup guidance, dependency records and affected
+  specs/ADRs. Verify bundled tool versions from the pinned release or image;
+  do not assume a Node version also pins the same npm version everywhere.
+  Update affected current guidance and the PR description in the same change.
+  When local, CI, build/runtime or offline-cache tooling intentionally differs,
+  explain each version's role and the reason for the difference rather than
+  claiming they match or upgrading unrelated pins. Preserve dated historical
+  evidence; add a dated superseding note where needed.
 - From `frontend`, install with `npm ci`; validate changes with `npm run lint`,
   `npm run format:check`, `npm run typecheck`, `npm test`,
   `npm run test:server`, and `npm run build` as applicable. Use

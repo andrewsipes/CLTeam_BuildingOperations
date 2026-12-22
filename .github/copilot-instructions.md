@@ -14,6 +14,11 @@ Apply the SQL documentation-to-code verification rule in
 [AGENTS.md](../AGENTS.md#specs-and-architecture) before committing or opening a PR;
 keep affected index rationale, execution-plan evidence and physical definitions
 current, not just generated migrations.
+Apply the runtime/toolchain consistency rule in
+[AGENTS.md](../AGENTS.md#architecture-and-verification) before committing:
+cross-check Docker, CI and helper pins with current setup/version guidance,
+update affected documentation in the same change, and explain intentional
+differences without rewriting historical evidence or changing unrelated pins.
 
 When reviewing pull requests, compare the diff and tests with the applicable
 acceptance criteria and linked documents. Flag unmet criteria and changed behavior
