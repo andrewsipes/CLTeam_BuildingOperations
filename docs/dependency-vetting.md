@@ -89,6 +89,30 @@ deployed runtime. Normal audited build, SQL regression, and image smoke evidence
 is recorded in the [DB-C04 runbook](architecture/migrations-and-seed.md).
 This approval is for these exact changes, not future dependency additions.
 
+## Frontend musl base (2026-12-22)
+
+Before adoption, the engineer explicitly approved
+`node:24.23.0-alpine3.25@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54`
+for both frontend build and runtime. The
+[approval record on DB-C05](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/112#issuecomment-7955407518)
+records the session confirmation before the image was pulled or used.
+The [preceding vetting record](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/112#issuecomment-7955311119)
+contains the inspected manifest/platform and license evidence.
+
+| Check | Exact evidence / decision |
+| --- | --- |
+| Need | Remove Debian glibc, which has unfixed High CVE-2026-146838, without a vulnerability exception. Retain Node 24.23.0 and match build/runtime libc; existing locked SWC, Sharp and Tailwind packages already include musl variants. No npm dependency is added. |
+| Identity | Official `node` image index above, inspected with `docker buildx imagetools inspect`; amd64 manifest `sha256:799beaca4211c16c8f7f2694f74cb730473e3eb1828521ffbd3cc618d3db7b22`, arm64 manifest `sha256:75bd4e2e0cff4dedbab917bf5b67f252d3d30c15158c9df3c3019ed85e60e238`. The index also advertises s390x; offline helpers intentionally continue supporting only amd64/arm64. Manifest availability is not an executed arm64/s390x test. |
+| Maintenance / age | Image created 2026-12-04; [Node 24.23.0 release](https://github.com/nodejs/node/releases/tag/v24.23.0) published 2026-11-30. Both exceed the seven-day bake period. Image source is `nodejs/docker-node`, revision `805b69a35b265509ab9ce22d404282825c0d1a50`, directory `24/alpine3.25`; no mutable latest version is selected. |
+| Exact licenses | [docker-node license at that revision](https://github.com/nodejs/docker-node/blob/805b69a35b265509ab9ce22d404282825c0d1a50/LICENSE): MIT. [Node 24.23.0 license](https://github.com/nodejs/node/blob/v24.23.0/LICENSE): MIT core plus bundled third-party notices. The index's attached SPDX metadata declares musl `1.2.6-r7` MIT, CA bundle `20261020-r0` MIT OR MPL-2.0, GCC runtime libraries from `15.2.0-r9` GPL-2.0-or-later OR LGPL-2.1-or-later, and the other OS components under OSI-approved families. These are component declarations, not a claim that every `licenseConcluded` is asserted. |
+| Obligations / scope | Retain applicable copyright/license notices and satisfy component-specific redistribution/source obligations. The cleaned filesystem preserves retained metadata/notices and Node's bundled license; removed tools are not delivered. The complete released-image inventory and notice/source fulfillment remain ARC-10 responsibilities, not certified complete by this bounded review or a passing vulnerability scan. |
+| Verification | Build the production app with musl dependencies, execute the standalone native module, verify the shellless non-root/CA/cache/health contract and run existing image gates. Record actual results in PR #365; source or manifest inspection alone is not a passing production scan. |
+
+This approval is limited to this exact base and runtime migration, not future
+image upgrades, additional packages, new scanner distributions or suppressions.
+The [runtime design](architecture/image-delivery.md#frontend-musl-runtime-2026-12-22)
+and [README inventory](../README.md#dependency-licenses) are updated together.
+
 ## Team decision: Next.js transitive data
 
 On 2026-12-08, the team accepted retaining these exact data packages

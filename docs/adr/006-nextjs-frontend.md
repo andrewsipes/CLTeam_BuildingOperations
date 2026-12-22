@@ -87,3 +87,20 @@ invalidate the view but are not the authorization boundary. The existing
 session boundary and dashboard rendering model stay in place. See the
 [rendering strategy](../architecture/frontend-rendering-strategy.md)
 and [privacy and retention design](../operations/privacy-and-retention.md).
+
+## Frontend container runtime amendment (2026-12-22)
+
+Replace the Debian/glibc frontend build/runtime combination with the explicitly
+approved, digest-pinned Node 24.23.0 Alpine 3.25 base and musl-compatible native
+dependencies. The delivered filesystem is assembled into `scratch` after
+removing shells and package managers; retain UID/GID 65532, CA certificates,
+the Node healthcheck path and writable Next cache. This removes the vulnerable
+glibc dependency instead of accepting an unfixed High finding. Build and
+runtime must stay on the same libc family, including offline package caches.
+See the [runtime design and validation](../architecture/image-delivery.md#frontend-musl-runtime-2026-12-22)
+and [pre-adoption approval](../dependency-vetting.md#frontend-musl-base-2026-12-22).
+
+The trade-off is maintaining our small runtime-assembly step rather than using
+Google's preassembled Distroless image, plus validating musl native modules.
+No framework, rendering, service boundary, authorization or persistence
+decision changes. This amendment does not accept this Proposed ADR.

@@ -1,0 +1,158 @@
+<ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan" Version="1.564" Build="16.0.4325.4">
+  <BatchSequence>
+    <Batch>
+      <Statements>
+        <StmtSimple StatementText="SELECT [n].[Id], [n].[At], [n].[Kind], [n].[Read], [n].[ResourceId], [n].[UserAccountId], [n].[Version]&#xA;FROM [Notifications] AS [n]&#xA;WHERE [n].[UserAccountId] = @owner&#xA;ORDER BY [n].[At] DESC, [n].[Id]&#xA;OFFSET @p ROWS FETCH NEXT @p2 ROWS ONLY" StatementId="1" StatementCompId="1" StatementType="SELECT" StatementSqlHandle="0x0900EDC4AB6C75E95FEB74557121E4EAB4AF0000000000000000000000000000000000000000000000000000" DatabaseContextSettingsId="1" ParentObjectId="0" StatementParameterizationType="1" RetrievedFromCache="true" StatementSubTreeCost="1.84501" StatementEstRows="25" SecurityPolicyApplied="false" StatementOptmLevel="FULL" QueryHash="0x2B1810B0755864CB" QueryPlanHash="0x1FED89C0890E15D6" CardinalityEstimationModelVersion="160">
+          <StatementSetOptions QUOTED_IDENTIFIER="true" ARITHABORT="false" CONCAT_NULL_YIELDS_NULL="true" ANSI_NULLS="true" ANSI_PADDING="true" ANSI_WARNINGS="true" NUMERIC_ROUNDABORT="false"></StatementSetOptions>
+          <QueryPlan DegreeOfParallelism="1" MemoryGrant="8136" CachedPlanSize="40" CompileTime="3" CompileCPU="3" CompileMemory="224">
+            <MemoryGrantInfo SerialRequiredMemory="512" SerialDesiredMemory="8136" RequiredMemory="512" DesiredMemory="8136" RequestedMemory="8136" GrantWaitTime="0" MaxQueryMemory="4396720" GrantedMemory="8136" MaxUsedMemory="2872" LastRequestedMemory="0" IsMemoryGrantFeedbackAdjusted="No: First Execution"></MemoryGrantInfo>
+            <OptimizerHardwareDependentProperties EstimatedAvailableMemoryGrant="164204" EstimatedPagesCached="164204" EstimatedAvailableDegreeOfParallelism="8" MaxCompileMemory="18341504"></OptimizerHardwareDependentProperties>
+            <OptimizerStatsUsage>
+              <StatisticsInfo LastUpdate="2026-12-22T12:29:38.75" ModificationCount="0" SamplingPercent="100" Statistics="[IX_Notifications_UserAccountId]" Table="[Notifications]" Schema="[dbo]" Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]"></StatisticsInfo>
+            </OptimizerStatsUsage>
+            <WaitStats>
+              <Wait WaitType="MEMORY_ALLOCATION_EXT" WaitTimeMs="4" WaitCount="19"></Wait>
+            </WaitStats>
+            <QueryTimeStats ElapsedTime="45" CpuTime="45"></QueryTimeStats>
+            <RelOp NodeId="0" PhysicalOp="Top" LogicalOp="Top" EstimateRows="25" EstimateIO="0" EstimateCPU="2.5e-06" AvgRowSize="238" EstimatedTotalSubtreeCost="1.84501" Parallel="0" EstimateRebinds="0" EstimateRewinds="0" EstimatedExecutionMode="Row">
+              <OutputList>
+                <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="Id"></ColumnReference>
+                <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="UserAccountId"></ColumnReference>
+                <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="Kind"></ColumnReference>
+                <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="ResourceId"></ColumnReference>
+                <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="At"></ColumnReference>
+                <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="Read"></ColumnReference>
+                <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="Version"></ColumnReference>
+              </OutputList>
+              <RunTimeInformation>
+                <RunTimeCountersPerThread Thread="0" ActualRows="25" Batches="0" ActualElapsedms="40" ActualCPUms="40" ActualEndOfScans="1" ActualExecutions="1" ActualExecutionMode="Row"></RunTimeCountersPerThread>
+              </RunTimeInformation>
+              <Top RowCount="0" IsPercent="0" WithTies="0">
+                <OffsetExpression>
+                  <ScalarOperator ScalarString="CONVERT_IMPLICIT(bigint,[@p],0)">
+                    <Identifier>
+                      <ColumnReference Column="ConstExpr1002">
+                        <ScalarOperator>
+                          <Convert DataType="bigint" Style="0" Implicit="1">
+                            <ScalarOperator>
+                              <Identifier>
+                                <ColumnReference Column="@p"></ColumnReference>
+                              </Identifier>
+                            </ScalarOperator>
+                          </Convert>
+                        </ScalarOperator>
+                      </ColumnReference>
+                    </Identifier>
+                  </ScalarOperator>
+                </OffsetExpression>
+                <TopExpression>
+                  <ScalarOperator ScalarString="CONVERT_IMPLICIT(bigint,[@p2],0)">
+                    <Identifier>
+                      <ColumnReference Column="ConstExpr1001">
+                        <ScalarOperator>
+                          <Convert DataType="bigint" Style="0" Implicit="1">
+                            <ScalarOperator>
+                              <Identifier>
+                                <ColumnReference Column="@p2"></ColumnReference>
+                              </Identifier>
+                            </ScalarOperator>
+                          </Convert>
+                        </ScalarOperator>
+                      </ColumnReference>
+                    </Identifier>
+                  </ScalarOperator>
+                </TopExpression>
+                <RelOp NodeId="1" PhysicalOp="Sort" LogicalOp="Sort" EstimateRows="25" EstimateRowsWithoutRowGoal="20000" EstimateIO="0.0112613" EstimateCPU="1.31171" AvgRowSize="238" EstimatedTotalSubtreeCost="1.84501" Parallel="0" EstimateRebinds="0" EstimateRewinds="0" EstimatedExecutionMode="Row">
+                  <OutputList>
+                    <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="Id"></ColumnReference>
+                    <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="UserAccountId"></ColumnReference>
+                    <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="Kind"></ColumnReference>
+                    <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="ResourceId"></ColumnReference>
+                    <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="At"></ColumnReference>
+                    <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="Read"></ColumnReference>
+                    <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="Version"></ColumnReference>
+                  </OutputList>
+                  <MemoryFractions Input="1" Output="1"></MemoryFractions>
+                  <RunTimeInformation>
+                    <RunTimeCountersPerThread Thread="0" ActualRows="25" Batches="0" ActualElapsedms="40" ActualCPUms="40" ActualScans="0" ActualLogicalReads="0" ActualPhysicalReads="0" ActualReadAheads="0" ActualLobLogicalReads="0" ActualLobPhysicalReads="0" ActualLobReadAheads="0" ActualRebinds="1" ActualRewinds="0" ActualEndOfScans="0" ActualExecutions="1" InputMemoryGrant="8136" OutputMemoryGrant="7752" UsedMemoryGrant="2872" ActualExecutionMode="Row"></RunTimeCountersPerThread>
+                  </RunTimeInformation>
+                  <Sort Distinct="0">
+                    <OrderBy>
+                      <OrderByColumn Ascending="0">
+                        <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="At"></ColumnReference>
+                      </OrderByColumn>
+                      <OrderByColumn Ascending="1">
+                        <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="Id"></ColumnReference>
+                      </OrderByColumn>
+                    </OrderBy>
+                    <RelOp NodeId="2" PhysicalOp="Clustered Index Scan" LogicalOp="Clustered Index Scan" EstimateRows="20000" EstimatedRowsRead="40000" EstimateIO="0.458681" EstimateCPU="0.044157" AvgRowSize="238" EstimatedTotalSubtreeCost="0.502838" TableCardinality="40000" Parallel="0" EstimateRebinds="0" EstimateRewinds="0" EstimatedExecutionMode="Row">
+                      <OutputList>
+                        <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="Id"></ColumnReference>
+                        <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="UserAccountId"></ColumnReference>
+                        <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="Kind"></ColumnReference>
+                        <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="ResourceId"></ColumnReference>
+                        <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="At"></ColumnReference>
+                        <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="Read"></ColumnReference>
+                        <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="Version"></ColumnReference>
+                      </OutputList>
+                      <RunTimeInformation>
+                        <RunTimeCountersPerThread Thread="0" ActualRows="20000" Batches="0" ActualElapsedms="20" ActualCPUms="20" ActualScans="1" ActualLogicalReads="621" ActualPhysicalReads="0" ActualReadAheads="0" ActualLobLogicalReads="0" ActualLobPhysicalReads="0" ActualLobReadAheads="0" ActualRowsRead="40000" ActualEndOfScans="1" ActualExecutions="1" ActualExecutionMode="Row"></RunTimeCountersPerThread>
+                      </RunTimeInformation>
+                      <IndexScan Ordered="0" ForcedIndex="0" ForceScan="0" NoExpandHint="0" Storage="RowStore">
+                        <DefinedValues>
+                          <DefinedValue>
+                            <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="Id"></ColumnReference>
+                          </DefinedValue>
+                          <DefinedValue>
+                            <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="UserAccountId"></ColumnReference>
+                          </DefinedValue>
+                          <DefinedValue>
+                            <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="Kind"></ColumnReference>
+                          </DefinedValue>
+                          <DefinedValue>
+                            <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="ResourceId"></ColumnReference>
+                          </DefinedValue>
+                          <DefinedValue>
+                            <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="At"></ColumnReference>
+                          </DefinedValue>
+                          <DefinedValue>
+                            <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="Read"></ColumnReference>
+                          </DefinedValue>
+                          <DefinedValue>
+                            <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="Version"></ColumnReference>
+                          </DefinedValue>
+                        </DefinedValues>
+                        <Object Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Index="[PK_Notifications]" Alias="[n]" IndexKind="Clustered" Storage="RowStore"></Object>
+                        <Predicate>
+                          <ScalarOperator ScalarString="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891].[dbo].[Notifications].[UserAccountId] as [n].[UserAccountId]=[@owner]">
+                            <Compare CompareOp="EQ">
+                              <ScalarOperator>
+                                <Identifier>
+                                  <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Notifications]" Alias="[n]" Column="UserAccountId"></ColumnReference>
+                                </Identifier>
+                              </ScalarOperator>
+                              <ScalarOperator>
+                                <Identifier>
+                                  <ColumnReference Column="@owner"></ColumnReference>
+                                </Identifier>
+                              </ScalarOperator>
+                            </Compare>
+                          </ScalarOperator>
+                        </Predicate>
+                      </IndexScan>
+                    </RelOp>
+                  </Sort>
+                </RelOp>
+              </Top>
+            </RelOp>
+            <ParameterList>
+              <ColumnReference Column="@p" ParameterDataType="int" ParameterCompiledValue="(0)" ParameterRuntimeValue="(0)"></ColumnReference>
+              <ColumnReference Column="@p2" ParameterDataType="int" ParameterCompiledValue="(25)" ParameterRuntimeValue="(25)"></ColumnReference>
+              <ColumnReference Column="@owner" ParameterDataType="uniqueidentifier" ParameterCompiledValue="{guid'10000000-0000-0000-0000-000000000001'}" ParameterRuntimeValue="{guid'10000000-0000-0000-0000-000000000001'}"></ColumnReference>
+            </ParameterList>
+          </QueryPlan>
+        </StmtSimple>
+      </Statements>
+    </Batch>
+  </BatchSequence>
+</ShowPlanXML>

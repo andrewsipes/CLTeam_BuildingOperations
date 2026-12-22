@@ -77,6 +77,26 @@ the validation gates. This changes neither deployment topology, API behavior,
 SQL schema, data-model relationships, nor the data dictionary; no ADR decision
 or acceptance status changes.
 
+## Frontend runtime security amendment (2026-12-22)
+
+The December 9 frontend overlay above is historical. Debian's
+`libc6=2.41-12+deb13u6` now has the unfixed High CVE-2026-146838.
+The approved replacement uses Node 24.23.0 on Alpine 3.25/musl for both build
+and runtime, pinned by digest. The final image contains only the cleaned
+filesystem, not the SDK layers containing removed tools. Shells, APK and npm
+tooling remain absent; CA certificates, UID/GID 65532, port 8090, startup,
+healthcheck and writable Next cache remain required.
+
+The offline helpers must cache musl variants, and normal production builds
+and native image-processing checks must succeed. PR and publication pipelines
+verify that contract with `scripts/Test-FrontendImage.ps1`; existing Compose,
+browser, image-secret and vulnerability gates stay blocking. No scan exception
+is introduced. The backend Ubuntu libc overlay is not changed. See the
+[runtime architecture](../architecture/image-delivery.md#frontend-musl-runtime-2026-12-22)
+for the exact digest and [ADR 006](../adr/006-nextjs-frontend.md#frontend-container-runtime-amendment-2026-12-22)
+for the trade-off; its status remains Proposed. API behavior and SQL
+model/dictionary/index definitions are unaffected by this runtime amendment.
+
 ## Local browser transport update (2026-12-09)
 
 For [issue #315](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/315),

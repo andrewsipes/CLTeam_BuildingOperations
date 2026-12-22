@@ -1,0 +1,138 @@
+<ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan" Version="1.564" Build="16.0.4325.4">
+  <BatchSequence>
+    <Batch>
+      <Statements>
+        <StmtSimple StatementText="SELECT TOP(@p) [o].[Id], [o].[CreatedAt], [o].[DeliveredAt], [o].[Key], [o].[Kind], [o].[RecipientId], [o].[ResourceId], [o].[Version]&#xA;FROM [Outbox] AS [o]&#xA;WHERE [o].[DeliveredAt] IS NULL&#xA;ORDER BY [o].[CreatedAt]" StatementId="1" StatementCompId="1" StatementType="SELECT" StatementSqlHandle="0x09000A93E8E419F2D38B43E364122CAEF72E0000000000000000000000000000000000000000000000000000" DatabaseContextSettingsId="1" ParentObjectId="0" StatementParameterizationType="1" RetrievedFromCache="true" StatementSubTreeCost="1.00332" StatementEstRows="500" SecurityPolicyApplied="false" StatementOptmLevel="FULL" QueryHash="0xC0785129766EECA8" QueryPlanHash="0x065385BDD28E9EAD" CardinalityEstimationModelVersion="160">
+          <StatementSetOptions QUOTED_IDENTIFIER="true" ARITHABORT="false" CONCAT_NULL_YIELDS_NULL="true" ANSI_NULLS="true" ANSI_PADDING="true" ANSI_WARNINGS="true" NUMERIC_ROUNDABORT="false"></StatementSetOptions>
+          <QueryPlan DegreeOfParallelism="1" MemoryGrant="1024" CachedPlanSize="32" CompileTime="1" CompileCPU="1" CompileMemory="224">
+            <MemoryGrantInfo SerialRequiredMemory="512" SerialDesiredMemory="1024" RequiredMemory="512" DesiredMemory="1024" RequestedMemory="1024" GrantWaitTime="0" MaxQueryMemory="4396720" GrantedMemory="1024" MaxUsedMemory="112" LastRequestedMemory="0" IsMemoryGrantFeedbackAdjusted="No: First Execution"></MemoryGrantInfo>
+            <OptimizerHardwareDependentProperties EstimatedAvailableMemoryGrant="164204" EstimatedPagesCached="164204" EstimatedAvailableDegreeOfParallelism="8" MaxCompileMemory="18341504"></OptimizerHardwareDependentProperties>
+            <OptimizerStatsUsage>
+              <StatisticsInfo LastUpdate="2026-12-22T12:29:38.88" ModificationCount="0" SamplingPercent="100" Statistics="[IX_Outbox_DeliveredAt]" Table="[Outbox]" Schema="[dbo]" Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]"></StatisticsInfo>
+              <StatisticsInfo LastUpdate="2026-12-22T12:29:38.94" ModificationCount="0" SamplingPercent="100" Statistics="[IX_Outbox_Key]" Table="[Outbox]" Schema="[dbo]" Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]"></StatisticsInfo>
+            </OptimizerStatsUsage>
+            <QueryTimeStats ElapsedTime="24" CpuTime="24"></QueryTimeStats>
+            <RelOp NodeId="0" PhysicalOp="Top" LogicalOp="Top" EstimateRows="500" EstimateIO="0" EstimateCPU="5e-05" AvgRowSize="389" EstimatedTotalSubtreeCost="1.00332" Parallel="0" EstimateRebinds="0" EstimateRewinds="0" EstimatedExecutionMode="Row">
+              <OutputList>
+                <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="Id"></ColumnReference>
+                <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="Key"></ColumnReference>
+                <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="Kind"></ColumnReference>
+                <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="ResourceId"></ColumnReference>
+                <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="RecipientId"></ColumnReference>
+                <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="CreatedAt"></ColumnReference>
+                <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="DeliveredAt"></ColumnReference>
+                <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="Version"></ColumnReference>
+              </OutputList>
+              <RunTimeInformation>
+                <RunTimeCountersPerThread Thread="0" ActualRows="500" Batches="0" ActualElapsedms="23" ActualCPUms="23" ActualEndOfScans="1" ActualExecutions="1" ActualExecutionMode="Row"></RunTimeCountersPerThread>
+              </RunTimeInformation>
+              <Top RowCount="0" IsPercent="0" WithTies="0">
+                <TopExpression>
+                  <ScalarOperator ScalarString="CONVERT_IMPLICIT(bigint,[@p],0)">
+                    <Identifier>
+                      <ColumnReference Column="ConstExpr1001">
+                        <ScalarOperator>
+                          <Convert DataType="bigint" Style="0" Implicit="1">
+                            <ScalarOperator>
+                              <Identifier>
+                                <ColumnReference Column="@p"></ColumnReference>
+                              </Identifier>
+                            </ScalarOperator>
+                          </Convert>
+                        </ScalarOperator>
+                      </ColumnReference>
+                    </Identifier>
+                  </ScalarOperator>
+                </TopExpression>
+                <RelOp NodeId="1" PhysicalOp="Sort" LogicalOp="Sort" EstimateRows="500" EstimateRowsWithoutRowGoal="600" EstimateIO="0.0112613" EstimateCPU="0.00873856" AvgRowSize="389" EstimatedTotalSubtreeCost="1.00327" Parallel="0" EstimateRebinds="0" EstimateRewinds="0" EstimatedExecutionMode="Row">
+                  <OutputList>
+                    <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="Id"></ColumnReference>
+                    <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="Key"></ColumnReference>
+                    <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="Kind"></ColumnReference>
+                    <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="ResourceId"></ColumnReference>
+                    <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="RecipientId"></ColumnReference>
+                    <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="CreatedAt"></ColumnReference>
+                    <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="DeliveredAt"></ColumnReference>
+                    <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="Version"></ColumnReference>
+                  </OutputList>
+                  <MemoryFractions Input="1" Output="1"></MemoryFractions>
+                  <RunTimeInformation>
+                    <RunTimeCountersPerThread Thread="0" ActualRows="500" Batches="0" ActualElapsedms="23" ActualCPUms="23" ActualScans="0" ActualLogicalReads="0" ActualPhysicalReads="0" ActualReadAheads="0" ActualLobLogicalReads="0" ActualLobPhysicalReads="0" ActualLobReadAheads="0" ActualRebinds="1" ActualRewinds="0" ActualEndOfScans="0" ActualExecutions="1" InputMemoryGrant="1024" OutputMemoryGrant="640" UsedMemoryGrant="112" ActualExecutionMode="Row"></RunTimeCountersPerThread>
+                  </RunTimeInformation>
+                  <Sort Distinct="0">
+                    <OrderBy>
+                      <OrderByColumn Ascending="1">
+                        <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="CreatedAt"></ColumnReference>
+                      </OrderByColumn>
+                    </OrderBy>
+                    <RelOp NodeId="2" PhysicalOp="Clustered Index Scan" LogicalOp="Clustered Index Scan" EstimateRows="600" EstimatedRowsRead="60000" EstimateIO="0.88831" EstimateCPU="0.066157" AvgRowSize="389" EstimatedTotalSubtreeCost="0.954467" TableCardinality="60000" Parallel="0" EstimateRebinds="0" EstimateRewinds="0" EstimatedExecutionMode="Row">
+                      <OutputList>
+                        <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="Id"></ColumnReference>
+                        <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="Key"></ColumnReference>
+                        <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="Kind"></ColumnReference>
+                        <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="ResourceId"></ColumnReference>
+                        <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="RecipientId"></ColumnReference>
+                        <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="CreatedAt"></ColumnReference>
+                        <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="DeliveredAt"></ColumnReference>
+                        <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="Version"></ColumnReference>
+                      </OutputList>
+                      <RunTimeInformation>
+                        <RunTimeCountersPerThread Thread="0" ActualRows="600" Batches="0" ActualElapsedms="22" ActualCPUms="22" ActualScans="1" ActualLogicalReads="1205" ActualPhysicalReads="0" ActualReadAheads="0" ActualLobLogicalReads="0" ActualLobPhysicalReads="0" ActualLobReadAheads="0" ActualRowsRead="60000" ActualEndOfScans="1" ActualExecutions="1" ActualExecutionMode="Row"></RunTimeCountersPerThread>
+                      </RunTimeInformation>
+                      <IndexScan Ordered="0" ForcedIndex="0" ForceScan="0" NoExpandHint="0" Storage="RowStore">
+                        <DefinedValues>
+                          <DefinedValue>
+                            <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="Id"></ColumnReference>
+                          </DefinedValue>
+                          <DefinedValue>
+                            <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="Key"></ColumnReference>
+                          </DefinedValue>
+                          <DefinedValue>
+                            <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="Kind"></ColumnReference>
+                          </DefinedValue>
+                          <DefinedValue>
+                            <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="ResourceId"></ColumnReference>
+                          </DefinedValue>
+                          <DefinedValue>
+                            <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="RecipientId"></ColumnReference>
+                          </DefinedValue>
+                          <DefinedValue>
+                            <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="CreatedAt"></ColumnReference>
+                          </DefinedValue>
+                          <DefinedValue>
+                            <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="DeliveredAt"></ColumnReference>
+                          </DefinedValue>
+                          <DefinedValue>
+                            <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="Version"></ColumnReference>
+                          </DefinedValue>
+                        </DefinedValues>
+                        <Object Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Index="[PK_Outbox]" Alias="[o]" IndexKind="Clustered" Storage="RowStore"></Object>
+                        <Predicate>
+                          <ScalarOperator ScalarString="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891].[dbo].[Outbox].[DeliveredAt] as [o].[DeliveredAt] IS NULL">
+                            <Compare CompareOp="IS">
+                              <ScalarOperator>
+                                <Identifier>
+                                  <ColumnReference Database="[BuildingOpsIndexTest_4f1f99be202d4c20902d5344974ef891]" Schema="[dbo]" Table="[Outbox]" Alias="[o]" Column="DeliveredAt"></ColumnReference>
+                                </Identifier>
+                              </ScalarOperator>
+                              <ScalarOperator>
+                                <Const ConstValue="NULL"></Const>
+                              </ScalarOperator>
+                            </Compare>
+                          </ScalarOperator>
+                        </Predicate>
+                      </IndexScan>
+                    </RelOp>
+                  </Sort>
+                </RelOp>
+              </Top>
+            </RelOp>
+            <ParameterList>
+              <ColumnReference Column="@p" ParameterDataType="int" ParameterCompiledValue="(500)" ParameterRuntimeValue="(500)"></ColumnReference>
+            </ParameterList>
+          </QueryPlan>
+        </StmtSimple>
+      </Statements>
+    </Batch>
+  </BatchSequence>
+</ShowPlanXML>

@@ -465,6 +465,23 @@ automated retention is claimed.
 
 ### Denial of service
 
+**DB-C05 I1/D2 storage/worker assessment (2026-12-22):** two covering physical
+index replacements reduce the measured inbox/queue read work without changing
+recipient authorization, page/batch limits, delivery authority, SQL grants,
+deduplication, transaction/app-lock ownership or retained rows. No client,
+export, cache or external communication path is added. The
+[indexing evidence](index-tuning.md) uses only uniquely isolated synthetic SQL
+databases and sanitized-by-construction plan parameters, not a retained app
+database or real resident data. No credentials/connection strings are exported.
+Real-SQL tests cover recipient predicates, read-state and pending-state changes,
+unique-key/FK rejection, exact index metadata and full-row rollback preservation.
+This supplements, not replaces, existing API authorization/worker tests.
+INCLUDE values increase inbox storage and read-state write maintenance; index
+DDL can block and consume log/space. No production capacity, online migration,
+retention or multi-instance improvement is claimed. Existing backend/operations
+owners retain I1/D2 and rollout-capacity residual-risk responsibility; hosted
+approved-batch scope is not expanded.
+
 **M2-07 I1/I2/D2 amendment (2026-12-21):** the new unit-detail projections check
 the readable building and exact building/unit pair before returning attributes,
 then independently recheck each requested domain. Lease scope is shared with the
@@ -496,6 +513,22 @@ frontend owners retain the I1/I2/D2 residual-risk ownership above.
 
 ## 5. Cross-cutting controls and known limits
 
+- **Frontend runtime amendment (2026-12-22, E2/I3):** the approved pinned
+  Alpine/musl base removes the frontend's vulnerable Debian glibc dependency.
+  The final image copies a cleaned filesystem into `scratch`, so SDK layers
+  containing removed npm/Yarn/Corepack, APK and shells are not delivered.
+  Installed-package metadata and retained notices remain available; scans
+  are not defeated by deleting vulnerability records. The existing CA bundle,
+  numeric non-root identity, health entrypoint and writable Next cache are
+  preserved. [Image-contract checks](../../scripts/Test-FrontendImage.ps1)
+  cover these properties and execute native Sharp processing in PR and
+  publication workflows. The production build and existing HTTP/browser,
+  all-severity secret and unfixed High/Critical gates remain required.
+  This is incremental dependency maintenance, not a penetration test or
+  acceptance of other risks. Release/deployment owners retain responsibility
+  for base refreshes, the custom runtime assembly, native-module compatibility,
+  final component/license inventory and live hosting controls. No identity,
+  ingress, secret input, SQL authority or stable threat ID changes.
 - **Input/output:** [MVC setup](../../backend/Program.cs) suppresses rejected
   values/parser internals in errors. Representative
   [repair](../../frontend/src/maintenance.tsx) and

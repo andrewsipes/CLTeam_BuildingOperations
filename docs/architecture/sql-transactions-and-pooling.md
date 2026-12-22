@@ -23,6 +23,12 @@ important operations can still write a **separate failure audit** after the
 transaction unwinds; see [ADR 007](../adr/007-structured-audit-records.md).
 This is not a second success event or proof that business data changed.
 
+**DB-C05 (2026-12-22):** the [inbox/outbox index replacements](index-tuning.md)
+change physical read access, not these transaction, pinned PK-lock, application-lock
+or connection-pool boundaries. Index DDL still needs a reviewed migration window
+and space/log capacity; the paired local plans do not establish online rollout
+or production pool sizing.
+
 ## Effective settings and connection lifecycle
 
 The [API registration](../../backend/Program.cs) uses scoped `AddDbContext`
