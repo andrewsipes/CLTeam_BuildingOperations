@@ -85,10 +85,16 @@ public sealed class LeaseDraftsController(OperationsDbContext db, Access access,
     {
         var draft = new LeaseDraft
         {
-            UnitId = unit.Id, HouseholdId = household.Id, From = from, Until = until,
+            UnitId = unit.Id,
+            HouseholdId = household.Id,
+            From = from,
+            Until = until,
             MonthlyRent = decimal.Round(monthlyRent, 4, MidpointRounding.AwayFromZero),
-            Currency = terms?.CurrencyCode, Deposit = terms?.StoredDeposit, Notes = terms?.StoredNotes,
-            PreviousLeaseId = previousLeaseId, ContinueMemberships = continueMemberships
+            Currency = terms?.CurrencyCode,
+            Deposit = terms?.StoredDeposit,
+            Notes = terms?.StoredNotes,
+            PreviousLeaseId = previousLeaseId,
+            ContinueMemberships = continueMemberships
         };
         db.LeaseDrafts.Add(draft);
         await changes.RecordAsync(previousLeaseId.HasValue ? "lease.renewal_drafted" : "lease.draft_created",
@@ -133,9 +139,16 @@ public sealed class LeaseDraftsController(OperationsDbContext db, Access access,
             await ContinueMembershipsAsync(draft, previous.Until, buildingId, ct);
         var lease = new Lease
         {
-            Id = draft.Id, UnitId = unitId, HouseholdId = draft.HouseholdId, From = draft.From,
-            Until = draft.Until, MonthlyRent = draft.MonthlyRent,
-            Currency = draft.Currency, Deposit = draft.Deposit, Notes = draft.Notes, PreviousLeaseId = draft.PreviousLeaseId
+            Id = draft.Id,
+            UnitId = unitId,
+            HouseholdId = draft.HouseholdId,
+            From = draft.From,
+            Until = draft.Until,
+            MonthlyRent = draft.MonthlyRent,
+            Currency = draft.Currency,
+            Deposit = draft.Deposit,
+            Notes = draft.Notes,
+            PreviousLeaseId = draft.PreviousLeaseId
         };
         db.Leases.Add(lease);
         db.LeaseDrafts.Remove(draft);
@@ -158,7 +171,10 @@ public sealed class LeaseDraftsController(OperationsDbContext db, Access access,
             if (await access.TryLockActivePersonAsync(personId, ct) is null) continue;
             var membership = new HouseholdMember
             {
-                HouseholdId = draft.HouseholdId, PersonId = personId, From = draft.From, Until = draft.Until
+                HouseholdId = draft.HouseholdId,
+                PersonId = personId,
+                From = draft.From,
+                Until = draft.Until
             };
             db.Members.Add(membership);
             await changes.RecordAsync("household.member_added", membership.Id, buildingId, ct);
@@ -205,7 +221,7 @@ public sealed class LeaseDraftsController(OperationsDbContext db, Access access,
 
 public sealed record LeaseDraftRequest([property: JsonRequired] Guid UnitId, [property: JsonRequired] Guid HouseholdId,
     [property: JsonRequired] DateOnly From, [property: JsonRequired] DateOnly Until,
-    [property: JsonRequired] [Range(typeof(decimal), "0", "100000000")] decimal MonthlyRent,
+    [property: JsonRequired][Range(typeof(decimal), "0", "100000000")] decimal MonthlyRent,
     LeaseTermsRequest? Terms = null);
 public sealed record LeaseDraftResponse(Guid Id, Guid UnitId, Guid HouseholdId, DateOnly From, DateOnly Until,
     decimal MonthlyRent, string UnitNumber, string HouseholdName, string? Currency, decimal? Deposit, string? Notes,

@@ -49,10 +49,15 @@ public static class DashboardTestData
         db.Roles.Add(new RoleAssignment { UserAccountId = accounts[Role.Resident].Id, Role = Role.Resident, BuildingId = BuildingId });
         var units = Enumerable.Range(0, 7).Select(index => new Unit
         {
-            Id = Id(20 + index), BuildingId = index < 5 ? BuildingId : ComparisonBuildingId,
-            FloorId = index < 5 ? Id(10) : Id(11), Number = index == 4 ? "Lobby" : $"{101 + (index < 5 ? index : index - 5)}",
-            Area = index == 4 ? 40 : 80, IsCommonSpace = index == 4,
-            X = (index < 5 ? index : index - 5) * 100, Width = 90, Height = 80
+            Id = Id(20 + index),
+            BuildingId = index < 5 ? BuildingId : ComparisonBuildingId,
+            FloorId = index < 5 ? Id(10) : Id(11),
+            Number = index == 4 ? "Lobby" : $"{101 + (index < 5 ? index : index - 5)}",
+            Area = index == 4 ? 40 : 80,
+            IsCommonSpace = index == 4,
+            X = (index < 5 ? index : index - 5) * 100,
+            Width = 90,
+            Height = 80
         }).ToArray();
         db.Units.AddRange(units);
         var households = new List<Household>();
@@ -70,8 +75,14 @@ public static class DashboardTestData
             }
             var household = new Household { BuildingId = unit.BuildingId, Name = $"Dashboard demo household {index + 1}" };
             households.Add(household);
-            var lease = new Lease { UnitId = unit.Id, HouseholdId = household.Id, From = month.AddYears(-1),
-                Until = today.AddDays(new[] { 20, 45, 75, 120 }[index]), MonthlyRent = 1200 };
+            var lease = new Lease
+            {
+                UnitId = unit.Id,
+                HouseholdId = household.Id,
+                From = month.AddYears(-1),
+                Until = today.AddDays(new[] { 20, 45, 75, 120 }[index]),
+                MonthlyRent = 1200
+            };
             db.Households.Add(household);
             db.Members.Add(new HouseholdMember { PersonId = personId, HouseholdId = household.Id, From = lease.From });
             db.Leases.Add(lease);
@@ -80,15 +91,28 @@ public static class DashboardTestData
         }
         foreach (var (unit, index) in units.Take(3).Select((unit, index) => (unit, index)))
         {
-            var meter = new Meter { BuildingId = BuildingId, UnitId = unit.Id, Utility = "water",
-                SerialNumber = $"DASHBOARD-DEMO-{unit.Number}-WATER" };
+            var meter = new Meter
+            {
+                BuildingId = BuildingId,
+                UnitId = unit.Id,
+                Utility = "water",
+                SerialNumber = $"DASHBOARD-DEMO-{unit.Number}-WATER"
+            };
             db.Meters.Add(meter);
             db.Readings.Add(new MeterReading { MeterId = meter.Id, Date = month.AddDays(-1), Value = 100 });
             if (index == 0) db.Readings.Add(new MeterReading { MeterId = meter.Id, Date = today, Value = 125 });
         }
         db.Tariffs.Add(new Tariff { BuildingId = BuildingId, Utility = "water", EffectiveFrom = month.AddYears(-1), Rate = 2 });
-        var run = new BillingRun { BuildingId = BuildingId, From = month.AddMonths(-1), Until = month,
-            DueDate = today.AddDays(10), IssuedAt = now.AddHours(-2), SharedCost = 150, Allocation = AllocationMethod.Equal };
+        var run = new BillingRun
+        {
+            BuildingId = BuildingId,
+            From = month.AddMonths(-1),
+            Until = month,
+            DueDate = today.AddDays(10),
+            IssuedAt = now.AddHours(-2),
+            SharedCost = 150,
+            Allocation = AllocationMethod.Equal
+        };
         db.BillingRuns.Add(run);
         for (var index = 0; index < 3; index++)
         {
@@ -98,9 +122,14 @@ public static class DashboardTestData
                 new StatementLine { StatementId = statement.Id, Description = "Demo rent", Amount = 1200 },
                 new StatementLine { StatementId = statement.Id, Description = "Demo shared costs", Amount = 50 });
             if (index != 1)
-                db.Payments.Add(new SimulatedPayment { StatementId = statement.Id,
+                db.Payments.Add(new SimulatedPayment
+                {
+                    StatementId = statement.Id,
                     ActorId = accounts[index == 0 ? Role.Resident : Role.BuildingManager].Id,
-                    Amount = index == 0 ? 300 : 1250, IdempotencyKey = Guid.NewGuid(), At = now.AddHours(-1) });
+                    Amount = index == 0 ? 300 : 1250,
+                    IdempotencyKey = Guid.NewGuid(),
+                    At = now.AddHours(-1)
+                });
         }
         var scenarios = new[]
         {
@@ -116,35 +145,90 @@ public static class DashboardTestData
         foreach (var (status, priority, age, due, title) in scenarios)
         {
             var assigned = status is not (WorkStatus.Submitted or WorkStatus.Triaged or WorkStatus.Cancelled);
-            var work = new WorkOrder { BuildingId = BuildingId, UnitId = status == WorkStatus.Triaged ? units[4].Id : units[0].Id,
+            var work = new WorkOrder
+            {
+                BuildingId = BuildingId,
+                UnitId = status == WorkStatus.Triaged ? units[4].Id : units[0].Id,
                 ReportedBy = accounts[status == WorkStatus.Triaged ? Role.BuildingManager : Role.Resident].Id,
-                TechnicianId = assigned ? accounts[Role.Technician].Id : null, Status = status, Priority = priority,
-                Title = $"Demo: {title}", Description = "Synthetic dashboard scenario; not a real maintenance request.",
-                CreatedAt = now.AddDays(-age), DueAt = due,
+                TechnicianId = assigned ? accounts[Role.Technician].Id : null,
+                Status = status,
+                Priority = priority,
+                Title = $"Demo: {title}",
+                Description = "Synthetic dashboard scenario; not a real maintenance request.",
+                CreatedAt = now.AddDays(-age),
+                DueAt = due,
                 SlaBreached = status is WorkStatus.Assigned or WorkStatus.InProgress,
                 ResolvedAt = status is WorkStatus.Resolved or WorkStatus.Closed ? now.AddHours(-1) : null,
-                AutoCloseAt = status == WorkStatus.Resolved ? now.AddDays(7) : null };
+                AutoCloseAt = status == WorkStatus.Resolved ? now.AddDays(7) : null
+            };
             db.WorkOrders.Add(work);
             db.History.Add(new StatusHistory { WorkOrderId = work.Id, Status = status, At = now, ActorId = accounts[Role.BuildingManager].Id });
-            db.Audit.Add(new AuditEntry { ActorId = accounts[Role.Administrator].Id, BuildingId = BuildingId,
-                ResourceId = work.Id, Action = "dashboard_demo.work_order_seeded", At = now, CorrelationId = "dashboard-demo" });
+            db.Audit.Add(new AuditEntry
+            {
+                ActorId = accounts[Role.Administrator].Id,
+                BuildingId = BuildingId,
+                ResourceId = work.Id,
+                Action = "dashboard_demo.work_order_seeded",
+                At = now,
+                CorrelationId = "dashboard-demo"
+            });
         }
-        db.WorkOrders.Add(new WorkOrder { BuildingId = ComparisonBuildingId, UnitId = units[5].Id,
-            ReportedBy = accounts[Role.BuildingManager].Id, TechnicianId = accounts[Role.Technician].Id,
-            Title = "Demo: Maple House ventilation check", Description = "Synthetic comparison-building assignment.",
-            Status = WorkStatus.Assigned, Priority = Priority.Normal, CreatedAt = now.AddDays(-1), DueAt = now.AddDays(4) });
+        db.WorkOrders.Add(new WorkOrder
+        {
+            BuildingId = ComparisonBuildingId,
+            UnitId = units[5].Id,
+            ReportedBy = accounts[Role.BuildingManager].Id,
+            TechnicianId = accounts[Role.Technician].Id,
+            Title = "Demo: Maple House ventilation check",
+            Description = "Synthetic comparison-building assignment.",
+            Status = WorkStatus.Assigned,
+            Priority = Priority.Normal,
+            CreatedAt = now.AddDays(-1),
+            DueAt = now.AddDays(4)
+        });
         db.Announcements.AddRange(
-            new Announcement { BuildingId = BuildingId, Title = "Demo: Welcome to Cedar Court",
-                Body = "Synthetic building notice for dashboard testing.", PublishAt = now.AddHours(-2), ExpiresAt = now.AddDays(30), Published = true },
-            new Announcement { BuildingId = BuildingId, TargetRole = Role.Resident, Title = "Demo: Resident water-meter reminder",
-                Body = "Synthetic resident-only notice. Review this month's meter reading.", PublishAt = now.AddHours(-1), ExpiresAt = now.AddDays(30), Published = true },
-            new Announcement { BuildingId = BuildingId, TargetRole = Role.Technician, Title = "Demo: Technician maintenance briefing",
-                Body = "Synthetic staff-only notice; it must not appear on the resident dashboard.", PublishAt = now, ExpiresAt = now.AddDays(30), Published = true });
+            new Announcement
+            {
+                BuildingId = BuildingId,
+                Title = "Demo: Welcome to Cedar Court",
+                Body = "Synthetic building notice for dashboard testing.",
+                PublishAt = now.AddHours(-2),
+                ExpiresAt = now.AddDays(30),
+                Published = true
+            },
+            new Announcement
+            {
+                BuildingId = BuildingId,
+                TargetRole = Role.Resident,
+                Title = "Demo: Resident water-meter reminder",
+                Body = "Synthetic resident-only notice. Review this month's meter reading.",
+                PublishAt = now.AddHours(-1),
+                ExpiresAt = now.AddDays(30),
+                Published = true
+            },
+            new Announcement
+            {
+                BuildingId = BuildingId,
+                TargetRole = Role.Technician,
+                Title = "Demo: Technician maintenance briefing",
+                Body = "Synthetic staff-only notice; it must not appear on the resident dashboard.",
+                PublishAt = now,
+                ExpiresAt = now.AddDays(30),
+                Published = true
+            });
         foreach (var account in accounts.Values)
             db.Notifications.Add(new Notification { UserAccountId = account.Id, ResourceId = BuildingId, Kind = "dashboard_demo.ready", At = now });
-        db.Audit.Add(new AuditEntry { ActorId = accounts[Role.Administrator].Id, BuildingId = BuildingId,
-            ResourceId = BuildingId, EntityType = nameof(Building), Action = "dashboard_demo.seeded",
-            ChangesJson = "{\"operation\":\"seed\",\"synthetic\":true}", CorrelationId = "dashboard-demo", At = now });
+        db.Audit.Add(new AuditEntry
+        {
+            ActorId = accounts[Role.Administrator].Id,
+            BuildingId = BuildingId,
+            ResourceId = BuildingId,
+            EntityType = nameof(Building),
+            Action = "dashboard_demo.seeded",
+            ChangesJson = "{\"operation\":\"seed\",\"synthetic\":true}",
+            CorrelationId = "dashboard-demo",
+            At = now
+        });
         await db.SaveChangesAsync();
         await tx.CommitAsync();
         return true;

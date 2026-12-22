@@ -80,13 +80,20 @@ public sealed class SessionService(OperationsDbContext db, TimeProvider time, Se
         var now = time.GetUtcNow();
         var session = new UserSession
         {
-            UserAccountId = account.Id, CreatedAt = now, LastSeenAt = now, ExpiresAt = now + policy.MaximumLifetime
+            UserAccountId = account.Id,
+            CreatedAt = now,
+            LastSeenAt = now,
+            ExpiresAt = now + policy.MaximumLifetime
         };
         db.Sessions.Add(session);
         db.Audit.Add(new AuditEntry
         {
-            ActorId = account.Id, ActorType = "Account", EntityType = nameof(UserAccount),
-            Action = "session.signed_in", ResourceId = account.Id, At = now,
+            ActorId = account.Id,
+            ActorType = "Account",
+            EntityType = nameof(UserAccount),
+            Action = "session.signed_in",
+            ResourceId = account.Id,
+            At = now,
             CorrelationId = context.TraceIdentifier,
             ChangesJson = "{\"before\":{\"signedIn\":false},\"after\":{\"signedIn\":true}}"
         });
@@ -103,7 +110,10 @@ public sealed class SessionService(OperationsDbContext db, TimeProvider time, Se
         SetDeadline(context, now, session.ExpiresAt);
         return new AuthenticationTicket(principal, new AuthenticationProperties
         {
-            IssuedUtc = now, ExpiresUtc = session.ExpiresAt, IsPersistent = true, AllowRefresh = false
+            IssuedUtc = now,
+            ExpiresUtc = session.ExpiresAt,
+            IsPersistent = true,
+            AllowRefresh = false
         }, SessionAuthentication.Scheme);
     }
 
