@@ -197,8 +197,13 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         b.Entity<Announcement>().ToTable(t => t.HasCheckConstraint("CK_Announcement_Dates", "[ExpiresAt] > [PublishAt]"));
         b.Entity<Announcement>().ToTable(t => t.HasCheckConstraint("CK_Announcement_Role", "[TargetRole] IS NULL OR [TargetRole] BETWEEN 0 AND 3"));
         b.Entity<Notification>().HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserAccountId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Notification>().HasIndex(x => new { x.UserAccountId, x.At, x.Id })
+            .IsDescending(false, true, false)
+            .IncludeProperties(x => new { x.Kind, x.ResourceId, x.Read, x.Version });
         b.Entity<OutboxMessage>().HasIndex(x => x.Key).IsUnique();
-        b.Entity<OutboxMessage>().HasIndex(x => x.DeliveredAt);
+        b.Entity<OutboxMessage>().HasIndex(x => new { x.CreatedAt, x.Id })
+            .HasFilter("[DeliveredAt] IS NULL")
+            .IncludeProperties(x => new { x.Key, x.Kind, x.ResourceId, x.RecipientId, x.DeliveredAt, x.Version });
         b.Entity<AuditEntry>().HasIndex(x => new { x.BuildingId, x.At });
         b.Entity<AuditEntry>().ToTable(t => t.UseSqlOutputClause(false));
         b.Entity<StatusHistory>().ToTable(t => t.UseSqlOutputClause(false));

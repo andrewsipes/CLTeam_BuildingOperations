@@ -1,5 +1,18 @@
 # M1-M7 relational data model
 
+## DB-C05 physical access paths (2026-12-22)
+
+The [indexing note and paired actual plans](index-tuning.md) document ten real
+query patterns and two measured replacements. Notifications use
+`(UserAccountId ASC, At DESC, Id ASC)` including Kind, ResourceId, Read and
+Version instead of the narrower account-only index. Outbox uses
+`(CreatedAt, Id)` including Key, Kind, ResourceId, RecipientId, DeliveredAt
+and Version, filtered to `DeliveredAt IS NULL`, instead of the full
+DeliveredAt index. Unique outbox Key, all PKs/FKs/checks and lease/building
+PK-lock protocols remain unchanged. The forward migration changes no row,
+table, column, ERD cardinality, ownership, normalization or retained-history
+boundary. Only the two measured query shapes have performance evidence.
+
 ## M2-04 reversible removal amendment (2026-12-21)
 
 Units now retain nullable `DeletedAt` rather than physically deleting rows
@@ -215,7 +228,7 @@ claims that every predicate has a covering index or measured performance.
 | M3 occupancy | Households, Members, Ownerships, LeaseDrafts, Leases, Occupancies; shared People/Units | Join person-to-household membership and unit-to-lease intervals; retrieve owners/history. Managers list drafts by the unit's building and target activation by draft ID. Lease index starts with `UnitId, From, Until`; FK indexes support drafts, memberships and ownerships. Unit-row locking, not the date index alone, prevents lease overlap. |
 | M4 maintenance | SlaPolicies, ConfigurationEntries, WorkOrders, History, Comments, Notes, Attachments | Building/status/time queue uses the composite index; technician and reporter have separate FK indexes. Load order children by `WorkOrderId`; enforce private-note/attachment access at the API. Scheduler scans due/auto-close state; no dedicated due-date index is claimed. |
 | M5 utilities/finance | Meters, Readings, ReadingCorrections, Tariffs, BillingRuns, Statements, StatementLines, Payments | Unique serial; unique meter/date and reading/sequence; latest correction per reading; tariff by building/utility/effective date. Building-period and run-unit unique keys support retry-safe issuance. Household history scopes statement reads; payments by statement and actor/idempotency key. |
-| M6 communications | Announcements, Outbox, Notifications | Filter announcements by building/time/audience; worker selects undelivered outbox rows and writes recipient inbox records; unique outbox key deduplicates events. Inbox/unread counts filter account; read state is recipient-owned. |
+| M6 communications | Announcements, Outbox, Notifications | Filter announcements by building/time/audience. The worker's creation-time batch uses a covering `(CreatedAt, Id)` index filtered to pending outbox rows; unique outbox key still deduplicates events. Recipient inbox paging uses covering `(UserAccountId ASC, At DESC, Id ASC)`; unread counts use the account prefix and included Read value. Read state remains recipient-owned. See [DB-C05 definitions and actual plans](index-tuning.md). |
 | M7 audit/reporting | Audit, DashboardPreferences; aggregates of M2-M6 | Audit building/time index plus entity/actor/action/UTC/search predicates, stable timestamp/ID ordering and SQL pagination/counts. Dropdown options use distinct metadata over the authorized scope. Role dashboards and CSV are projections, not extra financial/audit tables. |
 
 Implementation paths: [access](../../backend/Shared/Access.cs),

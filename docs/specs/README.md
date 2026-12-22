@@ -15,7 +15,8 @@ test run, a release certification, or proof of spec-first authorship.
 | 7 | [OPS-C05: Release publishing](ops-c05-release-publishing.md) | Builds on the Preview path in #294 and #300; Release runtime evidence pending |
 | 8 | [DB-C04: Migrations and reproducible seed](db-c04-migrations-and-seed.md) | Local initialization, PX-08 fixtures, migration/upgrade tests and localhost signature replay; remote evidence pending |
 | 9 | [OPS-C08: Release notes and records](ops-c08-release-records.md) | Local draft generation, Main/SemVer validation, team checklist, and historical v0.1.0 sample; no promotion or publication |
-| 10 | [BE-C08: Reliable scheduled operations](be-c08-scheduled-jobs.md) | Reuses existing jobs/health; resolution-aware deduplication, bounded pending reminders, guarded overdue checks and committed-run logs |
+| 10 | [DB-C05: Query index plan and evidence](../architecture/index-tuning.md) | Ten source-backed query patterns, two measured index replacements and paired actual SQL plans; M6 contracts retained |
+| 11 | [BE-C08: Reliable scheduled operations](be-c08-scheduled-jobs.md) | Reuses existing jobs/health; resolution-aware deduplication, bounded pending reminders, guarded overdue checks and committed-run logs |
 
 The [FE-C01 spec](fe-c01-frontend-foundation.md) already covers the frontend
 foundation. Its documented plan preceded the integration PR, not the earlier

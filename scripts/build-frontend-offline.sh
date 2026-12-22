@@ -40,7 +40,7 @@ cp frontend/package.json frontend/package-lock.json "$scratch/"
     cd "$scratch"
     npm exec --yes --registry="$registry" --package=npm@11.19.1 -- \
         npm ci --registry="$registry" --cache="$scratch/npm-cache" \
-        --os=linux --cpu="$cpu" --libc=glibc --ignore-scripts --no-audit --no-fund
+        --os=linux --cpu="$cpu" --libc=musl --ignore-scripts --no-audit --no-fund
 )
 
 # Only send the package data, not npm configuration, metadata indexes, or logs.

@@ -1,0 +1,174 @@
+{
+  "RecordedAt": "2026-12-22T12:29:50.6706085+00:00",
+  "SqlServerVersion": "16.0.4325.4",
+  "CompatibilityLevel": 160,
+  "Baseline": "20261221140000_UnitArchivalAndFixedLayoutSizes",
+  "AppliedMigrations": [
+    "20261130160541_InitialSchema",
+    "20261130160715_ConfigureImmutableTables",
+    "20261130161000_ImmutableHistory",
+    "20261130211519_LocalCredentials",
+    "20261201205448_RolePermissionMatrix",
+    "20261201210352_BuildingPersonScope",
+    "20261201224348_ServerSessions",
+    "20261202233726_MeterRetirement",
+    "20261208134533_PersonalDashboardLayout",
+    "20261208174303_StructuredAuditRecords",
+    "20261209143434_IntegrityConstraints",
+    "20261213160000_HybridAuditCapture",
+    "20261213172625_PropertyInventory",
+    "20261213200857_BuildingStatusOptions",
+    "20261214210119_PersonContacts",
+    "20261215144844_LeaseDrafts",
+    "20261215153716_PersonDeletion",
+    "20261215191500_UnitAvailability",
+    "20261216145414_LeaseLifecycleTerms",
+    "20261216152633_LeaseScheduledEnding",
+    "20261216170931_LeaseRenewalMemberships",
+    "20261220160755_FloorLayoutFeatures",
+    "20261220171111_RemoveDoorLayoutFeatures",
+    "20261221140000_UnitArchivalAndFixedLayoutSizes",
+    "20261222122228_NotificationQueueIndexes"
+  ],
+  "Fixture": {
+    "Notifications": 40000,
+    "RecipientNotifications": 20000,
+    "Outbox": 60000,
+    "Pending": 600
+  },
+  "Execution": "Actual parameterized EF commands; full-scan fixture statistics; no index hints or cache clearing.",
+  "ResultAndRetainedRowEquality": true,
+  "DowngradeAndReupgrade": true,
+  "Inbox": {
+    "Before": {
+      "ReturnedRows": 25,
+      "LogicalReads": 621,
+      "EstimatedSubtreeCost": 1.84501,
+      "Operators": [
+        "Clustered Index Scan",
+        "Sort",
+        "Top"
+      ],
+      "Indexes": [
+        "PK_Notifications"
+      ],
+      "StatisticsIo": [
+        "Table \u0027Worktable\u0027. Scan count 0, logical reads 0, physical reads 0, page server reads 0, read-ahead reads 0, page server read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob page server reads 0, lob read-ahead reads 0, lob page server read-ahead reads 0.",
+        "Table \u0027Notifications\u0027. Scan count 1, logical reads 621, physical reads 0, page server reads 0, read-ahead reads 0, page server read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob page server reads 0, lob read-ahead reads 0, lob page server read-ahead reads 0."
+      ]
+    },
+    "After": {
+      "ReturnedRows": 25,
+      "LogicalReads": 3,
+      "EstimatedSubtreeCost": 0.00354846,
+      "Operators": [
+        "Index Seek",
+        "Top"
+      ],
+      "Indexes": [
+        "IX_Notifications_UserAccountId_At_Id"
+      ],
+      "StatisticsIo": [
+        "Table \u0027Notifications\u0027. Scan count 1, logical reads 3, physical reads 0, page server reads 0, read-ahead reads 0, page server read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob page server reads 0, lob read-ahead reads 0, lob page server read-ahead reads 0."
+      ]
+    }
+  },
+  "Outbox": {
+    "Before": {
+      "ReturnedRows": 500,
+      "LogicalReads": 1205,
+      "EstimatedSubtreeCost": 1.00332,
+      "Operators": [
+        "Clustered Index Scan",
+        "Sort",
+        "Top"
+      ],
+      "Indexes": [
+        "PK_Outbox"
+      ],
+      "StatisticsIo": [
+        "Table \u0027Worktable\u0027. Scan count 0, logical reads 0, physical reads 0, page server reads 0, read-ahead reads 0, page server read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob page server reads 0, lob read-ahead reads 0, lob page server read-ahead reads 0.",
+        "Table \u0027Outbox\u0027. Scan count 1, logical reads 1205, physical reads 0, page server reads 0, read-ahead reads 0, page server read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob page server reads 0, lob read-ahead reads 0, lob page server read-ahead reads 0."
+      ]
+    },
+    "After": {
+      "ReturnedRows": 500,
+      "LogicalReads": 16,
+      "EstimatedSubtreeCost": 0.003972,
+      "Operators": [
+        "Index Scan",
+        "Top"
+      ],
+      "Indexes": [
+        "IX_Outbox_CreatedAt_Id"
+      ],
+      "StatisticsIo": [
+        "Table \u0027Outbox\u0027. Scan count 1, logical reads 16, physical reads 0, page server reads 0, read-ahead reads 0, page server read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob page server reads 0, lob read-ahead reads 0, lob page server read-ahead reads 0."
+      ]
+    }
+  },
+  "BeforeIndexes": [
+    {
+      "Table": "Notifications",
+      "Name": "IX_Notifications_UserAccountId",
+      "Rows": 40000,
+      "UsedPages": 263
+    },
+    {
+      "Table": "Notifications",
+      "Name": "PK_Notifications",
+      "Rows": 40000,
+      "UsedPages": 621
+    },
+    {
+      "Table": "Outbox",
+      "Name": "IX_Outbox_DeliveredAt",
+      "Rows": 60000,
+      "UsedPages": 346
+    },
+    {
+      "Table": "Outbox",
+      "Name": "IX_Outbox_Key",
+      "Rows": 60000,
+      "UsedPages": 481
+    },
+    {
+      "Table": "Outbox",
+      "Name": "PK_Outbox",
+      "Rows": 60000,
+      "UsedPages": 1205
+    }
+  ],
+  "AfterIndexes": [
+    {
+      "Table": "Notifications",
+      "Name": "IX_Notifications_UserAccountId_At_Id",
+      "Rows": 40000,
+      "UsedPages": 542
+    },
+    {
+      "Table": "Notifications",
+      "Name": "PK_Notifications",
+      "Rows": 40000,
+      "UsedPages": 621
+    },
+    {
+      "Table": "Outbox",
+      "Name": "IX_Outbox_CreatedAt_Id",
+      "Rows": 600,
+      "UsedPages": 34
+    },
+    {
+      "Table": "Outbox",
+      "Name": "IX_Outbox_Key",
+      "Rows": 60000,
+      "UsedPages": 481
+    },
+    {
+      "Table": "Outbox",
+      "Name": "PK_Outbox",
+      "Rows": 60000,
+      "UsedPages": 1205
+    }
+  ]
+}

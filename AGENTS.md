@@ -30,6 +30,16 @@
   for the package, exact version, and purpose before adding, installing, or
   using it. Link that approval in the PR description. Routine restores and
   use of existing framework APIs do not require new approval.
+- Before committing a runtime, toolchain, dependency, OS/libc or build-command
+  change, cross-check the actual Dockerfile, CI and helper-script pins against
+  current local-development/setup guidance, dependency records and affected
+  specs/ADRs. Verify bundled tool versions from the pinned release or image;
+  do not assume a Node version also pins the same npm version everywhere.
+  Update affected current guidance and the PR description in the same change.
+  When local, CI, build/runtime or offline-cache tooling intentionally differs,
+  explain each version's role and the reason for the difference rather than
+  claiming they match or upgrading unrelated pins. Preserve dated historical
+  evidence; add a dated superseding note where needed.
 - From `frontend`, install with `npm ci`; validate changes with `npm run lint`,
   `npm run format:check`, `npm run typecheck`, `npm test`,
   `npm run test:server`, and `npm run build` as applicable. Use
@@ -125,6 +135,17 @@
   Distinguish SQL constraints from application-only rules. If the model is
   unaffected, explain why in the PR's architecture section; do not silently
   leave stale diagrams or dictionary entries.
+- For every SQL model, migration, index, or query-access-path change, compare
+  the EF model and new migration/snapshot with the current SQL architecture
+  docs before committing or opening a PR. Keep index key order/direction,
+  uniqueness, INCLUDE columns and filters accurate in the data dictionary
+  and module access-pattern coverage. Maintain the
+  [indexing rationale and execution-plan evidence](docs/architecture/index-tuning.md)
+  when affected, including write/storage and rollout trade-offs. Explain why
+  unchanged ERD relationships or transaction/pooling boundaries remain valid.
+  Preserve dated historical measurements rather than presenting them as new
+  results. Generated migrations and passing tests do not replace this
+  documentation-to-code verification.
 - In the PR, link the applicable specs and ADRs and state what changed or why
   no update is needed. If no spec or ADR applies, say why. Reviewers must check
   these claims against the diff; flag missing or stale documentation even if

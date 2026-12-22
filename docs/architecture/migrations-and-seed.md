@@ -28,6 +28,23 @@ the complete formatting selection against the release target before promotion.
 This source-format convention changes no migration operation, schema, seed,
 API contract, data-model relationship or dictionary entry.
 
+## DB-C05 query indexes (2026-12-22)
+
+`20261222122228_NotificationQueueIndexes` replaces two nonunique indexes:
+the account-only Notifications index becomes an ordered covering account/time/ID
+index; the full Outbox DeliveredAt index becomes a covering creation-time/ID
+index filtered to pending rows. It changes no business data, unique key,
+FK/check, trigger, seed or runtime privilege. Existing migration files remain
+byte-for-byte unchanged. Down recreates the former indexes; isolated SQL tests
+compare full retained rows/rowversions through upgrade, downgrade and re-upgrade.
+The [indexing note](index-tuning.md) contains exact definitions, paired actual
+plans and the opt-in evidence command.
+
+Index builds/drops require schema locks and space/log capacity; no online
+rollout guarantee is made. Use the existing reviewed initializer and maintenance
+window. This does not expand the hosted approved-batch boundary or authorize
+running migrations against a retained/hosted database during development.
+
 ## M2-02 manual availability (2026-12-15)
 
 `20261215191500_UnitAvailability` adds nullable nvarchar(500)

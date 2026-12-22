@@ -37,8 +37,14 @@ shows instance-local last-start/completion/failure and consecutive failures;
 it resets on restart. Log collection/retention is deployment-owned, not a
 new durable cluster-wide scheduler ledger.
 See [the job contract and test evidence](../specs/be-c08-scheduled-jobs.md).
-The EF model, isolation policy, database engine, pool settings and API
-contracts do not change.
+This BE-C08 amendment does not change the EF model, isolation policy,
+database engine, pool settings or API contracts.
+
+**DB-C05 (2026-12-22):** the [inbox/outbox index replacements](index-tuning.md)
+change physical read access, not these transaction, pinned PK-lock, application-lock
+or connection-pool boundaries. Index DDL still needs a reviewed migration window
+and space/log capacity; the paired local plans do not establish online rollout
+or production pool sizing.
 
 ## Effective settings and connection lifecycle
 

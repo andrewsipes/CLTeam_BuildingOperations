@@ -56,7 +56,7 @@ try {
     Push-Location $scratch
     try {
         & $npmCommand exec --yes "--registry=$registry" --package=npm@11.19.1 -- `
-            npm ci "--registry=$registry" "--cache=$npmCache" --os=linux "--cpu=$cpu" --libc=glibc --ignore-scripts --no-audit --no-fund
+            npm ci "--registry=$registry" "--cache=$npmCache" --os=linux "--cpu=$cpu" --libc=musl --ignore-scripts --no-audit --no-fund
         if ($LASTEXITCODE -ne 0) { throw 'npm failed to populate the Linux package cache.' }
     }
     finally { Pop-Location }

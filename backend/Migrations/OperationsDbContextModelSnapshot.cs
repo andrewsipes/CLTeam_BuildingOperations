@@ -897,7 +897,10 @@ namespace backend.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserAccountId");
+                    b.HasIndex("UserAccountId", "At", "Id")
+                        .IsDescending(false, true, false);
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("UserAccountId", "At", "Id"), new[] { "Kind", "ResourceId", "Read", "Version" });
 
                     b.ToTable("Notifications");
                 });
@@ -970,10 +973,13 @@ namespace backend.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("DeliveredAt");
-
                     b.HasIndex("Key")
                         .IsUnique();
+
+                    b.HasIndex("CreatedAt", "Id")
+                        .HasFilter("[DeliveredAt] IS NULL");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("CreatedAt", "Id"), new[] { "Key", "Kind", "ResourceId", "RecipientId", "DeliveredAt", "Version" });
 
                     b.ToTable("Outbox");
                 });

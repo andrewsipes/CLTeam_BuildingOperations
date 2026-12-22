@@ -6,7 +6,11 @@ for the Rancher Desktop deployment and application acceptance check.
 
 ## Local frontend development
 
-Use Node.js 24.22.3 with npm 11.19.1, matching the pinned Docker build image.
+Use Node.js 24.23.0 with its bundled npm for local development, matching the
+pinned Docker build and runtime image. CI also validates Node.js 24.22.3;
+the offline cache helpers independently pin npm 11.19.1. These separate
+validation/cache-tool pins do not define the container version.
+
 Use the configured package-manager feed/proxy. The image defaults to the CFS
 proxy; pass `NPM_REGISTRY` from your environment when another feed is configured.
 An existing `.env` setting still overrides the default. The `ws`, `tldts`, and LRU cache
@@ -178,3 +182,22 @@ CI/offline builders must install this lockfile and copy `server.cjs`,
 `runtime-config.cjs` and `http-errors.cjs` beside standalone `server.js`, along with `.next/static`
 and `public`. The Dockerfile does this automatically. Regenerate any offline npm
 cache after these dependency changes.
+
+### Container runtime and native packages
+
+The Docker builder and shellless runtime use the same pinned Node 24.23.0
+Alpine 3.25/musl base. Both offline helpers select Linux **musl**, not glibc;
+regenerate caches created before this change. Do not add a glibc compatibility
+package to work around missing native modules.
+
+Verify a built image without replacing a running app:
+
+```powershell
+.\scripts\Test-FrontendImage.ps1 -Image <built-frontend-image>
+```
+
+Run that command from the repository root. It uses a disposable, network-isolated
+container to check non-root execution, CA certificates, cache writes, shell/npm
+absence and native Sharp processing. Existing Compose HTTP/health/browser checks
+and image scans are still required. See the
+[runtime architecture](../docs/architecture/image-delivery.md#frontend-musl-runtime-2026-12-22).

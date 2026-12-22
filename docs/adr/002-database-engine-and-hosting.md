@@ -7,6 +7,21 @@
 
 ## Context
 
+### DB-C05 measured index replacement (2026-12-22; proposed status unchanged)
+
+Keep SQL Server/EF and the existing normalized/transactional outbox design.
+The [ten-pattern indexing note](../architecture/index-tuning.md) supplies paired
+actual local SQL plans for two physical index replacements: recipient/time/ID
+covering inbox access and a pending-only creation-time/ID covering outbox index.
+Unique keys, PK/FK/checks, issued-history protections and pinned PK locks do not
+change. No new store, external dependency, message transport or authorization
+path is introduced. Covered read-state values cost additional index maintenance;
+pending-only storage excludes delivered rows without deleting their history.
+Full-row migration round-trip tests and existing domain regressions protect the
+boundary. Schema-lock/space planning and separate hosted migration approval
+remain database-owner responsibilities. This does not accept this ADR or certify
+production workload performance.
+
 ### M2-04 reversible unit removal (2026-12-21; proposed status unchanged)
 
 The additive UnitArchivalAndFixedLayoutSizes migration retains each Unit ID
