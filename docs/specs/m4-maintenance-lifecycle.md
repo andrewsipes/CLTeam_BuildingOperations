@@ -1,5 +1,15 @@
 # Feature spec: M4 maintenance lifecycle (retrospective)
 
+## BE-C08 reliability update (2026-12-22)
+
+[BE-C08](be-c08-scheduled-jobs.md) keys automatic-close notifications by
+work order and resolution timestamp. A manager can reopen and resolve a
+closed repair and receive a new close event; repeating that same resolution
+still produces one event. The seven-day minimum, later configured deadline,
+SLA exclusions and transactional history/audit/outbox remain unchanged.
+Committed-run counts and UTC timestamps are logged without repair content.
+No maintenance HTTP contract or SQL schema changes.
+
 - Status: Retrospective, reviewed against `main` at
   [`027b44c`](https://github.com/andrewsipes/CLTeam_BuildingOperations/commit/027b44c44567a9fce8d505f2699391af0d28748f).
   This is not a pre-implementation spec or a claim that M4 is complete.

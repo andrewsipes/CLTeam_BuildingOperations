@@ -137,6 +137,20 @@ transaction and lock boundaries described below.
 for the shared explicit write boundary, effective driver defaults, and
 rollback verification. The engine and hosting decision is unchanged.
 
+**BE-C08 update (2026-12-22; Proposed status unchanged):** retain the
+API-hosted timer and transaction-owned jobs lock, rather than introducing a
+scheduler dependency or job-history table. Share the payment statement guard
+with overdue marking and recheck balance after acquiring it. Bound reminder
+discovery to 100 pending leases and identify auto-close events by resolution.
+Expose per-job outcomes under five stable requirement/name pairs with shared
+run ID/batch UTC times; log committed counts only after commit. Failure and
+cancellation records do not claim independent stage commits or known counts.
+Retain the existing instance-local health and independent failure audit. Central log
+retention, per-recipient backpressure and durable cluster-wide execution
+history remain operational/design follow-ups, not guarantees of this change.
+The [job spec](../specs/be-c08-scheduled-jobs.md) records real-SQL rerun,
+contention, boundary and recovery evidence. No model/schema/ERD change.
+
 | Invariant | Implemented mechanism and source |
 | --- | --- |
 | Related records exist and history is retained | [OperationsDbContext](../../backend/Shared/OperationsDbContext.cs) defines foreign keys with restricted deletion, date/value checks, and unique keys. [Entities](../../backend/Shared/Entities.cs) use SQL `rowversion` through `[Timestamp]` to detect stale edits. Resource authorization remains in the backend. |

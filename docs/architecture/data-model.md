@@ -241,6 +241,18 @@ Existing relational tables, indexes,
 outbox/inbox storage and transaction boundaries are unchanged; there is no
 new tenant list, expiry flag, message-body copy, ERD column or migration.
 
+**BE-C08 scheduler update (2026-12-22):** reminder discovery now orders
+distinct pending lease IDs and takes 100 before materialization; recipient
+fan-out remains relationship-derived and is not a 100-message limit.
+Overdue selection takes 100 candidate statement IDs and rechecks payment
+totals under the statement guard shared with the payment API. Auto-close
+deduplication includes the existing resolution timestamp, allowing another
+notification after a later manager reopen/resolve cycle. The existing
+Outbox/Notifications/Audit records remain authoritative committed effects.
+Safe run counts/timestamps are log fields; JobHealth is process-local, not
+a persisted entity. No ERD, column, index, FK, normalization, embedded payload
+or migration change is needed; see [BE-C08](../specs/be-c08-scheduled-jobs.md).
+
 ## ERD conventions
 
 GitHub renders these Mermaid ER diagrams directly. They use **physical table

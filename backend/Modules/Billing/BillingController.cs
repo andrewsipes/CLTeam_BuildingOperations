@@ -318,8 +318,7 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT [Id] FROM [Accounts] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {actor.Id}", ct);
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT [Id] FROM [Statements] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}", ct);
+        await BillingLocks.LockStatementAsync(db, id, ct);
         var existing = await db.Payments.SingleOrDefaultAsync(p => p.ActorId == actor.Id && p.IdempotencyKey == request.IdempotencyKey, ct);
         if (existing != null)
         {

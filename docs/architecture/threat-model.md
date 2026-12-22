@@ -436,6 +436,34 @@ or completion of all BE-C08 job-health criteria.
 
 ### Repudiation
 
+**BE-C08 T2/R2/I1/D2 amendment (2026-12-22, F6):** overdue marking rechecks
+the unpaid balance under the payment API's statement guard, preventing a
+payment committed before that guard from producing a stale overdue notice.
+Auto-close keys include the resolution timestamp, preserving duplicate
+suppression without suppressing a later manager reopen/resolve event.
+Reminder discovery materializes at most 100 distinct pending leases in
+stable ID order and retains the building-before-unit guards and recipient
+recheck. Recipient fan-out and total SQL work are not thereby bounded at
+100; no rate-budget, throughput or distributed-capacity guarantee is added.
+
+The existing worker emits five named per-job Success records and a batch
+summary with shared run ID/batch UTC times and committed counts at Information
+level, without titles, notice bodies or recipient/resource IDs. Failed attempts
+produce per-job `BatchFailed` records with unconfirmed commit and unknown
+counts, not false successes for earlier stages. Cancellation records Cancelled,
+not Success or a processing failure. A failed acknowledgment alone cannot prove
+database rollback. The separate failure audit and redacted worker Error log
+remain; the worker's failure correlation matches the run ID.
+Health is instance-local and resets on restart; protected log collection
+and retention remain the operations/audit owner's R2 responsibility.
+The backend/domain owner maintains T2/idempotency and recipient scoping;
+operations/backend owners retain D2 capacity/backpressure ownership.
+[ScheduledOperationsTests](../../backend.Tests/ScheduledOperationsTests.cs)
+exercise actual worker failure/recovery and private-payload exclusion,
+payment contention, concurrent reruns, UTC boundaries and backlog progress.
+This is local SQL evidence, not hosted risk acceptance; see
+[BE-C08 evidence and limits](../specs/be-c08-scheduled-jobs.md).
+
 | ID / priority / target | Abuse and current controls | Residual risk / disposition and proposed owner |
 | --- | --- | --- |
 | R1 / High / A4/A5, B4/B6 | An actor denies a role change, failed write or financial correction. Semantic events, failure hooks and complementary SQL triggers record actor/outcome/safe changes/correlation; SQL guards protect append-only records. Failed audit writes surface sanitized Critical diagnostics rather than pretending durability. E4; [hybrid audit](audit-capture.md#complementary-database-capture-extension-2026-12-13). | Trigger coverage is the documented eleven tables, not all SQL. Rejected external SQL cannot create durable trigger audit; a SQL outage can leave only logs. A privileged DBA can bypass application protections. Backend + operations owners; [SEC-10 #214](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/214). |

@@ -649,6 +649,12 @@ Financial/ownership identity is immutable; Overdue can change. Total-versus-line
 sum, same-building ownership and overpayment are application invariants.
 No persisted currency, balance, lease FK or preview fingerprint.
 
+**BE-C08 (2026-12-22):** overdue marking and simulated payments share the
+statement-row guard. The worker rechecks the balance after locking, so a
+previously selected statement paid in the meantime is skipped. `Overdue`
+does not automatically clear after a later payment; balance/status reads
+still derive settlement from payments. No column/type/constraint changes.
+
 ### StatementLines (StatementLine)
 
 | Column | SQL type | Null | Meaning / reference |
@@ -720,9 +726,18 @@ lease period, including upcoming membership. It is an application query
 rule, not a new SQL constraint. The date is not part of the key, so changing
 the end date does not resend a notice to the same account. Enqueueing and
 inbox delivery retain the existing worker transaction. One SQL query
-discovers all upcoming leases with a missing recipient key using the
+discovers at most 100 distinct upcoming leases with a missing recipient key,
+ordered by lease ID (BE-C08, 2026-12-22), using the
 existing unique outbox key. The worker reuses the query under the guards
 for each candidate unit before enqueueing. No columns change.
+
+Auto-close keys now include `WorkOrders.ResolvedAt` UTC ticks:
+`auto-close:{workOrderId}:{resolutionUtcTicks}`. Repeat execution of one
+resolution does not duplicate its event; a new manager reopen/resolve cycle
+can close and notify again. Existing keys/inbox history are retained without
+backfill. SLA, overdue and announcement key formats do not change.
+Committed per-run counts/times are internal return/log fields, not another
+table or a JSON column; no ERD or generated model changes are required.
 
 ### Notifications (Notification)
 
