@@ -66,8 +66,12 @@ public sealed partial class ApiTests
         using var originalTechnician = factory.Client(ApiFactory.TechnicianOid);
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
-        var person = new Person { DisplayName = "Replacement synthetic technician",
-            Email = "replacement@example.invalid", Phone = SyntheticContacts.Phone };
+        var person = new Person
+        {
+            DisplayName = "Replacement synthetic technician",
+            Email = "replacement@example.invalid",
+            Phone = SyntheticContacts.Phone
+        };
         var replacement = new UserAccount { PersonId = person.Id, ObjectId = Guid.NewGuid() };
         db.People.Add(person);
         db.Accounts.Add(replacement);
@@ -183,8 +187,12 @@ public sealed partial class ApiTests
         work.Status = WorkStatus.Resolved;
         work.ResolvedAt = DateTimeOffset.UtcNow.AddDays(-8);
         work.AutoCloseAt = work.ResolvedAt.Value.AddHours(72);
-        var person = new Person { DisplayName = "Another synthetic resident",
-            Email = "another@example.invalid", Phone = SyntheticContacts.Phone };
+        var person = new Person
+        {
+            DisplayName = "Another synthetic resident",
+            Email = "another@example.invalid",
+            Phone = SyntheticContacts.Phone
+        };
         var account = new UserAccount { ObjectId = Guid.NewGuid(), PersonId = person.Id };
         db.People.Add(person);
         db.Accounts.Add(account);
@@ -246,51 +254,51 @@ public sealed partial class ApiTests
         var managerId = await db.Accounts.Where(a => a.ObjectId == ApiFactory.ManagerOid).Select(a => a.Id).SingleAsync();
         using var manager = factory.Client(ApiFactory.ManagerOid);
         foreach (var from in Enum.GetValues<WorkStatus>())
-        foreach (var target in Enum.GetValues<WorkStatus>().Where(status => status != from))
-        {
-            await db.Entry(work).ReloadAsync();
-            work.Status = from;
-            work.TechnicianId = factory.TechnicianId;
-            work.ResolvedAt = from is WorkStatus.Resolved or WorkStatus.Closed ? DateTimeOffset.UtcNow.AddDays(-8) : null;
-            work.AutoCloseAt = from == WorkStatus.Resolved ? work.ResolvedAt!.Value.AddDays(7) : null;
-            await db.SaveChangesAsync();
-            var oldVersion = Convert.ToBase64String(work.Version);
-            var resolvedAt = work.ResolvedAt;
-            var historyCount = await db.History.CountAsync(h => h.WorkOrderId == work.Id);
-            var notificationCount = await db.Outbox.CountAsync(o => o.ResourceId == work.Id);
-            var auditCount = await db.Audit.CountAsync(a => a.ResourceId == work.Id && a.Outcome == "Success" &&
-                a.ActorId == managerId && a.Action.StartsWith("work_order."));
-            var before = DateTimeOffset.UtcNow;
+            foreach (var target in Enum.GetValues<WorkStatus>().Where(status => status != from))
+            {
+                await db.Entry(work).ReloadAsync();
+                work.Status = from;
+                work.TechnicianId = factory.TechnicianId;
+                work.ResolvedAt = from is WorkStatus.Resolved or WorkStatus.Closed ? DateTimeOffset.UtcNow.AddDays(-8) : null;
+                work.AutoCloseAt = from == WorkStatus.Resolved ? work.ResolvedAt!.Value.AddDays(7) : null;
+                await db.SaveChangesAsync();
+                var oldVersion = Convert.ToBase64String(work.Version);
+                var resolvedAt = work.ResolvedAt;
+                var historyCount = await db.History.CountAsync(h => h.WorkOrderId == work.Id);
+                var notificationCount = await db.Outbox.CountAsync(o => o.ResourceId == work.Id);
+                var auditCount = await db.Audit.CountAsync(a => a.ResourceId == work.Id && a.Outcome == "Success" &&
+                    a.ActorId == managerId && a.Action.StartsWith("work_order."));
+                var before = DateTimeOffset.UtcNow;
 
-            var saved = await Move(manager, work, target.ToString());
-            Assert.Equal(target, saved.Status);
-            Assert.NotEqual(oldVersion, Convert.ToBase64String(saved.Version));
-            Assert.Equal(historyCount + 1, await db.History.CountAsync(h => h.WorkOrderId == work.Id));
-            var history = await db.History.Where(h => h.WorkOrderId == work.Id).OrderByDescending(h => h.At).FirstAsync();
-            Assert.Equal(target, history.Status);
-            Assert.Equal(managerId, history.ActorId);
-            Assert.Equal(notificationCount + 1, await db.Outbox.CountAsync(o => o.ResourceId == work.Id &&
-                o.RecipientId == factory.ResidentId && o.Kind == "work_order.updated"));
-            Assert.Equal(auditCount + 1, await db.Audit.CountAsync(a => a.ResourceId == work.Id &&
-                a.Outcome == "Success" && a.ActorId == managerId && a.Action.StartsWith("work_order.")));
-            var audit = await db.Audit.Where(a => a.ResourceId == work.Id && a.Outcome == "Success" &&
-                a.ActorId == managerId && a.Action.StartsWith("work_order.")).OrderByDescending(a => a.At).FirstAsync();
-            using var snapshot = JsonDocument.Parse(audit.ChangesJson);
-            var change = Assert.Single(snapshot.RootElement.GetProperty("changes").EnumerateArray(),
-                entry => entry.GetProperty("entityType").GetString() == nameof(WorkOrder));
-            Assert.Equal(from.ToString(), change.GetProperty("before").GetProperty("Status").GetString());
-            Assert.Equal(target.ToString(), change.GetProperty("after").GetProperty("Status").GetString());
-            if (target == WorkStatus.Resolved)
-            {
-                Assert.InRange(saved.ResolvedAt!.Value, before, DateTimeOffset.UtcNow);
-                Assert.Equal(saved.ResolvedAt.Value.AddDays(7), saved.AutoCloseAt);
+                var saved = await Move(manager, work, target.ToString());
+                Assert.Equal(target, saved.Status);
+                Assert.NotEqual(oldVersion, Convert.ToBase64String(saved.Version));
+                Assert.Equal(historyCount + 1, await db.History.CountAsync(h => h.WorkOrderId == work.Id));
+                var history = await db.History.Where(h => h.WorkOrderId == work.Id).OrderByDescending(h => h.At).FirstAsync();
+                Assert.Equal(target, history.Status);
+                Assert.Equal(managerId, history.ActorId);
+                Assert.Equal(notificationCount + 1, await db.Outbox.CountAsync(o => o.ResourceId == work.Id &&
+                    o.RecipientId == factory.ResidentId && o.Kind == "work_order.updated"));
+                Assert.Equal(auditCount + 1, await db.Audit.CountAsync(a => a.ResourceId == work.Id &&
+                    a.Outcome == "Success" && a.ActorId == managerId && a.Action.StartsWith("work_order.")));
+                var audit = await db.Audit.Where(a => a.ResourceId == work.Id && a.Outcome == "Success" &&
+                    a.ActorId == managerId && a.Action.StartsWith("work_order.")).OrderByDescending(a => a.At).FirstAsync();
+                using var snapshot = JsonDocument.Parse(audit.ChangesJson);
+                var change = Assert.Single(snapshot.RootElement.GetProperty("changes").EnumerateArray(),
+                    entry => entry.GetProperty("entityType").GetString() == nameof(WorkOrder));
+                Assert.Equal(from.ToString(), change.GetProperty("before").GetProperty("Status").GetString());
+                Assert.Equal(target.ToString(), change.GetProperty("after").GetProperty("Status").GetString());
+                if (target == WorkStatus.Resolved)
+                {
+                    Assert.InRange(saved.ResolvedAt!.Value, before, DateTimeOffset.UtcNow);
+                    Assert.Equal(saved.ResolvedAt.Value.AddDays(7), saved.AutoCloseAt);
+                }
+                else
+                {
+                    Assert.Null(saved.AutoCloseAt);
+                    Assert.Equal(target == WorkStatus.Closed ? resolvedAt : null, saved.ResolvedAt);
+                }
             }
-            else
-            {
-                Assert.Null(saved.AutoCloseAt);
-                Assert.Equal(target == WorkStatus.Closed ? resolvedAt : null, saved.ResolvedAt);
-            }
-        }
     }
 
     [Fact]
@@ -395,8 +403,12 @@ public sealed partial class ApiTests
         work.Status = WorkStatus.Closed;
         work.TechnicianId = factory.TechnicianId;
         var adminId = await db.Accounts.Where(a => a.ObjectId == ApiFactory.AdminOid).Select(a => a.Id).SingleAsync();
-        db.Roles.Add(new RoleAssignment { UserAccountId = adminId, Role = Role.BuildingManager,
-            BuildingId = factory.OtherBuildingId });
+        db.Roles.Add(new RoleAssignment
+        {
+            UserAccountId = adminId,
+            Role = Role.BuildingManager,
+            BuildingId = factory.OtherBuildingId
+        });
         await db.SaveChangesAsync();
         using var admin = factory.Client(ApiFactory.AdminOid);
         using var technician = factory.Client(ApiFactory.TechnicianOid);

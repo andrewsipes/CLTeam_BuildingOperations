@@ -88,8 +88,12 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         })
         {
             var person = oid == ResidentOid ? await db.People.SingleAsync(p => p.Id == member.PersonId) :
-                new Person { DisplayName = $"Synthetic {role}",
-                    Email = $"synthetic-{role}@example.invalid", Phone = SyntheticContacts.Phone };
+                new Person
+                {
+                    DisplayName = $"Synthetic {role}",
+                    Email = $"synthetic-{role}@example.invalid",
+                    Phone = SyntheticContacts.Phone
+                };
             if (oid != ResidentOid) db.People.Add(person);
             var account = new UserAccount { ObjectId = oid, PersonId = person.Id };
             db.Accounts.Add(account);

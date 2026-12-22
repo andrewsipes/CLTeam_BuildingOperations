@@ -30,8 +30,12 @@ public sealed partial class ApiTests
         lease.Until = today.AddDays(leaseUntil);
         lease.Cancelled = cancelled;
         if (from is { } start)
-            db.Occupancies.Add(new Occupancy { LeaseId = lease.Id, From = today.AddDays(start),
-                Until = until is { } end ? today.AddDays(end) : null });
+            db.Occupancies.Add(new Occupancy
+            {
+                LeaseId = lease.Id,
+                From = today.AddDays(start),
+                Until = until is { } end ? today.AddDays(end) : null
+            });
         await db.SaveChangesAsync();
         using var manager = factory.Client(ApiFactory.ManagerOid);
         var map = await manager.GetFromJsonAsync<JsonElement>($"/api/v1/buildings/{factory.BuildingId}/map");
@@ -70,8 +74,15 @@ public sealed partial class ApiTests
         var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
         var work = await db.WorkOrders.SingleAsync(w => w.Id == factory.WorkOrderId);
         work.Status = WorkStatus.InProgress;
-        var other = new WorkOrder { BuildingId = factory.BuildingId, UnitId = factory.UnitId,
-            ReportedBy = factory.ResidentId, Title = "Second synthetic repair", Description = "Synthetic", Status = WorkStatus.OnHold };
+        var other = new WorkOrder
+        {
+            BuildingId = factory.BuildingId,
+            UnitId = factory.UnitId,
+            ReportedBy = factory.ResidentId,
+            Title = "Second synthetic repair",
+            Description = "Synthetic",
+            Status = WorkStatus.OnHold
+        };
         db.WorkOrders.Add(other);
         await db.SaveChangesAsync();
         await AssertState("UnderMaintenance");
@@ -149,8 +160,12 @@ public sealed partial class ApiTests
         var building = $"/api/v1/buildings/{factory.BuildingId}";
         var path = $"{building}/units/{factory.UnitId}/availability";
         var value = await manager.GetFromJsonAsync<JsonElement>(path);
-        (await manager.PutAsJsonAsync(path, new { isUnavailable = true, reason = "Private synthetic reason",
-            version = value.GetProperty("version").GetString() })).EnsureSuccessStatusCode();
+        (await manager.PutAsJsonAsync(path, new
+        {
+            isUnavailable = true,
+            reason = "Private synthetic reason",
+            version = value.GetProperty("version").GetString()
+        })).EnsureSuccessStatusCode();
         var common = await LifecycleBody(await manager.PostAsJsonAsync(building + "/units",
             PropertyUnit(factory.FloorId, "Shared synthetic space", null, null, true)));
         var commonId = common.GetProperty("id").GetGuid();
@@ -199,9 +214,16 @@ public sealed partial class ApiTests
         var work = await db.WorkOrders.SingleAsync(w => w.Id == factory.WorkOrderId);
         work.Status = WorkStatus.InProgress;
         work.ReportedBy = factory.TechnicianId;
-        db.WorkOrders.Add(new WorkOrder { BuildingId = factory.BuildingId, UnitId = factory.UnitId,
-            ReportedBy = factory.TechnicianId, TechnicianId = factory.TechnicianId,
-            Title = "Completed assignment", Description = "Synthetic", Status = WorkStatus.Closed });
+        db.WorkOrders.Add(new WorkOrder
+        {
+            BuildingId = factory.BuildingId,
+            UnitId = factory.UnitId,
+            ReportedBy = factory.TechnicianId,
+            TechnicianId = factory.TechnicianId,
+            Title = "Completed assignment",
+            Description = "Synthetic",
+            Status = WorkStatus.Closed
+        });
         await db.SaveChangesAsync();
         var path = $"/api/v1/buildings/{factory.BuildingId}/map";
         Assert.Equal("UnderMaintenance", Status(await manager.GetFromJsonAsync<JsonElement>(path), factory.UnitId)

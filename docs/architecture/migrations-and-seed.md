@@ -10,6 +10,24 @@ and [PX-08 (#198)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issu
 See the [spec](../specs/db-c04-migrations-and-seed.md) and
 [proposed initialization decision](../adr/009-controlled-database-initialization.md).
 
+## Immutable migration source formatting
+
+Integrated migration source must remain byte-for-byte unchanged, including
+encoding and line endings. The append-only check in
+[`Test-MigrationPolicy.ps1`](../../scripts/Test-MigrationPolicy.ps1) applies
+even to formatting-only edits.
+
+The root [`.editorconfig`](../../.editorconfig) preserves UTF-8 with BOM and
+the default LF endings for the six existing migration source files named explicitly in its
+legacy-encoding rule. These files remain subject to C# whitespace validation;
+they are not excluded from the formatter. All other C# files, including new
+migrations, retain the default UTF-8 without BOM and LF convention. Do not
+normalize an integrated migration or extend the legacy rule to new migrations.
+Run both the migration-policy check against the current integration target and
+the complete formatting selection against the release target before promotion.
+This source-format convention changes no migration operation, schema, seed,
+API contract, data-model relationship or dictionary entry.
+
 ## M2-02 manual availability (2026-12-15)
 
 `20261215191500_UnitAvailability` adds nullable nvarchar(500)

@@ -61,8 +61,13 @@ public sealed class ResidentsController(OperationsDbContext db, Access access, C
             ?? throw DomainException.NotFound();
         LeaseRules.RequireValidRequest(unit, request.From, request.Until);
         await LeaseRules.RequireNoOverlapUnderUnitLockAsync(db, unit.Id, request.From, request.Until, ct);
-        var person = new Person { DisplayName = request.DisplayName.Trim(), BuildingId = buildingId,
-            Email = request.Email.Trim(), Phone = request.Phone.Trim() };
+        var person = new Person
+        {
+            DisplayName = request.DisplayName.Trim(),
+            BuildingId = buildingId,
+            Email = request.Email.Trim(),
+            Phone = request.Phone.Trim()
+        };
         var household = new Household { Name = request.HouseholdName.Trim(), BuildingId = buildingId };
         var lease = new Lease
         {
@@ -71,7 +76,9 @@ public sealed class ResidentsController(OperationsDbContext db, Access access, C
             From = request.From,
             Until = request.Until,
             MonthlyRent = request.MonthlyRent,
-            Currency = request.Terms?.CurrencyCode, Deposit = request.Terms?.StoredDeposit, Notes = request.Terms?.StoredNotes
+            Currency = request.Terms?.CurrencyCode,
+            Deposit = request.Terms?.StoredDeposit,
+            Notes = request.Terms?.StoredNotes
         };
         db.People.Add(person);
         db.Households.Add(household);

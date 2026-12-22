@@ -28,8 +28,13 @@ public sealed class BuildingPeopleController(OperationsDbContext db, Access acce
     {
         await access.RequireManagerAsync(buildingId, ct);
         if (!await db.Buildings.AnyAsync(b => b.Id == buildingId, ct)) throw DomainException.NotFound();
-        var person = new Person { DisplayName = request.DisplayName.Trim(), BuildingId = buildingId,
-            Email = request.Email.Trim(), Phone = request.Phone.Trim() };
+        var person = new Person
+        {
+            DisplayName = request.DisplayName.Trim(),
+            BuildingId = buildingId,
+            Email = request.Email.Trim(),
+            Phone = request.Phone.Trim()
+        };
         db.People.Add(person);
         await changes.RecordAsync("person.created", person.Id, buildingId, ct);
         await changes.SaveAsync(ct);
