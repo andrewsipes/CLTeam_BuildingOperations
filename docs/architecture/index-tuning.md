@@ -58,6 +58,18 @@ The list projection now includes two extra bounded values; no new measured
 performance or covering-index claim is made. Historical plans below are
 unchanged evidence, not measurements of this amendment.
 
+## DB-C06 additive reporting assessment (2026-12-22)
+
+The [statement reconciliation objects](programmable-data-objects.md) add a view
+and inline functions, not physical indexes or a replacement for existing
+application queries. They group Payments by its indexed StatementId and join
+the existing Statements/BillingRuns keys; building filters use the billing run.
+No new per-write index storage/maintenance is introduced. Existing PK/FK/unique
+indexes, transaction locks and the measured inbox/outbox replacements below
+remain unchanged. The new queries have real-SQL correctness/large-value tests,
+not new execution-plan measurements or production-performance certification.
+Direct unbounded reporting still needs caller scope and capacity review.
+
 ## Plan and integration baseline (2026-12-22)
 
 Branch `db-c05-index-tuning` starts at refreshed Preview

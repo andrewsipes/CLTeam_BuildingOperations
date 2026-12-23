@@ -101,6 +101,30 @@ residual-risk owners remain applicable. Direct privileged SQL writers can
 still bypass cross-row application checks; no full security acceptance or
 hosted deployment verification is claimed.
 
+## DB-C06 SQL reconciliation amendment (2026-12-22)
+
+Incremental I1/E1/R1/D2 assessment, not new risk acceptance: the
+[statement-balance view and inline functions](programmable-data-objects.md)
+add read projections over existing financial tables, without API routes,
+contacts, external destinations, credentials or grants. Building equality
+filters are not authorization or SQL row-level isolation; the view and current
+runtime table SELECT grants remain broad. Future API consumers must retain
+stored-role/relationship checks. Existing runtime CRUD/DBA residual risks and
+backend/database/operations owners are unchanged; DB-C09 remains separate.
+Read-only use does not grant schema authority or replace table protections.
+The real provisioned-runtime test verifies SELECT works under existing grants
+while its existing schema/history denials remain tested.
+
+The existing payment audit trigger is reused, not duplicated. Multi-row writes
+produce per-payment records and rollback removes both writes and audit rows.
+No new claim is made for durable evidence of rejected external SQL writes.
+The view uses live payment sums and an explicit due-date evaluation parameter,
+not a historical accounting reconstruction or a serialized payment decision.
+Unbounded direct SQL reads still need operator-chosen predicates, row limits and
+capacity review (D2); no production-scale performance or new query resource
+governor is asserted. Disposable SQL migration/financial tests are local
+evidence, not hosted rollout authorization or human approval of this model.
+
 ## M2-04 retained-history lifecycle amendment (2026-12-21)
 
 Incremental review, not acceptance of unrelated residual risks: removing

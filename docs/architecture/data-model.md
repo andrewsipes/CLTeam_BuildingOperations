@@ -25,6 +25,19 @@ Original view/TVF household and building identities remain authoritative.
 See the [dictionary](data-dictionary.md), [transaction boundaries](sql-transactions-and-pooling.md)
 and [migration notes](migrations-and-seed.md).
 
+## DB-C06 programmable reporting (2026-12-22)
+
+The [programmable-object contract and tests](programmable-data-objects.md)
+add a nonmaterialized statement-balance view and two inline table-valued
+functions for building reconciliation and due-date evaluation. They read the
+existing Statements -> BillingRuns relationship and aggregate Payments by
+StatementId. Stored statement UnitId/HouseholdId are retained; current leases
+and unit archival do not rewrite financial history. No new table, relationship,
+index, EF entity/snapshot, stored balance, or ERD cardinality is introduced.
+The existing hybrid payment audit trigger supplies the trigger requirement.
+Backend domain rules, caller authorization and transaction/pooling boundaries
+remain unchanged. A building argument is not SQL row-level security.
+
 ## DB-C05 physical access paths (2026-12-22)
 
 The [indexing note and paired actual plans](index-tuning.md) document ten real

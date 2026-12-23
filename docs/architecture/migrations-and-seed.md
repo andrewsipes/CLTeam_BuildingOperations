@@ -84,6 +84,23 @@ new default catalog IDs and columns, not historical meter or reading rows.
 This migration does not authorize applying changes to the retained local
 application or any hosted database.
 
+## DB-C06 reconciliation objects (2026-12-22)
+
+`20261222193000_StatementReconciliationObjects` creates `dbo.StatementBalances`
+and two dependent inline table-valued functions; the [object contract](programmable-data-objects.md)
+records their exact semantics and SQL-backed acceptance evidence. It changes no
+table/model/snapshot, data, index, runtime grant or integrated migration source.
+The existing payment audit trigger is reused unchanged. The frozen target-model
+designer retains the previous model. Nested DDL batches support EF-generated
+idempotent scripts, tested twice against populated data.
+
+Down drops only these three new reporting objects in dependency order; it
+preserves financial rows, rowversions and audit records. Consumers of the objects
+must stop using them before downgrade. Upgrade/down/re-upgrade and empty database
+tests run in disposable SQL; no retained or hosted database is migrated here.
+Existing migration-identity/schema-lock review and hosted approved-batch gates
+remain in force. No new seed, reseed, backfill or schema grant is required.
+
 ## DB-C05 query indexes (2026-12-22)
 
 `20261222122228_NotificationQueueIndexes` replaces two nonunique indexes:
