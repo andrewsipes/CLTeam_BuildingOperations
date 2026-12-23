@@ -79,7 +79,8 @@ public sealed class UnitDetailsController(OperationsDbContext db, Access access)
                         join run in db.BillingRuns on statement.BillingRunId equals run.Id
                         orderby run.IssuedAt descending, statement.Id
                         select new UnitStatement(statement.Id, run.From, run.Until, run.IssuedAt, run.DueDate,
-                            statement.Total, db.Payments.Where(p => p.StatementId == statement.Id)
+                            statement.Total + (db.StatementAdjustments.Where(a => a.StatementId == statement.Id)
+                                .Sum(a => (decimal?)a.Amount) ?? 0m), db.Payments.Where(p => p.StatementId == statement.Id)
                                 .Sum(p => (decimal?)p.Amount) ?? 0m, statement.Overdue);
         return Ok(await summaries.PageAsync(page, pageSize, ct));
     }

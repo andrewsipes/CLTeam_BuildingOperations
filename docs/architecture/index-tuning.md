@@ -2,6 +2,40 @@
 
 Part of [DB-C05 (#112)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/112).
 
+## Selected M5 access-path amendment (2026-12-22)
+
+StatementAdjustments adds ascending unique `(ActorId, IdempotencyKey)` for
+actor-scoped retry lookup and its actor FK, and nonunique `(StatementId)`
+for scoped history and sums. Neither has INCLUDE columns or a filter.
+Each insert maintains both bounded keys plus its audit row; no history is
+deleted. Independent statement/payment/adjustment aggregates avoid fanout.
+Existing payment `(ActorId, IdempotencyKey)` and `(StatementId)` indexes
+are reused for receipt history and retries; new nullable receipt metadata,
+building terms and the run fingerprint add no secondary indexes. There is
+no new performance benchmark or production Query Store claim: SQL tests
+establish correctness/concurrency, not workload latency. The original paired
+DB-C05 execution-plan evidence below remains historical and unchanged.
+
+### M5-02 period uniqueness
+
+M5-02 additionally creates unique `(MeterId, PeriodFrom, PeriodUntil)`,
+filtered to both period dates nonnull. It enforces exact-period uniqueness and
+supports the meter/period-start overlap probe; its remaining end predicate and
+the legacy Date probe remain residual/application concerns, not exclusion-index
+guarantees. Date uniqueness remains for boundary lookups. The extra bounded
+index adds storage and insert maintenance per period-bearing reading; no
+historical row receives fabricated period keys. No new measured plan claim is
+made; SQL/concurrency tests verify correctness rather than performance.
+
+### M5-01 metadata
+
+Installation and measurement details add no query key, index or relationship.
+The existing unique meter serial and `(MeterId, Date)` reading indexes continue
+to support list/history and date validation under the same building lock.
+The list projection now includes two extra bounded values; no new measured
+performance or covering-index claim is made. Historical plans below are
+unchanged evidence, not measurements of this amendment.
+
 ## Plan and integration baseline (2026-12-22)
 
 Branch `db-c05-index-tuning` starts at refreshed Preview

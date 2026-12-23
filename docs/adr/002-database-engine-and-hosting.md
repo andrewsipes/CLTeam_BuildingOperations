@@ -7,6 +7,48 @@
 
 ## Context
 
+### Selected M5 finance extension (2026-12-22; proposed status unchanged)
+
+Retain SQL Server, EF, one issuance transaction and append-only financial
+history. Building payment terms and a run retry fingerprint are bounded scalar
+metadata. Corrections belong in a separate normalized StatementAdjustments
+relation with restrictive statement/account FKs, signed amount, reason and
+actor-scoped retry key, not edits to statement totals or serialized arrays.
+Payments retain nullable historical date/method/reference; new APIs require
+actual manager input or injected fake-provider values. No external payment
+service or new dependency is introduced.
+
+Reconciliation independently aggregates payments/adjustments, preserving
+household attribution and avoiding join multiplication. Shared actor-then-
+statement locking serializes retries, payments and credits; overdue workers
+use the same statement guard and adjusted balance. Cross-row nonnegative
+charges/overpayment remain application invariants, not SQL CHECK claims.
+Existing history triggers, outbox commit and post-commit cache invalidation
+remain. Nullable history is never backfilled with guessed dates. Guarded
+downgrades refuse to discard recorded terms, fingerprints or receipts.
+Schema locks, rollout review and direct-privileged-SQL residual risks remain
+database-owner responsibilities. This does not accept this ADR or authorize
+deployment, refunds or running migrations on the retained application.
+
+### M5-01 explicit meter details (2026-12-22; proposed status unchanged)
+
+M5-02 keeps readings relational and append-only, adding nullable historical
+period metadata and a filtered unique meter/period index instead of a separate
+period service/table. New submissions require explicit bounds; no legacy period
+is inferred. The existing building lock also protects differently bounded
+overlap checks. Dates and derived closing windows are not copied into a mutable
+cache. Existing transaction and hosting boundaries remain unchanged.
+
+Keep the existing Meter relation, scoped access and SQL building/unit locks.
+The additive `MeterDetails` migration stores nullable installation and measure
+details for unknown historical meters, with a paired-value/date-order CHECK.
+New API creation requires actual values. No creation-time or deployment-time
+backfill is asserted to be an installation date. Existing reading-date and
+meter-serial indexes still serve the same queries; no new index or table is
+needed. Default catalog additions preserve matching administrator-owned entries.
+Down refuses to discard populated details. This changes neither hosting nor
+the proposed status of this ADR, and authorizes no hosted migration.
+
 ### DB-C05 measured index replacement (2026-12-22; proposed status unchanged)
 
 Keep SQL Server/EF and the existing normalized/transactional outbox design.

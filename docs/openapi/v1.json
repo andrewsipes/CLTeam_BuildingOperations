@@ -7045,17 +7045,17 @@
             "content": {
               "text/plain": {
                 "schema": {
-                  "$ref": "#/components/schemas/Meter"
+                  "$ref": "#/components/schemas/MeterResponse"
                 }
               },
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Meter"
+                  "$ref": "#/components/schemas/MeterResponse"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Meter"
+                  "$ref": "#/components/schemas/MeterResponse"
                 }
               }
             }
@@ -7110,7 +7110,24 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOfMeterResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOfMeterResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOfMeterResponse"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -7162,7 +7179,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Meter"
+                  "$ref": "#/components/schemas/MeterResponse"
                 }
               }
             }
@@ -7619,7 +7636,33 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StatementPreview"
+                  }
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StatementPreview"
+                  }
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StatementPreview"
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -7809,7 +7852,24 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOfStatementSummary"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOfStatementSummary"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOfStatementSummary"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -7837,12 +7897,234 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementDetail"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementDetail"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementDetail"
+                }
+              }
+            }
           }
         },
         "security": [
           {
             "Session": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/buildings/{id}/billing-settings": {
+      "get": {
+        "tags": [
+          "Billing"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingSettings"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingSettings"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingSettings"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Session": [ ]
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Billing"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingSettingsRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingSettingsRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingSettings"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingSettings"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingSettings"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/statements/{id}/adjustments": {
+      "post": {
+        "tags": [
+          "Billing"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdjustmentRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdjustmentRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdjustmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdjustmentResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdjustmentResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdjustmentResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "headers": {
+              "Location": {
+                "description": "URI reference identifying the resource created by the request.",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference"
+                }
+              }
+            },
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdjustmentResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdjustmentResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdjustmentResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Session": [ ],
+            "Csrf": [ ]
           }
         ]
       }
@@ -7996,6 +8278,78 @@
           "version": {
             "type": "string",
             "format": "byte"
+          }
+        }
+      },
+      "AdjustmentRequest": {
+        "required": [
+          "idempotencyKey",
+          "amount",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "idempotencyKey": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "AdjustmentResponse": {
+        "required": [
+          "id",
+          "replayed"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "replayed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AdjustmentView": {
+        "required": [
+          "id",
+          "amount",
+          "reason",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "reason": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -8381,8 +8735,7 @@
           "from",
           "until",
           "sharedCost",
-          "allocation",
-          "dueDate"
+          "allocation"
         ],
         "type": "object",
         "properties": {
@@ -8410,7 +8763,10 @@
             "$ref": "#/components/schemas/AllocationMethod"
           },
           "dueDate": {
-            "type": "string",
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "date"
           },
           "expectedFingerprints": {
@@ -8421,6 +8777,57 @@
             "items": {
               "type": "string"
             }
+          },
+          "expenses": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CommonExpenseInput"
+            }
+          }
+        }
+      },
+      "BillingSettings": {
+        "required": [
+          "dueDays",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "dueDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "version": {
+            "type": "string",
+            "format": "byte"
+          }
+        }
+      },
+      "BillingSettingsRequest": {
+        "required": [
+          "dueDays",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "dueDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "version": {
+            "type": "string",
+            "format": "byte"
           }
         }
       },
@@ -8431,6 +8838,7 @@
             "address": "100 Sample Street",
             "contact": "Office - office@example.invalid",
             "status": "Active",
+            "paymentDueDays": 30,
             "id": "10000000-0000-0000-0000-000000000001",
             "version": "AAAAAAAAAAE="
           }
@@ -8440,6 +8848,7 @@
           "address",
           "contact",
           "status",
+          "paymentDueDays",
           "id",
           "version"
         ],
@@ -8459,6 +8868,14 @@
           },
           "status": {
             "$ref": "#/components/schemas/BuildingStatus"
+          },
+          "paymentDueDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           },
           "id": {
             "type": "string",
@@ -8695,6 +9112,47 @@
           "enabled": {
             "type": "boolean",
             "default": true
+          }
+        }
+      },
+      "ChargeLine": {
+        "required": [
+          "description",
+          "amount"
+        ],
+        "type": "object",
+        "properties": {
+          "description": {
+            "maxLength": 160,
+            "type": "string"
+          },
+          "amount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "CommonExpenseInput": {
+        "required": [
+          "name",
+          "amount"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "amount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
           }
         }
       },
@@ -10246,45 +10704,6 @@
           }
         }
       },
-      "Meter": {
-        "type": "object",
-        "properties": {
-          "buildingId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "unitId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
-          },
-          "serialNumber": {
-            "maxLength": 60,
-            "type": "string"
-          },
-          "utility": {
-            "maxLength": 30,
-            "type": "string"
-          },
-          "retiredOn": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date"
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "version": {
-            "type": "string",
-            "format": "byte"
-          }
-        }
-      },
       "MeteringSnapshot": {
         "required": [
           "periodStart",
@@ -10331,6 +10750,20 @@
           },
           "date": {
             "type": "string",
+            "format": "date"
+          },
+          "periodFrom": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "periodUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "date"
           },
           "value": {
@@ -10405,7 +10838,9 @@
           "buildingId",
           "unitId",
           "serialNumber",
-          "utility"
+          "utility",
+          "unitOfMeasure",
+          "installedOn"
         ],
         "type": "object",
         "properties": {
@@ -10425,6 +10860,80 @@
           },
           "utility": {
             "type": "string"
+          },
+          "unitOfMeasure": {
+            "type": "string"
+          },
+          "installedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          }
+        }
+      },
+      "MeterResponse": {
+        "required": [
+          "id",
+          "version",
+          "buildingId",
+          "unitId",
+          "serialNumber",
+          "utility",
+          "unitOfMeasure",
+          "installedOn",
+          "retiredOn"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "string",
+            "format": "byte"
+          },
+          "buildingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unitId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "serialNumber": {
+            "maxLength": 60,
+            "type": "string"
+          },
+          "utility": {
+            "maxLength": 30,
+            "type": "string"
+          },
+          "unitOfMeasure": {
+            "maxLength": 20,
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "installedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "retiredOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
           }
         }
       },
@@ -10499,6 +11008,19 @@
           "version": {
             "type": "string",
             "format": "byte"
+          },
+          "unitOfMeasure": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "installedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
           }
         }
       },
@@ -10814,6 +11336,7 @@
                 "address": "100 Sample Street",
                 "contact": "Office - office@example.invalid",
                 "status": "Active",
+                "paymentDueDays": 30,
                 "id": "10000000-0000-0000-0000-000000000001",
                 "version": "AAAAAAAAAAE="
               }
@@ -10958,6 +11481,47 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/MeterReadingCorrection"
+            }
+          },
+          "pageNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "PageOfMeterResponse": {
+        "required": [
+          "items",
+          "pageNumber",
+          "pageSize",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MeterResponse"
             }
           },
           "pageNumber": {
@@ -11163,6 +11727,47 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ReadingView"
+            }
+          },
+          "pageNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "PageOfStatementSummary": {
+        "required": [
+          "items",
+          "pageNumber",
+          "pageSize",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementSummary"
             }
           },
           "pageNumber": {
@@ -11455,6 +12060,75 @@
               "string"
             ],
             "format": "double"
+          },
+          "paymentDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "method": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PaymentView": {
+        "required": [
+          "id",
+          "amount",
+          "paymentDate",
+          "method",
+          "reference",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "paymentDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "method": {
+            "maxLength": 30,
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reference": {
+            "maxLength": 120,
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -11876,7 +12550,9 @@
       "ReadingRequest": {
         "required": [
           "date",
-          "value"
+          "value",
+          "periodFrom",
+          "periodUntil"
         ],
         "type": "object",
         "properties": {
@@ -11891,6 +12567,20 @@
               "string"
             ],
             "format": "double"
+          },
+          "periodFrom": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "periodUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
           }
         }
       },
@@ -11920,6 +12610,20 @@
           },
           "date": {
             "type": "string",
+            "format": "date"
+          },
+          "periodFrom": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "periodUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "date"
           },
           "value": {
@@ -12171,6 +12875,113 @@
           }
         }
       },
+      "StatementDetail": {
+        "required": [
+          "statement",
+          "lines",
+          "paid",
+          "adjustments",
+          "adjustedTotal",
+          "balance",
+          "dueDate",
+          "payments"
+        ],
+        "type": "object",
+        "properties": {
+          "statement": {
+            "$ref": "#/components/schemas/StatementSummary"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChargeLine"
+            }
+          },
+          "paid": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "adjustments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdjustmentView"
+            }
+          },
+          "adjustedTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "balance": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "dueDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "payments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentView"
+            }
+          }
+        }
+      },
+      "StatementPreview": {
+        "required": [
+          "unitId",
+          "householdId",
+          "total",
+          "lines",
+          "fingerprint",
+          "dueDate"
+        ],
+        "type": "object",
+        "properties": {
+          "unitId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "householdId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChargeLine"
+            }
+          },
+          "fingerprint": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "dueDate": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
       "StatementSnapshot": {
         "required": [
           "id",
@@ -12225,6 +13036,60 @@
             "format": "double"
           },
           "balance": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "StatementSummary": {
+        "required": [
+          "id",
+          "version",
+          "billingRunId",
+          "unitId",
+          "householdId",
+          "total",
+          "overdue",
+          "adjustmentTotal"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "string",
+            "format": "byte"
+          },
+          "billingRunId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unitId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "householdId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "overdue": {
+            "type": "boolean"
+          },
+          "adjustmentTotal": {
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
               "number",

@@ -42,14 +42,14 @@ export interface WorkDetail {
 }
 export interface Statement extends Entity { unitId: string; householdId: string; total: number; overdue: boolean }
 export interface StatementDetail { statement: Statement; lines: { description: string; amount: number }[]; paid: number }
-export interface Preview { unitId: string; householdId: string; total: number; lines: { description: string; amount: number }[]; fingerprint: string }
+export interface Preview { unitId: string; householdId: string; total: number; lines: { description: string; amount: number }[]; fingerprint: string; dueDate: string }
 export interface Person { id: string; displayName: string; accountId?: string | null }
 export interface Account extends Entity { personId: string; objectId: string; enabled: boolean; userName?: string | null }
 export interface Household extends Entity { name: string }
 export interface Ownership extends Entity { unitId: string; personId: string; personName: string; from: string; until: string | null }
 export interface HouseholdMember extends Entity { personName: string; from: string; until: string | null }
 export interface Occupancy extends Entity { leaseId: string; householdName: string; from: string; until: string | null }
-export interface Meter extends Entity { serialNumber: string; utility: string; unitId: string | null; retiredOn?: string | null }
+export interface Meter extends Entity { serialNumber: string; utility: string; unitId: string | null; retiredOn?: string | null; installedOn?: string | null; unitOfMeasure?: string | null }
 export interface Reading { id: string; date: string; value: number }
 export interface Tariff { id: string; utility: string; effectiveFrom: string; rate: number }
 export interface BillingRun { id: string; from: string; until: string; sharedCost: number; allocation: string; dueDate: string }

@@ -1,5 +1,56 @@
 # Building Operations threat model (SEC-01)
 
+## Selected M5 financial controls (2026-12-22)
+
+Incremental A4/scoped-access assessment: only the exact building manager can
+change payment terms or add reasoned credits; administrator reads do not grant
+these writes. JSON rowversion protects settings. Issued content remains fixed;
+append-only adjustment rows retain authenticated actor/time and full retry
+identity. Actor-then-statement locks serialize credits with payments; adjusted
+charges cannot become negative, but credits after payment remain visible as
+credit owed without executing a refund. Dashboard/cache and overdue paths
+derive the same adjusted amounts. Independent SQL aggregates prevent fanout.
+
+Managers must supply payment date/method/reference. Residents cannot spoof
+provider fields; the injected fake provider makes no external call and needs
+no payment credentials. Scoped statement history exposes these bounded fields
+only to existing authorized readers. Reference and adjustment Reason can
+contain sensitive free text, so application audit redacts them; the new SQL
+adjustment trigger also redacts Reason and validates attribution. Legacy
+payment audit triggers remain unchanged and do not capture new receipt fields.
+No new network destination, credential store or real-money authority exists.
+Direct privileged SQL can bypass aggregate/scope checks; schema constraints
+and append-only triggers are not a complete authorization boundary. Existing
+database/application owners retain that risk and rollout responsibility.
+This is not a full security re-audit, hosted verification or accepted residual risk.
+
+### M5-02 reading periods
+
+M5-02 extends the same financial-history integrity control with required
+closing-period metadata, SQL exact-period uniqueness and API overlap checks
+serialized by building. Resident scope is revalidated after the meter reload;
+concurrent manager reassignment cannot reuse the stale pre-lock unit identity.
+No photo upload, external service, PII field or new trust boundary is introduced.
+Privileged SQL overlap writes remain a residual risk governed by the existing
+least-privilege database/application boundary; the unique index is not claimed
+as a SQL exclusion constraint for all interval shapes.
+
+### M5-01 meter metadata
+
+Meter installation/measurement details stay in the existing scoped billing
+flow. Exact-building managers write; administrator read access does not imply
+financial-write access. Resident reading access still requires the current
+eligible unit, and shared meters remain manager-owned. Building/unit locks
+and rowversion protect edits; checks use the meter reloaded after the building
+lock. Existing readings prohibit changing a known measurement unit or moving
+installation past a reading. SQL additionally enforces paired metadata and
+retirement date order. No new personal data, secret, external destination,
+upload surface, identity or trust boundary is introduced.
+The A4 financial-history integrity and existing scoped-access threats and
+residual-risk owners remain applicable. Direct privileged SQL writers can
+still bypass cross-row application checks; no full security acceptance or
+hosted deployment verification is claimed.
+
 ## M2-04 retained-history lifecycle amendment (2026-12-21)
 
 Incremental review, not acceptance of unrelated residual risks: removing

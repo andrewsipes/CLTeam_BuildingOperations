@@ -1,5 +1,57 @@
 # API conventions (ARC-08)
 
+## Selected M5 prerequisite contract (2026-12-22)
+
+This dated amendment supersedes older M5 date-only/amount-only descriptions.
+New meters require unitOfMeasure/installedOn; new readings require
+periodFrom/periodUntil. Unknown retained metadata is nullable on reads, not
+silently inferred. Midperiod installation/retirement requires split billing.
+See the [implementation spec](../specs/m5-utilities-and-billing.md).
+
+GET/PUT `/api/v1/buildings/{id}/billing-settings` returns `{dueDays,version}`.
+Readers retain scoped building access; only its explicit manager can PUT.
+PUT requires the 8-byte JSON rowversion; stale versions are 409 concurrent_change.
+Nonnegative days must produce a valid DateOnly (422 invalid_due_days).
+Billing dueDate is optional/null: default is UTC issue date plus configured days,
+30 initially. Preview returns resolved dueDate and fingerprint. Issuance replays
+use retained dates. Optional expenses (at most 100 named items, 120-character
+name, nonnegative two-decimal amount) are allocated individually; all common
+costs together are capped at 100 million. No expense-catalog CRUD is introduced.
+
+POST `/api/v1/statements/{id}/adjustments` is exact-building-manager only.
+Its amount is nonzero signed two-decimal money; reason is required, max 500;
+idempotencyKey is a nonempty GUID. Exact replay is 200; creation 201;
+changed reuse is 409 adjustment_retry_mismatch. Credits beyond adjusted
+charges are 409 excess_credit. Original totals/lines remain immutable.
+Statement detail adds ordered adjustment/payment history, adjustedTotal,
+balance and dueDate; list adds adjustmentTotal. Unit projections expose
+adjusted charges as total. Credits after payment remain negative balances,
+not executed refunds. Overdue is still a historical processing marker.
+
+POST `/api/v1/statements/{id}/simulated-payments` retains amount/key, positive
+two-decimal validation, partial payments and 200 replay/201 creation.
+Managers additionally require paymentDate, method (1-30 nonblank characters)
+and reference (1-120 nonblank characters), even when also a resident.
+Missing metadata is 400 payment_details_required; future dates are 422
+future_payment. Resident requests omit all provider fields; supplying them is
+400 provider_details_managed. The injected fake provider supplies these details
+only after replay and balance checks. Manager retry equality includes trimmed
+method/reference/date. Changed reuse is 409 payment_retry_mismatch;
+overpayment is 409 overpayment. Reference is not a second unique identifier.
+Legacy payment metadata remains null. At is the recording instant, not proof
+of the historical payment date. All requests retain scoped access and safe
+ProblemDetails/correlation IDs. No ETag or idempotency header is added.
+
+The checker pins Preview `4387f3782a04c9d85108df7ab8f90b3cac0252c6`,
+the exact generated document and all 18 diagnostics (12 required-input
+diagnostics across JSON media types; six optional-due-date type diagnostics).
+It reports the engineer-reviewed incompatibility rather than resetting the
+baseline. Any changed base/document/diagnostics invalidates that review.
+Conditional manager metadata is additionally enforced/tested at runtime; the
+checker cannot infer role-specific request requirements from optional schema
+properties. The report still identifies 35 unresolved legacy success-schema
+gaps; generating these new response schemas does not resolve unrelated gaps.
+
 ### M2-07 scoped unit read projections (2026-12-21)
 
 All routes below are GET under `/api/v1/buildings/{buildingId}/units/{unitId}`.
@@ -440,6 +492,46 @@ Evidence: [billing API](../../backend/Modules/Billing/BillingController.cs),
 [retry/concurrency tests](../../backend.Tests/ApiTests.cs).
 
 ## Date formats
+
+### M5-02 explicit reading periods (2026-12-22)
+
+`POST /meters/{id}/readings` requires `periodFrom` and `periodUntil`
+(`YYYY-MM-DD`) alongside date and value. The closing reading must satisfy
+`periodFrom < date <= periodUntil`; the period must span 1–366 days.
+Missing fields return correlated 400 validation errors; invalid bounds return
+422 `invalid_reading_period`. Overlaps return 409 `reading_period_exists`,
+including different dates in the same period or a legacy reading within the
+requested closing window. Adjacent windows remain allowed. Existing future,
+monotonic, retirement and issued-boundary guards remain; correction appends
+do not create a second reading. No new retry header or photo contract is added.
+Reading responses expose nullable period dates for retained unknown history.
+Both resident and manager submissions serialize under the building lock, with
+scope checked again against the reloaded meter before insertion.
+
+### M5-01 meter installation and measurement details (2026-12-22)
+
+`POST /api/v1/meters` now requires `unitOfMeasure` (nonblank, max 20)
+and `installedOn` (`YYYY-MM-DD`). Missing/blank/oversized values return the
+existing correlated 400 validation response. Future installation returns
+422 `future_installation`. This is an intentional request change; older
+create callers must supply the actual values.
+
+`PUT /meters/{id}` keeps its eight-byte JSON `version`. The two new details
+may be omitted together for compatibility; existing values are preserved.
+Supplying only one returns 400 `incomplete_meter_details`. Installation
+after retirement returns 422 `invalid_meter_dates`; installation after
+recorded readings or changing a known measurement unit after readings
+returns 409 `meter_history`. Stale edits remain 409 `concurrent_change`.
+New assignments to archived units retain 409 `unit_archived` from the
+shared unit guard; no unit is reactivated by meter management.
+
+Meter list/create/update expose `MeterResponse`, including nullable legacy
+`unitOfMeasure`/`installedOn` and the existing fields; the list keeps its
+page envelope and order by SerialNumber then Id. Existing scopes do not
+change. A reading before known installation returns correlated 422
+`reading_before_installation`, without inserting reading/audit/outbox rows.
+Retirement, historical reads, serial uniqueness and issued-history guards
+remain in effect. No ETag or retry header is introduced.
 
 Calendar dates use JSON strings `YYYY-MM-DD` (OpenAPI `date`, C# DateOnly).
 Timestamp fields use ISO 8601 strings with an offset (OpenAPI `date-time`,

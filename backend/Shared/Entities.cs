@@ -67,6 +67,7 @@ public sealed class Building : Entity
     [MaxLength(300)] public string Address { get; set; } = "";
     [MaxLength(200)] public string Contact { get; set; } = "";
     public BuildingStatus Status { get; set; } = BuildingStatus.Active;
+    public int PaymentDueDays { get; set; } = 30;
 }
 public sealed class Floor : Entity
 {
@@ -221,12 +222,16 @@ public sealed class Meter : Entity
     public Guid? UnitId { get; set; }
     [MaxLength(60)] public string SerialNumber { get; set; } = "";
     [MaxLength(30)] public string Utility { get; set; } = "";
+    [MaxLength(20)] public string? UnitOfMeasure { get; set; }
+    public DateOnly? InstalledOn { get; set; }
     public DateOnly? RetiredOn { get; set; }
 }
 public sealed class MeterReading : Entity
 {
     public Guid MeterId { get; set; }
     public DateOnly Date { get; set; }
+    public DateOnly? PeriodFrom { get; set; }
+    public DateOnly? PeriodUntil { get; set; }
     public decimal Value { get; set; }
 }
 public sealed class MeterReadingCorrection : Entity
@@ -254,6 +259,7 @@ public sealed class BillingRun : Entity
     public AllocationMethod Allocation { get; set; }
     public DateTimeOffset IssuedAt { get; set; }
     public DateOnly DueDate { get; set; }
+    [MaxLength(64)] public string? InputFingerprint { get; set; }
 }
 public sealed class Statement : Entity
 {
@@ -275,6 +281,18 @@ public sealed class SimulatedPayment : Entity
     public Guid ActorId { get; set; }
     public Guid IdempotencyKey { get; set; }
     public decimal Amount { get; set; }
+    public DateTimeOffset At { get; set; }
+    public DateOnly? PaymentDate { get; set; }
+    [MaxLength(30)] public string? Method { get; set; }
+    [MaxLength(120)] public string? Reference { get; set; }
+}
+public sealed class StatementAdjustment : Entity
+{
+    public Guid StatementId { get; set; }
+    public Guid ActorId { get; set; }
+    public Guid IdempotencyKey { get; set; }
+    public decimal Amount { get; set; }
+    [MaxLength(500)] public string Reason { get; set; } = "";
     public DateTimeOffset At { get; set; }
 }
 public sealed class Announcement : Entity

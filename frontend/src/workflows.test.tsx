@@ -258,10 +258,12 @@ test('expired reopening is unavailable and transition errors are displayed inste
 });
 test('a simulated payment retry reuses its key after an uncertain network failure', async () => {
   vi.spyOn(window.crypto, 'randomUUID').mockReturnValue('20000000-0000-0000-0000-000000000001');
-  const api = vi.fn().mockResolvedValue({ statement: { id: 'statement', total: 100 }, paid: 0, lines: [{ description: 'Rent', amount: 100 }] });
+  const detail = { statement: { id: 'statement', total: 100 }, paid: 0, lines: [{ description: 'Rent', amount: 100 }],
+    adjustments: [], payments: [], adjustedTotal: 100, balance: 100, dueDate: '2026-12-31' };
+  const api = vi.fn().mockResolvedValue(detail);
   api.mockImplementation(async (_path: string, method?: string) => {
     if (method === 'POST' && api.mock.calls.filter(([, verb]) => verb === 'POST').length === 1) throw new Error('Connection interrupted.');
-    return { statement: { id: 'statement', total: 100 }, paid: 0, lines: [{ description: 'Rent', amount: 100 }] };
+    return detail;
   });
   workspace(<StatementView id="statement" />, api, 'Resident');
   const form = await screen.findByRole('form', { name: 'Record simulated payment' });
@@ -273,6 +275,38 @@ test('a simulated payment retry reuses its key after an uncertain network failur
   expect(posts).toHaveLength(2);
   expect(posts[0][2]).toEqual(posts[1][2]);
   expect(posts[1][2].amount).toBe(100);
+  expect(posts[1][2]).not.toHaveProperty('paymentDate');
+  expect(screen.queryByLabelText('Payment method')).not.toBeInTheDocument();
+});
+
+test('manager simulated payments require receipt fields and changed metadata starts a new retry', async () => {
+  const detail = { statement: { id: 'statement', total: 100 }, paid: 0, lines: [], adjustments: [],
+    payments: [{ id: 'legacy', amount: 1, paymentDate: null, method: null, reference: null, at: '2026-12-22T00:00:00Z' }],
+    adjustedTotal: 100, balance: 100, dueDate: '2026-12-31' };
+  const api = vi.fn().mockImplementation(async (_path: string, method?: string) => {
+    if (method === 'POST') throw new Error('Connection interrupted.');
+    return detail;
+  });
+  workspace(<StatementView id="statement" />, api, 'BuildingManager', 'manager');
+  const form = await screen.findByRole('form', { name: 'Record simulated payment' });
+  expect(screen.getByText(/Unknown payment date \(legacy\)/)).toBeInTheDocument();
+  for (const label of ['Payment date', 'Payment method', 'Payment reference'])
+    expect(screen.getByLabelText(label)).toBeRequired();
+  fireEvent.change(screen.getByLabelText('Payment method'), { target: { value: 'Cash' } });
+  fireEvent.change(screen.getByLabelText('Payment reference'), { target: { value: 'Receipt A' } });
+  fireEvent.submit(form);
+  await screen.findByRole('alert');
+  fireEvent.submit(form);
+  await waitFor(() => expect(api.mock.calls.filter(([, method]) => method === 'POST')).toHaveLength(2));
+  const first = api.mock.calls.filter(([, method]) => method === 'POST');
+  expect(first[0][2]).toEqual(first[1][2]);
+  fireEvent.change(screen.getByLabelText('Payment reference'), { target: { value: 'Receipt B' } });
+  await waitFor(() => expect(within(form).getByRole('button', { name: 'Simulate payment' })).toBeEnabled());
+  fireEvent.submit(form);
+  await waitFor(() => expect(api.mock.calls.filter(([, method]) => method === 'POST')).toHaveLength(3));
+  const last = api.mock.calls.filter(([, method]) => method === 'POST')[2][2];
+  expect(last.reference).toBe('Receipt B');
+  expect(last.idempotencyKey).not.toBe(first[0][2].idempotencyKey);
 });
 test('repair submission preserves values, blocks duplicate writes, and focuses the first API error in form order', async () => {
   const pending = Promise.withResolvers<never>();
@@ -316,7 +350,7 @@ test('changing billing inputs invalidates a preview before statements can be iss
   workspace(<BillingPage />, api, 'BuildingManager', 'manager');
   fireEvent.change(screen.getByLabelText('Period starts'), { target: { value: '2026-10-01' } });
   fireEvent.change(screen.getByLabelText('Period ends (exclusive)'), { target: { value: '2026-11-01' } });
-  const due = screen.getByLabelText('Payment due date');
+  const due = screen.getByLabelText('Payment due date (optional override)');
   fireEvent.change(due, { target: { value: '2026-10-15' } });
   fireEvent.submit(screen.getByRole('form', { name: 'Calculate billing preview' }));
   await waitFor(() => expect(due).toHaveFocus());
@@ -327,4 +361,56 @@ test('changing billing inputs invalidates a preview before statements can be iss
   expect(await screen.findByRole('button', { name: 'Confirm and issue statements' })).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Shared costs'), { target: { value: '50' } });
   expect(screen.queryByRole('button', { name: 'Confirm and issue statements' })).not.toBeInTheDocument();
+});
+
+test('billing uses configured terms, sends individual expenses, and requires a fresh preview after settings change', async () => {
+  const api = vi.fn().mockImplementation(async (path: string, method?: string) =>
+    path.endsWith('/billing-settings') ? { dueDays: method === 'PUT' ? 7 : 30, version: 'terms-version' } :
+      path.endsWith('/preview') ? [{ unitId: 'unit', total: 110, dueDate: '2026-12-31', fingerprint: 'preview-key', lines: [] }] :
+        path === '/settings/catalog' ? [] : path.endsWith('/map') ? { units: [], floors: [] } : { items: [], total: 0 });
+  workspace(<BillingPage />, api, 'BuildingManager', 'manager');
+  const terms = await screen.findByRole('form', { name: 'Update payment terms' });
+  expect(within(terms).getByLabelText('Days after issue')).toHaveValue(30);
+  fireEvent.change(screen.getByLabelText('Period starts'), { target: { value: '2026-10-01' } });
+  fireEvent.change(screen.getByLabelText('Period ends (exclusive)'), { target: { value: '2026-11-01' } });
+  expect(screen.getByLabelText('Payment due date (optional override)')).not.toBeRequired();
+  fireEvent.click(screen.getByRole('button', { name: 'Add common expense' }));
+  fireEvent.change(screen.getByLabelText('Expense 1 name'), { target: { value: 'Cleaning' } });
+  fireEvent.change(screen.getByLabelText('Expense 1 amount'), { target: { value: '10' } });
+  fireEvent.submit(screen.getByRole('form', { name: 'Calculate billing preview' }));
+  expect(await screen.findByText('Payment due: 2026-12-31')).toBeInTheDocument();
+  expect(api).toHaveBeenCalledWith('/billing-runs/preview', 'POST', expect.objectContaining({
+    dueDate: null, expenses: [{ name: 'Cleaning', amount: 10 }],
+  }));
+  fireEvent.change(within(terms).getByLabelText('Days after issue'), { target: { value: '7' } });
+  fireEvent.submit(terms);
+  await waitFor(() => expect(api).toHaveBeenCalledWith('/buildings/building/billing-settings', 'PUT',
+    { dueDays: 7, version: 'terms-version' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Confirm and issue statements' })).not.toBeInTheDocument());
+});
+
+test('statement credits preserve issued amounts and adjustment retries retain the reason and key', async () => {
+  const detail = { statement: { id: 'statement', total: 100 }, paid: 100,
+    lines: [{ description: 'Rent', amount: 100 }], payments: [], adjustedTotal: 90, balance: -10, dueDate: '2026-12-31',
+    adjustments: [{ id: 'credit', amount: -10, reason: 'Corrected charge', at: '2026-12-22T00:00:00Z' }] };
+  let submissions = 0;
+  const api = vi.fn().mockImplementation(async (_path: string, method?: string) => {
+    if (method === 'POST' && submissions++ === 0) throw new Error('Connection interrupted.');
+    return detail;
+  });
+  workspace(<StatementView id="statement" />, api, 'BuildingManager', 'manager');
+  const form = await screen.findByRole('form', { name: 'Add statement adjustment' });
+  expect(screen.getByText('Credit owed (not refunded)')).toBeInTheDocument();
+  expect(screen.getByText(/Corrected charge/)).toBeInTheDocument();
+  expect(screen.queryByRole('form', { name: 'Record simulated payment' })).not.toBeInTheDocument();
+  fireEvent.change(within(form).getByLabelText('Adjustment amount'), { target: { value: '-1' } });
+  fireEvent.change(within(form).getByLabelText('Adjustment reason'), { target: { value: 'Reasoned credit' } });
+  fireEvent.submit(form);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Connection interrupted.');
+  fireEvent.submit(form);
+  await screen.findByText('Completed successfully.');
+  const posts = api.mock.calls.filter(([, method]) => method === 'POST');
+  expect(posts).toHaveLength(2);
+  expect(posts[0][2]).toEqual(posts[1][2]);
+  expect(posts[0][2]).toEqual(expect.objectContaining({ amount: -1, reason: 'Reasoned credit' }));
 });

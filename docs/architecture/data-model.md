@@ -1,5 +1,27 @@
 # M1-M7 relational data model
 
+## Selected M5 prerequisites (2026-12-22)
+
+The current model has 36 application tables. `StatementAdjustments` is a
+normalized append-only child, not an update to issued charges. Its restrictive
+FKs reference Statements and Accounts; unlike Payments.ActorId, its ActorId is
+a SQL FK. Balance = issued Total + signed adjustments - payments; no mutable
+balance, payment-provider payload or embedded adjustment JSON is stored.
+Building PaymentDueDays defaults to 30. BillingRun InputFingerprint retains
+the normalized expense/due-date retry identity; individual named expense labels
+and allocated values are frozen StatementLines, not a new expense catalog.
+These snapshots deliberately do not promise complete calculation provenance.
+
+PaymentDate/Method/Reference are nullable solely for unknown retained history.
+New manager input requires them; a resident fake-provider abstraction supplies
+them without external calls. SQL enforces all-or-none nonblank metadata;
+scope, future-date validation, overpayment and cross-row nonnegative adjusted
+charges are application rules under statement locking. Adjustments and payments
+are independently aggregated in the reconciliation view to prevent fanout.
+Original view/TVF household and building identities remain authoritative.
+See the [dictionary](data-dictionary.md), [transaction boundaries](sql-transactions-and-pooling.md)
+and [migration notes](migrations-and-seed.md).
+
 ## DB-C05 physical access paths (2026-12-22)
 
 The [indexing note and paired actual plans](index-tuning.md) document ten real
@@ -52,7 +74,7 @@ FKs. Building then ordered unit locks serialize the batch with lease creation;
 the same unit guard is used by legacy inventory deletion. No history is cascaded.
 
 This is the implemented SQL Server model, not a proposed NoSQL design or a
-claim that every M1-M7 feature has release acceptance. The 35 application
+claim that every M1-M7 feature has release acceptance. The 36 application
 tables are covered below and in the [column-level data dictionary](data-dictionary.md).
 EF's `__EFMigrationsHistory` is infrastructure bookkeeping, not a domain entity.
 
@@ -203,7 +225,7 @@ that the full PDF was independently retrieved.
 | Identity and role | `People`, `Accounts`, `LocalCredentials`, `Sessions`, `Roles`: separate a person and contact data from login identity, credential lifecycle, revocation and additive building-scoped grants. |
 | Property and occupancy | `Buildings`, `Floors`, `Units`, `Households`, `Members`, `Ownerships`, `LeaseDrafts`, `Leases`, `Occupancies`: distinguish inventory, draft terms, dated associations, contractual dates and actual occupancy. |
 | Maintenance request and history | `WorkOrders`, `SlaPolicies`, `ConfigurationEntries`, `History`, `Comments`, `Notes`, `Attachments`: isolate policy/configuration, repeated child records and private versus public content. |
-| Utilities and financial history | `Meters`, `Readings`, `ReadingCorrections`, `Tariffs`, `BillingRuns`, `Statements`, `StatementLines`, `Payments`: preserve original measurements, correction history and issued charges without mutable balance copies. |
+| Utilities and financial history | `Meters`, `Readings`, `ReadingCorrections`, `Tariffs`, `BillingRuns`, `Statements`, `StatementLines`, `StatementAdjustments`, `Payments`: preserve original measurements, correction history, issued charges and reasoned adjustments without mutable balance copies. |
 | Communication and reporting | `Announcements`, `Outbox`, `Notifications`, `Audit`, `DashboardPreferences`: distinguish publication, retry-safe delivery, recipient state, immutable evidence and account-owned layout. Reports remain authorized projections. |
 
 ## Module coverage and access patterns
@@ -227,7 +249,7 @@ claims that every predicate has a covering index or measured performance.
 | M2 properties/maps | Buildings, Floors, Units | List authorized buildings with contact and Active/Inactive status, floors by building/level and units/common areas by building/number with type, m² area and rooms; composite floor/unit relationship preserves building identity. Read geometry and derive occupancy/repair markers rather than persist duplicate map state. |
 | M3 occupancy | Households, Members, Ownerships, LeaseDrafts, Leases, Occupancies; shared People/Units | Join person-to-household membership and unit-to-lease intervals; retrieve owners/history. Managers list drafts by the unit's building and target activation by draft ID. Lease index starts with `UnitId, From, Until`; FK indexes support drafts, memberships and ownerships. Unit-row locking, not the date index alone, prevents lease overlap. |
 | M4 maintenance | SlaPolicies, ConfigurationEntries, WorkOrders, History, Comments, Notes, Attachments | Building/status/time queue uses the composite index; technician and reporter have separate FK indexes. Load order children by `WorkOrderId`; enforce private-note/attachment access at the API. Scheduler scans due/auto-close state; no dedicated due-date index is claimed. |
-| M5 utilities/finance | Meters, Readings, ReadingCorrections, Tariffs, BillingRuns, Statements, StatementLines, Payments | Unique serial; unique meter/date and reading/sequence; latest correction per reading; tariff by building/utility/effective date. Building-period and run-unit unique keys support retry-safe issuance. Household history scopes statement reads; payments by statement and actor/idempotency key. |
+| M5 utilities/finance | Meters, Readings, ReadingCorrections, Tariffs, BillingRuns, Statements, StatementLines, StatementAdjustments, Payments | Unique serial; unique meter/date and filtered meter/period, plus reading/sequence; latest correction per reading; tariff by building/utility/effective date. Building-period and run-unit unique keys support retry-safe issuance. Household history scopes statement reads; payments and adjustments by statement and unique actor/idempotency key. Separate aggregates avoid fanout. |
 | M6 communications | Announcements, Outbox, Notifications | Filter announcements by building/time/audience. The worker's creation-time batch uses a covering `(CreatedAt, Id)` index filtered to pending outbox rows; unique outbox key still deduplicates events. Recipient inbox paging uses covering `(UserAccountId ASC, At DESC, Id ASC)`; unread counts use the account prefix and included Read value. Read state remains recipient-owned. See [DB-C05 definitions and actual plans](index-tuning.md). |
 | M7 audit/reporting | Audit, DashboardPreferences; aggregates of M2-M6 | Audit building/time index plus entity/actor/action/UTC/search predicates, stable timestamp/ID ordering and SQL pagination/counts. Dropdown options use distinct metadata over the authorized scope. Role dashboards and CSV are projections, not extra financial/audit tables. |
 
@@ -522,11 +544,14 @@ erDiagram
     Households ||--o{ Statements : HouseholdId
     Statements ||--o{ StatementLines : StatementId
     Statements ||--o{ Payments : StatementId
+    Statements ||--o{ StatementAdjustments : StatementId
+    Accounts ||--o{ StatementAdjustments : ActorId
     Buildings ||--o{ Announcements : BuildingId
     Floors |o--o{ Announcements : "FloorId_BuildingId"
     Accounts ||--o{ Notifications : UserAccountId
     Buildings {
         uuid Id PK
+        int PaymentDueDays "default 30"
     }
     Units {
         uuid Id PK
@@ -546,11 +571,16 @@ erDiagram
         uuid UnitId FK "nullable shared meter"
         string SerialNumber UK
         string Utility
+        string UnitOfMeasure "nullable legacy unknown"
+        date InstalledOn "nullable legacy unknown"
+        date RetiredOn "nullable active meter"
     }
     Readings {
         uuid Id PK
         uuid MeterId FK
         date Date
+        date PeriodFrom "nullable legacy unknown"
+        date PeriodUntil "nullable legacy unknown"
         decimal Value
     }
     ReadingCorrections {
@@ -571,6 +601,8 @@ erDiagram
         uuid BuildingId FK
         date From
         date Until
+        date DueDate
+        string InputFingerprint "nullable legacy retry identity"
     }
     Statements {
         uuid Id PK
@@ -589,6 +621,18 @@ erDiagram
         uuid StatementId FK
         uuid ActorId "soft reference"
         uuid IdempotencyKey
+        date PaymentDate "nullable legacy unknown"
+        string Method "nullable legacy unknown"
+        string Reference "nullable legacy unknown"
+    }
+    StatementAdjustments {
+        uuid Id PK
+        uuid StatementId FK
+        uuid ActorId FK
+        uuid IdempotencyKey "unique with ActorId"
+        decimal Amount "signed two-decimal"
+        string Reason
+        datetimeoffset At
     }
     Announcements {
         uuid Id PK

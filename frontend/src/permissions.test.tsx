@@ -636,8 +636,27 @@ describe('selected-contact directory', () => {
     })));
   });
 
+  test('manager records explicit meter installation and measurement details', async () => {
+    const api = vi.fn(async (path: string) => path.endsWith('/map') ? { units: [], floors: [] }
+      : path === '/settings/catalog' ? [{ id: 'utility', kind: 'UtilityType', name: 'cold-water', enabled: true }]
+        : { items: [], total: 0 });
+    workspace(<BillingPage />, api, 'BuildingManager');
+    const form = await screen.findByRole('form', { name: 'Add meter' });
+    await within(form).findByRole('option', { name: 'cold-water' });
+    fireEvent.change(within(form).getByLabelText('Serial number'), { target: { value: 'CW-101' } });
+    fireEvent.change(within(form).getByLabelText('Utility'), { target: { value: 'cold-water' } });
+    fireEvent.change(within(form).getByLabelText('Unit of measure'), { target: { value: 'm3' } });
+    fireEvent.change(within(form).getByLabelText('Installed on'), { target: { value: '2026-01-01' } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/meters', 'POST', {
+      buildingId: 'building', unitId: null, serialNumber: 'CW-101', utility: 'cold-water',
+      unitOfMeasure: 'm3', installedOn: '2026-01-01',
+    }));
+  });
+
   test('manager can save meter retirement without deleting readings', async () => {
-    const meter = { id: 'meter', serialNumber: 'Meter A', utility: 'water', unitId: null, version: 'meter-version' };
+    const meter = { id: 'meter', serialNumber: 'Meter A', utility: 'water', unitId: null, version: 'meter-version',
+      unitOfMeasure: 'm3', installedOn: '2026-01-01' };
     const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/map') ? { units: [], floors: [] }
       : path === '/settings/catalog' ? [{ id: 'utility', kind: 'UtilityType', name: 'water', enabled: true }]
         : path.startsWith('/meters?') ? { items: [meter], total: 1 } : { items: [], total: 0 });
@@ -648,6 +667,7 @@ describe('selected-contact directory', () => {
     fireEvent.submit(form);
     await waitFor(() => expect(api).toHaveBeenCalledWith('/meters/meter', 'PUT', {
       serialNumber: 'Meter A', utility: 'water', unitId: null, retiredOn: '2026-11-30', version: 'meter-version',
+      unitOfMeasure: 'm3', installedOn: '2026-01-01',
     }));
   });
 test('administrator is not an implicit manager, resident, or technician', () => {
@@ -872,10 +892,12 @@ test('an assigned technician can start, hold, resume and resolve while viewing a
   expect(api.mock.calls.some(([path]) => path.includes('/technicians'))).toBe(false);
 });
 test('administrator cannot simulate payment through the UI', async () => {
-  const api = vi.fn().mockResolvedValue({ statement: { id: 'statement', total: 100 }, paid: 0, lines: [] });
+  const api = vi.fn().mockResolvedValue({ statement: { id: 'statement', total: 100 }, paid: 0, lines: [],
+    adjustments: [], payments: [], adjustedTotal: 100, balance: 100, dueDate: '2026-12-31' });
   workspace(<StatementView id="statement" />, api, 'Administrator');
   expect(await screen.findByText('Statement details')).toBeInTheDocument();
   expect(screen.queryByRole('form', { name: 'Record simulated payment' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('form', { name: 'Add statement adjustment' })).not.toBeInTheDocument();
 });
 test('manager configuration is read-only while administrator can manage catalogs', async () => {
   const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('sla')
@@ -1148,10 +1170,14 @@ test('resident can view own meter readings and submit a reading without accessin
   workspace(<BillingPage />, api, 'Resident');
   fireEvent.click(await screen.findByRole('button', { name: 'View readings' }));
   const form = await screen.findByRole('form', { name: 'Record meter reading' });
+  fireEvent.change(screen.getByLabelText('Reading period starts'), { target: { value: '2026-11-01' } });
+  fireEvent.change(screen.getByLabelText('Reading period ends'), { target: { value: '2026-12-01' } });
   fireEvent.change(screen.getByLabelText('Reading date'), { target: { value: '2026-11-30' } });
   fireEvent.change(screen.getByLabelText('Cumulative reading'), { target: { value: '12' } });
   fireEvent.submit(form);
-  await waitFor(() => expect(api).toHaveBeenCalledWith('/meters/meter/readings', 'POST', { date: '2026-11-30', value: 12 }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith('/meters/meter/readings', 'POST', {
+    date: '2026-11-30', value: 12, periodFrom: '2026-11-01', periodUntil: '2026-12-01',
+  }));
   expect(api.mock.calls.some(([path]) => path.startsWith('/tariffs'))).toBe(false);
   expect(screen.queryByRole('form', { name: 'Add meter' })).not.toBeInTheDocument();
 });

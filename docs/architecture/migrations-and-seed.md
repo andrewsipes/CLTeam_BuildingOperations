@@ -28,6 +28,48 @@ the complete formatting selection against the release target before promotion.
 This source-format convention changes no migration operation, schema, seed,
 API contract, data-model relationship or dictionary entry.
 
+## Selected M5 additive migrations (2026-12-22)
+
+`20261222231917_BillingTermsAndAdjustments` adds default-30 PaymentDueDays,
+nullable run InputFingerprint, and append-only StatementAdjustments with
+restrictive FKs, checks, retry/history indexes and redacting insert audit.
+It alters the reconciliation view from the unchanged, integrated DB-C06
+migration; payment/adjustment aggregates remain independent. Down restores
+the original view column contract but refuses when terms differ from default,
+fingerprints exist, or adjustments would be lost.
+
+`20261222233608_SimulatedPaymentDetails` adds nullable payment date/method/
+reference with all-or-none metadata CHECK. Existing rows/recording timestamps/
+versions remain unchanged; no receipt or date is fabricated. Down refuses
+when any receipt metadata exists. Both migrations use the existing initializer
+and privilege boundary; no retained or hosted database migration is authorized.
+
+### M5-02 reading periods
+
+`20261222230509_ReadingPeriods` adds nullable period dates and a filtered unique
+`(MeterId, PeriodFrom, PeriodUntil)` index. Retained dates, values, rowversions
+and reading IDs are unchanged. SQL enforces paired metadata, the closing-date
+boundary and a 1–366 day span; the API additionally rejects differently bounded
+overlaps under the building lock. Existing date uniqueness remains in place.
+Down refuses to discard populated period metadata. No seed reset is needed.
+
+### M5-01 explicit meter details
+
+`20261222214548_MeterDetails` adds nullable `Meters.InstalledOn` and bounded
+`UnitOfMeasure`, with a paired-value/retirement-order CHECK. Existing IDs,
+readings, meter versions and unknown metadata are retained; there is no
+invented installation-date backfill or reset/reseed requirement. It inserts
+cold-water, hot-water and heating catalog entries only when the matching
+utility name does not already exist, preserving existing IDs/enabled choices.
+The model's default seed entries represent clean databases, not permission
+to overwrite administrator configuration on upgrade.
+
+Down refuses when meter details are populated, rather than silently losing
+them; use an explicitly reviewed archive/downgrade plan. It removes only the
+new default catalog IDs and columns, not historical meter or reading rows.
+This migration does not authorize applying changes to the retained local
+application or any hosted database.
+
 ## DB-C05 query indexes (2026-12-22)
 
 `20261222122228_NotificationQueueIndexes` replaces two nonunique indexes:

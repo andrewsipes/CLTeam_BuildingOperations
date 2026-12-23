@@ -1,5 +1,25 @@
 # FE-C02: Frontend rendering strategy
 
+### Selected M5 prerequisite views (2026-12-22)
+
+The existing client billing surface adds manager-only versioned payment terms,
+required meter metadata/reading periods, and optional named per-run expenses.
+Changing inputs or terms clears the pending preview; issue remains a deliberate
+confirmed action. Original totals, adjusted totals, due date, payment history
+and credit owed are separate facts. Unknown legacy receipt fields stay unknown;
+calendar dates are not converted to recording timestamps. Adjustment reasons
+and references render as React text, not HTML.
+
+Statement forms are keyed by statement identity and use in-memory retry keys:
+identical normalized inputs retain a key after a network error; changed inputs
+get another key. Managers supply date/method/reference; residents see the local
+fake-provider path; administrators receive no implicit mutation controls.
+Existing shared async loading/error/retry, scoped collections and post-commit
+cache invalidation are reused. Building changes discard prior selections,
+expenses and preview. No payment credentials, retry state in browser storage,
+new framework, route, SSR authority or external payment network is introduced.
+The API rechecks all authorization and financial invariants.
+
 ### M2-07 complete unit page (2026-12-21)
 
 The existing dynamic `/map/[id]?buildingId=...` shell now loads a typed,

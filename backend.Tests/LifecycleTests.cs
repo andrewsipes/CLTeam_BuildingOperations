@@ -378,6 +378,145 @@ public sealed partial class ApiTests
     }
 
     [Fact]
+    public async Task MeterDetailsValidateInstallationAndPreserveReadingHistoryAndConcurrency()
+    {
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var installed = today.AddDays(-10);
+        var input = new
+        {
+            buildingId = factory.BuildingId,
+            unitId = factory.UnitId,
+            serialNumber = "Meter details",
+            utility = "cold-water",
+            unitOfMeasure = "m3",
+            installedOn = installed
+        };
+        using var future = await manager.PostAsJsonAsync("/api/v1/meters", input with { installedOn = today.AddDays(1) });
+        Assert.Equal("future_installation", (await ReadProblemAsync(future, HttpStatusCode.UnprocessableEntity))
+            .GetProperty("title").GetString());
+        var meter = await LifecycleBody(await manager.PostAsJsonAsync("/api/v1/meters", input));
+        var id = meter.GetProperty("id").GetGuid();
+        var path = $"/api/v1/meters/{id}";
+        Assert.Equal("m3", meter.GetProperty("unitOfMeasure").GetString());
+        Assert.Equal(installed.ToString("yyyy-MM-dd"), meter.GetProperty("installedOn").GetString());
+        using var tooEarly = await manager.PostAsJsonAsync(path + "/readings", ReadingInput(installed.AddDays(-1), 0));
+        Assert.Equal("reading_before_installation", (await ReadProblemAsync(tooEarly, HttpStatusCode.UnprocessableEntity))
+            .GetProperty("title").GetString());
+        (await manager.PostAsJsonAsync(path + "/readings", ReadingInput(installed, 0))).EnsureSuccessStatusCode();
+        var update = new
+        {
+            unitId = factory.UnitId,
+            serialNumber = "Details retained",
+            utility = "cold-water",
+            unitOfMeasure = "m3",
+            installedOn = installed,
+            retiredOn = (DateOnly?)null,
+            version = meter.GetProperty("version").GetString()
+        };
+        foreach (var rejected in new[]
+        {
+            update with { unitOfMeasure = "kWh" },
+            update with { installedOn = installed.AddDays(1) }
+        })
+        {
+            using var response = await manager.PutAsJsonAsync(path, rejected);
+            Assert.Equal("meter_history", (await ReadProblemAsync(response, HttpStatusCode.Conflict))
+                .GetProperty("title").GetString());
+        }
+        using var reversed = await manager.PutAsJsonAsync(path, update with { retiredOn = installed.AddDays(-1) });
+        Assert.Equal("invalid_meter_dates", (await ReadProblemAsync(reversed, HttpStatusCode.UnprocessableEntity))
+            .GetProperty("title").GetString());
+        (await manager.PutAsJsonAsync(path, update)).EnsureSuccessStatusCode();
+        using var stale = await manager.PutAsJsonAsync(path, update);
+        Assert.Equal("concurrent_change", (await ReadProblemAsync(stale, HttpStatusCode.Conflict))
+            .GetProperty("title").GetString());
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var stored = await db.Meters.SingleAsync(m => m.Id == id);
+        Assert.Equal("Details retained", stored.SerialNumber);
+        Assert.Equal("m3", stored.UnitOfMeasure);
+        Assert.Equal(installed, stored.InstalledOn);
+        Assert.Null(stored.RetiredOn);
+        Assert.Single(await db.Readings.Where(r => r.MeterId == id).ToListAsync());
+    }
+
+    [Theory]
+    [InlineData("cold-water")]
+    [InlineData("hot-water")]
+    [InlineData("heating")]
+    public async Task MeterDetailsRequireExplicitValuesAndSupportConfiguredUtilities(string utility)
+    {
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        using var missing = await manager.PostAsJsonAsync("/api/v1/meters",
+            new { buildingId = factory.BuildingId, serialNumber = "Missing details", utility });
+        var validation = await ReadProblemAsync(missing, HttpStatusCode.BadRequest);
+        Assert.True(validation.TryGetProperty("errors", out _));
+        var input = new
+        {
+            buildingId = factory.BuildingId,
+            serialNumber = utility,
+            utility,
+            unitOfMeasure = "kWh",
+            installedOn = today
+        };
+        using var blank = await manager.PostAsJsonAsync("/api/v1/meters", input with { unitOfMeasure = " " });
+        await ReadProblemAsync(blank, HttpStatusCode.BadRequest);
+        using var longMeasure = await manager.PostAsJsonAsync("/api/v1/meters", input with { unitOfMeasure = new string('x', 21) });
+        await ReadProblemAsync(longMeasure, HttpStatusCode.BadRequest);
+        var saved = await LifecycleBody(await manager.PostAsJsonAsync("/api/v1/meters", input));
+        Assert.Equal(utility, saved.GetProperty("utility").GetString());
+        Assert.Equal(JsonValueKind.Null, saved.GetProperty("unitId").ValueKind);
+    }
+
+    [Fact]
+    public async Task MeterDetailsCanCompleteLegacyHistoryWithoutInventingDatesOrReactivatingArchivedUnits()
+    {
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var legacy = new Meter
+        {
+            BuildingId = factory.BuildingId,
+            UnitId = factory.UnitId,
+            SerialNumber = "Legacy meter",
+            Utility = "water"
+        };
+        db.Meters.Add(legacy);
+        await db.SaveChangesAsync();
+        db.Readings.Add(new MeterReading { MeterId = legacy.Id, Date = today.AddDays(-2), Value = 0 });
+        await db.SaveChangesAsync();
+        var update = new
+        {
+            unitId = factory.UnitId,
+            serialNumber = legacy.SerialNumber,
+            utility = legacy.Utility,
+            version = legacy.Version,
+            unitOfMeasure = "m3",
+            installedOn = today.AddDays(-3)
+        };
+        var saved = await LifecycleBody(await manager.PutAsJsonAsync($"/api/v1/meters/{legacy.Id}", update));
+        Assert.Equal("m3", saved.GetProperty("unitOfMeasure").GetString());
+        var unit = await db.Units.SingleAsync(u => u.Id == factory.UnitId);
+        unit.DeletedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+        using var archived = await manager.PostAsJsonAsync("/api/v1/meters", new
+        {
+            buildingId = factory.BuildingId,
+            unitId = factory.UnitId,
+            serialNumber = "Archived unit",
+            utility = "water",
+            unitOfMeasure = "m3",
+            installedOn = today
+        });
+        Assert.Equal("unit_archived", (await ReadProblemAsync(archived, HttpStatusCode.Conflict))
+            .GetProperty("title").GetString());
+        Assert.False(await db.Meters.AnyAsync(m => m.SerialNumber == "Archived unit"));
+    }
+
+    [Fact]
     public async Task MeterRetirementRequiresFinalReadingPreservesHistoryAndStopsFutureBillingRequirements()
     {
         using var manager = factory.Client(ApiFactory.ManagerOid);
@@ -387,7 +526,15 @@ public sealed partial class ApiTests
         var retired = today.AddDays(-5);
         var start = retired.AddDays(-10);
         var meter = await LifecycleBody(await manager.PostAsJsonAsync("/api/v1/meters",
-            new { buildingId = factory.BuildingId, unitId = factory.UnitId, serialNumber = "Retirement meter", utility = "water" }));
+            new
+            {
+                buildingId = factory.BuildingId,
+                unitId = factory.UnitId,
+                serialNumber = "Retirement meter",
+                utility = "water",
+                unitOfMeasure = "m3",
+                installedOn = new DateOnly(2020, 1, 1)
+            }));
         var path = $"/api/v1/meters/{meter.GetProperty("id").GetGuid()}";
         var body = new { unitId = factory.UnitId, serialNumber = "Updated serial", utility = "water", retiredOn = retired, version = meter.GetProperty("version").GetString() };
         Assert.Equal(HttpStatusCode.Forbidden, (await admin.PutAsJsonAsync(path, body)).StatusCode);
@@ -404,12 +551,12 @@ public sealed partial class ApiTests
             Assert.Equal("Retirement meter", stored.SerialNumber);
             Assert.False(await db.Audit.AnyAsync(a => a.ResourceId == id && a.Action == "meter.updated"));
         }
-        (await resident.PostAsJsonAsync(path + "/readings", new { date = start, value = 10 })).EnsureSuccessStatusCode();
+        (await resident.PostAsJsonAsync(path + "/readings", ReadingInput(start, 10))).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Conflict, (await manager.PutAsJsonAsync(path, body)).StatusCode);
-        (await resident.PostAsJsonAsync(path + "/readings", new { date = retired, value = 20 })).EnsureSuccessStatusCode();
+        (await resident.PostAsJsonAsync(path + "/readings", ReadingInput(retired, 20))).EnsureSuccessStatusCode();
         (await manager.PutAsJsonAsync(path, body)).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Conflict, (await manager.PutAsJsonAsync(path, body)).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await resident.PostAsJsonAsync(path + "/readings", new { date = retired.AddDays(1), value = 21 })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await resident.PostAsJsonAsync(path + "/readings", ReadingInput(retired.AddDays(1), 21))).StatusCode);
         (await manager.PostAsJsonAsync("/api/v1/tariffs", new { buildingId = factory.BuildingId, utility = "water", effectiveFrom = start, rate = 2 })).EnsureSuccessStatusCode();
         var previewPath = "/api/v1/billing-runs/preview";
         var historical = await LifecycleBody(await manager.PostAsJsonAsync(previewPath, new

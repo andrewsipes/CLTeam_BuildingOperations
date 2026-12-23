@@ -75,6 +75,7 @@ builder.Services.AddScoped<Access>();
 builder.Services.AddScoped<CurrentAccount>();
 builder.Services.AddScoped<IAuthorizationHandler, BuildingAccessHandler>();
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<BuildingOperations.Modules.Billing.ISimulatedPaymentProvider, BuildingOperations.Modules.Billing.FakePaymentProvider>();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<ReadCache>();
 builder.Services.AddScoped<Changes>();

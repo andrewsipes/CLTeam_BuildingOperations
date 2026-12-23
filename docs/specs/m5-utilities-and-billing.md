@@ -5,6 +5,154 @@
 - Evidence: [billing API](../../backend/Modules/Billing/BillingController.cs),
   [calculation rules](../../backend/Modules/Billing/BillingCalculator.cs).
 
+## Selected prerequisite work (2026-12-22; implementation contract)
+
+The engineer selected M5-01 (#47), M5-02 (#48), M5-06 (#52) and M5-09
+(#55) in full, not the entire M5 epic. This section describes the intended
+changes before implementation; it is not passing-test or deployment evidence.
+The branch starts at Preview `3f5b8c7eb0c673d9e1300448ad39e7556d096342`;
+Main was checked at `ff238f44d617d909114a0ce756c59c028f24e952`.
+Existing scoped access, append-only financial history, exact decimal allocation,
+preview fingerprints and idempotent issuance/payments must be preserved.
+
+### M5-01 meter details
+
+New meter creation requires an explicit installation date and unit of measure
+(bounded, nonblank text, for example `m3` or `kWh`). Existing meters retain null
+metadata until a manager supplies the actual values; no dates are invented.
+Updates may omit both new fields for older clients, preserving existing values,
+but cannot supply only one. Installation cannot be future dated, later than
+retirement or later than an existing reading. A measurement unit cannot change
+after readings exist. Readings before a known installation date are rejected.
+Cold water, hot water and heating are enabled catalog choices alongside the
+existing water, electricity and gas entries. Creation and reassignment must use
+an active unit in the same building; existing authorization remains server-side.
+
+This intentionally strengthens the create request: older callers must supply
+`installedOn` and `unitOfMeasure`. Update Version and retirement semantics remain.
+History reads expose unknown legacy details as null, not as asserted facts.
+The engineer confirmed the required API contract on 2026-12-22 and directed
+updating affected project callers rather than adding a legacy-create path.
+Compatibility diagnostics must remain visible as an explicitly reviewed
+transition; the baseline is not reset.
+
+### M5-02 one reading per explicit period
+
+Each new reading identifies its period with `periodFrom` and `periodUntil`.
+The closing reading date must be after the start and on/before the end,
+within a positive period of at most 366 days. Adjacent periods may share a
+boundary; overlapping periods cannot each accept a reading for the same meter.
+Existing date uniqueness, non-decreasing values and immutable issued boundaries
+remain. Baseline/boundary readings use their own preceding period, not a second
+reading assigned to the period they open. Split periods remain supported.
+Historical rows retain unknown period metadata; an existing dated reading
+inside a new closing-period window prevents a duplicate. No period is invented
+for retained history. Residents remain restricted to their current unit's
+meters; managers may submit unit or common-meter readings. Photos are optional
+and no photo-upload capability is added.
+
+### M5-06 due dates and reasoned adjustments
+
+The building stores nonnegative payment-due days, default 30. A manager may
+change that setting with rowversion concurrency. Omitting a due date uses the
+UTC issue date plus those days; an explicit due date remains supported. Preview
+shows the resolved date and includes it in the fingerprint. A retry of an
+already issued run uses its retained due date, not today's configuration.
+
+Preview remains read-only and approval/issue remains one confirmed action.
+Optional named expenses are inputs to this run, not a new expense-management
+catalog; each receives its own exactly allocated statement line. The legacy
+shared-cost input remains a separate expense. An issued run retains an input
+fingerprint so retries cannot replace its expense inputs.
+
+Corrections append signed two-decimal adjustments with a reason, actor, time
+and retry key; issued lines and original statement totals are not overwritten.
+Adjusted charges cannot become negative. A credit after payment may produce
+a negative outstanding balance, explicitly a credit owed, not an executed
+refund. Payments, detail/list/unit/dashboard balances, overdue work and the
+SQL reconciliation view must all include adjustments. No refund/provider
+transaction is authorized or simulated by an adjustment.
+
+The refreshed Preview is `4387f3782a04c9d85108df7ab8f90b3cac0252c6`;
+Main remains `ff238f44d617d909114a0ce756c59c028f24e952`. PR #369 merged while
+this branch was in progress. Its reconciliation migration and tests are reused
+as the dependency baseline, then extended by a later additive migration.
+The integrated migration remains byte-for-byte unchanged; its imported tests
+are adapted to exercise their historical schema baseline before later upgrades.
+
+### M5-09 simulated payment records
+
+Managers supply amount, payment date, method (nonblank text up to 30 characters)
+and reference (nonblank text up to 120 characters), plus the existing retry key.
+Payment dates cannot be future dated. Residents supply only amount and retry key;
+an injected fake provider supplies the UTC date, `Simulation` method and a stable
+simulation reference. No card/bank credentials, network provider or actual money
+movement is involved. A manager/resident dual role uses the manager contract.
+
+Exact retries preserve the original payment date and recording timestamp.
+Manager retry identity includes all normalized metadata, not just amount.
+Partial payments remain supported; statement locking serializes payments with
+credits and prevents overpayment. The retry key already satisfies the issue's
+idempotency alternative; reference is descriptive, not a second unique key.
+Existing rows retain null date/method/reference, displayed as unknown historical
+metadata rather than inferred from the recording timestamp. Scoped statement
+detail includes payment history; references are redacted from application audit.
+
+### Local validation update (2026-12-23; supersedes historical gaps below)
+
+The four selected prerequisite implementations are present on the uncommitted
+topic branch. New requests require meter metadata and explicit reading periods;
+manager payment metadata is conditionally required at runtime, while the
+resident path deliberately omits it. Building payment settings, named per-run
+expenses, append-only reasoned adjustments and scoped payment history are
+implemented. Midperiod installation/retirement/tariff changes require split
+billing; meters installed on/after a period's end do not require earlier reads.
+Legacy metadata remains explicitly unknown.
+
+The full isolated SQL run executed 530 tests: 528 passed and two historical-schema
+fixture tests failed because their setup used current payment metadata against
+an older schema. The fixtures now insert only columns available at that historical
+baseline. The follow-up migration/reconciliation run passed 34/34, including both
+previous failures; a separate feature-method run passed 19/19. This is not a claim
+that a second complete 530-test run was performed. Reproduce the focused runs with:
+
+```powershell
+.\scripts\Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~ProgrammableDataObjectTests|FullyQualifiedName~MigrationSeedTests'
+.\scripts\Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~BillingTerms|FullyQualifiedName~BillingNamedExpenses|FullyQualifiedName~BillingAdjustments|FullyQualifiedName~BillingCredits|FullyQualifiedName~ReadingPeriods|FullyQualifiedName~Simulated|FullyQualifiedName~AdministratorPayment'
+```
+
+Also passed: 301 frontend tests; 11 front-door tests; frontend lint, formatting,
+TypeScript, generated-client check and production build; changed-source C#
+formatting; and 42 API-checker tests. The refreshed Preview compatibility report
+covers 134 operations, retains 35 existing success-schema gaps and explicitly
+records 18 exact reviewed contract diagnostics. Migration policy passes against
+Preview using an isolated index for the unchanged imported dependency; the real
+staging area is untouched.
+
+The real-browser workflow in
+[`billing-prerequisites.spec.ts`](../../frontend/e2e/billing-prerequisites.spec.ts)
+passed 1/1 against the production frontend, API and isolated SQL Server using
+installed Microsoft Edge. Six focused screenshots cover named-expense preview,
+manager receipt and credit, meter metadata, explicit reading period, resident
+fake-provider receipt and administrator read-only controls. API reads assert
+the persisted values rather than treating screenshots alone as proof. To run
+the tracked test, provide `SIGNATURE_BASE_URL` for a disposable HTTP localhost
+fixture and its `DEMO_PASSWORD`, then run
+`npm exec playwright test e2e/billing-prerequisites.spec.ts` from `frontend`
+with the project's declared browser installed (or an explicit installed-Edge
+configuration). The test intentionally changes the disposable fixture, not a
+shared or hosted environment. Local harness CORS includes its exact public
+origin; application authentication and CSRF protection were not weakened.
+These are local results, not merged-branch or deployed acceptance evidence.
+
+The available Windows shell has Node 26.13.0, not the documented Node 24.23.0.
+Its experimental Web Storage exposure caused unrelated jsdom dashboard setup
+failures; the complete frontend checks above passed with
+`NODE_OPTIONS=--no-experimental-webstorage`. Project pins/dependencies were not
+changed. This is additional local evidence, not a claim of Node-24 validation
+or deployment. Historical sections below describe their dated earlier state;
+their date-only/no-reference claims do not describe the selected amendment.
+
 ## BE-C08 reliability update (2026-12-22)
 
 [BE-C08](be-c08-scheduled-jobs.md) reuses the payment statement-row guard
