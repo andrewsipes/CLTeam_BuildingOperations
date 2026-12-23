@@ -30,6 +30,77 @@ test('liveness carries both serving build IDs through the public frontend', asyn
   assert.equal((await fetch(`${origin}/sign-in`)).headers.get('x-frontend-build'), null);
 });
 
+test('early rejected uploads cannot leave a reused Next socket for following reads or replay writes', async t => {
+  const sockets = new Set();
+  const requests = [];
+  const next = http.createServer((request, response) => {
+    sockets.add(request.socket);
+    requests.push(`${request.method} ${request.url}`);
+    request.resume();
+    if (request.url === '/api/v1/upload') {
+      response.writeHead(413, { 'Content-Type': 'application/json' });
+      response.end('{"status":413}');
+      setImmediate(() => request.socket.destroy());
+    } else {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end('{"ok":true}');
+    }
+  });
+  const nextOrigin = await listen(next);
+  const front = createServer({ backend: nextOrigin, nextOrigin });
+  const origin = await listen(front);
+  t.after(async () => { await close(front); await close(next); });
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const rejected = await fetch(`${origin}/api/v1/upload`, { method: 'POST', body: 'x'.repeat(65536) });
+    assert.equal(rejected.status, 413);
+    await rejected.arrayBuffer();
+    assert.deepEqual(await (await fetch(`${origin}/api/v1/read`)).json(), { ok: true });
+    assert.deepEqual(await (await fetch(`${origin}/api/v1/issue`, { method: 'POST', body: '{}' })).json(), { ok: true });
+  }
+  assert.equal(requests.filter(value => value === 'POST /api/v1/issue').length, 5);
+  assert.equal(requests.length, 15);
+  assert.equal(sockets.size, 15);
+});
+
+test('reading upload limits reject known-length and chunked bodies without forwarding or breaking subsequent requests', async t => {
+  let received = [];
+  const next = http.createServer((request, response) => {
+    const chunks = [];
+    request.on('data', chunk => chunks.push(chunk));
+    request.on('end', () => {
+      received.push(Buffer.concat(chunks).length);
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end('{"ok":true}');
+    });
+  });
+  const nextOrigin = await listen(next);
+  const front = createServer({ backend: nextOrigin, nextOrigin });
+  const origin = await listen(front);
+  t.after(async () => { await close(front); await close(next); });
+  const path = '/api/v1/meters/synthetic/readings';
+  const oversized = await fetch(origin + path, { method: 'POST', body: 'x'.repeat(2_900_001) });
+  assert.equal(oversized.status, 413);
+  const problem = await oversized.json();
+  assert.equal(problem.title, 'payload_too_large');
+  assert.equal(problem.traceId, oversized.headers.get('x-correlation-id'));
+  const chunked = await new Promise((resolve, reject) => {
+    const request = http.request(origin + path, { method: 'POST' }, response => {
+      response.resume();
+      response.on('end', () => resolve(response.statusCode));
+    });
+    request.on('error', reject);
+    request.write(Buffer.alloc(1_500_000));
+    request.end(Buffer.alloc(1_500_000));
+  });
+  assert.equal(chunked, 413);
+  assert.deepEqual(received, []);
+  const boundary = await fetch(origin + path, { method: 'POST', body: 'x'.repeat(2_900_000) });
+  assert.equal(boundary.status, 200);
+  await boundary.arrayBuffer();
+  assert.deepEqual(await (await fetch(origin + path)).json(), { ok: true });
+  assert.deepEqual(received, [2_900_000, 0]);
+});
+
 test('only the verified App Service profile sets the frontend HSTS policy', async t => {
   const policy = "script-src 'nonce-synthetic'; frame-ancestors 'none'";
   const next = http.createServer((request, response) => {

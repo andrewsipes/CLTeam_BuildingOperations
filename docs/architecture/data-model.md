@@ -582,6 +582,8 @@ erDiagram
         date PeriodFrom "nullable legacy unknown"
         date PeriodUntil "nullable legacy unknown"
         decimal Value
+        binary Photo "nullable private PNG/JPEG, max 2 MiB"
+        string PhotoContentType "nullable server-derived media type"
     }
     ReadingCorrections {
         uuid Id PK
@@ -743,6 +745,7 @@ migrate the working schema to claim an entirely strict-3NF database.
 | `Audit.ChangesJson` and `EntityType`/`ResourceId`; repeated actor/building metadata | Heterogeneous immutable before/after change sets and failure context, independent of mutable/deleted domain rows | Allowlisted application serialization/redaction; no JSON-schema/`ISJSON` CHECK or resource/account/building FK. Audit is evidence, not the editable source of domain state. Legacy unknown fields stay Unknown. |
 | `DashboardPreferences.LayoutJson` | One account-owned UI aggregate: ordered module IDs, size map and hidden-module list; changes are saved together | API validates names/sizes/limits and rowversion. SQL stores `nvarchar(max)` (EF max-length metadata 50,000), not child rows or JSON-enforced schema. Layout never grants resource access. |
 | `Attachments.Content` as `varbinary(max)` with media metadata | Keep a bounded photo and its order record in the same SQL storage/backup boundary | SQL size check and API PNG/JPEG signature validation; more database/backup size than object storage. Not a base64/JSON document or external public URL. |
+| `Readings.Photo` with nullable `PhotoContentType` | At most one immutable optional image belongs to one reading and commits with it; no child fanout or new relationship | Binary SQL storage follows the existing bounded attachment approach. Lists project media type only; a scoped endpoint downloads bytes. Higher SQL/backup volume is deliberate; historical nulls remain null. |
 | Building `Address`, user text and statement line `Description` are scalar strings | Current reads display whole values; no address-component queries or structured line subtype is implemented | Do not pretend street/postcode, unit-of-measure or source-charge columns exist. Split them in a future model change if requirements need structured predicates. |
 | Enum integers and utility/event kind strings instead of reference tables for every domain | Small code-owned domains and extensible event labels avoid artificial joins | Named SQL CHECKs enforce Role, WorkStatus, Priority, ConfigurationKind and AllocationMethod ordinals, including optional announcement roles. Changing or extending a domain requires a migration/compatibility plan. Utility and event strings remain application-owned. |
 

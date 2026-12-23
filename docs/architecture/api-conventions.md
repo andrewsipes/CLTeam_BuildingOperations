@@ -1,5 +1,14 @@
 # API conventions (ARC-08)
 
+### Reading-upload front-door limit (2026-12-23)
+
+The public frontend enforces the reading POST envelope's existing 2,900,000-byte
+limit before proxying, including chunked requests. It returns the same
+`413 payload_too_large` ProblemDetails and correlation header as the backend.
+This prevents early backend rejection from resetting a still-streaming upload.
+Backend authorization, size enforcement and photo validation remain in place.
+No endpoint, payload, response schema or compatibility pin changes.
+
 ## Selected M5 prerequisite contract (2026-12-22)
 
 This dated amendment supersedes older M5 date-only/amount-only descriptions.
@@ -51,6 +60,13 @@ Conditional manager metadata is additionally enforced/tested at runtime; the
 checker cannot infer role-specific request requirements from optional schema
 properties. The report still identifies 35 unresolved legacy success-schema
 gaps; generating these new response schemas does not resolve unrelated gaps.
+
+The 2026-12-23 optional-photo amendment (including its explicit 413 response)
+refreshes only the pinned document
+fingerprint to include the optional request/list metadata and authorized binary
+download. The Preview baseline and exact 18 incompatibility diagnostics above
+are unchanged; regression tests still reject any changed base, required input,
+security requirement, or unreviewed document.
 
 ### M2-07 scoped unit read projections (2026-12-21)
 
@@ -503,10 +519,31 @@ Missing fields return correlated 400 validation errors; invalid bounds return
 including different dates in the same period or a legacy reading within the
 requested closing window. Adjacent windows remain allowed. Existing future,
 monotonic, retirement and issued-boundary guards remain; correction appends
-do not create a second reading. No new retry header or photo contract is added.
+do not create a second reading. No new retry header is added.
 Reading responses expose nullable period dates for retained unknown history.
 Both resident and manager submissions serialize under the building lock, with
 scope checked again against the reloaded meter before insertion.
+
+#### Optional reading photos (2026-12-23)
+
+The same JSON POST accepts optional `photo`, a base64 string representing PNG
+or JPEG bytes, at most 2 MiB decoded. Omitted/null means no photo; empty is
+invalid. A 2,900,000-byte request-body limit bounds base64 overhead; larger
+requests return correlated 413 `payload_too_large` with a safe generic detail,
+not the server's exception message. Invalid
+base64 or annotation validation returns correlated 400 validation errors;
+invalid signature/container boundaries return correlated 400 `invalid_photo`.
+The original reading and photo commit together; domain/duplicate-period errors
+leave neither partial photo nor reading. No separate upload or replacement API.
+
+`GET /meters/{id}/readings` adds nullable `photoContentType` only.
+`GET /meters/{id}/readings/{readingId}/photo` returns binary PNG/JPEG as an
+attachment, with a generated GUID filename, `Cache-Control: no-store` and
+`X-Content-Type-Options: nosniff`. It reuses meter-reader authorization (401
+unauthenticated, 403 forbidden), then requires the exact reading/meter pair
+and photo (404 absent/mismatched). Creation/list responses never serialize
+photo bytes. Existing pagination, JSON dates, lock ordering, CSRF, audit
+allowlist and API authorization remain unchanged. No ETag or retry header.
 
 ### M5-01 meter installation and measurement details (2026-12-22)
 

@@ -96,6 +96,7 @@ public sealed class MigrationSeedTests : IAsyncLifetime
     {
         await db.Database.MigrateAsync();
         await DemoSeedData.SeedAsync(db, Config(), Development, TimeProvider.System);
+        await RestoreLegacyMeterFixtureAsync();
         await db.GetService<IMigrator>().MigrateAsync("20261220160755_FloorLayoutFeatures");
         var floor = await db.Floors.FirstAsync();
         var retained = new LayoutFeature
@@ -141,6 +142,7 @@ public sealed class MigrationSeedTests : IAsyncLifetime
     {
         await db.Database.MigrateAsync();
         await DemoSeedData.SeedAsync(db, Config(), Development, TimeProvider.System);
+        await RestoreLegacyMeterFixtureAsync();
         var unit = await db.Units.AsNoTracking().Where(u => !u.IsCommonSpace).FirstAsync();
         await db.GetService<IMigrator>().MigrateAsync("20261220171111_RemoveDoorLayoutFeatures");
         var id = Guid.NewGuid();
@@ -167,6 +169,62 @@ public sealed class MigrationSeedTests : IAsyncLifetime
         Assert.Equal(68, await db.Units.CountAsync());
         Assert.Equal(60, await db.Leases.CountAsync());
         Assert.Null((await db.Units.AsNoTracking().SingleAsync(u => u.Id == unit.Id)).DeletedAt);
+    }
+
+    [Fact]
+    public async Task ReadingPhotoUpgradePreservesHistoryEnforcesSqlBoundsAndBlocksDataLosingDowngrade()
+    {
+        await db.Database.MigrateAsync();
+        await DemoSeedData.SeedAsync(db, Config(), Development, TimeProvider.System);
+        const string baseline = "20261222233608_SimulatedPaymentDetails";
+        await db.GetService<IMigrator>().MigrateAsync(baseline);
+        var before = await db.Database.SqlQueryRaw<string>(
+            "SELECT (SELECT * FROM Readings ORDER BY Id FOR JSON PATH, INCLUDE_NULL_VALUES) AS [Value]").SingleAsync();
+        await db.Database.MigrateAsync();
+        Assert.False(db.Database.HasPendingModelChanges());
+        Assert.All(await db.Readings.AsNoTracking().ToListAsync(), r =>
+        {
+            Assert.Null(r.Photo);
+            Assert.Null(r.PhotoContentType);
+        });
+        await db.GetService<IMigrator>().MigrateAsync(baseline);
+        Assert.Equal(before, await db.Database.SqlQueryRaw<string>(
+            "SELECT (SELECT * FROM Readings ORDER BY Id FOR JSON PATH, INCLUDE_NULL_VALUES) AS [Value]").SingleAsync());
+        await db.Database.MigrateAsync();
+        var meter = await db.Meters.Select(m => m.Id).FirstAsync();
+        var id = Guid.NewGuid();
+        var date = new DateOnly(2090, 1, 1);
+        foreach (var bytes in new[] { Array.Empty<byte>(), new byte[2_097_153] })
+        {
+            Assert.Equal(547, (await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT Readings (Id, MeterId, Date, Value, Photo, PhotoContentType)
+                VALUES ({id}, {meter}, {date}, 10, {bytes}, 'image/png')
+                """))).Number);
+        }
+        Assert.Equal(547, (await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT Readings (Id, MeterId, Date, Value, PhotoContentType)
+            VALUES ({id}, {meter}, {date}, 10, 'image/png')
+            """))).Number);
+        var reading = new MeterReading { MeterId = meter, Date = date, Value = 10, Photo = new byte[] { 1 }, PhotoContentType = "image/png" };
+        db.Readings.Add(reading);
+        await db.SaveChangesAsync();
+        Assert.Equal(51000, (await Assert.ThrowsAsync<SqlException>(
+            () => db.GetService<IMigrator>().MigrateAsync(baseline))).Number);
+        Assert.Equal(new byte[] { 1 }, (await db.Readings.AsNoTracking().SingleAsync(r => r.Id == reading.Id)).Photo);
+    }
+
+    private async Task RestoreLegacyMeterFixtureAsync()
+    {
+        // These isolated pre-M5 upgrade fixtures must represent the original unknown metadata.
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlRawAsync("""
+            DISABLE TRIGGER [TR_Readings_Immutable] ON [Readings];
+            UPDATE [Readings] SET [PeriodFrom] = NULL, [PeriodUntil] = NULL;
+            ENABLE TRIGGER [TR_Readings_Immutable] ON [Readings];
+            UPDATE [Meters] SET [InstalledOn] = NULL, [UnitOfMeasure] = NULL;
+            """);
+        await tx.CommitAsync();
+        db.ChangeTracker.Clear();
     }
 
     [Fact]
@@ -227,7 +285,20 @@ public sealed class MigrationSeedTests : IAsyncLifetime
         Assert.Equal(720, await db.Statements.CountAsync());
         Assert.Equal(24, await db.BillingRuns.CountAsync());
         Assert.Equal(840, await db.Readings.CountAsync());
+        Assert.All(await db.Meters.ToListAsync(), meter =>
+        {
+            Assert.Equal("m3", meter.UnitOfMeasure);
+            Assert.Equal(new DateOnly(2025, 10, 1), meter.InstalledOn);
+        });
+        Assert.All(await db.Buildings.ToListAsync(), building => Assert.Equal(30, building.PaymentDueDays));
+        Assert.All(await db.BillingRuns.ToListAsync(), run =>
+            Assert.Equal(DateOnly.FromDateTime(run.IssuedAt.UtcDateTime).AddDays(30), run.DueDate));
         var readings = await db.Readings.OrderBy(r => r.Date).ToListAsync();
+        Assert.All(readings, reading =>
+        {
+            Assert.Equal(reading.Date.AddMonths(-1), reading.PeriodFrom);
+            Assert.Equal(reading.Date, reading.PeriodUntil);
+        });
         foreach (var meter in readings.GroupBy(r => r.MeterId))
         {
             Assert.Equal(Enumerable.Range(0, 14).Select(i => new DateOnly(2025, 11, 1).AddMonths(i)),

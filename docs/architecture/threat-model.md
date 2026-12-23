@@ -1,5 +1,48 @@
 # Building Operations threat model (SEC-01)
 
+## Billing navigation follow-up (2026-12-23)
+
+The billing-only toolbar, filters and minimized preview remain inside the
+existing authenticated client boundary. Collections fetch only the existing
+authorized metadata pages; local search/filter state is not an authorization
+control and never expands API scope. Statement detail and photos remain
+on-demand scoped requests. No credentials, attachments, financial drafts or
+filter text enter browser storage, logs or a new destination. Preview/issue
+fingerprints, explicit confirmation, duplicate-click/pending guards and backend
+immutability remain authoritative for financial integrity. No permission or
+SQL schema change is introduced. Production-local stress testing also led to
+enforcing the existing 2,900,000-byte reading-request envelope at the public
+front door for known-length and chunked bodies, before proxying. Accepted
+bodies use bounded memory; backend authorization and decoded-photo validation
+remain authoritative. Fresh internal Next connections prevent stale-socket
+reuse without automatically replaying writes. Existing financial and photo
+content residual risks below remain unchanged.
+
+## M5-02 optional reading photos (2026-12-23)
+
+This supersedes the earlier period-only statement that no upload is introduced.
+The new bounded JSON photo crosses the existing authenticated browser/API/SQL
+boundary. The API checks meter write scope before content inspection and again
+after the building lock, then saves reading/photo/audit/outbox atomically.
+Binary fields are excluded from JSON entity responses and the existing explicit
+audit allowlist; list projections select media type without loading photo bytes.
+Both metadata and bytes are append-only under the existing reading guards.
+
+Mitigations for the existing upload/content and scoped-disclosure threats:
+2 MiB decoded limit, 2,900,000-byte request limit with safe correlated 413
+`payload_too_large` rejection, PNG/JPEG signature and container
+boundary checks, SQL paired-field/type/size CHECK, no supplied filename persisted,
+GUID download names, no web-root/public URL, exact meter/reading matching, current
+reader scope on every download, attachment disposition, no-store and nosniff.
+Browser file filters are usability only, not a validation boundary.
+
+Residual risk remains with backend/database owners and SEC-07 #137: signature/
+boundary checks are not a full image decode, malware scan, image re-encoding or
+EXIF removal. Photos can contain personal details or metadata; the form warns
+against them. No new codec dependency or third-party processing is introduced.
+This bounded M5-02 implementation does not complete the cross-module SEC-07
+task or claim hosted ingress verification or accepted residual risk.
+
 ## Selected M5 financial controls (2026-12-22)
 
 Incremental A4/scoped-access assessment: only the exact building manager can

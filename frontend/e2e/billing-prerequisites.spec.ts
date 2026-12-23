@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 
 const building = "53000000-0000-0000-0000-000000000001";
 
@@ -12,6 +13,13 @@ async function signIn(browser: Browser, username: string) {
   if (origin.protocol !== "http:" || origin.hostname !== "localhost")
     throw new Error("Run only against a disposable localhost fixture.");
   const page = await browser.newPage({ baseURL: origin.origin });
+  page.on("requestfailed", (request) => {
+    console.error(
+      "Browser request failed:",
+      new URL(request.url()).pathname,
+      request.failure()?.errorText,
+    );
+  });
   await page.goto("/sign-in");
   const form = page.getByRole("form", { name: "Sign in" });
   await form.getByLabel("Username").fill(username);
@@ -37,9 +45,36 @@ async function signIn(browser: Browser, username: string) {
 async function read(page: Page, path: string) {
   return page.evaluate(async (path) => {
     const response = await fetch(`/api/v1/${path}`, { cache: "no-store" });
-    if (!response.ok) throw new Error(`Read failed: ${response.status}`);
+    if (!response.ok)
+      throw new Error(
+        `Read failed: ${response.status} ${await response.text()}`,
+      );
     return response.json();
   }, path);
+}
+
+async function expectSeparateShortcutRow(page: Page) {
+  const toolbar = page.getByRole("toolbar", { name: "Billing actions" });
+  const shortcuts = toolbar.getByRole("group", {
+    name: "Billing page shortcuts",
+  });
+  await expect(shortcuts).toBeVisible();
+  const shortcutBounds = await shortcuts.boundingBox();
+  const buttonBottom = await toolbar
+    .getByRole("button")
+    .evaluateAll((buttons) =>
+      Math.max(
+        ...buttons.map((button) => button.getBoundingClientRect().bottom),
+      ),
+    );
+  if (!shortcutBounds)
+    throw new Error("Billing shortcuts have no layout bounds.");
+  expect(shortcutBounds.y).toBeGreaterThanOrEqual(buttonBottom);
+  for (const link of await shortcuts.getByRole("link").all()) {
+    const target = await link.getAttribute("href");
+    if (!target) throw new Error("Billing shortcut has no target.");
+    await expect(page.locator(target)).toHaveCount(1);
+  }
 }
 
 test("selected M5 prerequisites persist through the real UI, API and SQL boundary", async ({
@@ -49,6 +84,26 @@ test("selected M5 prerequisites persist through the real UI, API and SQL boundar
   const resident = await signIn(browser, "ana");
   const administrator = await signIn(browser, "radu");
   try {
+    await manager.setViewportSize({ width: 1440, height: 1000 });
+    await expectSeparateShortcutRow(manager);
+    await expect(
+      manager.getByLabel("Search statements", { exact: true }),
+    ).toBeVisible();
+    const records = manager.getByRole("region", {
+      name: "Statements records",
+      exact: true,
+    });
+    await expect
+      .poll(() =>
+        records.evaluate((node) => node.scrollHeight > node.clientHeight),
+      )
+      .toBe(true);
+    await manager.screenshot({
+      path: testInfo.outputPath("billing-navigation-desktop.png"),
+    });
+    await manager
+      .getByRole("button", { name: "Update payment terms", exact: true })
+      .click();
     const terms = manager.getByRole("form", { name: "Update payment terms" });
     await terms.getByLabel("Days after issue").fill("7");
     const savedTerms = manager.waitForResponse(
@@ -60,6 +115,7 @@ test("selected M5 prerequisites persist through the real UI, API and SQL boundar
     expect(
       (await read(manager, `buildings/${building}/billing-settings`)).dueDays,
     ).toBe(7);
+    await expect(manager.getByRole("dialog")).toHaveCount(0);
 
     const today = new Date();
     const month = new Date(
@@ -69,6 +125,9 @@ test("selected M5 prerequisites persist through the real UI, API and SQL boundar
       Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1),
     );
     const iso = (date: Date) => date.toISOString().slice(0, 10);
+    await manager
+      .getByRole("button", { name: "Issue billing period", exact: true })
+      .click();
     const preview = manager.getByRole("form", {
       name: "Calculate billing preview",
     });
@@ -88,15 +147,79 @@ test("selected M5 prerequisites persist through the real UI, API and SQL boundar
         exact: true,
       }),
     ).toHaveCount(30);
+    const previewPopup = manager.getByRole("dialog", {
+      name: "Preview (not yet issued)",
+    });
+    await previewPopup
+      .getByLabel("Search preview details")
+      .fill("not-a-real-charge");
+    await expect(
+      previewPopup.getByText(/No matching statements/),
+    ).toBeVisible();
+    await previewPopup.getByLabel("Search preview details").fill("");
+    const unitDetails = previewPopup.locator("details").first();
+    await unitDetails.locator("summary").click();
+    await expect(unitDetails).not.toHaveAttribute("open");
+    await unitDetails.locator("summary").click();
+    await expect(unitDetails).toHaveAttribute("open");
+    await previewPopup.screenshot({
+      path: testInfo.outputPath("billing-preview-popup.png"),
+    });
+    await manager.setViewportSize({ width: 390, height: 844 });
+    expect(
+      await manager.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+    await previewPopup.screenshot({
+      path: testInfo.outputPath("billing-preview-mobile.png"),
+    });
+    await manager.setViewportSize({ width: 1440, height: 1000 });
     await manager
       .getByRole("article")
       .first()
       .screenshot({
         path: testInfo.outputPath("manager-named-expense-preview.png"),
       });
-    manager.once("dialog", (dialog) => dialog.accept());
+    manager.once("dialog", (dialog) => dialog.dismiss());
     await manager
       .getByRole("button", { name: "Confirm and issue statements" })
+      .click();
+    await expect(previewPopup).toBeVisible();
+    await previewPopup
+      .getByRole("button", { name: "Minimize preview" })
+      .click();
+    await expect(previewPopup).toHaveCount(0);
+    await manager
+      .getByRole("button", { name: "Review preview", exact: true })
+      .click();
+    await expect(previewPopup).toBeVisible();
+    await previewPopup
+      .getByRole("button", { name: "Minimize preview" })
+      .click();
+    await manager.setViewportSize({ width: 390, height: 844 });
+    await expectSeparateShortcutRow(manager);
+    await manager.screenshot({
+      path: testInfo.outputPath("billing-navigation-mobile.png"),
+    });
+    await manager.setViewportSize({ width: 1440, height: 1000 });
+    await manager.route(
+      "**/api/v1/billing-runs",
+      (route) => route.abort("failed"),
+      { times: 1 },
+    );
+    manager.once("dialog", (dialog) => dialog.accept());
+    await manager
+      .getByRole("toolbar", { name: "Billing actions" })
+      .getByRole("button", { name: "Issue statements", exact: true })
+      .click();
+    await expect(
+      manager.getByRole("alert").filter({ hasText: "Failed to fetch" }),
+    ).toBeVisible();
+    manager.once("dialog", (dialog) => dialog.accept());
+    await manager
+      .getByRole("toolbar", { name: "Billing actions" })
+      .getByRole("button", { name: "Issue statements", exact: true })
       .click();
     await expect(
       manager.getByRole("button", { name: "Statements issued" }),
@@ -151,7 +274,15 @@ test("selected M5 prerequisites persist through the real UI, API and SQL boundar
       .screenshot({
         path: testInfo.outputPath("manager-receipt-and-credit.png"),
       });
+    await manager
+      .getByRole("button", { name: "Close statement", exact: true })
+      .click();
 
+    const yesterday = new Date(today.getTime() - 86_400_000);
+    const twoDaysAgo = new Date(today.getTime() - 2 * 86_400_000);
+    await manager
+      .getByRole("button", { name: "Add meter", exact: true })
+      .click();
     const meter = manager.getByRole("form", { name: "Add meter", exact: true });
     await meter.getByLabel("Serial number").fill("SYNTHETIC-M5-BROWSER");
     await meter
@@ -161,7 +292,7 @@ test("selected M5 prerequisites persist through the real UI, API and SQL boundar
       .getByRole("combobox", { name: "Meter scope", exact: true })
       .selectOption({ label: "4B" });
     await meter.getByLabel("Unit of measure").fill("m3");
-    await meter.getByLabel("Installed on").fill(iso(today));
+    await meter.getByLabel("Installed on").fill(iso(yesterday));
     const createdMeter = manager.waitForResponse(
       (r) =>
         r.url().endsWith("/api/v1/meters") && r.request().method() === "POST",
@@ -175,28 +306,105 @@ test("selected M5 prerequisites persist through the real UI, API and SQL boundar
     const meterResponse = await createdMeter;
     expect(meterResponse.status()).toBe(201);
     const meterBody = await meterResponse.json();
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const oversized = await manager.evaluate(async (meterId: string) => {
+        const csrfResponse = await fetch("/api/v1/auth/csrf", {
+          cache: "no-store",
+        });
+        if (!csrfResponse.ok) throw new Error("Cannot initialize CSRF.");
+        const { token } = await csrfResponse.json();
+        const response = await fetch(`/api/v1/meters/${meterId}/readings`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-TOKEN": token,
+          },
+          body: JSON.stringify({ photo: "A".repeat(3_000_000) }),
+        });
+        return {
+          status: response.status,
+          problem: await response.json(),
+          correlation: response.headers.get("X-Correlation-ID"),
+        };
+      }, meterBody.id);
+      expect(oversized.status).toBe(413);
+      expect(oversized.problem.title).toBe("payload_too_large");
+      expect(oversized.problem.traceId).toBeTruthy();
+      expect(oversized.problem.traceId).toBe(oversized.correlation);
+      expect(oversized.problem.detail).toBe(
+        "The request body exceeds the allowed size.",
+      );
+      expect(
+        (await read(manager, `meters/${meterBody.id}/readings`)).total,
+      ).toBe(0);
+    }
     const meterPage = await (await refreshedMeters).json();
-    const meterCollection = manager.locator("section.collection").filter({
-      has: manager.getByRole("columnheader", { name: "Serial", exact: true }),
-    });
+    const meterCollection = manager.locator("#billing-meters");
     await expect(meterCollection).toContainText(`${meterPage.total} records`);
     const meterRow = manager
       .getByRole("row")
       .filter({ hasText: "SYNTHETIC-M5-BROWSER" });
-    if ((await meterRow.count()) === 0)
-      await meterCollection
-        .getByRole("button", { name: "Next", exact: true })
-        .click();
+    await meterCollection
+      .getByLabel("Search meters", { exact: true })
+      .fill("SYNTHETIC-M5-BROWSER");
+    await expect(meterRow).toBeVisible();
+    await expect(meterCollection).toContainText(
+      `1 of ${meterPage.total} records match`,
+    );
     await meterRow.screenshot({
       path: testInfo.outputPath("manager-meter-metadata.png"),
     });
     await meterRow.getByRole("button", { name: "View readings" }).click();
+    const modal = manager.getByRole("dialog");
+    await expect(modal).toBeVisible();
+    await expect(modal).toHaveAccessibleName(
+      "Meter readings - SYNTHETIC-M5-BROWSER",
+    );
+    await expect(modal.getByRole("form")).toHaveCount(0);
+    await expect(modal.getByText("No records found.")).toBeVisible();
+    await modal.screenshot({
+      path: testInfo.outputPath("reading-modal-empty.png"),
+    });
+    await modal.getByRole("button", { name: "Close readings" }).click();
+    await meterRow.getByRole("button", { name: "Record reading" }).click();
+    await expect(modal).toHaveAccessibleName(
+      "Record meter reading - SYNTHETIC-M5-BROWSER",
+    );
+    await expect(modal.getByRole("table")).toHaveCount(0);
     const reading = manager.getByRole("form", { name: "Record meter reading" });
-    const yesterday = new Date(today.getTime() - 86_400_000);
-    await reading.getByLabel("Reading period starts").fill(iso(yesterday));
-    await reading.getByLabel("Reading period ends").fill(iso(today));
-    await reading.getByLabel("Reading date").fill(iso(today));
+    await reading.getByLabel("Reading period starts").fill(iso(twoDaysAgo));
+    await reading.getByLabel("Reading period ends").fill(iso(yesterday));
+    await reading.getByLabel("Reading date").fill(iso(yesterday));
     await reading.getByLabel("Cumulative reading").fill("1");
+    await reading.getByLabel("Reading photo (optional)").setInputFiles({
+      name: "spoofed.png",
+      mimeType: "image/png",
+      buffer: Buffer.from("<svg/>"),
+    });
+    const rejectedPhoto = manager.waitForResponse(
+      (r) =>
+        r.url().endsWith(`/meters/${meterBody.id}/readings`) &&
+        r.request().method() === "POST",
+    );
+    await reading.getByRole("button", { name: "Save", exact: true }).click();
+    expect((await rejectedPhoto).status()).toBe(400);
+    await expect(reading.getByRole("alert")).toBeVisible();
+    await expect(reading.getByLabel("Cumulative reading")).toHaveValue("1");
+    await modal.screenshot({
+      path: testInfo.outputPath("reading-modal-invalid-photo.png"),
+    });
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aYZkAAAAASUVORK5CYII=",
+      "base64",
+    );
+    await reading.getByLabel("Reading photo (optional)").setInputFiles({
+      name: "synthetic-reading.png",
+      mimeType: "image/png",
+      buffer: png,
+    });
+    await modal.screenshot({
+      path: testInfo.outputPath("manager-record-reading-dialog.png"),
+    });
     const recordedReading = manager.waitForResponse(
       (r) =>
         r.url().endsWith(`/meters/${meterBody.id}/readings`) &&
@@ -205,16 +413,135 @@ test("selected M5 prerequisites persist through the real UI, API and SQL boundar
     await reading.getByRole("button", { name: "Save", exact: true }).click();
     expect((await recordedReading).status()).toBe(201);
     const history = await read(manager, `meters/${meterBody.id}/readings`);
-    expect(history.items[0].periodFrom).toBe(iso(yesterday));
-    expect(history.items[0].periodUntil).toBe(iso(today));
-    await manager
-      .getByRole("heading", { name: "Meter readings" })
-      .locator("..")
-      .screenshot({
-        path: testInfo.outputPath("manager-meter-and-explicit-period.png"),
-      });
+    expect(history.items[0].periodFrom).toBe(iso(twoDaysAgo));
+    expect(history.items[0].periodUntil).toBe(iso(yesterday));
+    expect(history.items[0].photoContentType).toBe("image/png");
+    expect(history.items[0].photo).toBeUndefined();
+    await modal.getByRole("button", { name: "Close recording" }).click();
+    await expect(
+      meterRow.getByRole("button", { name: "Record reading" }),
+    ).toBeFocused();
+    await meterRow.getByRole("button", { name: "View readings" }).click();
+    await expect(modal.getByRole("form")).toHaveCount(0);
+    const photoDownload = manager.waitForEvent("download");
+    await modal
+      .getByRole("button", { name: `Download reading photo ${iso(yesterday)}` })
+      .click();
+    const downloaded = await photoDownload;
+    expect(downloaded.suggestedFilename()).toBe(
+      `meter-reading-${iso(yesterday)}.png`,
+    );
+    const downloadedPath = await downloaded.path();
+    expect(downloadedPath).toBeTruthy();
+    expect(await readFile(downloadedPath!)).toEqual(png);
+    await modal.screenshot({
+      path: testInfo.outputPath("manager-meter-and-explicit-period.png"),
+    });
+    await manager.bringToFront();
+    await modal.getByRole("button", { name: "Close readings" }).focus();
+    await expect(
+      modal.getByRole("button", { name: "Close readings" }),
+    ).toBeFocused();
+    await manager.keyboard.press("Shift+Tab");
+    await expect(
+      modal.getByRole("button", {
+        name: `Download reading photo ${iso(yesterday)}`,
+      }),
+    ).toBeFocused();
+    await manager.keyboard.press("Tab");
+    await expect(
+      modal.getByRole("button", { name: "Close readings" }),
+    ).toBeFocused();
+    await manager.keyboard.press("Escape");
+    await expect(modal).toHaveCount(0);
+    await expect(
+      meterRow.getByRole("button", { name: "View readings" }),
+    ).toBeFocused();
 
     await resident.reload();
+    const ownMeter = resident
+      .getByRole("row")
+      .filter({ hasText: "SYNTHETIC-M5-BROWSER" });
+    await ownMeter.getByRole("button", { name: "View readings" }).click();
+    const residentModal = resident.getByRole("dialog");
+    await expect(residentModal.getByRole("form")).toHaveCount(0);
+    await expect(
+      residentModal.getByRole("columnheader", { name: "Photo", exact: true }),
+    ).toBeVisible();
+    await residentModal.getByRole("button", { name: "Close readings" }).click();
+    await ownMeter.screenshot({
+      path: testInfo.outputPath("resident-separate-reading-actions.png"),
+    });
+    await ownMeter.getByRole("button", { name: "Record reading" }).click();
+    await expect(residentModal).toHaveAccessibleName(
+      "Record meter reading - SYNTHETIC-M5-BROWSER",
+    );
+    await expect(residentModal.getByRole("table")).toHaveCount(0);
+    const residentReading = residentModal.getByRole("form", {
+      name: "Record meter reading",
+    });
+    await residentReading
+      .getByLabel("Reading period starts")
+      .fill(iso(yesterday));
+    await residentReading.getByLabel("Reading period ends").fill(iso(today));
+    await residentReading.getByLabel("Reading date").fill(iso(today));
+    await residentReading.getByLabel("Cumulative reading").fill("2");
+    const jpeg = Buffer.from(
+      await resident.evaluate(() => {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 1;
+        return canvas.toDataURL("image/jpeg").split(",")[1];
+      }),
+      "base64",
+    );
+    await residentReading.getByLabel("Reading photo (optional)").setInputFiles({
+      name: "synthetic-resident.jpg",
+      mimeType: "image/jpeg",
+      buffer: jpeg,
+    });
+    await residentModal.screenshot({
+      path: testInfo.outputPath("resident-record-reading-dialog.png"),
+    });
+    const residentPhotoSaved = resident.waitForResponse(
+      (r) =>
+        r.url().endsWith(`/meters/${meterBody.id}/readings`) &&
+        r.request().method() === "POST",
+    );
+    await residentReading
+      .getByRole("button", { name: "Save", exact: true })
+      .click();
+    expect((await residentPhotoSaved).status()).toBe(201);
+    await residentModal
+      .getByRole("button", { name: "Close recording" })
+      .click();
+    await expect(
+      ownMeter.getByRole("button", { name: "Record reading" }),
+    ).toBeFocused();
+    await ownMeter.getByRole("button", { name: "View readings" }).click();
+    await expect(residentModal.getByRole("form")).toHaveCount(0);
+    await expect(
+      residentModal.getByRole("button", {
+        name: `Download reading photo ${iso(today)}`,
+      }),
+    ).toBeVisible();
+    await resident.bringToFront();
+    const residentPhotoResponse = resident.waitForResponse(
+      (r) => r.url().endsWith("/photo") && r.request().method() === "GET",
+    );
+    const residentDownload = resident.waitForEvent("download");
+    await residentModal
+      .getByRole("button", { name: `Download reading photo ${iso(today)}` })
+      .click();
+    const jpegResponse = await residentPhotoResponse;
+    expect(jpegResponse.status()).toBe(200);
+    expect(jpegResponse.headers()["content-type"]).toBe("image/jpeg");
+    await expect(residentModal.getByRole("alert")).toHaveCount(0);
+    const jpegPath = await (await residentDownload).path();
+    expect(await readFile(jpegPath!)).toEqual(jpeg);
+    await residentModal.screenshot({
+      path: testInfo.outputPath("resident-photo-reading-modal.png"),
+    });
+    await residentModal.getByRole("button", { name: "Close readings" }).click();
     await resident
       .getByRole("button", { name: "View statement", exact: true })
       .first()

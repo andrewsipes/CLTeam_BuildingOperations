@@ -110,13 +110,15 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         return Ok(meter);
     }
 
-    [HttpPost("meters/{id:guid}/readings")]
+    [HttpPost("meters/{id:guid}/readings"), RequestSizeLimit(2_900_000)]
     [AuditOperation("meter.reading_recorded", nameof(Meter))]
     [ProducesResponseType<MeterReading>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status413PayloadTooLarge)]
     public async Task<IActionResult> Read(Guid id, ReadingRequest request, CancellationToken ct)
     {
         var meter = await db.Meters.FindAsync([id], ct) ?? throw DomainException.NotFound();
         await access.RequireMeterReaderAsync(meter, ct, writing: true);
+        var photoType = request.Photo is null ? null : ReadingPhoto.ContentType(request.Photo);
         if (request.Date > access.Today)
             throw DomainException.Unprocessable("future_reading", "Readings cannot be future dated.");
         var from = request.PeriodFrom!.Value;
@@ -149,7 +151,9 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
             Date = request.Date,
             Value = request.Value,
             PeriodFrom = from,
-            PeriodUntil = until
+            PeriodUntil = until,
+            Photo = request.Photo,
+            PhotoContentType = photoType
         };
         db.Readings.Add(reading);
         await changes.RecordAsync("meter.reading_recorded", reading.Id, meter.BuildingId, ct);
@@ -169,6 +173,23 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         await access.RequireMeterReaderAsync(meter, ct);
         return Ok(await EffectiveReadings(id).OrderByDescending(r => r.Date)
             .ThenBy(r => r.Id).PageAsync(page, pageSize, ct));
+    }
+
+    [HttpGet("meters/{id:guid}/readings/{readingId:guid}/photo")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK, "image/png", "image/jpeg")]
+    public async Task<IActionResult> ReadingPhotoDownload(Guid id, Guid readingId, CancellationToken ct)
+    {
+        var meter = await db.Meters.FindAsync([id], ct) ?? throw DomainException.NotFound();
+        await access.RequireMeterReaderAsync(meter, ct);
+        var reading = await db.Readings.AsNoTracking()
+            .Where(r => r.Id == readingId && r.MeterId == id)
+            .Select(r => new { r.Photo, r.PhotoContentType }).SingleOrDefaultAsync(ct);
+        if (reading?.Photo is null || reading.PhotoContentType is null)
+            throw DomainException.NotFound();
+        Response.Headers.CacheControl = "no-store";
+        Response.Headers.XContentTypeOptions = "nosniff";
+        return File(reading.Photo, reading.PhotoContentType,
+            $"{readingId}.{(reading.PhotoContentType == "image/png" ? "png" : "jpg")}");
     }
 
     [HttpPost("readings/{id:guid}/corrections")]
@@ -632,7 +653,8 @@ public sealed record MeterUpdateRequest(Guid? UnitId, [Required, StringLength(60
     [Required, MinLength(8), MaxLength(8)] byte[] Version,
     [StringLength(20)] string? UnitOfMeasure = null, DateOnly? InstalledOn = null);
 public sealed record ReadingRequest(DateOnly Date, [Range(typeof(decimal), "0", "1000000000")] decimal Value,
-    [Required] DateOnly? PeriodFrom, [Required] DateOnly? PeriodUntil);
+    [Required] DateOnly? PeriodFrom, [Required] DateOnly? PeriodUntil,
+    [MaxLength(2_097_152)] byte[]? Photo = null);
 public sealed record ReadingCorrectionRequest([Range(typeof(decimal), "0", "1000000000")] decimal Value,
     [Required, StringLength(500)] string Reason, [Range(0, int.MaxValue)] int ExpectedSequence);
 public sealed record ReadingView
@@ -643,6 +665,7 @@ public sealed record ReadingView
     public required DateOnly Date { get; init; }
     public DateOnly? PeriodFrom { get; init; }
     public DateOnly? PeriodUntil { get; init; }
+    public string? PhotoContentType { get; init; }
     public required decimal Value { get; init; }
     public required decimal OriginalValue { get; init; }
     public required int CorrectionSequence { get; init; }

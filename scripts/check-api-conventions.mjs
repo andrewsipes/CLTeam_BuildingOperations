@@ -32,7 +32,7 @@ const selectedBillingTransition = {
   title: 'Selected M5 prerequisite required-input compatibility transition',
   description: 'The engineer approved required meter installation/measurement and reading-period inputs with project callers updated, rather than a legacy-create path. Due date now permits null to select configured building terms. These exact 18 diagnostics remain visible; this is not a backward-compatible contract. Manager payment metadata is additionally role-required at runtime, as documented in docs/specs/m5-utilities-and-billing.md and docs/architecture/api-conventions.md. Consumer migration and human rollout review remain required.',
   baseline: '4387f3782a04c9d85108df7ab8f90b3cac0252c6',
-  contractSha256: '4b66f1c49412814fdab6530efe1bd56278d0a975b92b858c6f94da39a3cd1f51',
+  contractSha256: 'cc71fca4bc9ef32760ca5a504d64a9118c1f749b98f21cc5b8ac9692f283e4b0',
   diagnosticsSha256: 'da6d6fc8da2aaea70ea09a7c72a100f278f7ad6a8003944a782fb2e5d56831cf',
 };
 const conventionsPath = 'docs/architecture/api-conventions.md';

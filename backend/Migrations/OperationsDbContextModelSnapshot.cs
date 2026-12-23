@@ -847,6 +847,14 @@ namespace backend.Migrations
                     b.Property<DateOnly?>("PeriodUntil")
                         .HasColumnType("date");
 
+                    b.Property<byte[]>("Photo")
+                        .HasMaxLength(2097152)
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<string>("PhotoContentType")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
                     b.Property<decimal>("Value")
                         .HasPrecision(18, 4)
                         .HasColumnType("decimal(18,4)");
@@ -869,6 +877,8 @@ namespace backend.Migrations
                     b.ToTable("Readings", t =>
                         {
                             t.HasCheckConstraint("CK_Reading_Period", "([PeriodFrom] IS NULL AND [PeriodUntil] IS NULL) OR ([PeriodFrom] IS NOT NULL AND [PeriodUntil] IS NOT NULL AND [PeriodFrom] < [Date] AND [Date] <= [PeriodUntil] AND DATEDIFF(day, [PeriodFrom], [PeriodUntil]) BETWEEN 1 AND 366)");
+
+                            t.HasCheckConstraint("CK_Reading_Photo", "([Photo] IS NULL AND [PhotoContentType] IS NULL) OR ([Photo] IS NOT NULL AND DATALENGTH([Photo]) BETWEEN 1 AND 2097152 AND [PhotoContentType] IS NOT NULL AND [PhotoContentType] IN ('image/png', 'image/jpeg'))");
 
                             t.HasCheckConstraint("CK_Reading_Value", "[Value] >= 0");
                         });

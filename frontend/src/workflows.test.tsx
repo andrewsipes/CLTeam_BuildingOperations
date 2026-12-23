@@ -7,6 +7,19 @@ import { ApiError } from './api';
 import { Role, WorkOrder } from './types';
 import type { Mock } from 'vitest';
 
+beforeAll(() => {
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true, value: function(this: HTMLDialogElement) { this.setAttribute('open', ''); },
+  });
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+    configurable: true, value: function(this: HTMLDialogElement) { this.removeAttribute('open'); },
+  });
+});
+afterAll(() => {
+  Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+  Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
+});
+
 const work: WorkOrder = {
   id: 'repair', version: 'AAAAAAAAAAE=', buildingId: 'building', unitId: 'unit', title: 'Synthetic leak',
   description: 'Repair the tap', status: 'Resolved', priority: 'Normal', dueAt: '2026-11-01T10:00:00Z',
@@ -348,6 +361,7 @@ test('changing billing inputs invalidates a preview before statements can be iss
     ? [{ unitId: 'unit', total: 100, lines: [{ description: 'Rent', amount: 100 }] }]
     : path === '/settings/catalog' ? [] : path.endsWith('/map') ? { units: [], floors: [] } : { items: [], total: 0, page: 1, pageSize: 25 });
   workspace(<BillingPage />, api, 'BuildingManager', 'manager');
+  fireEvent.click(screen.getByRole('button', { name: 'Issue billing period' }));
   fireEvent.change(screen.getByLabelText('Period starts'), { target: { value: '2026-10-01' } });
   fireEvent.change(screen.getByLabelText('Period ends (exclusive)'), { target: { value: '2026-11-01' } });
   const due = screen.getByLabelText('Payment due date (optional override)');
@@ -359,8 +373,10 @@ test('changing billing inputs invalidates a preview before statements can be iss
   fireEvent.change(due, { target: { value: '2026-11-15' } });
   fireEvent.submit(screen.getByRole('form', { name: 'Calculate billing preview' }));
   expect(await screen.findByRole('button', { name: 'Confirm and issue statements' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit billing inputs' }));
   fireEvent.change(screen.getByLabelText('Shared costs'), { target: { value: '50' } });
   expect(screen.queryByRole('button', { name: 'Confirm and issue statements' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Issue statements' })).toBeDisabled();
 });
 
 test('billing uses configured terms, sends individual expenses, and requires a fresh preview after settings change', async () => {
@@ -369,8 +385,11 @@ test('billing uses configured terms, sends individual expenses, and requires a f
       path.endsWith('/preview') ? [{ unitId: 'unit', total: 110, dueDate: '2026-12-31', fingerprint: 'preview-key', lines: [] }] :
         path === '/settings/catalog' ? [] : path.endsWith('/map') ? { units: [], floors: [] } : { items: [], total: 0 });
   workspace(<BillingPage />, api, 'BuildingManager', 'manager');
+  fireEvent.click(screen.getByRole('button', { name: 'Update payment terms' }));
   const terms = await screen.findByRole('form', { name: 'Update payment terms' });
   expect(within(terms).getByLabelText('Days after issue')).toHaveValue(30);
+  fireEvent.click(screen.getByRole('button', { name: 'Close payment terms' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Issue billing period' }));
   fireEvent.change(screen.getByLabelText('Period starts'), { target: { value: '2026-10-01' } });
   fireEvent.change(screen.getByLabelText('Period ends (exclusive)'), { target: { value: '2026-11-01' } });
   expect(screen.getByLabelText('Payment due date (optional override)')).not.toBeRequired();
@@ -382,8 +401,11 @@ test('billing uses configured terms, sends individual expenses, and requires a f
   expect(api).toHaveBeenCalledWith('/billing-runs/preview', 'POST', expect.objectContaining({
     dueDate: null, expenses: [{ name: 'Cleaning', amount: 10 }],
   }));
-  fireEvent.change(within(terms).getByLabelText('Days after issue'), { target: { value: '7' } });
-  fireEvent.submit(terms);
+  fireEvent.click(screen.getByRole('button', { name: 'Minimize preview' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Update payment terms' }));
+  const updatedTerms = await screen.findByRole('form', { name: 'Update payment terms' });
+  fireEvent.change(within(updatedTerms).getByLabelText('Days after issue'), { target: { value: '7' } });
+  fireEvent.submit(updatedTerms);
   await waitFor(() => expect(api).toHaveBeenCalledWith('/buildings/building/billing-settings', 'PUT',
     { dueDays: 7, version: 'terms-version' }));
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Confirm and issue statements' })).not.toBeInTheDocument());

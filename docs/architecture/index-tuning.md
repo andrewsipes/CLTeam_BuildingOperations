@@ -1,5 +1,15 @@
 # DB-C05: query indexes and measured execution plans
 
+### M5-02 photo access (2026-12-23)
+
+Optional photo bytes are not index keys or INCLUDE columns. Existing meter/date
+and exact-period indexes remain unchanged. Reading-list projections fetch only
+nullable PhotoContentType, not the varbinary payload; exact photo downloads use
+the reading primary key plus meter ownership. Storing up to 2 MiB increases SQL
+and backup storage/write volume; the binary may use off-row LOB pages. This is a
+bounded local implementation, not a claim of measured photo-query performance.
+Existing building-lock, append-only and transaction/pooling boundaries remain.
+
 Part of [DB-C05 (#112)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/112).
 
 ## Selected M5 access-path amendment (2026-12-22)

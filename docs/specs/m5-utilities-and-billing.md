@@ -1,11 +1,72 @@
 # Feature spec: M5 utilities, billing, and payments (retrospective)
 
+## Billing navigation feedback (2026-12-23)
+
+The engineer explicitly limited this redesign to Billing & utilities. Its top
+toolbar exposes Update payment terms and Issue billing period to the building
+manager, along with Review preview, confirmed issuance, Add meter and Add tariff.
+Read-only roles retain their existing viewing rights, not manager actions.
+Statement detail and meter-edit/create forms open as dialogs rather than
+pushing other sections down the page.
+
+Generating a preview opens a searchable popup containing every unit's total,
+resolved due date and expandable charge details. Minimize retains the preview;
+the toolbar can reopen or issue it. Issuance from either location uses the same
+confirmation and preview fingerprints. Edited inputs or saved configuration/
+readings invalidate the preview; building changes clear all scoped drafts.
+No new persisted approval or preview entity is introduced.
+
+Each records section (statements, meters, tariffs, billing runs, reading history)
+has its own bounded scroll area, search, applicable filters, counts and pagination.
+Search covers the complete authorized dataset retrieved through existing paged
+API reads, not only the current screenful. Later-page failures remain explicit.
+Separate reading View/Record actions and photo authorization remain unchanged.
+API/schema/data-model contracts are unaffected; see the billing navigation
+amendment in the rendering strategy and Proposed ADR 006.
+
 - Requirements: [M5 (#13)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/13);
   baseline and implementation: [feature-spec index](README.md).
 - Evidence: [billing API](../../backend/Modules/Billing/BillingController.cs),
   [calculation rules](../../backend/Modules/Billing/BillingCalculator.cs).
 
 ## Selected prerequisite work (2026-12-22; implementation contract)
+
+### M5-02 validation feedback (2026-12-23)
+
+Extend the selected M5-02 work only: optional resident/manager reading photos and
+a named, keyboard-accessible reading-history modal instead of an inline section.
+Checked Main `ff238f44d617d909114a0ce756c59c028f24e952` and Preview
+`4387f3782a04c9d85108df7ab8f90b3cac0252c6`; project #48 remains In progress.
+SEC-07 #137 is Todo with no assignee or overlapping upload PR found. Apply its
+relevant content/size/private-download controls to this new flow without claiming
+to finish SEC-07 or the rest of M5.
+
+The existing JSON reading request gains optional base64 `photo`, stored atomically
+with its reading. Existing no-photo submissions remain valid. Accept PNG/JPEG
+signatures with expected container boundaries, not filenames or client MIME.
+Reject empty, oversized, malformed-base64, unsupported and truncated input;
+decoded bytes must not exceed 2 MiB. Requests above 2,900,000 bytes return
+correlated 413 `payload_too_large`, without persisting a reading or echoing
+submitted data. Photos are immutable private SQL bytes, not
+public links. An authorized meter-scoped download returns an attachment with a
+generated reading-ID filename, `no-store` and `nosniff`. Lists expose only nullable
+`photoContentType`, never bytes. Unknown historical readings have no photo.
+Keep resident own-unit authorization, manager writes, administrator read-only,
+period uniqueness, audit redaction, and concurrent scope revalidation unchanged.
+
+The engineer's further 2026-12-23 feedback requires separate **View** and
+**Record** row actions for every permitted writer, including residents and
+building managers. View is history/download-only; Record is entry/photo-only,
+with no history fetch. Read-only roles retain View without Record. Shared modal
+shell code does not combine the two workflows. API contracts, permissions and
+the data model remain unchanged by this UI separation.
+
+Each modal identifies the meter, preserves its applicable history view states
+or optional-photo submission, and traps focus using native `dialog`
+plus explicit Tab/Shift+Tab boundary wrapping,
+closes with Close/Escape and restores the opener. Pending submissions prevent
+close; switching building or reopening another meter discards the old draft.
+Do not reset retained demo data or invent historical photo evidence.
 
 The engineer selected M5-01 (#47), M5-02 (#48), M5-06 (#52) and M5-09
 (#55) in full, not the entire M5 epic. This section describes the intended
@@ -48,8 +109,9 @@ reading assigned to the period they open. Split periods remain supported.
 Historical rows retain unknown period metadata; an existing dated reading
 inside a new closing-period window prevents a duplicate. No period is invented
 for retained history. Residents remain restricted to their current unit's
-meters; managers may submit unit or common-meter readings. Photos are optional
-and no photo-upload capability is added.
+meters; managers may submit unit or common-meter readings. The initial
+2026-12-22 scope added no photo-upload capability; the 2026-12-23 feedback
+amendment above supersedes that boundary with optional photos.
 
 ### M5-06 due dates and reasoned adjustments
 

@@ -592,6 +592,8 @@ older update requests may omit both without clearing known values.
 | `PeriodFrom` | `date` | Yes | Closing-period start, required for new API submissions; unknown on retained legacy readings. |
 | `PeriodUntil` | `date` | Yes | Closing-period end; permits a reading on this boundary. |
 | `Value` | `decimal(18,4)` | No | Original nonnegative cumulative reading; never overwritten by a correction. |
+| `Photo` | `varbinary(max)` | Yes | Optional immutable private PNG/JPEG, at most 2 MiB; excluded from JSON and application audit. |
+| `PhotoContentType` | `nvarchar(20)` | Yes | Server-derived `image/png` or `image/jpeg`; nullable list metadata, not client authority. |
 
 Unique index `(MeterId, Date)`; `CK_Reading_Value`: `Value >= 0`.
 Unique filtered index `(MeterId, PeriodFrom, PeriodUntil)` where both period
@@ -602,6 +604,11 @@ requested closing window, is an API cross-row check under the building lock.
 The SQL unique index does not itself prohibit differently bounded overlaps.
 Append-only. Future-date, monotonic, retirement and issued-boundary checks
 are application rules, not SQL cross-row constraints.
+`CK_Reading_Photo` requires both photo fields null or both present, byte length
+1–2,097,152 and an allowlisted media type. Content signature/container checks
+are API rules, not SQL image decoding. The existing append-only guards cover
+both fields. The photo migration does not backfill history; downgrade refuses
+populated photos. Reading-list projections fetch media metadata, not blobs.
 
 ### ReadingCorrections (MeterReadingCorrection)
 

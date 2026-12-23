@@ -228,7 +228,9 @@ public static class DemoSeedData
                     BuildingId = buildingId,
                     UnitId = unit.Id,
                     Utility = "water",
-                    SerialNumber = $"DEMO-{buildingIndex + 1}-{unit.Number}-WATER"
+                    SerialNumber = $"DEMO-{buildingIndex + 1}-{unit.Number}-WATER",
+                    UnitOfMeasure = "m3",
+                    InstalledOn = month.AddMonths(-14)
                 };
                 db.Meters.Add(meter);
                 for (var boundary = -13; boundary <= 0; boundary++)
@@ -237,6 +239,8 @@ public static class DemoSeedData
                         Id = NextId(),
                         MeterId = meter.Id,
                         Date = month.AddMonths(boundary),
+                        PeriodFrom = month.AddMonths(boundary - 1),
+                        PeriodUntil = month.AddMonths(boundary),
                         Value = 1000 + (boundary + 13) * usage
                     });
             }
@@ -290,7 +294,7 @@ public static class DemoSeedData
                     SharedCost = 300,
                     Allocation = AllocationMethod.Equal,
                     IssuedAt = new DateTimeOffset(month.AddMonths(offset + 1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero),
-                    DueDate = month.AddMonths(offset + 1).AddDays(14)
+                    DueDate = month.AddMonths(offset + 1).AddDays(30)
                 };
                 db.BillingRuns.Add(run);
                 for (var i = 0; i < units.Count; i++)

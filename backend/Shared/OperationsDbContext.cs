@@ -184,6 +184,10 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
             "([PeriodFrom] IS NOT NULL AND [PeriodUntil] IS NOT NULL AND [PeriodFrom] < [Date] " +
             "AND [Date] <= [PeriodUntil] AND DATEDIFF(day, [PeriodFrom], [PeriodUntil]) BETWEEN 1 AND 366)"));
         b.Entity<MeterReading>().ToTable(t => t.HasCheckConstraint("CK_Reading_Value", "[Value] >= 0"));
+        b.Entity<MeterReading>().ToTable(t => t.HasCheckConstraint("CK_Reading_Photo",
+            "([Photo] IS NULL AND [PhotoContentType] IS NULL) OR " +
+            "([Photo] IS NOT NULL AND DATALENGTH([Photo]) BETWEEN 1 AND 2097152 " +
+            "AND [PhotoContentType] IS NOT NULL AND [PhotoContentType] IN ('image/png', 'image/jpeg'))"));
         b.Entity<MeterReadingCorrection>().HasOne<MeterReading>().WithMany()
             .HasForeignKey(x => x.ReadingId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<MeterReadingCorrection>().HasIndex(x => new { x.ReadingId, x.Sequence }).IsUnique();

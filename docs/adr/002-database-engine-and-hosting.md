@@ -7,6 +7,18 @@
 
 ## Context
 
+### M5-02 optional photo amendment (2026-12-23; proposed status unchanged)
+
+Store one bounded optional photo as nullable Reading binary/media-type columns
+inside the existing SQL storage and atomic reading transaction, following the
+current maintenance-photo storage boundary. No separate upload service, blob
+provider or codec dependency is added. Lists project media type without bytes;
+an authorized attachment endpoint fetches by exact reading/meter identity.
+Existing append-only guards apply; a SQL CHECK enforces paired metadata and
+size, and downgrade refuses to discard recorded photos. Relationships, index
+keys, locks and pooling remain unchanged. Increased database/backup size and
+the absence of re-encoding/EXIF stripping remain explicit SEC-07 residual risks.
+
 ### Selected M5 finance extension (2026-12-22; proposed status unchanged)
 
 Retain SQL Server, EF, one issuance transaction and append-only financial

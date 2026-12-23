@@ -44,6 +44,20 @@ versions remain unchanged; no receipt or date is fabricated. Down refuses
 when any receipt metadata exists. Both migrations use the existing initializer
 and privilege boundary; no retained or hosted database migration is authorized.
 
+### M5 validation seed alignment (2026-12-23)
+
+Fresh synthetic demo meters include `m3` and an installation date preceding
+their first reading. Each synthetic boundary reading closes its explicit
+preceding monthly period. Fresh historical demo runs use the building's
+30-day default payment term. The latest completed month remains unissued for
+preview/issue validation; payment receipts and adjustments remain engineer-run
+actions rather than fabricated financial history.
+
+Repeat seeding remains a no-op. Deployment retains existing fixture progress,
+credentials, issued due dates and legacy unknown metadata; it never invents
+historical values or resets the database to match a fresh fixture. These seed
+changes do not change the API contract or require another schema migration.
+
 ### M5-02 reading periods
 
 `20261222230509_ReadingPeriods` adds nullable period dates and a filtered unique

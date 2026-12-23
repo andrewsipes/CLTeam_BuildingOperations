@@ -1,5 +1,23 @@
 # ADR 006: Next.js frontend baseline
 
+> Billing navigation follow-up (2026-12-23): Billing & utilities now uses a
+> top action toolbar, scoped searchable/scrollable collections and shared native
+> client dialogs. Billing previews can be minimized/reopened and issued from
+> their popup or toolbar with the same confirmed typed request. Existing
+> authorized API pages are aggregated in browser memory for complete local
+> filtering; no server-search contract or persistence change. The rendering
+> strategy records loading, access/error, scope and performance trade-offs.
+> This does not redesign other modules or accept this Proposed ADR.
+
+> M5-02 validation follow-up (2026-12-23): reading history moves into a native
+> client dialog using the existing collection pattern and typed API. A separate
+> Record button/dialog contains the reading form and optional photo chooser for
+> every permitted writer (residents and building managers); View never contains
+> that form. Both actions reuse the same accessible dialog shell.
+> Optional photo bytes stay in the current form until submitted and private
+> downloads use existing authenticated transport. No new route, framework,
+> storage authority or authentication boundary. This ADR remains Proposed.
+
 > M2-07 implementation note (2026-12-21): the existing unit route reads typed
 > backend unit projections with independently paginated domain sections, not
 > a full-map download. The existing modal adds a full-page link. Account/scope

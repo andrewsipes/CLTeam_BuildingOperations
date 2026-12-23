@@ -233,6 +233,8 @@ public sealed class MeterReading : Entity
     public DateOnly? PeriodFrom { get; set; }
     public DateOnly? PeriodUntil { get; set; }
     public decimal Value { get; set; }
+    [JsonIgnore, MaxLength(2_097_152)] public byte[]? Photo { get; set; }
+    [JsonIgnore, MaxLength(20)] public string? PhotoContentType { get; set; }
 }
 public sealed class MeterReadingCorrection : Entity
 {

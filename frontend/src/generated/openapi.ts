@@ -4853,8 +4853,58 @@ export interface paths {
                         "text/json": components["schemas"]["MeterReading"];
                     };
                 };
+                /** @description Payload Too Large */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meters/{id}/readings/{readingId}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    readingId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/png": components["schemas"]["FileContentResult"];
+                        "image/jpeg": components["schemas"]["FileContentResult"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5721,6 +5771,20 @@ export interface components {
             version: string;
             userName: null | string;
         };
+        EntityTagHeaderValue: {
+            tag?: components["schemas"]["StringSegment"];
+            isWeak?: boolean;
+        };
+        FileContentResult: {
+            /** Format: byte */
+            fileContents?: string;
+            contentType?: null | string;
+            fileDownloadName?: null | string;
+            /** Format: date-time */
+            lastModified?: null | string;
+            entityTag?: null | components["schemas"]["EntityTagHeaderValue"];
+            enableRangeProcessing?: boolean;
+        };
         FinanceSnapshot: {
             /** Format: double */
             outstandingBalance: number | string;
@@ -6572,6 +6636,8 @@ export interface components {
             periodFrom: null | string;
             /** Format: date */
             periodUntil: null | string;
+            /** Format: byte */
+            photo?: null | string;
         };
         ReadingView: {
             /** Format: uuid */
@@ -6586,6 +6652,7 @@ export interface components {
             periodFrom?: null | string;
             /** Format: date */
             periodUntil?: null | string;
+            photoContentType?: null | string;
             /** Format: double */
             value: number | string;
             /** Format: double */
@@ -6711,6 +6778,15 @@ export interface components {
             overdue: boolean;
             /** Format: double */
             adjustmentTotal: number | string;
+        };
+        StringSegment: {
+            buffer?: null | string;
+            /** Format: int32 */
+            offset?: number | string;
+            /** Format: int32 */
+            length?: number | string;
+            value?: null | string;
+            hasValue?: boolean;
         };
         Tariff: {
             /** Format: uuid */
