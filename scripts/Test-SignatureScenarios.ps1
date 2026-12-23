@@ -3,7 +3,9 @@
 param(
     [Parameter(Mandatory)][uri]$BaseUrl,
     [ValidatePattern('^building-operations-ci(?:-[a-z0-9-]+)?$')]
-    [string]$ComposeProjectName
+    [string]$ComposeProjectName,
+    [ValidatePattern('^[a-zA-Z0-9-]+\.spec\.ts$')]
+    [string]$ExcludeScenarioFile
 )
 
 $ErrorActionPreference = 'Stop'
@@ -21,6 +23,7 @@ $env:SIGNATURE_BASE_URL = $BaseUrl.GetLeftPart([UriPartial]::Authority)
 Push-Location (Join-Path (Split-Path $PSScriptRoot -Parent) 'frontend')
 try {
     if (-not $ComposeProjectName) {
+        if ($ExcludeScenarioFile) { throw 'Scenario exclusion requires the explicitly named disposable CI project.' }
         & npm run test:e2e
         if ($LASTEXITCODE -ne 0) { throw "Browser signature scenarios failed ($LASTEXITCODE)." }
     }
@@ -31,6 +34,7 @@ try {
         function Get-ScenarioLocation($suites) {
             foreach ($suite in $suites) {
                 foreach ($spec in $suite.specs) {
+                    if ([IO.Path]::GetFileName($spec.file) -eq $ExcludeScenarioFile) { continue }
                     "$([regex]::Escape((Join-Path $catalog.config.rootDir $spec.file))):$($spec.line)"
                 }
                 Get-ScenarioLocation $suite.suites

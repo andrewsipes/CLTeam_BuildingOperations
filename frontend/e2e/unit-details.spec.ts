@@ -88,19 +88,20 @@ test("M2-07: manager opens the full page from the map with mouse and keyboard", 
     const meters = page.getByRole("region", {
       name: "Meters and recent readings",
     });
-    await meters
+    const waterMeter = meters.getByRole("article").filter({
+      hasText: "DEMO-1-4B-WATER",
+    });
+    await expect(waterMeter).toHaveCount(1);
+    await waterMeter
       .getByRole("button", { name: "Show all reading history" })
       .click();
     await expect(
-      meters.getByRole("button", { name: "Hide reading history" }),
+      waterMeter.getByRole("button", { name: "Hide reading history" }),
     ).toBeVisible();
-    await expect(meters.getByRole("status")).toHaveCount(0);
-    await expect(meters.getByRole("alert")).toHaveCount(0);
-    await meters
-      .getByRole("button", { name: "Next", exact: true })
-      .first()
-      .click();
-    await expect(meters).toContainText("Page 2");
+    await expect(waterMeter.getByRole("status")).toHaveCount(0);
+    await expect(waterMeter.getByRole("alert")).toHaveCount(0);
+    await waterMeter.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(waterMeter).toContainText("Page 2");
     const statements = page.getByRole("region", { name: "Recent statements" });
     await statements.getByRole("button", { name: "Next", exact: true }).click();
     await expect(statements).toContainText("Page 2");

@@ -1,5 +1,19 @@
 # Feature spec: M5 utilities, billing, and payments (retrospective)
 
+## PR integration verification (2026-12-23)
+
+The full post-Preview-integration SQL suite passes 538/538. Hosted CI exposed
+shared browser-fixture interference: both the M5 workflow and Scenario B issued
+the one unissued Aurora month. CI now runs the ordinary scenarios first, then
+recreates only its disposable Compose fixture and runs M5 separately. No retained
+or deployed application database is reset, no billing conflict is bypassed, and the scenario
+runner's exact-file exclusion has a regression check. The unit-history browser
+test selects its named water meter rather than assuming the unit has one meter.
+All browser workflows remain required; none is silently skipped.
+Production-image Edge verification passes for the complete M5 workflow, the
+unit-history workflow with both the seeded and newly added meters present, and
+Scenario B's monthly issuance/payment/notification workflow on a fresh fixture.
+
 ## Billing navigation feedback (2026-12-23)
 
 The statement list orders its columns as Unit, Issue date (UTC), Adjusted

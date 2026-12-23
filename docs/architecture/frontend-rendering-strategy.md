@@ -1,5 +1,14 @@
 # FE-C02: Frontend rendering strategy
 
+### Browser-fixture integration follow-up (2026-12-23)
+
+The M5 browser workflow and month-end signature scenario each need Aurora's
+unissued month. CI runs both, on separate disposable Compose fixtures, rather
+than allowing one test's issued financial records to change the other's inputs.
+Only the guarded CI project is recreated; retained local deployments are not
+reset. This changes test isolation, not application deployment, API contracts,
+data-model constraints, or the decisions in ADRs 002 and 006.
+
 ### Billing-only navigation follow-up (2026-12-23)
 
 The engineer selected Billing & utilities only, not an application-wide

@@ -312,8 +312,18 @@ not test-auth headers. Install locked frontend dependencies and Chromium first
 (`npm ci` and `npm exec -- playwright install chromium` from `frontend`):
 
 ```powershell
-.\scripts\Test-SignatureScenarios.ps1 -BaseUrl http://localhost:8090
+$env:SIGNATURE_BASE_URL = 'http://localhost:8090'
+npm --prefix frontend run test:e2e -- signature-scenarios.spec.ts
 ```
+
+M5 integration update (2026-12-23): the separate `billing-prerequisites.spec.ts`
+also consumes the reserved Aurora month. Do not run that file and Scenario B
+against the same database. Run M5 on a second freshly seeded disposable fixture.
+CI automates this: `Test-SignatureScenarios.ps1` runs the other scenarios with
+`-ExcludeScenarioFile billing-prerequisites.spec.ts` and its explicit disposable
+project; the next required step recreates only that guarded CI project and runs
+M5. Backend restarts alone do not reset issued financial records. Never reset a
+retained local or deployed database to prepare browser tests.
 
 Supply `DEMO_PASSWORD` and the matching `DEMO_REFERENCE_DATE` through the process
 environment. Run only on a freshly seeded disposable demo stack: the suite
