@@ -1,5 +1,20 @@
 # API conventions (ARC-08)
 
+### Statement-list dates and balances (2026-12-23)
+
+GET `/api/v1/statements` and the nested statement in detail responses add
+`issuedAt` (the billing run's original datetimeoffset) and signed `balance`
+(issued total plus adjustments minus payments). Empty sums are zero; a later
+credit can make balance negative. Independent correlated sums avoid payment/
+adjustment join fanout. Existing scope, ordering and pagination are unchanged.
+No new request fields, date-query parameters, statuses or persistence are added.
+The billing UI filters the complete authorized metadata set locally, with
+inclusive calendar-day bounds; issuance timestamps use UTC dates.
+
+The generated-document review pin is refreshed only for these engineer-requested
+additive response properties. Preview revision and the exact 18 previously
+approved required-input/due-date diagnostics remain unchanged and visible.
+
 ### Reading-upload front-door limit (2026-12-23)
 
 The public frontend enforces the reading POST envelope's existing 2,900,000-byte

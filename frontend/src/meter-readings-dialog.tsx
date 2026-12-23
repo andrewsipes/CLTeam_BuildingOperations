@@ -40,6 +40,7 @@ export function MeterReadingsDialog({ meter, opener, mode, onClose, onRecorded }
     {mode === 'view' && <>
     <ErrorMessage error={downloadError} />
     <BillingRecords title="Readings" api={api} revision={revision} path={`/meters/${meter.id}/readings`}
+      dateFilter={{ label: 'Reading date', value: r => r.date }}
       searchText={r => `${r.date} ${r.periodFrom || 'Unknown'} ${r.periodUntil || ''} ${r.value} ${r.photoContentType || 'No photo'}`}
       facets={[{ name: 'photo', value: r => r.photoContentType ? 'With photo' : 'No photo' }]}
       columns={['Date', 'Period', 'Reading', 'Photo']}>

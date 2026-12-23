@@ -361,7 +361,10 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
         if (buildingId is { } building) query = query.Where(s => db.BillingRuns.Any(r => r.Id == s.BillingRunId && r.BuildingId == building));
         return Ok(await query.OrderBy(s => s.Id).Select(s => new StatementSummary(
             s.Id, s.Version, s.BillingRunId, s.UnitId, s.HouseholdId, s.Total, s.Overdue,
-            db.StatementAdjustments.Where(a => a.StatementId == s.Id).Sum(a => (decimal?)a.Amount) ?? 0m))
+            db.StatementAdjustments.Where(a => a.StatementId == s.Id).Sum(a => (decimal?)a.Amount) ?? 0m,
+            db.BillingRuns.Where(r => r.Id == s.BillingRunId).Select(r => r.IssuedAt).Single(),
+            s.Total + (db.StatementAdjustments.Where(a => a.StatementId == s.Id).Sum(a => (decimal?)a.Amount) ?? 0m)
+                - (db.Payments.Where(p => p.StatementId == s.Id).Sum(p => (decimal?)p.Amount) ?? 0m)))
             .PageAsync(page, pageSize, ct));
     }
 
@@ -378,12 +381,15 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
             .Select(p => new PaymentView(p.Id, p.Amount, p.PaymentDate, p.Method, p.Reference, p.At)).ToListAsync(ct);
         var paid = payments.Sum(p => p.Amount);
         var adjustedTotal = statement.Total + adjustments.Sum(a => a.Amount);
+        var run = await db.BillingRuns.Where(r => r.Id == statement.BillingRunId)
+            .Select(r => new { r.IssuedAt, r.DueDate }).SingleAsync(ct);
         return Ok(new StatementDetail(new StatementSummary(statement.Id, statement.Version, statement.BillingRunId,
-            statement.UnitId, statement.HouseholdId, statement.Total, statement.Overdue, adjustments.Sum(a => a.Amount)),
+            statement.UnitId, statement.HouseholdId, statement.Total, statement.Overdue, adjustments.Sum(a => a.Amount),
+            run.IssuedAt, adjustedTotal - paid),
             await db.StatementLines.AsNoTracking().Where(l => l.StatementId == id)
                 .OrderBy(l => l.Id).Select(l => new ChargeLine(l.Description, l.Amount)).ToListAsync(ct),
             paid, adjustments.Select(a => new AdjustmentView(a.Id, a.Amount, a.Reason, a.At)).ToArray(), adjustedTotal, adjustedTotal - paid,
-            await db.BillingRuns.Where(r => r.Id == statement.BillingRunId).Select(r => r.DueDate).SingleAsync(ct), payments));
+            run.DueDate, payments));
     }
 
     [HttpGet("buildings/{id:guid}/billing-settings")]
@@ -685,7 +691,7 @@ public sealed record AdjustmentRequest(Guid IdempotencyKey, [Range(typeof(decima
     [Required, StringLength(500)] string Reason);
 public sealed record AdjustmentResponse(Guid Id, bool Replayed);
 public sealed record StatementSummary(Guid Id, byte[] Version, Guid BillingRunId, Guid UnitId, Guid HouseholdId,
-    decimal Total, bool Overdue, decimal AdjustmentTotal);
+    decimal Total, bool Overdue, decimal AdjustmentTotal, DateTimeOffset IssuedAt, decimal Balance);
 public sealed record AdjustmentView(Guid Id, decimal Amount, [property: MaxLength(500)] string Reason, DateTimeOffset At);
 public sealed record StatementDetail(StatementSummary Statement, IReadOnlyList<ChargeLine> Lines, decimal Paid,
     IReadOnlyList<AdjustmentView> Adjustments, decimal AdjustedTotal, decimal Balance, DateOnly DueDate, IReadOnlyList<PaymentView> Payments);

@@ -444,6 +444,8 @@ public sealed partial class ApiTests
     [Theory]
     [InlineData("cold-water")]
     [InlineData("hot-water")]
+    [InlineData("electricity")]
+    [InlineData("gas")]
     [InlineData("heating")]
     public async Task MeterDetailsRequireExplicitValuesAndSupportConfiguredUtilities(string utility)
     {

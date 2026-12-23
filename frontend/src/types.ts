@@ -52,7 +52,7 @@ export interface Occupancy extends Entity { leaseId: string; householdName: stri
 export interface Meter extends Entity { serialNumber: string; utility: string; unitId: string | null; retiredOn?: string | null; installedOn?: string | null; unitOfMeasure?: string | null }
 export interface Reading { id: string; date: string; value: number }
 export interface Tariff { id: string; utility: string; effectiveFrom: string; rate: number }
-export interface BillingRun { id: string; from: string; until: string; sharedCost: number; allocation: string; dueDate: string }
+export interface BillingRun { id: string; from: string; until: string; issuedAt: string; sharedCost: number; allocation: string; dueDate: string }
 export interface Announcement extends Entity {
   buildingId: string; floorId: string | null; title: string; body: string; publishAt: string; expiresAt: string;
   targetRole: Role | null; published: boolean; expired: boolean;

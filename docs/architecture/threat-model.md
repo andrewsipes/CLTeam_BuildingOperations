@@ -18,6 +18,13 @@ remain authoritative. Fresh internal Next connections prevent stale-socket
 reuse without automatically replaying writes. Existing financial and photo
 content residual risks below remain unchanged.
 
+The later date/balance-list follow-up adds only the authorized statement's
+original issue timestamp and derived signed balance to its existing projection.
+Independent payment/adjustment aggregates preserve financial integrity without
+exposing receipt metadata or photo bytes. Local date filters do not broaden
+access or introduce stored search data. No new destination, schema, credential,
+write authority or external payment interaction is introduced.
+
 ## M5-02 optional reading photos (2026-12-23)
 
 This supersedes the earlier period-only statement that no upload is introduced.

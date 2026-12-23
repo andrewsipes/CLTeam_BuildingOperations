@@ -15,6 +15,17 @@ edited inputs, saved terms/meters/tariffs/readings invalidate it.
 Page shortcuts occupy their own full-width row below the action buttons, with
 links wrapping within that row on narrow screens.
 
+Statements show Unit, Issue date (UTC), Adjusted statement total, Outstanding
+balance, Status and Details in that order. The API supplies the original run
+timestamp and live signed balance; negative balances are explicitly labeled
+as credits rather than unpaid charges. The list does not fetch every detail.
+Inclusive From/To filters use statement/run issue dates (UTC), meter installation
+dates, tariff effective dates and reading dates. Bounds are optional, intersect
+search/facets across all loaded pages and reset pagination. Clear resets all
+filters; reversed bounds show an error instead of misleading match counts.
+Unknown historical dates are retained unfiltered and excluded only while date
+bounds are active. Filters remain scoped in memory and reset on building changes.
+
 Statements, meters, tariff history, billing runs and reading history have named,
 keyboard-scrollable bounded table regions, sticky headers, search and applicable
 select filters. The billing-local collection reuses `all()` and the typed,

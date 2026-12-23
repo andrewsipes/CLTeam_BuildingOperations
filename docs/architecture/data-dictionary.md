@@ -674,6 +674,12 @@ Financial/ownership identity is immutable; Overdue can change. Total-versus-line
 sum, same-building ownership and overpayment are application invariants.
 No persisted currency, balance, lease FK or preview fingerprint.
 
+**List projection (2026-12-23):** API `issuedAt` reads BillingRuns.IssuedAt
+through BillingRunId; `balance` derives Total + SUM(StatementAdjustments.Amount)
+- SUM(Payments.Amount), using zero for empty sums. These are response fields,
+not new columns or denormalized balance copies. Negative balances retain credit
+meaning. Existing keys, indexes, nullability and ERD relationships are unchanged.
+
 **BE-C08 (2026-12-22):** overdue marking and simulated payments share the
 statement-row guard. The worker rechecks the balance after locking, so a
 previously selected statement paid in the meantime is skipped. `Overdue`

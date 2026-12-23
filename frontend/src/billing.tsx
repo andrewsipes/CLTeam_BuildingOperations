@@ -6,7 +6,7 @@ import { ActionForm, amount, ErrorMessage, Field, number, optional, text, today,
 import { UnitOptions, useMap } from './pages';
 import { MeterReadingsDialog } from './meter-readings-dialog';
 import { BillingDialog } from './billing-dialog';
-import { BillingRecords } from './billing-records';
+import { billingDate, BillingRecords } from './billing-records';
 
 function validateBillingPeriod(data: FormData) {
   const errors: Record<string, string[]> = {};
@@ -120,10 +120,12 @@ export function BillingPage() {
     <section className="billing-module" id="billing-statements" aria-labelledby="billing-statements-title">
     <h2 id="billing-statements-title">Statements</h2>
     <BillingRecords key={buildingId} title="Statements" api={api} revision={revision} path={withBuilding('/statements', buildingId)}
-      searchText={s => `${label(s.unitId)} ${amount(s.total + s.adjustmentTotal)} ${s.overdue ? 'Overdue' : 'Issued'}`}
+      searchText={s => `${label(s.unitId)} ${billingDate(s.issuedAt)} ${amount(s.total + s.adjustmentTotal)} ${amount(s.balance)} ${s.balance < 0 ? 'credit' : ''} ${s.overdue ? 'Overdue' : 'Issued'}`}
+      dateFilter={{ label: 'Statement issue date (UTC)', value: s => s.issuedAt }}
       facets={[{ name: 'status', value: s => s.overdue ? 'Overdue' : 'Issued' }, { name: 'unit', value: s => label(s.unitId) }]}
-      columns={['Unit', 'Adjusted statement total', 'Status', 'Details']}>
-      {s => <><td>{label(s.unitId)}</td><td>{amount(s.total + s.adjustmentTotal)}</td><td>{s.overdue ? 'Overdue' : 'Issued'}</td>
+      columns={['Unit', 'Issue date (UTC)', 'Adjusted statement total', 'Outstanding balance', 'Status', 'Details']}>
+      {s => <><td>{label(s.unitId)}</td><td>{billingDate(s.issuedAt)}</td><td>{amount(s.total + s.adjustmentTotal)}</td>
+        <td>{amount(s.balance)}{s.balance < 0 && ' (credit)'}</td><td>{s.overdue ? 'Overdue' : 'Issued'}</td>
         <td><button aria-haspopup="dialog" onClick={event => { setStatementId(s.id); open(event, 'statement'); }}>View statement</button></td></>}
     </BillingRecords>
     </section>
@@ -212,6 +214,7 @@ export function BillingPage() {
       <section className="billing-module" id="billing-meters" aria-labelledby="billing-meters-title">
       <h2 id="billing-meters-title">Meters</h2>
       <BillingRecords key={buildingId} title="Meters" api={api} revision={revision} path={`/meters?buildingId=${buildingId}`}
+        dateFilter={{ label: 'Meter installation date', value: m => m.installedOn }}
         searchText={m => `${m.serialNumber} ${m.utility} ${m.unitOfMeasure || 'Unknown'} ${m.installedOn || 'Unknown'} ${m.unitId ? label(m.unitId) : 'Shared building meter'} ${m.retiredOn || 'Active'}`}
         facets={[{ name: 'state', value: m => m.retiredOn ? 'Retired' : 'Active' }, { name: 'utility', value: m => m.utility }]}
         columns={['Serial', 'Utility', 'Measure', 'Installed', 'Scope', 'State', 'Actions']}>
@@ -282,6 +285,7 @@ export function BillingPage() {
       {reader && <section className="billing-module" id="billing-tariffs" aria-labelledby="billing-tariffs-title">
         <h2 id="billing-tariffs-title">Tariff history</h2>
         <BillingRecords key={buildingId} title="Tariff history" api={api} revision={revision} path={`/tariffs?buildingId=${buildingId}`}
+          dateFilter={{ label: 'Tariff effective date', value: t => t.effectiveFrom }}
           searchText={t => `${t.utility} ${t.effectiveFrom} ${t.rate}`}
           facets={[{ name: 'utility', value: t => t.utility }]} columns={['Utility', 'Effective from', 'Rate']}>
         {t => <><td>{t.utility}</td><td>{t.effectiveFrom}</td><td>{t.rate}</td></>}
@@ -290,6 +294,7 @@ export function BillingPage() {
     {reader && <section className="billing-module" id="billing-runs" aria-labelledby="billing-runs-title">
       <h2 id="billing-runs-title">Billing runs and common expenses</h2>
       <BillingRecords key={buildingId} title="Billing runs" api={api} revision={revision} path={`/billing-runs?buildingId=${buildingId}`}
+        dateFilter={{ label: 'Billing run issue date (UTC)', value: r => r.issuedAt }}
         searchText={r => `${r.from} ${r.until} ${amount(r.sharedCost)} ${r.allocation} ${r.dueDate}`}
         facets={[{ name: 'allocation', value: r => r.allocation }]}
         columns={['From', 'Until', 'Common expenses', 'Allocation', 'Due']}>

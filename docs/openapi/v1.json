@@ -13188,7 +13188,9 @@
           "householdId",
           "total",
           "overdue",
-          "adjustmentTotal"
+          "adjustmentTotal",
+          "issuedAt",
+          "balance"
         ],
         "type": "object",
         "properties": {
@@ -13224,6 +13226,18 @@
             "type": "boolean"
           },
           "adjustmentTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "issuedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "balance": {
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
               "number",

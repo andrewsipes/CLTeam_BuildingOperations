@@ -160,7 +160,8 @@ test('a statement stays open until both concurrent financial actions finish', as
       adjustedTotal: 100, balance: 100, dueDate: '2026-12-31',
     });
     if (path.startsWith('/statements?')) return Promise.resolve({
-      items: [{ id: 'statement', unitId: 'unit', total: 100, adjustmentTotal: 0, overdue: false }], total: 1,
+      items: [{ id: 'statement', unitId: 'unit', total: 100, adjustmentTotal: 0, balance: 100,
+        issuedAt: '2026-12-01T00:00:00Z', overdue: false }], total: 1,
     });
     return original(path);
   });
@@ -184,24 +185,96 @@ test('a statement stays open until both concurrent financial actions finish', as
 test('billing records search and facets include later API pages and reset local pagination', async () => {
   const items = Array.from({ length: 101 }, (_, index) => ({
     id: `${index}`, serialNumber: `Synthetic-${index}`, utility: index === 100 ? 'gas' : 'water',
+    installedOn: index === 100 ? '2026-12-01' : '2026-11-30',
   }));
   const api = vi.fn().mockImplementation(async (path: string) => ({
     items: path.includes('page=2') ? items.slice(100) : items.slice(0, 100), total: 101,
   }));
   render(<BillingRecords api={api} path="/meters?buildingId=building" revision={0} title="Meters"
     columns={['Serial']} searchText={item => item.serialNumber}
+    dateFilter={{ label: 'Installation date', value: item => item.installedOn }}
     facets={[{ name: 'utility', value: item => item.utility }]}>{item => <td>{item.serialNumber}</td>}</BillingRecords>);
   await screen.findByText('101 of 101 records match.');
   fireEvent.click(screen.getByRole('button', { name: 'Next' }));
   expect(screen.getByText('Page 2 of 5 · 101 records')).toBeVisible();
   fireEvent.change(screen.getByLabelText('Search meters'), { target: { value: '  SYNTHETIC-100  ' } });
+  fireEvent.change(screen.getByLabelText('Meters from date'), { target: { value: '2026-12-01' } });
+  fireEvent.change(screen.getByLabelText('Meters to date'), { target: { value: '2026-12-01' } });
   expect(screen.getByText('Synthetic-100')).toBeVisible();
   expect(screen.getByText('Page 1 of 1 · 1 records')).toBeVisible();
   fireEvent.change(screen.getByLabelText('Filter meters by utility'), { target: { value: 'water' } });
   expect(screen.getByText(/No matching records/)).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Clear meters filters' }));
   expect(screen.getByText('101 of 101 records match.')).toBeVisible();
+  expect(screen.getByLabelText('Meters from date')).toHaveValue('');
+  expect(screen.getByLabelText('Meters to date')).toHaveValue('');
   expect(api.mock.calls).toHaveLength(2);
+});
+
+test('statement columns use UTC issuance and authoritative balances, including paid and credit balances', async () => {
+  const original = fixture().getMockImplementation()!;
+  const api = vi.fn().mockImplementation(async (path: string) => path.startsWith('/statements?') ? {
+    items: [
+      { id: 'partial', unitId: 'unit', total: 100, adjustmentTotal: -10, balance: 65,
+        issuedAt: '2026-12-02T00:30:00+02:00', overdue: false },
+      { id: 'paid', unitId: 'paid-unit', total: 100, adjustmentTotal: 0, balance: 0,
+        issuedAt: '2026-12-03T00:00:00Z', overdue: false },
+      { id: 'credit', unitId: 'credit-unit', total: 100, adjustmentTotal: -10, balance: -10,
+        issuedAt: '2026-12-04T00:00:00Z', overdue: true },
+    ], total: 3,
+  } : original(path));
+  const view = render(workspace(api));
+  const region = within(await screen.findByRole('region', { name: 'Statements records' }));
+  await waitFor(() => expect(region.getAllByRole('row')).toHaveLength(4));
+  expect(region.getAllByRole('columnheader').map(cell => cell.textContent)).toEqual([
+    'Unit', 'Issue date (UTC)', 'Adjusted statement total', 'Outstanding balance', 'Status', 'Details',
+  ]);
+  expect(within(region.getAllByRole('row')[1]).getAllByRole('cell').map(cell => cell.textContent)).toEqual([
+    '101', '2026-12-01', '90.00', '65.00', 'Issued', 'View statement',
+  ]);
+  expect(region.getByText('0.00')).toBeVisible();
+  expect(region.getByText('-10.00 (credit)')).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Statements from date'), { target: { value: '2026-12-01' } });
+  fireEvent.change(screen.getByLabelText('Statements to date'), { target: { value: '2026-12-01' } });
+  expect(region.getAllByRole('row')).toHaveLength(2);
+  expect(region.getByText('65.00')).toBeVisible();
+  view.rerender(workspace(api, 'BuildingManager', 'other-building'));
+  expect(screen.getByLabelText('Statements from date')).toHaveValue('');
+  expect(screen.getByLabelText('Statements to date')).toHaveValue('');
+  view.rerender(workspace(api));
+  expect(screen.getByLabelText('Statements from date')).toHaveValue('');
+  expect(screen.getByLabelText('Statements to date')).toHaveValue('');
+});
+
+test('date filters support open ranges and unknown dates and reject reversed ranges without misleading results', async () => {
+  const items = [
+    { id: 'early', serialNumber: 'Early meter', installedOn: '2026-11-30' },
+    { id: 'boundary', serialNumber: 'Boundary meter', installedOn: '2026-12-01' },
+    { id: 'late', serialNumber: 'Late meter', installedOn: '2026-12-02' },
+    { id: 'unknown', serialNumber: 'Unknown meter', installedOn: null },
+  ];
+  const api = vi.fn().mockResolvedValue({ items, total: items.length });
+  render(<BillingRecords api={api} path="/meters?buildingId=building" revision={0} title="Meters"
+    columns={['Serial']} searchText={item => item.serialNumber}
+    dateFilter={{ label: 'Installation date', value: item => item.installedOn }}>
+    {item => <td>{item.serialNumber}</td>}
+  </BillingRecords>);
+  await screen.findByText('Unknown meter');
+  fireEvent.change(screen.getByLabelText('Meters from date'), { target: { value: '2026-12-01' } });
+  expect(screen.getByText('Boundary meter')).toBeVisible();
+  expect(screen.getByText('Late meter')).toBeVisible();
+  expect(screen.queryByText('Unknown meter')).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Meters to date'), { target: { value: '2026-11-30' } });
+  expect(screen.getByRole('alert')).toHaveTextContent('From date must be on or before To date.');
+  expect(screen.getByLabelText('Meters from date')).toHaveAttribute('aria-invalid', 'true');
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(screen.queryByText(/\d+ of \d+ records match/)).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Meters from date'), { target: { value: '' } });
+  expect(screen.getByText('Early meter')).toBeVisible();
+  expect(screen.queryByText('Boundary meter')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Clear meters filters' }));
+  expect(screen.getByText('Unknown meter')).toBeVisible();
+  expect(screen.getByText('4 of 4 records match.')).toBeVisible();
 });
 
 test('a later-page read error is not presented as an empty or complete filtered dataset and can retry', async () => {

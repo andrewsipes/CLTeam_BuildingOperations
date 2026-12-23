@@ -2,6 +2,17 @@
 
 ## Billing navigation feedback (2026-12-23)
 
+The statement list orders its columns as Unit, Issue date (UTC), Adjusted
+statement total, Outstanding balance, Status and Details. Issue date is the
+original statement/run issuance date, not the billing period or due date.
+Outstanding uses authoritative adjusted charges minus recorded payments and
+labels negative credit balances. All date-bearing collections support optional
+inclusive From/To filters alongside their existing search/facets: statement/run
+issuance (UTC), meter installation, tariff effective and reading dates.
+Reversed ranges show an error, Clear resets bounds, and unknown legacy dates
+match only when date bounds are empty. No filtered subset is represented as the
+full authorized dataset; pagination and scope-reset rules remain in force.
+
 The engineer explicitly limited this redesign to Billing & utilities. Its top
 toolbar exposes Update payment terms and Issue billing period to the building
 manager, along with Review preview, confirmed issuance, Add meter and Add tariff.

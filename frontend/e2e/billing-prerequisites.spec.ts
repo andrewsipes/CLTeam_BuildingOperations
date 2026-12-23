@@ -77,6 +77,30 @@ async function expectSeparateShortcutRow(page: Page) {
   }
 }
 
+async function expectDateFilters(page: Page, title: string, day: string) {
+  const collection = page
+    .getByRole("group", { name: `${title} filters`, exact: true })
+    .locator("..");
+  const from = collection.getByLabel(`${title} from date`, { exact: true });
+  const until = collection.getByLabel(`${title} to date`, { exact: true });
+  await from.fill(day);
+  await until.fill(day);
+  await expect(collection.getByRole("table")).toBeVisible();
+  expect(await collection.getByRole("row").count()).toBeGreaterThan(1);
+  await until.fill("1900-01-01");
+  await expect(collection.getByRole("alert")).toHaveText(
+    "From date must be on or before To date.",
+  );
+  await expect(collection.getByRole("table")).toHaveCount(0);
+  await collection
+    .getByRole("button", { name: `Clear ${title.toLowerCase()} filters` })
+    .click();
+  await expect(from).toHaveValue("");
+  await expect(until).toHaveValue("");
+  await expect(collection.getByRole("alert")).toHaveCount(0);
+  await expect(collection.getByRole("table")).toBeVisible();
+}
+
 test("selected M5 prerequisites persist through the real UI, API and SQL boundary", async ({
   browser,
 }, testInfo) => {
@@ -93,6 +117,32 @@ test("selected M5 prerequisites persist through the real UI, API and SQL boundar
       name: "Statements records",
       exact: true,
     });
+    await expect(records.getByRole("columnheader")).toHaveText([
+      "Unit",
+      "Issue date (UTC)",
+      "Adjusted statement total",
+      "Outstanding balance",
+      "Status",
+      "Details",
+    ]);
+    const statements = await read(manager, `statements?buildingId=${building}`);
+    const firstStatement = statements.items[0];
+    const issueDay = new Date(firstStatement.issuedAt)
+      .toISOString()
+      .slice(0, 10);
+    await expectDateFilters(manager, "Statements", issueDay);
+    const runs = await read(manager, `billing-runs?buildingId=${building}`);
+    await expectDateFilters(
+      manager,
+      "Billing runs",
+      new Date(runs.items[0].issuedAt).toISOString().slice(0, 10),
+    );
+    const tariffs = await read(manager, `tariffs?buildingId=${building}`);
+    await expectDateFilters(
+      manager,
+      "Tariff history",
+      tariffs.items[0].effectiveFrom,
+    );
     await expect
       .poll(() =>
         records.evaluate((node) => node.scrollHeight > node.clientHeight),
@@ -277,6 +327,23 @@ test("selected M5 prerequisites persist through the real UI, API and SQL boundar
     await manager
       .getByRole("button", { name: "Close statement", exact: true })
       .click();
+    const refreshedStatements = await read(
+      manager,
+      `statements?buildingId=${building}`,
+    );
+    const updatedSummary = refreshedStatements.items.find(
+      (item: { id: string }) => item.id === detail.statement.id,
+    );
+    expect(updatedSummary.balance).toBe(detail.balance);
+    expect(updatedSummary.issuedAt).toBe(detail.statement.issuedAt);
+    await expect(
+      records.getByRole("row").nth(1).getByRole("cell").nth(3),
+    ).toHaveText(
+      new Intl.NumberFormat("en-US", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }).format(detail.balance),
+    );
 
     const yesterday = new Date(today.getTime() - 86_400_000);
     const twoDaysAgo = new Date(today.getTime() - 2 * 86_400_000);
@@ -341,6 +408,7 @@ test("selected M5 prerequisites persist through the real UI, API and SQL boundar
     const meterPage = await (await refreshedMeters).json();
     const meterCollection = manager.locator("#billing-meters");
     await expect(meterCollection).toContainText(`${meterPage.total} records`);
+    await expectDateFilters(manager, "Meters", iso(yesterday));
     const meterRow = manager
       .getByRole("row")
       .filter({ hasText: "SYNTHETIC-M5-BROWSER" });
@@ -423,6 +491,7 @@ test("selected M5 prerequisites persist through the real UI, API and SQL boundar
     ).toBeFocused();
     await meterRow.getByRole("button", { name: "View readings" }).click();
     await expect(modal.getByRole("form")).toHaveCount(0);
+    await expectDateFilters(manager, "Readings", iso(yesterday));
     const photoDownload = manager.waitForEvent("download");
     await modal
       .getByRole("button", { name: `Download reading photo ${iso(yesterday)}` })

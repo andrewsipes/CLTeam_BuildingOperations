@@ -7,6 +7,9 @@ normalized append-only child, not an update to issued charges. Its restrictive
 FKs reference Statements and Accounts; unlike Payments.ActorId, its ActorId is
 a SQL FK. Balance = issued Total + signed adjustments - payments; no mutable
 balance, payment-provider payload or embedded adjustment JSON is stored.
+The 2026-12-23 statement-list projection exposes that same derived balance and
+the original BillingRuns.IssuedAt through its existing FK; no ERD, column,
+constraint or transaction-boundary change is needed for the date/balance UI.
 Building PaymentDueDays defaults to 30. BillingRun InputFingerprint retains
 the normalized expense/due-date retry identity; individual named expense labels
 and allocated values are frozen StatementLines, not a new expense catalog.

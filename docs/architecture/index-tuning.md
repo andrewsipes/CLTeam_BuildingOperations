@@ -1,5 +1,17 @@
 # DB-C05: query indexes and measured execution plans
 
+### Statement-list projection (2026-12-23)
+
+The authorized, paged statement list now selects BillingRuns.IssuedAt by its
+primary key and independently sums payments and adjustments by StatementId.
+This extends the existing adjustment-total projection without joining both
+child collections (which would multiply rows and money). Existing StatementId
+indexes support these lookups; no index or write-path changes are introduced.
+Date filtering remains client-local after authorized metadata pagination.
+SQL-backed list/detail checks cover empty sums, multiple payments/adjustments,
+full settlement and later credits. These establish correctness, not a new
+latency benchmark; historical DB-C05 measured plans remain dated evidence.
+
 ### M5-02 photo access (2026-12-23)
 
 Optional photo bytes are not index keys or INCLUDE columns. Existing meter/date

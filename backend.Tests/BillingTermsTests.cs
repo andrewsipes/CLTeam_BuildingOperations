@@ -148,6 +148,49 @@ public sealed partial class ApiTests
     }
 
     [Fact]
+    public async Task BillingStatementListMatchesIssuedDateAndDetailBalancesWithoutAggregateFanout()
+    {
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        using var resident = factory.Client(ApiFactory.ResidentOid);
+        var (id, total) = await AdjustableStatementAsync(manager);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var issuedAt = await db.BillingRuns
+            .Where(r => db.Statements.Any(s => s.Id == id && s.BillingRunId == r.Id))
+            .Select(r => r.IssuedAt).SingleAsync();
+        async Task AssertSummary(decimal adjustmentTotal, decimal balance)
+        {
+            foreach (var client in new[] { manager, resident })
+            {
+                var list = await client.GetFromJsonAsync<JsonElement>($"/api/v1/statements?buildingId={factory.BuildingId}");
+                var item = list.GetProperty("items").EnumerateArray().Single(s => s.GetProperty("id").GetGuid() == id);
+                var detail = await client.GetFromJsonAsync<JsonElement>($"/api/v1/statements/{id}");
+                Assert.Equal(issuedAt, item.GetProperty("issuedAt").GetDateTimeOffset());
+                Assert.Equal(issuedAt, detail.GetProperty("statement").GetProperty("issuedAt").GetDateTimeOffset());
+                Assert.Equal(total, item.GetProperty("total").GetDecimal());
+                Assert.Equal(adjustmentTotal, item.GetProperty("adjustmentTotal").GetDecimal());
+                Assert.Equal(balance, item.GetProperty("balance").GetDecimal());
+                Assert.Equal(balance, detail.GetProperty("balance").GetDecimal());
+                Assert.Equal(balance, detail.GetProperty("statement").GetProperty("balance").GetDecimal());
+            }
+        }
+        await AssertSummary(0, total);
+        foreach (var amount in new[] { 1m, 2m })
+            (await resident.PostAsJsonAsync($"/api/v1/statements/{id}/simulated-payments",
+                new { idempotencyKey = Guid.NewGuid(), amount })).EnsureSuccessStatusCode();
+        foreach (var amount in new[] { -5m, 1m })
+            (await manager.PostAsJsonAsync($"/api/v1/statements/{id}/adjustments",
+                new { idempotencyKey = Guid.NewGuid(), amount, reason = "Synthetic list-balance validation" })).EnsureSuccessStatusCode();
+        await AssertSummary(-4, total - 7);
+        (await resident.PostAsJsonAsync($"/api/v1/statements/{id}/simulated-payments",
+            new { idempotencyKey = Guid.NewGuid(), amount = total - 7 })).EnsureSuccessStatusCode();
+        await AssertSummary(-4, 0);
+        (await manager.PostAsJsonAsync($"/api/v1/statements/{id}/adjustments",
+            new { idempotencyKey = Guid.NewGuid(), amount = -1m, reason = "Synthetic post-payment credit" })).EnsureSuccessStatusCode();
+        await AssertSummary(-5, -1);
+    }
+
+    [Fact]
     public async Task BillingCreditsAfterPaymentRemainVisibleWithoutPermittingFurtherOverpayment()
     {
         using var manager = factory.Client(ApiFactory.ManagerOid);

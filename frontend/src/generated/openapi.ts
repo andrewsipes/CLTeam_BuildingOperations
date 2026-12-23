@@ -6778,6 +6778,10 @@ export interface components {
             overdue: boolean;
             /** Format: double */
             adjustmentTotal: number | string;
+            /** Format: date-time */
+            issuedAt: string;
+            /** Format: double */
+            balance: number | string;
         };
         StringSegment: {
             buffer?: null | string;
