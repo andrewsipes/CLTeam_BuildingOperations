@@ -5,9 +5,10 @@ EXPOSE 8080
 FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS runtime-libc
 WORKDIR /runtime-libc
 COPY --from=base /var/lib/dpkg/status base-status
-# Update the real package payload and inventory while the chiseled base lags.
-RUN apt-get update \
-    && apt-get download libc6=2.39-0ubuntu8.13 \
+COPY --from=base /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+# Retain the pinned package when the live Ubuntu archive advances.
+RUN apt-get update -o APT::Update::Error-Mode=any --snapshot 20261222T180000Z \
+    && apt-get download --snapshot 20261222T180000Z libc6=2.39-0ubuntu8.13 \
     && mkdir -p rootfs/var/lib/dpkg/info control \
     && dpkg-deb --extract libc6_*.deb rootfs \
     && dpkg-deb --control libc6_*.deb control \
