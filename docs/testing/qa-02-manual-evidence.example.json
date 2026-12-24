@@ -1,0 +1,20 @@
+{
+  "tester": "",
+  "performedAt": "",
+  "revision": "",
+  "browser": "",
+  "screenReader": "",
+  "environment": "",
+  "checks": [
+    { "id": "keyboard-navigation", "status": "pending", "notes": "" },
+    { "id": "keyboard-dialogs", "status": "pending", "notes": "" },
+    { "id": "screen-reader-navigation", "status": "pending", "notes": "" },
+    { "id": "screen-reader-feedback", "status": "pending", "notes": "" },
+    { "id": "scenario-a", "status": "pending", "notes": "" },
+    { "id": "scenario-b", "status": "pending", "notes": "" },
+    { "id": "role-administrator", "status": "pending", "notes": "" },
+    { "id": "role-building-manager", "status": "pending", "notes": "" },
+    { "id": "role-resident", "status": "pending", "notes": "" },
+    { "id": "role-technician", "status": "pending", "notes": "" }
+  ]
+}

@@ -571,6 +571,13 @@ public sealed class MigrationSeedTests : IAsyncLifetime
         application.Buildings.Add(building);
         await application.SaveChangesAsync();
         Assert.Equal(building.Id, (await application.Buildings.SingleAsync()).Id);
+        Assert.Equal(0, await application.Database.SqlQueryRaw<int>(
+            "SELECT COUNT(*) AS [Value] FROM dbo.StatementBalances").SingleAsync());
+        Assert.Equal(0, await application.Database.SqlQuery<int>(
+            $"SELECT COUNT(*) AS [Value] FROM dbo.StatementBalancesForBuilding({building.Id})").SingleAsync());
+        Assert.Equal(0, await application.Database.SqlQuery<int>(
+            $"SELECT COUNT(*) AS [Value] FROM dbo.OutstandingStatementsForBuilding({building.Id}, {new DateOnly(2026, 12, 22)})")
+            .SingleAsync());
         await Assert.ThrowsAsync<SqlException>(() => application.Database.ExecuteSqlRawAsync(
             "CREATE TABLE [dbo].[UnauthorizedSchemaChange] ([Id] int NOT NULL)"));
         await Assert.ThrowsAsync<SqlException>(() => application.Database.ExecuteSqlRawAsync(
