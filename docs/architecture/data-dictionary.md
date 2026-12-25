@@ -75,7 +75,7 @@ request/client memory, not in SQL or browser storage.
 **M2-02 update (2026-12-15):** after the M3 draft table, `UnitAvailability`
 adds one nullable column: **34 application tables, 238 columns**.
 
-The 35 table headings below use physical table names, with the C# entity in parentheses.
+The 36 table headings below use physical table names, with the C# entity in parentheses.
 SQL types/nullability come from the
 [EF snapshot](../../backend/Migrations/OperationsDbContextModelSnapshot.cs);
 business meanings come from [entities](../../backend/Shared/Entities.cs) and
@@ -278,6 +278,7 @@ never authorize access to underlying data.
 | `Address` | `nvarchar(300)` | No | Whole display address; no structured postcode/street columns. |
 | `Contact` | `nvarchar(200)` | No | Management contact text; legacy backfill empty means not recorded. UI requires a contact; API permits empty for compatibility. Redacted in audit snapshots. |
 | `Status` | `nvarchar(40)` | No | `BuildingStatus` enum converted to exact Active/Inactive strings, not unit occupancy/repair state. New-row application/SQL default Active. Redacted in audit snapshots. |
+| `PaymentDueDays` | `int` | No | Default 30 days after UTC issuance; manager-controlled using building rowversion. SQL CHECK >= 0; application also bounds calendar arithmetic. |
 
 No secondary indexes or unique-name constraint. `CK_Building_Status` uses binary
 comparison and exact byte lengths to permit only Active/Inactive, including for
@@ -591,10 +592,18 @@ SQL does not enforce media signature or a three-attachment limit per order.
 | `UnitId` | `uniqueidentifier` | Yes | With BuildingId, composite FK -> Units(Id, BuildingId); null means building-level/shared meter. |
 | `SerialNumber` | `nvarchar(60)` | No | Globally unique serial identifier. |
 | `Utility` | `nvarchar(30)` | No | Normalized configured utility name; no FK to ConfigurationEntries. |
+| `UnitOfMeasure` | `nvarchar(20)` | Yes | Explicit measurement label, such as m3/kWh; null only for uncompleted legacy details. |
+| `InstalledOn` | `date` | Yes | Actual installation date; null for unknown legacy dates, never inferred from creation. |
 | `RetiredOn` | `date` | Yes | Final operating date; history retained, later readings rejected. |
 
 Unique index `(SerialNumber)`; nonunique `(BuildingId)`, `(UnitId, BuildingId)`.
-No SQL retirement-date CHECK; API enforces final-reading and billing boundaries.
+`CK_Meter_Details` permits both new details null or requires a non-space
+measurement label, installation date and retirement on/after installation.
+API validation additionally rejects whitespace, future installation and readings
+before installation; it protects measurement units and installation dates against
+existing readings under the building lock. Final-reading and issued-boundary
+retirement rules remain application checks. New creation requires both details;
+older update requests may omit both without clearing known values.
 
 ### Readings (MeterReading)
 
@@ -602,11 +611,26 @@ No SQL retirement-date CHECK; API enforces final-reading and billing boundaries.
 |---|---|---|---|
 | `MeterId` | `uniqueidentifier` | No | FK -> Meters.Id. |
 | `Date` | `date` | No | Reading date, unique per meter. |
+| `PeriodFrom` | `date` | Yes | Closing-period start, required for new API submissions; unknown on retained legacy readings. |
+| `PeriodUntil` | `date` | Yes | Closing-period end; permits a reading on this boundary. |
 | `Value` | `decimal(18,4)` | No | Original nonnegative cumulative reading; never overwritten by a correction. |
+| `Photo` | `varbinary(max)` | Yes | Optional immutable private PNG/JPEG, at most 2 MiB; excluded from JSON and application audit. |
+| `PhotoContentType` | `nvarchar(20)` | Yes | Server-derived `image/png` or `image/jpeg`; nullable list metadata, not client authority. |
 
 Unique index `(MeterId, Date)`; `CK_Reading_Value`: `Value >= 0`.
+Unique filtered index `(MeterId, PeriodFrom, PeriodUntil)` where both period
+columns are nonnull. `CK_Reading_Period` permits both null for retained history,
+otherwise requires `PeriodFrom < Date <= PeriodUntil` and a 1–366 day period.
+Non-identical period overlap, including a legacy dated reading inside the
+requested closing window, is an API cross-row check under the building lock.
+The SQL unique index does not itself prohibit differently bounded overlaps.
 Append-only. Future-date, monotonic, retirement and issued-boundary checks
 are application rules, not SQL cross-row constraints.
+`CK_Reading_Photo` requires both photo fields null or both present, byte length
+1–2,097,152 and an allowlisted media type. Content signature/container checks
+are API rules, not SQL image decoding. The existing append-only guards cover
+both fields. The photo migration does not backfill history; downgrade refuses
+populated photos. Reading-list projections fetch media metadata, not blobs.
 
 ### ReadingCorrections (MeterReadingCorrection)
 
@@ -649,6 +673,7 @@ Unique index `(BuildingId, Utility, EffectiveFrom)`.
 | `Allocation` | `int` | No | AllocationMethod ordinal. |
 | `IssuedAt` | `datetimeoffset` | No | Issuance time; this table represents issued runs, not editable previews. |
 | `DueDate` | `date` | No | Statement payment due date for the run, at/after Until. |
+| `InputFingerprint` | `nvarchar(64)` | Yes | Normalized shared/named expenses, allocation and resolved due-date retry identity; null for historical runs. Not an ETag or full provenance ledger. |
 
 Unique index `(BuildingId, From, Until)`.
 `CK_Billing_Dates`: `Until > From AND SharedCost >= 0 AND DueDate >= Until`.
@@ -670,6 +695,12 @@ Unique index `(BillingRunId, UnitId)`; nonunique `(UnitId)`, `(HouseholdId)`.
 Financial/ownership identity is immutable; Overdue can change. Total-versus-line
 sum, same-building ownership and overpayment are application invariants.
 No persisted currency, balance, lease FK or preview fingerprint.
+
+**List projection (2026-12-23):** API `issuedAt` reads BillingRuns.IssuedAt
+through BillingRunId; `balance` derives Total + SUM(StatementAdjustments.Amount)
+- SUM(Payments.Amount), using zero for empty sums. These are response fields,
+not new columns or denormalized balance copies. Negative balances retain credit
+meaning. Existing keys, indexes, nullability and ERD relationships are unchanged.
 
 **BE-C08 (2026-12-22):** overdue marking and simulated payments share the
 statement-row guard. The worker rechecks the balance after locking, so a
@@ -697,11 +728,46 @@ rate FK/column; do not present this as a complete calculation-provenance ledger.
 | `IdempotencyKey` | `uniqueidentifier` | No | Caller-supplied retry key; API rejects empty GUID. |
 | `Amount` | `decimal(18,4)` | No | Positive amount with at most two nonzero fractional digits. |
 | `At` | `datetimeoffset` | No | Recorded payment time. |
+| `PaymentDate` | `date` | Yes | Manager-supplied or fake-provider date; unknown for legacy rows, not inferred from At. |
+| `Method` | `nvarchar(30)` | Yes | Nonblank manager method or Simulation; unknown for legacy rows. |
+| `Reference` | `nvarchar(120)` | Yes | Nonblank descriptive receipt reference; not unique. Redacted from application audit. |
 
 Unique index `(ActorId, IdempotencyKey)`; nonunique `(StatementId)`.
 `CK_Payment_Amount`: `Amount > 0 AND Amount = ROUND(Amount, 2)`.
 Append-only simulated entries, not bank transactions. API locks and sums prior
 payments to reject overpayment and conflicting retries; balance is derived.
+`CK_Payment_Metadata` requires either all three new fields null or all supplied
+with nonblank method/reference. Future dates and role-required metadata are
+API rules. No provider credentials or real transaction identifiers are needed.
+
+### StatementAdjustments (StatementAdjustment)
+
+Includes the common Id/Version columns.
+
+| Column | SQL type | Null | Meaning / reference |
+|---|---|---|---|
+| `StatementId` | `uniqueidentifier` | No | Restrictive FK -> Statements.Id; immutable billed identity. |
+| `ActorId` | `uniqueidentifier` | No | Restrictive FK -> Accounts.Id; authenticated scoped manager. |
+| `IdempotencyKey` | `uniqueidentifier` | No | Unique with ActorId; nonempty enforced by API. |
+| `Amount` | `decimal(18,4)` | No | Signed, nonzero two-decimal adjustment. |
+| `Reason` | `nvarchar(500)` | No | Required nonblank explanation, visible within statement scope; redacted in audit. |
+| `At` | `datetimeoffset` | No | UTC recording instant. |
+
+Unique `IX_StatementAdjustments_ActorId_IdempotencyKey (ActorId, IdempotencyKey)`
+also serves the ActorId FK. Nonunique `IX_StatementAdjustments_StatementId
+(StatementId)` supports history/sums. Both ascending, no INCLUDE/filter.
+`CK_Adjustment_Details` checks nonzero/two-decimal Amount and nonblank trimmed
+Reason. EF and SQL UPDATE/DELETE guards make rows append-only. The insert audit
+trigger is set-based, validates session attribution and redacts Reason.
+API statement locking enforces nonnegative adjusted charges; that aggregate
+rule is not a SQL CHECK. Payments can exceed later corrected charges, exposing
+a credit owed without refunding or overwriting history.
+
+`dbo.StatementBalances` retains original Total, adds AdjustmentTotal and
+AdjustedTotal, and subtracts independently aggregated payments for Balance.
+Existing inline TVFs retain their original explicit column contracts and
+scoping predicates while using the revised Balance. A SQL view/TVF is not
+an API authorization grant.
 
 ## M6: communications and delivery
 

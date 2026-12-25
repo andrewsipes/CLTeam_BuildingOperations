@@ -96,6 +96,7 @@ public sealed class MigrationSeedTests : IAsyncLifetime
     {
         await db.Database.MigrateAsync();
         await DemoSeedData.SeedAsync(db, Config(), Development, TimeProvider.System);
+        await RestoreLegacyMeterFixtureAsync();
         await db.GetService<IMigrator>().MigrateAsync("20261220160755_FloorLayoutFeatures");
         var floor = await db.Floors.FirstAsync();
         var retained = new LayoutFeature
@@ -141,6 +142,7 @@ public sealed class MigrationSeedTests : IAsyncLifetime
     {
         await db.Database.MigrateAsync();
         await DemoSeedData.SeedAsync(db, Config(), Development, TimeProvider.System);
+        await RestoreLegacyMeterFixtureAsync();
         var unit = await db.Units.AsNoTracking().Where(u => !u.IsCommonSpace).FirstAsync();
         await db.GetService<IMigrator>().MigrateAsync("20261220171111_RemoveDoorLayoutFeatures");
         var id = Guid.NewGuid();
@@ -167,6 +169,62 @@ public sealed class MigrationSeedTests : IAsyncLifetime
         Assert.Equal(68, await db.Units.CountAsync());
         Assert.Equal(60, await db.Leases.CountAsync());
         Assert.Null((await db.Units.AsNoTracking().SingleAsync(u => u.Id == unit.Id)).DeletedAt);
+    }
+
+    [Fact]
+    public async Task ReadingPhotoUpgradePreservesHistoryEnforcesSqlBoundsAndBlocksDataLosingDowngrade()
+    {
+        await db.Database.MigrateAsync();
+        await DemoSeedData.SeedAsync(db, Config(), Development, TimeProvider.System);
+        const string baseline = "20261222233608_SimulatedPaymentDetails";
+        await db.GetService<IMigrator>().MigrateAsync(baseline);
+        var before = await db.Database.SqlQueryRaw<string>(
+            "SELECT (SELECT * FROM Readings ORDER BY Id FOR JSON PATH, INCLUDE_NULL_VALUES) AS [Value]").SingleAsync();
+        await db.Database.MigrateAsync();
+        Assert.False(db.Database.HasPendingModelChanges());
+        Assert.All(await db.Readings.AsNoTracking().ToListAsync(), r =>
+        {
+            Assert.Null(r.Photo);
+            Assert.Null(r.PhotoContentType);
+        });
+        await db.GetService<IMigrator>().MigrateAsync(baseline);
+        Assert.Equal(before, await db.Database.SqlQueryRaw<string>(
+            "SELECT (SELECT * FROM Readings ORDER BY Id FOR JSON PATH, INCLUDE_NULL_VALUES) AS [Value]").SingleAsync());
+        await db.Database.MigrateAsync();
+        var meter = await db.Meters.Select(m => m.Id).FirstAsync();
+        var id = Guid.NewGuid();
+        var date = new DateOnly(2090, 1, 1);
+        foreach (var bytes in new[] { Array.Empty<byte>(), new byte[2_097_153] })
+        {
+            Assert.Equal(547, (await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT Readings (Id, MeterId, Date, Value, Photo, PhotoContentType)
+                VALUES ({id}, {meter}, {date}, 10, {bytes}, 'image/png')
+                """))).Number);
+        }
+        Assert.Equal(547, (await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT Readings (Id, MeterId, Date, Value, PhotoContentType)
+            VALUES ({id}, {meter}, {date}, 10, 'image/png')
+            """))).Number);
+        var reading = new MeterReading { MeterId = meter, Date = date, Value = 10, Photo = new byte[] { 1 }, PhotoContentType = "image/png" };
+        db.Readings.Add(reading);
+        await db.SaveChangesAsync();
+        Assert.Equal(51000, (await Assert.ThrowsAsync<SqlException>(
+            () => db.GetService<IMigrator>().MigrateAsync(baseline))).Number);
+        Assert.Equal(new byte[] { 1 }, (await db.Readings.AsNoTracking().SingleAsync(r => r.Id == reading.Id)).Photo);
+    }
+
+    private async Task RestoreLegacyMeterFixtureAsync()
+    {
+        // These isolated pre-M5 upgrade fixtures must represent the original unknown metadata.
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlRawAsync("""
+            DISABLE TRIGGER [TR_Readings_Immutable] ON [Readings];
+            UPDATE [Readings] SET [PeriodFrom] = NULL, [PeriodUntil] = NULL;
+            ENABLE TRIGGER [TR_Readings_Immutable] ON [Readings];
+            UPDATE [Meters] SET [InstalledOn] = NULL, [UnitOfMeasure] = NULL;
+            """);
+        await tx.CommitAsync();
+        db.ChangeTracker.Clear();
     }
 
     [Fact]
@@ -227,7 +285,20 @@ public sealed class MigrationSeedTests : IAsyncLifetime
         Assert.Equal(720, await db.Statements.CountAsync());
         Assert.Equal(24, await db.BillingRuns.CountAsync());
         Assert.Equal(840, await db.Readings.CountAsync());
+        Assert.All(await db.Meters.ToListAsync(), meter =>
+        {
+            Assert.Equal("m3", meter.UnitOfMeasure);
+            Assert.Equal(new DateOnly(2025, 10, 1), meter.InstalledOn);
+        });
+        Assert.All(await db.Buildings.ToListAsync(), building => Assert.Equal(30, building.PaymentDueDays));
+        Assert.All(await db.BillingRuns.ToListAsync(), run =>
+            Assert.Equal(DateOnly.FromDateTime(run.IssuedAt.UtcDateTime).AddDays(30), run.DueDate));
         var readings = await db.Readings.OrderBy(r => r.Date).ToListAsync();
+        Assert.All(readings, reading =>
+        {
+            Assert.Equal(reading.Date.AddMonths(-1), reading.PeriodFrom);
+            Assert.Equal(reading.Date, reading.PeriodUntil);
+        });
         foreach (var meter in readings.GroupBy(r => r.MeterId))
         {
             Assert.Equal(Enumerable.Range(0, 14).Select(i => new DateOnly(2025, 11, 1).AddMonths(i)),
@@ -294,6 +365,103 @@ public sealed class MigrationSeedTests : IAsyncLifetime
         Assert.Equal(63, await db.Ownerships.CountAsync());
         await Assert.ThrowsAsync<InvalidOperationException>(() => DemoSeedData.SeedAsync(db, Config(seed: "43"), Development, TimeProvider.System));
         await Assert.ThrowsAsync<InvalidOperationException>(() => DemoSeedData.SeedAsync(db, Config("2027-01-01"), Development, TimeProvider.System));
+    }
+
+    [Fact]
+    public async Task MeterDetailsUpgradePreservesUnknownHistoryAndExistingCatalogAndRejectsDataLosingDowngrade()
+    {
+        var migrations = db.Database.GetMigrations().ToArray();
+        var index = Array.FindIndex(migrations, m => m.EndsWith("_MeterDetails", StringComparison.Ordinal));
+        Assert.True(index > 0);
+        var previous = migrations[index - 1];
+        await db.GetService<IMigrator>().MigrateAsync(previous);
+        var building = Guid.NewGuid();
+        var meter = Guid.NewGuid();
+        var reading = Guid.NewGuid();
+        var catalog = Guid.NewGuid();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT Buildings (Id, Name, Address, Contact, Status)
+                VALUES ({building}, N'Synthetic meter upgrade', N'Synthetic', N'Office', N'Active');
+            INSERT Meters (Id, BuildingId, SerialNumber, Utility)
+                VALUES ({meter}, {building}, N'Retained meter', N'water');
+            INSERT Readings (Id, MeterId, Date, Value)
+                VALUES ({reading}, {meter}, '2026-01-02', 12.5);
+            INSERT ConfigurationEntries (Id, Enabled, Kind, Name)
+                VALUES ({catalog}, 0, 1, N'hot-water');
+            """);
+        var version = await db.Meters.Where(m => m.Id == meter).Select(m => m.Version).SingleAsync();
+        await db.Database.MigrateAsync();
+        var saved = await db.Meters.AsNoTracking().SingleAsync();
+        Assert.Equal(meter, saved.Id);
+        Assert.Equal(version, saved.Version);
+        Assert.Null(saved.InstalledOn);
+        Assert.Null(saved.UnitOfMeasure);
+        Assert.Equal(12.5m, (await db.Readings.AsNoTracking().SingleAsync()).Value);
+        var existingCatalog = await db.ConfigurationEntries.AsNoTracking().SingleAsync(c => c.Name == "hot-water");
+        Assert.Equal(catalog, existingCatalog.Id);
+        Assert.False(existingCatalog.Enabled);
+        Assert.False(db.Database.HasPendingModelChanges());
+        await db.GetService<IMigrator>().MigrateAsync(previous);
+        await db.Database.MigrateAsync();
+        Assert.Equal(version, (await db.Meters.AsNoTracking().SingleAsync()).Version);
+        await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE Meters SET UnitOfMeasure = N'm3' WHERE Id = {meter}"));
+        await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE Meters SET UnitOfMeasure = N'm3', InstalledOn = '2026-01-02', RetiredOn = '2026-01-01' WHERE Id = {meter}"));
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE Meters SET UnitOfMeasure = N'm3', InstalledOn = '2026-01-01' WHERE Id = {meter}");
+        var failure = await Assert.ThrowsAsync<SqlException>(() => db.GetService<IMigrator>().MigrateAsync(previous));
+        Assert.Contains("would be lost", failure.Message);
+        var retained = await db.Meters.AsNoTracking().SingleAsync();
+        Assert.Equal("m3", retained.UnitOfMeasure);
+        Assert.Equal(new DateOnly(2026, 1, 1), retained.InstalledOn);
+    }
+
+    [Fact]
+    public async Task ReadingPeriodsUpgradePreservesLegacyRowsAndEnforcesSqlBoundsAndUniquePeriods()
+    {
+        var migrations = db.Database.GetMigrations().ToArray();
+        var index = Array.FindIndex(migrations, m => m.EndsWith("_ReadingPeriods", StringComparison.Ordinal));
+        Assert.True(index > 0);
+        var previous = migrations[index - 1];
+        await db.GetService<IMigrator>().MigrateAsync(previous);
+        var building = Guid.NewGuid();
+        var meter = Guid.NewGuid();
+        var legacy = Guid.NewGuid();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT Buildings (Id, Name, Address, Contact, Status)
+                VALUES ({building}, N'Synthetic reading upgrade', N'Synthetic', N'Office', N'Active');
+            INSERT Meters (Id, BuildingId, SerialNumber, Utility)
+                VALUES ({meter}, {building}, N'Period upgrade', N'water');
+            INSERT Readings (Id, MeterId, Date, Value)
+                VALUES ({legacy}, {meter}, '2025-12-01', 10);
+            """);
+        var version = await db.Readings.Where(r => r.Id == legacy).Select(r => r.Version).SingleAsync();
+        await db.Database.MigrateAsync();
+        var saved = await db.Readings.AsNoTracking().SingleAsync();
+        Assert.Equal(version, saved.Version);
+        Assert.Null(saved.PeriodFrom);
+        Assert.Null(saved.PeriodUntil);
+        var next = Guid.NewGuid();
+        var duplicate = Guid.NewGuid();
+        var invalid = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT Readings (Id, MeterId, Date, Value, PeriodFrom)
+                VALUES ({next}, {meter}, '2026-01-31', 20, '2026-01-01');
+            """));
+        Assert.Equal(547, invalid.Number);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT Readings (Id, MeterId, Date, Value, PeriodFrom, PeriodUntil)
+                VALUES ({next}, {meter}, '2026-01-31', 20, '2026-01-01', '2026-02-01');
+            """);
+        var unique = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT Readings (Id, MeterId, Date, Value, PeriodFrom, PeriodUntil)
+                VALUES ({duplicate}, {meter}, '2026-02-01', 20, '2026-01-01', '2026-02-01');
+            """));
+        Assert.Contains(unique.Number, new[] { 2601, 2627 });
+        var downgrade = await Assert.ThrowsAsync<SqlException>(() => db.GetService<IMigrator>().MigrateAsync(previous));
+        Assert.Contains("would be lost", downgrade.Message);
+        Assert.Equal(2, await db.Readings.CountAsync());
+        Assert.False(db.Database.HasPendingModelChanges());
     }
 
     [Fact]
@@ -644,6 +812,112 @@ public sealed class MigrationSeedTests : IAsyncLifetime
         Assert.Null(draft.Deposit);
         Assert.Null(draft.Notes);
         Assert.False(db.Database.HasPendingModelChanges());
+    }
+
+    [Fact]
+    public async Task BillingTermsUpgradeRetainsIssuedHistoryAndGuardsConstraintsAndDataLosingDowngrade()
+    {
+        await db.Database.MigrateAsync();
+        await DemoSeedData.SeedAsync(db, Config(), Development, TimeProvider.System);
+        const string baseline = "20261222230509_ReadingPeriods";
+        await db.GetService<IMigrator>().MigrateAsync(baseline);
+        var retained = await db.Database.SqlQueryRaw<string>(
+            "SELECT (SELECT * FROM Statements ORDER BY Id FOR JSON PATH, INCLUDE_NULL_VALUES) AS [Value]").SingleAsync();
+        await db.Database.MigrateAsync();
+        Assert.False(db.Database.HasPendingModelChanges());
+        Assert.All(await db.Buildings.AsNoTracking().ToListAsync(), b => Assert.Equal(30, b.PaymentDueDays));
+        Assert.All(await db.BillingRuns.AsNoTracking().ToListAsync(), r => Assert.Null(r.InputFingerprint));
+        Assert.Equal(retained, await db.Database.SqlQueryRaw<string>(
+            "SELECT (SELECT * FROM Statements ORDER BY Id FOR JSON PATH, INCLUDE_NULL_VALUES) AS [Value]").SingleAsync());
+        var building = await db.Buildings.Select(b => b.Id).FirstAsync();
+        var invalid = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE Buildings SET PaymentDueDays = -1 WHERE Id = {building}"));
+        Assert.Equal(547, invalid.Number);
+        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE Buildings SET PaymentDueDays = 7 WHERE Id = {building}");
+        Assert.Equal(51000, (await Assert.ThrowsAsync<SqlException>(
+            () => db.GetService<IMigrator>().MigrateAsync(baseline))).Number);
+        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE Buildings SET PaymentDueDays = 30 WHERE Id = {building}");
+        await db.GetService<IMigrator>().MigrateAsync(baseline);
+        Assert.Equal(0, await db.Database.SqlQueryRaw<int>(
+            "SELECT COUNT(*) AS [Value] FROM sys.tables WHERE name = N'StatementAdjustments'").SingleAsync());
+        await db.Database.MigrateAsync();
+        var statement = await db.Statements.AsNoTracking().FirstAsync();
+        var actor = await db.Accounts.Select(a => a.Id).FirstAsync();
+        var adjustment = new StatementAdjustment
+        {
+            StatementId = statement.Id,
+            ActorId = actor,
+            IdempotencyKey = Guid.NewGuid(),
+            Amount = 1,
+            Reason = "Synthetic migration adjustment",
+            At = DateTimeOffset.UtcNow
+        };
+        db.StatementAdjustments.Add(adjustment);
+        await db.SaveChangesAsync();
+        Assert.Equal(51000, (await Assert.ThrowsAsync<SqlException>(
+            () => db.GetService<IMigrator>().MigrateAsync(baseline))).Number);
+        Assert.Equal(1, await db.StatementAdjustments.CountAsync());
+        Assert.Equal(retained, await db.Database.SqlQueryRaw<string>(
+            "SELECT (SELECT * FROM Statements ORDER BY Id FOR JSON PATH, INCLUDE_NULL_VALUES) AS [Value]").SingleAsync());
+    }
+
+    [Fact]
+    public async Task SimulatedPaymentDetailsUpgradePreservesUnknownHistoryEnforcesCompleteMetadataAndGuardsDowngrade()
+    {
+        await db.Database.MigrateAsync();
+        await SeedData.SeedAsync(db);
+        var lease = await db.Leases.FirstAsync();
+        var building = await db.Units.Where(u => u.Id == lease.UnitId).Select(u => u.BuildingId).SingleAsync();
+        var run = new BillingRun
+        {
+            BuildingId = building,
+            From = lease.From,
+            Until = lease.From.AddDays(1),
+            DueDate = lease.From.AddDays(30),
+            IssuedAt = DateTimeOffset.UtcNow
+        };
+        var statement = new Statement { BillingRunId = run.Id, UnitId = lease.UnitId, HouseholdId = lease.HouseholdId, Total = 100 };
+        var payment = new SimulatedPayment
+        {
+            StatementId = statement.Id,
+            ActorId = Guid.NewGuid(),
+            Amount = 1,
+            IdempotencyKey = Guid.NewGuid(),
+            At = DateTimeOffset.UtcNow
+        };
+        db.BillingRuns.Add(run); db.Statements.Add(statement); db.Payments.Add(payment);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        const string baseline = "20261222231917_BillingTermsAndAdjustments";
+        await db.GetService<IMigrator>().MigrateAsync(baseline);
+        var retained = await db.Database.SqlQueryRaw<string>(
+            "SELECT (SELECT Id, StatementId, ActorId, IdempotencyKey, Amount, At, Version FROM Payments ORDER BY Id FOR JSON PATH, INCLUDE_NULL_VALUES) AS [Value]").SingleAsync();
+        await db.Database.MigrateAsync();
+        Assert.False(db.Database.HasPendingModelChanges());
+        var legacy = await db.Payments.AsNoTracking().SingleAsync();
+        Assert.Null(legacy.PaymentDate); Assert.Null(legacy.Method); Assert.Null(legacy.Reference);
+        Assert.Equal(retained, await db.Database.SqlQueryRaw<string>(
+            "SELECT (SELECT Id, StatementId, ActorId, IdempotencyKey, Amount, At, Version FROM Payments ORDER BY Id FOR JSON PATH, INCLUDE_NULL_VALUES) AS [Value]").SingleAsync());
+        var invalid = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT Payments (Id, StatementId, ActorId, IdempotencyKey, Amount, At, PaymentDate) VALUES ({Guid.NewGuid()}, {statement.Id}, {payment.ActorId}, {Guid.NewGuid()}, 1, {payment.At}, {DateOnly.FromDateTime(DateTime.UtcNow)})"));
+        Assert.Equal(547, invalid.Number);
+        await db.GetService<IMigrator>().MigrateAsync(baseline);
+        await db.Database.MigrateAsync();
+        db.Payments.Add(new SimulatedPayment
+        {
+            StatementId = statement.Id,
+            ActorId = payment.ActorId,
+            Amount = 1,
+            IdempotencyKey = Guid.NewGuid(),
+            At = DateTimeOffset.UtcNow,
+            PaymentDate = DateOnly.FromDateTime(DateTime.UtcNow),
+            Method = "Cash",
+            Reference = "Synthetic retained receipt"
+        });
+        await db.SaveChangesAsync();
+        Assert.Equal(51000, (await Assert.ThrowsAsync<SqlException>(
+            () => db.GetService<IMigrator>().MigrateAsync(baseline))).Number);
+        Assert.Equal(2, await db.Payments.CountAsync());
     }
 
     [Theory]

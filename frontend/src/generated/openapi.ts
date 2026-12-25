@@ -4691,7 +4691,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["PageOfMeterResponse"];
+                        "application/json": components["schemas"]["PageOfMeterResponse"];
+                        "text/json": components["schemas"]["PageOfMeterResponse"];
+                    };
                 };
             };
         };
@@ -4719,9 +4723,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "text/plain": components["schemas"]["Meter"];
-                        "application/json": components["schemas"]["Meter"];
-                        "text/json": components["schemas"]["Meter"];
+                        "text/plain": components["schemas"]["MeterResponse"];
+                        "application/json": components["schemas"]["MeterResponse"];
+                        "text/json": components["schemas"]["MeterResponse"];
                     };
                 };
             };
@@ -4763,7 +4767,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["Meter"];
+                        "application/json": components["schemas"]["MeterResponse"];
                     };
                 };
                 /** @description Unprocessable Entity */
@@ -4849,8 +4853,58 @@ export interface paths {
                         "text/json": components["schemas"]["MeterReading"];
                     };
                 };
+                /** @description Payload Too Large */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meters/{id}/readings/{readingId}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    readingId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/png": components["schemas"]["FileContentResult"];
+                        "image/jpeg": components["schemas"]["FileContentResult"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5025,7 +5079,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["StatementPreview"][];
+                        "application/json": components["schemas"]["StatementPreview"][];
+                        "text/json": components["schemas"]["StatementPreview"][];
+                    };
                 };
             };
         };
@@ -5137,7 +5195,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["PageOfStatementSummary"];
+                        "application/json": components["schemas"]["PageOfStatementSummary"];
+                        "text/json": components["schemas"]["PageOfStatementSummary"];
+                    };
                 };
             };
         };
@@ -5172,12 +5234,142 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["StatementDetail"];
+                        "application/json": components["schemas"]["StatementDetail"];
+                        "text/json": components["schemas"]["StatementDetail"];
+                    };
                 };
             };
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/billing-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["BillingSettings"];
+                        "application/json": components["schemas"]["BillingSettings"];
+                        "text/json": components["schemas"]["BillingSettings"];
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["BillingSettingsRequest"];
+                    "text/json": components["schemas"]["BillingSettingsRequest"];
+                    "application/*+json": components["schemas"]["BillingSettingsRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["BillingSettings"];
+                        "application/json": components["schemas"]["BillingSettings"];
+                        "text/json": components["schemas"]["BillingSettings"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/statements/{id}/adjustments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AdjustmentRequest"];
+                    "text/json": components["schemas"]["AdjustmentRequest"];
+                    "application/*+json": components["schemas"]["AdjustmentRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["AdjustmentResponse"];
+                        "application/json": components["schemas"]["AdjustmentResponse"];
+                        "text/json": components["schemas"]["AdjustmentResponse"];
+                    };
+                };
+                /** @description Created */
+                201: {
+                    headers: {
+                        /** @description URI reference identifying the resource created by the request. */
+                        Location: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["AdjustmentResponse"];
+                        "application/json": components["schemas"]["AdjustmentResponse"];
+                        "text/json": components["schemas"]["AdjustmentResponse"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -5262,6 +5454,27 @@ export interface components {
             enabled: null | boolean;
             /** Format: byte */
             version: string;
+        };
+        AdjustmentRequest: {
+            /** Format: uuid */
+            idempotencyKey: string;
+            /** Format: double */
+            amount: number | string;
+            reason: string;
+        };
+        AdjustmentResponse: {
+            /** Format: uuid */
+            id: string;
+            replayed: boolean;
+        };
+        AdjustmentView: {
+            /** Format: uuid */
+            id: string;
+            /** Format: double */
+            amount: number | string;
+            reason: string;
+            /** Format: date-time */
+            at: string;
         };
         /** @enum {string} */
         AllocationMethod: "Equal" | "FloorArea";
@@ -5383,8 +5596,21 @@ export interface components {
             sharedCost: number | string;
             allocation: components["schemas"]["AllocationMethod"];
             /** Format: date */
-            dueDate: string;
+            dueDate?: null | string;
             expectedFingerprints?: null | string[];
+            expenses?: null | components["schemas"]["CommonExpenseInput"][];
+        };
+        BillingSettings: {
+            /** Format: int32 */
+            dueDays: number | string;
+            /** Format: byte */
+            version: string;
+        };
+        BillingSettingsRequest: {
+            /** Format: int32 */
+            dueDays: number | string;
+            /** Format: byte */
+            version: string;
         };
         /**
          * @example {
@@ -5392,6 +5618,7 @@ export interface components {
          *       "address": "100 Sample Street",
          *       "contact": "Office - office@example.invalid",
          *       "status": "Active",
+         *       "paymentDueDays": 30,
          *       "id": "10000000-0000-0000-0000-000000000001",
          *       "version": "AAAAAAAAAAE="
          *     }
@@ -5401,6 +5628,8 @@ export interface components {
             address: string;
             contact: string;
             status: components["schemas"]["BuildingStatus"];
+            /** Format: int32 */
+            paymentDueDays: number | string;
             /** Format: uuid */
             id: string;
             /** Format: byte */
@@ -5470,6 +5699,16 @@ export interface components {
             /** @default true */
             enabled: boolean;
         };
+        ChargeLine: {
+            description: string;
+            /** Format: double */
+            amount: number | string;
+        };
+        CommonExpenseInput: {
+            name: string;
+            /** Format: double */
+            amount: number | string;
+        };
         ConfigurationEntry: {
             kind?: components["schemas"]["ConfigurationKind"];
             name?: string;
@@ -5531,6 +5770,20 @@ export interface components {
             /** Format: byte */
             version: string;
             userName: null | string;
+        };
+        EntityTagHeaderValue: {
+            tag?: components["schemas"]["StringSegment"];
+            isWeak?: boolean;
+        };
+        FileContentResult: {
+            /** Format: byte */
+            fileContents?: string;
+            contentType?: null | string;
+            fileDownloadName?: null | string;
+            /** Format: date-time */
+            lastModified?: null | string;
+            entityTag?: null | components["schemas"]["EntityTagHeaderValue"];
+            enableRangeProcessing?: boolean;
         };
         FinanceSnapshot: {
             /** Format: double */
@@ -5896,20 +6149,6 @@ export interface components {
             /** Format: date */
             until: null | string;
         };
-        Meter: {
-            /** Format: uuid */
-            buildingId?: string;
-            /** Format: uuid */
-            unitId?: null | string;
-            serialNumber?: string;
-            utility?: string;
-            /** Format: date */
-            retiredOn?: null | string;
-            /** Format: uuid */
-            id?: string;
-            /** Format: byte */
-            version?: string;
-        };
         MeteringSnapshot: {
             /** Format: date */
             periodStart: string;
@@ -5924,6 +6163,10 @@ export interface components {
             meterId?: string;
             /** Format: date */
             date?: string;
+            /** Format: date */
+            periodFrom?: null | string;
+            /** Format: date */
+            periodUntil?: null | string;
             /** Format: double */
             value?: number | string;
             /** Format: uuid */
@@ -5955,6 +6198,26 @@ export interface components {
             unitId: null | string;
             serialNumber: string;
             utility: string;
+            unitOfMeasure: string;
+            /** Format: date */
+            installedOn: null | string;
+        };
+        MeterResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: byte */
+            version: string;
+            /** Format: uuid */
+            buildingId: string;
+            /** Format: uuid */
+            unitId: null | string;
+            serialNumber: string;
+            utility: string;
+            unitOfMeasure: null | string;
+            /** Format: date */
+            installedOn: null | string;
+            /** Format: date */
+            retiredOn: null | string;
         };
         MeterSnapshot: {
             /** Format: uuid */
@@ -5975,6 +6238,9 @@ export interface components {
             retiredOn: null | string;
             /** Format: byte */
             version: string;
+            unitOfMeasure?: null | string;
+            /** Format: date */
+            installedOn?: null | string;
         };
         MoveInRequest: {
             /** Format: uuid */
@@ -6079,6 +6345,7 @@ export interface components {
          *           "address": "100 Sample Street",
          *           "contact": "Office - office@example.invalid",
          *           "status": "Active",
+         *           "paymentDueDays": 30,
          *           "id": "10000000-0000-0000-0000-000000000001",
          *           "version": "AAAAAAAAAAE="
          *         }
@@ -6124,6 +6391,15 @@ export interface components {
             /** Format: int32 */
             total: number | string;
         };
+        PageOfMeterResponse: {
+            items: components["schemas"]["MeterResponse"][];
+            /** Format: int32 */
+            pageNumber: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
         PageOfNotification: {
             items: components["schemas"]["Notification"][];
             /** Format: int32 */
@@ -6162,6 +6438,15 @@ export interface components {
         };
         PageOfReadingView: {
             items: components["schemas"]["ReadingView"][];
+            /** Format: int32 */
+            pageNumber: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
+        PageOfStatementSummary: {
+            items: components["schemas"]["StatementSummary"][];
             /** Format: int32 */
             pageNumber: number | string;
             /** Format: int32 */
@@ -6228,6 +6513,22 @@ export interface components {
             idempotencyKey: string;
             /** Format: double */
             amount: number | string;
+            /** Format: date */
+            paymentDate?: null | string;
+            method?: null | string;
+            reference?: null | string;
+        };
+        PaymentView: {
+            /** Format: uuid */
+            id: string;
+            /** Format: double */
+            amount: number | string;
+            /** Format: date */
+            paymentDate: null | string;
+            method: null | string;
+            reference: null | string;
+            /** Format: date-time */
+            at: string;
         };
         PeriodUpdateRequest: {
             /** Format: date */
@@ -6331,6 +6632,12 @@ export interface components {
             date: string;
             /** Format: double */
             value: number | string;
+            /** Format: date */
+            periodFrom: null | string;
+            /** Format: date */
+            periodUntil: null | string;
+            /** Format: byte */
+            photo?: null | string;
         };
         ReadingView: {
             /** Format: uuid */
@@ -6341,6 +6648,11 @@ export interface components {
             meterId: string;
             /** Format: date */
             date: string;
+            /** Format: date */
+            periodFrom?: null | string;
+            /** Format: date */
+            periodUntil?: null | string;
+            photoContentType?: null | string;
             /** Format: double */
             value: number | string;
             /** Format: double */
@@ -6405,6 +6717,32 @@ export interface components {
             /** Format: int32 */
             autoCloseHours: number | string;
         };
+        StatementDetail: {
+            statement: components["schemas"]["StatementSummary"];
+            lines: components["schemas"]["ChargeLine"][];
+            /** Format: double */
+            paid: number | string;
+            adjustments: components["schemas"]["AdjustmentView"][];
+            /** Format: double */
+            adjustedTotal: number | string;
+            /** Format: double */
+            balance: number | string;
+            /** Format: date */
+            dueDate: string;
+            payments: components["schemas"]["PaymentView"][];
+        };
+        StatementPreview: {
+            /** Format: uuid */
+            unitId: string;
+            /** Format: uuid */
+            householdId: string;
+            /** Format: double */
+            total: number | string;
+            lines: components["schemas"]["ChargeLine"][];
+            fingerprint: string;
+            /** Format: date */
+            dueDate: string;
+        };
         StatementSnapshot: {
             /** Format: uuid */
             id: string;
@@ -6423,6 +6761,36 @@ export interface components {
             paid: number | string;
             /** Format: double */
             balance: number | string;
+        };
+        StatementSummary: {
+            /** Format: uuid */
+            id: string;
+            /** Format: byte */
+            version: string;
+            /** Format: uuid */
+            billingRunId: string;
+            /** Format: uuid */
+            unitId: string;
+            /** Format: uuid */
+            householdId: string;
+            /** Format: double */
+            total: number | string;
+            overdue: boolean;
+            /** Format: double */
+            adjustmentTotal: number | string;
+            /** Format: date-time */
+            issuedAt: string;
+            /** Format: double */
+            balance: number | string;
+        };
+        StringSegment: {
+            buffer?: null | string;
+            /** Format: int32 */
+            offset?: number | string;
+            /** Format: int32 */
+            length?: number | string;
+            value?: null | string;
+            hasValue?: boolean;
         };
         Tariff: {
             /** Format: uuid */

@@ -9,10 +9,13 @@ $state = @{}
 function npm {
     $global:LASTEXITCODE = 0
     if ($args -contains '--list') {
+        $extra = if ($state.mode -eq 'exclude-billing') {
+            @(@{ file = 'billing-prerequisites.spec.ts'; line = 30 })
+        } else { @() }
         return (@{
             config = @{ rootDir = (Join-Path $PSScriptRoot '..\frontend\e2e') }
             suites = @(@{
-                specs = @(@{ file = 'one[map].spec.ts'; line = 10 })
+                specs = @(@{ file = 'one[map].spec.ts'; line = 10 }) + $extra
                 suites = @(@{ specs = @(@{ file = 'two.spec.ts'; line = 20 }) })
             })
         } | ConvertTo-Json -Depth 10 -Compress)
@@ -45,16 +48,17 @@ try {
     $env:DEMO_PASSWORD = [guid]::NewGuid().ToString('N')
     $env:DEMO_REFERENCE_DATE = '2026-12-16'
     $env:SIGNATURE_BASE_URL = 'original-test-origin'
-    foreach ($case in @('success', 'scenario-failure', 'restart-failure', 'wrong-port', 'protected-project')) {
+    foreach ($case in @('success', 'exclude-billing', 'scenario-failure', 'restart-failure', 'wrong-port', 'protected-project')) {
         $state.mode = $case
         $state.restarts = 0
         $state.outputs = [System.Collections.Generic.List[string]]::new()
         $project = if ($case -eq 'protected-project') { 'clteam-building-operations' } else { 'building-operations-ci-harness' }
         $failure = $null
-        try { & $runner -BaseUrl http://localhost:18990 -ComposeProjectName $project }
+        $selection = if ($case -eq 'exclude-billing') { @{ ExcludeScenarioFile = 'billing-prerequisites.spec.ts' } } else { @{} }
+        try { & $runner -BaseUrl http://localhost:18990 -ComposeProjectName $project @selection }
         catch { $failure = $_ }
-        if (($case -eq 'success') -eq ($null -ne $failure)) { throw "Unexpected result for $case`: $failure" }
-        if ($case -in @('success', 'scenario-failure')) {
+        if (($case -in @('success', 'exclude-billing')) -eq ($null -ne $failure)) { throw "Unexpected result for $case`: $failure" }
+        if ($case -in @('success', 'exclude-billing', 'scenario-failure')) {
             if ($state.restarts -ne 2 -or $state.outputs.Count -ne 2 -or
                 $state.outputs[0] -eq $state.outputs[1]) { throw 'Scenarios/evidence were not isolated.' }
             if ($case -eq 'scenario-failure' -and $failure -notmatch 'Browser scenarios failed:') { throw $failure }

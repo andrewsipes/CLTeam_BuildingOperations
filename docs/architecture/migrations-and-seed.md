@@ -28,6 +28,62 @@ the complete formatting selection against the release target before promotion.
 This source-format convention changes no migration operation, schema, seed,
 API contract, data-model relationship or dictionary entry.
 
+## Selected M5 additive migrations (2026-12-22)
+
+`20261222231917_BillingTermsAndAdjustments` adds default-30 PaymentDueDays,
+nullable run InputFingerprint, and append-only StatementAdjustments with
+restrictive FKs, checks, retry/history indexes and redacting insert audit.
+It alters the reconciliation view from the unchanged, integrated DB-C06
+migration; payment/adjustment aggregates remain independent. Down restores
+the original view column contract but refuses when terms differ from default,
+fingerprints exist, or adjustments would be lost.
+
+`20261222233608_SimulatedPaymentDetails` adds nullable payment date/method/
+reference with all-or-none metadata CHECK. Existing rows/recording timestamps/
+versions remain unchanged; no receipt or date is fabricated. Down refuses
+when any receipt metadata exists. Both migrations use the existing initializer
+and privilege boundary; no retained or hosted database migration is authorized.
+
+### M5 validation seed alignment (2026-12-23)
+
+Fresh synthetic demo meters include `m3` and an installation date preceding
+their first reading. Each synthetic boundary reading closes its explicit
+preceding monthly period. Fresh historical demo runs use the building's
+30-day default payment term. The latest completed month remains unissued for
+preview/issue validation; payment receipts and adjustments remain engineer-run
+actions rather than fabricated financial history.
+
+Repeat seeding remains a no-op. Deployment retains existing fixture progress,
+credentials, issued due dates and legacy unknown metadata; it never invents
+historical values or resets the database to match a fresh fixture. These seed
+changes do not change the API contract or require another schema migration.
+
+### M5-02 reading periods
+
+`20261222230509_ReadingPeriods` adds nullable period dates and a filtered unique
+`(MeterId, PeriodFrom, PeriodUntil)` index. Retained dates, values, rowversions
+and reading IDs are unchanged. SQL enforces paired metadata, the closing-date
+boundary and a 1–366 day span; the API additionally rejects differently bounded
+overlaps under the building lock. Existing date uniqueness remains in place.
+Down refuses to discard populated period metadata. No seed reset is needed.
+
+### M5-01 explicit meter details
+
+`20261222214548_MeterDetails` adds nullable `Meters.InstalledOn` and bounded
+`UnitOfMeasure`, with a paired-value/retirement-order CHECK. Existing IDs,
+readings, meter versions and unknown metadata are retained; there is no
+invented installation-date backfill or reset/reseed requirement. It inserts
+cold-water, hot-water and heating catalog entries only when the matching
+utility name does not already exist, preserving existing IDs/enabled choices.
+The model's default seed entries represent clean databases, not permission
+to overwrite administrator configuration on upgrade.
+
+Down refuses when meter details are populated, rather than silently losing
+them; use an explicitly reviewed archive/downgrade plan. It removes only the
+new default catalog IDs and columns, not historical meter or reading rows.
+This migration does not authorize applying changes to the retained local
+application or any hosted database.
+
 ## DB-C06 reconciliation objects (2026-12-22)
 
 `20261222193000_StatementReconciliationObjects` creates `dbo.StatementBalances`
@@ -256,8 +312,18 @@ not test-auth headers. Install locked frontend dependencies and Chromium first
 (`npm ci` and `npm exec -- playwright install chromium` from `frontend`):
 
 ```powershell
-.\scripts\Test-SignatureScenarios.ps1 -BaseUrl http://localhost:8090
+$env:SIGNATURE_BASE_URL = 'http://localhost:8090'
+npm --prefix frontend run test:e2e -- signature-scenarios.spec.ts
 ```
+
+M5 integration update (2026-12-23): the separate `billing-prerequisites.spec.ts`
+also consumes the reserved Aurora month. Do not run that file and Scenario B
+against the same database. Run M5 on a second freshly seeded disposable fixture.
+CI automates this: `Test-SignatureScenarios.ps1` runs the other scenarios with
+`-ExcludeScenarioFile billing-prerequisites.spec.ts` and its explicit disposable
+project; the next required step recreates only that guarded CI project and runs
+M5. Backend restarts alone do not reset issued financial records. Never reset a
+retained local or deployed database to prepare browser tests.
 
 Supply `DEMO_PASSWORD` and the matching `DEMO_REFERENCE_DATE` through the process
 environment. Run only on a freshly seeded disposable demo stack: the suite

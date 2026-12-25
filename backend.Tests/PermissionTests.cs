@@ -238,7 +238,15 @@ public sealed partial class ApiTests
             Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/api/v1" + path)).StatusCode);
         var date = DateOnly.FromDateTime(DateTime.UtcNow);
         Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsJsonAsync("/api/v1/meters",
-            new { buildingId = factory.BuildingId, unitId = factory.UnitId, serialNumber = "denied", utility = "water" })).StatusCode);
+            new
+            {
+                buildingId = factory.BuildingId,
+                unitId = factory.UnitId,
+                serialNumber = "denied",
+                utility = "water",
+                unitOfMeasure = "m3",
+                installedOn = date
+            })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsJsonAsync("/api/v1/tariffs",
             new { buildingId = factory.BuildingId, utility = "water", effectiveFrom = date, rate = 1m })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsJsonAsync($"/api/v1/units/{factory.UnitId}/owners",
@@ -318,16 +326,29 @@ public sealed partial class ApiTests
         using var resident = factory.Client(ApiFactory.ResidentOid);
         using var technician = factory.Client(ApiFactory.TechnicianOid);
         var ownResponse = await manager.PostAsJsonAsync("/api/v1/meters", new
-        { buildingId = factory.BuildingId, unitId = factory.UnitId, serialNumber = "own", utility = "water" });
+        {
+            buildingId = factory.BuildingId,
+            unitId = factory.UnitId,
+            serialNumber = "own",
+            utility = "water",
+            unitOfMeasure = "m3",
+            installedOn = new DateOnly(2020, 1, 1)
+        });
         ownResponse.EnsureSuccessStatusCode();
         var own = (await ownResponse.Content.ReadFromJsonAsync<Meter>(Json))!;
         var sharedResponse = await manager.PostAsJsonAsync("/api/v1/meters", new
-        { buildingId = factory.BuildingId, serialNumber = "shared", utility = "water" });
+        {
+            buildingId = factory.BuildingId,
+            serialNumber = "shared",
+            utility = "water",
+            unitOfMeasure = "m3",
+            installedOn = new DateOnly(2020, 1, 1)
+        });
         sharedResponse.EnsureSuccessStatusCode();
         var shared = (await sharedResponse.Content.ReadFromJsonAsync<Meter>(Json))!;
         var meters = await resident.GetFromJsonAsync<JsonElement>($"/api/v1/meters?buildingId={factory.BuildingId}");
         Assert.Equal(own.Id, Assert.Single(meters.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
-        var reading = new { date = DateOnly.FromDateTime(DateTime.UtcNow), value = 12m };
+        var reading = ReadingInput(DateOnly.FromDateTime(DateTime.UtcNow), 12m);
         Assert.Equal(HttpStatusCode.Created, (await resident.PostAsJsonAsync($"/api/v1/meters/{own.Id}/readings", reading)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await resident.GetAsync($"/api/v1/meters/{own.Id}/readings")).StatusCode);
         foreach (var denied in new[] { admin, technician })
@@ -439,7 +460,14 @@ public sealed partial class ApiTests
         db.Roles.Add(new RoleAssignment { UserAccountId = adminId, Role = Role.BuildingManager, BuildingId = factory.BuildingId });
         await db.SaveChangesAsync();
         Assert.Equal(HttpStatusCode.Created, (await admin.PostAsJsonAsync($"/api/v1/statements/{statementId}/simulated-payments",
-            new { amount = 1m, idempotencyKey = Guid.NewGuid() })).StatusCode);
+            new
+            {
+                amount = 1m,
+                idempotencyKey = Guid.NewGuid(),
+                paymentDate = DateOnly.FromDateTime(DateTime.UtcNow),
+                method = "Cash",
+                reference = "Synthetic admin-manager receipt"
+            })).StatusCode);
     }
 
     [Fact]
@@ -628,7 +656,14 @@ public sealed partial class ApiTests
         var water = catalog.EnumerateArray().Single(c => c.GetProperty("name").GetString() == "water");
         var general = catalog.EnumerateArray().Single(c => c.GetProperty("name").GetString() == "general");
         var meterResponse = await manager.PostAsJsonAsync("/api/v1/meters", new
-        { buildingId = factory.BuildingId, unitId = factory.UnitId, serialNumber = "Historical utility", utility = "water" });
+        {
+            buildingId = factory.BuildingId,
+            unitId = factory.UnitId,
+            serialNumber = "Historical utility",
+            utility = "water",
+            unitOfMeasure = "m3",
+            installedOn = new DateOnly(2020, 1, 1)
+        });
         meterResponse.EnsureSuccessStatusCode();
         var meter = await meterResponse.Content.ReadFromJsonAsync<JsonElement>();
         foreach (var entry in new[] { water, general })
@@ -636,7 +671,13 @@ public sealed partial class ApiTests
             { kind = entry.GetProperty("kind").GetString(), name = entry.GetProperty("name").GetString(), enabled = false }))
                 .EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.BadRequest, (await manager.PostAsJsonAsync("/api/v1/meters", new
-        { buildingId = factory.BuildingId, serialNumber = "Disabled utility", utility = "water" })).StatusCode);
+        {
+            buildingId = factory.BuildingId,
+            serialNumber = "Disabled utility",
+            utility = "water",
+            unitOfMeasure = "m3",
+            installedOn = new DateOnly(2020, 1, 1)
+        })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await manager.PostAsJsonAsync("/api/v1/work-orders", new
         { unitId = factory.UnitId, title = "Disabled category", description = "Synthetic", categoryId = general.GetProperty("id").GetGuid() })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await manager.GetAsync($"/api/v1/meters/{meter.GetProperty("id").GetGuid()}/readings")).StatusCode);

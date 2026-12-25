@@ -32,6 +32,28 @@ function upstreamResponseHeaders(headers) {
   delete result['strict-transport-security'];
   return result;
 }
+const readingRequestLimit = 2_900_000;
+function readingBody(request) {
+  if (Number(request.headers['content-length']) > readingRequestLimit) {
+    request.resume();
+    return Promise.resolve(undefined);
+  }
+  return new Promise((resolve, reject) => {
+    let size = 0, chunks = [];
+    function collect(chunk) {
+      size += chunk.length;
+      if (size > readingRequestLimit) {
+        chunks = [];
+        request.removeListener('data', collect);
+        request.resume();
+        resolve(undefined);
+      } else chunks.push(chunk);
+    }
+    request.on('data', collect);
+    request.once('end', () => resolve(size <= readingRequestLimit ? Buffer.concat(chunks, size) : undefined));
+    request.once('error', reject);
+  });
+}
 function createServer({ root = '.', backend, config, nextOrigin, env = process.env, buildId = env.DELIVERY_BUILD_ID }) {
   const base = path.resolve(root);
   const target = new URL(backend);
@@ -55,12 +77,30 @@ function createServer({ root = '.', backend, config, nextOrigin, env = process.e
     catch { end(response, 400, 'Invalid request path.'); return; }
     if (pathname === '/health/live' && buildId)
       response.setHeader('X-Frontend-Build', buildId);
+    let body;
+    if (request.method === 'POST' && /^\/api\/v1\/meters\/[^/]+\/readings\/?$/i.test(pathname)) {
+      try { body = await readingBody(request); }
+      catch (error) {
+        logFailure('frontend', error, responseTrace(response));
+        if (!response.destroyed) end(response, 400, 'The request body could not be read.');
+        return;
+      }
+      if (!body) {
+        const problem = createProblem(413, 'The request body exceeds the allowed size.');
+        problem.body.title = 'payload_too_large';
+        response.writeHead(413, problem.headers);
+        response.end(JSON.stringify(problem.body));
+        return;
+      }
+    }
     if (nextOrigin) {
       const destination = new URL(nextOrigin);
       destination.pathname = incoming.pathname;
       destination.search = incoming.search;
       const upstream = http.request(destination, {
         method: request.method,
+        // Early rejected uploads can close Next's socket after its response.
+        agent: false,
         headers: { ...cleanHeaders(request.headers),
           'x-forwarded-host': request.headers.host,
           'x-forwarded-proto': 'http' },
@@ -75,7 +115,7 @@ function createServer({ root = '.', backend, config, nextOrigin, env = process.e
       request.on('aborted', () => upstream.destroy());
       request.on('error', error => { logFailure('frontend', error, responseTrace(response)); upstream.destroy(); });
       response.on('close', () => { if (!response.writableFinished) upstream.destroy(); });
-      request.pipe(upstream);
+      if (body) upstream.end(body); else request.pipe(upstream);
       return;
     }
     if (['/api/', '/openapi/', '/health/'].some(prefix => pathname.startsWith(prefix))) {
@@ -96,7 +136,7 @@ function createServer({ root = '.', backend, config, nextOrigin, env = process.e
       request.on('aborted', () => upstream.destroy());
       request.on('error', error => { logFailure('api', error, responseTrace(response)); upstream.destroy(); });
       response.on('close', () => { if (!response.writableFinished) upstream.destroy(); });
-      request.pipe(upstream);
+      if (body) upstream.end(body); else request.pipe(upstream);
       return;
     }
     if (!['GET', 'HEAD'].includes(request.method)) {

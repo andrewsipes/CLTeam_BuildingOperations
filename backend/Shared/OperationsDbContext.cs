@@ -34,6 +34,7 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
     public DbSet<BillingRun> BillingRuns => Set<BillingRun>();
     public DbSet<Statement> Statements => Set<Statement>();
     public DbSet<StatementLine> StatementLines => Set<StatementLine>();
+    public DbSet<StatementAdjustment> StatementAdjustments => Set<StatementAdjustment>();
     public DbSet<SimulatedPayment> Payments => Set<SimulatedPayment>();
     public DbSet<Announcement> Announcements => Set<Announcement>();
     public DbSet<Notification> Notifications => Set<Notification>();
@@ -94,6 +95,8 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
             "[UnavailableReason] IS NULL OR LEN(LTRIM(RTRIM([UnavailableReason]))) > 0"));
         b.Entity<Building>().Property(x => x.Status).HasConversion<string>().HasMaxLength(40)
             .HasDefaultValue(BuildingStatus.Active);
+        b.Entity<Building>().Property(x => x.PaymentDueDays).HasDefaultValue(30);
+        b.Entity<Building>().ToTable(t => t.HasCheckConstraint("CK_Building_PaymentDueDays", "[PaymentDueDays] >= 0"));
         b.Entity<Building>().ToTable(t => t.HasCheckConstraint("CK_Building_Status",
             "([Status] COLLATE Latin1_General_100_BIN2 = N'Active' AND DATALENGTH([Status]) = 12) OR " +
             "([Status] COLLATE Latin1_General_100_BIN2 = N'Inactive' AND DATALENGTH([Status]) = 16)"));
@@ -147,7 +150,10 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
             new ConfigurationEntry { Id = Guid.Parse("40000000-0000-0000-0000-000000000001"), Kind = ConfigurationKind.UtilityType, Name = "water" },
             new ConfigurationEntry { Id = Guid.Parse("40000000-0000-0000-0000-000000000002"), Kind = ConfigurationKind.UtilityType, Name = "electricity" },
             new ConfigurationEntry { Id = Guid.Parse("40000000-0000-0000-0000-000000000003"), Kind = ConfigurationKind.UtilityType, Name = "gas" },
-            new ConfigurationEntry { Id = Guid.Parse("40000000-0000-0000-0000-000000000004"), Kind = ConfigurationKind.Category, Name = "general" });
+            new ConfigurationEntry { Id = Guid.Parse("40000000-0000-0000-0000-000000000004"), Kind = ConfigurationKind.Category, Name = "general" },
+            new ConfigurationEntry { Id = Guid.Parse("40000000-0000-0000-0000-000000000005"), Kind = ConfigurationKind.UtilityType, Name = "cold-water" },
+            new ConfigurationEntry { Id = Guid.Parse("40000000-0000-0000-0000-000000000006"), Kind = ConfigurationKind.UtilityType, Name = "hot-water" },
+            new ConfigurationEntry { Id = Guid.Parse("40000000-0000-0000-0000-000000000007"), Kind = ConfigurationKind.UtilityType, Name = "heating" });
         b.Entity<WorkOrder>().HasOne<ConfigurationEntry>().WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<WorkOrder>().HasOne<Unit>().WithMany().HasForeignKey(x => new { x.UnitId, x.BuildingId })
             .HasPrincipalKey(x => new { x.Id, x.BuildingId }).OnDelete(DeleteBehavior.Restrict);
@@ -165,9 +171,23 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         b.Entity<Meter>().HasOne<Unit>().WithMany().HasForeignKey(x => new { x.UnitId, x.BuildingId })
             .HasPrincipalKey(x => new { x.Id, x.BuildingId }).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Meter>().HasIndex(x => x.SerialNumber).IsUnique();
+        b.Entity<Meter>().ToTable(t => t.HasCheckConstraint("CK_Meter_Details",
+            "([UnitOfMeasure] IS NULL AND [InstalledOn] IS NULL) OR " +
+            "([UnitOfMeasure] IS NOT NULL AND LEN(LTRIM(RTRIM([UnitOfMeasure]))) > 0 " +
+            "AND [InstalledOn] IS NOT NULL AND ([RetiredOn] IS NULL OR [RetiredOn] >= [InstalledOn]))"));
         b.Entity<MeterReading>().HasOne<Meter>().WithMany().HasForeignKey(x => x.MeterId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<MeterReading>().HasIndex(x => new { x.MeterId, x.Date }).IsUnique();
+        b.Entity<MeterReading>().HasIndex(x => new { x.MeterId, x.PeriodFrom, x.PeriodUntil }).IsUnique()
+            .HasFilter("[PeriodFrom] IS NOT NULL AND [PeriodUntil] IS NOT NULL");
+        b.Entity<MeterReading>().ToTable(t => t.HasCheckConstraint("CK_Reading_Period",
+            "([PeriodFrom] IS NULL AND [PeriodUntil] IS NULL) OR " +
+            "([PeriodFrom] IS NOT NULL AND [PeriodUntil] IS NOT NULL AND [PeriodFrom] < [Date] " +
+            "AND [Date] <= [PeriodUntil] AND DATEDIFF(day, [PeriodFrom], [PeriodUntil]) BETWEEN 1 AND 366)"));
         b.Entity<MeterReading>().ToTable(t => t.HasCheckConstraint("CK_Reading_Value", "[Value] >= 0"));
+        b.Entity<MeterReading>().ToTable(t => t.HasCheckConstraint("CK_Reading_Photo",
+            "([Photo] IS NULL AND [PhotoContentType] IS NULL) OR " +
+            "([Photo] IS NOT NULL AND DATALENGTH([Photo]) BETWEEN 1 AND 2097152 " +
+            "AND [PhotoContentType] IS NOT NULL AND [PhotoContentType] IN ('image/png', 'image/jpeg'))"));
         b.Entity<MeterReadingCorrection>().HasOne<MeterReading>().WithMany()
             .HasForeignKey(x => x.ReadingId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<MeterReadingCorrection>().HasIndex(x => new { x.ReadingId, x.Sequence }).IsUnique();
@@ -188,9 +208,22 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         b.Entity<Statement>().HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Statement>().HasIndex(x => new { x.BillingRunId, x.UnitId }).IsUnique();
         b.Entity<StatementLine>().HasOne<Statement>().WithMany().HasForeignKey(x => x.StatementId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<StatementAdjustment>().HasOne<Statement>().WithMany().HasForeignKey(x => x.StatementId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<StatementAdjustment>().HasOne<UserAccount>().WithMany().HasForeignKey(x => x.ActorId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<StatementAdjustment>().HasIndex(x => new { x.ActorId, x.IdempotencyKey }).IsUnique();
+        b.Entity<StatementAdjustment>().ToTable(t =>
+        {
+            t.UseSqlOutputClause(false);
+            t.HasCheckConstraint("CK_Adjustment_Details",
+                "[Amount] <> 0 AND [Amount] = ROUND([Amount], 2) AND LEN(LTRIM(RTRIM([Reason]))) > 0");
+        });
         b.Entity<SimulatedPayment>().HasOne<Statement>().WithMany().HasForeignKey(x => x.StatementId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<SimulatedPayment>().HasIndex(x => new { x.ActorId, x.IdempotencyKey }).IsUnique();
         b.Entity<SimulatedPayment>().ToTable(t => t.HasCheckConstraint("CK_Payment_Amount", "[Amount] > 0 AND [Amount] = ROUND([Amount], 2)"));
+        b.Entity<SimulatedPayment>().ToTable(t => t.HasCheckConstraint("CK_Payment_Metadata",
+            "([PaymentDate] IS NULL AND [Method] IS NULL AND [Reference] IS NULL) OR " +
+            "([PaymentDate] IS NOT NULL AND [Method] IS NOT NULL AND LEN(LTRIM(RTRIM([Method]))) > 0 " +
+            "AND [Reference] IS NOT NULL AND LEN(LTRIM(RTRIM([Reference]))) > 0)"));
         b.Entity<Announcement>().HasOne<Building>().WithMany().HasForeignKey(x => x.BuildingId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Announcement>().HasOne<Floor>().WithMany().HasForeignKey(x => new { x.FloorId, x.BuildingId })
             .HasPrincipalKey(x => new { x.Id, x.BuildingId }).OnDelete(DeleteBehavior.Restrict);
@@ -258,7 +291,7 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
     {
         foreach (var entry in ChangeTracker.Entries())
         {
-            if (entry.Entity is AuditEntry or StatusHistory or MeterReading or MeterReadingCorrection or Tariff or StatementLine or SimulatedPayment or BillingRun &&
+            if (entry.Entity is AuditEntry or StatusHistory or MeterReading or MeterReadingCorrection or Tariff or StatementLine or StatementAdjustment or SimulatedPayment or BillingRun &&
                 entry.State is EntityState.Modified or EntityState.Deleted)
                 throw DomainException.Conflict("immutable_record", "Historical and issued records cannot be changed.");
             if (entry.Entity is Statement && entry.State == EntityState.Modified &&

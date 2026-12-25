@@ -146,7 +146,7 @@ public sealed class ProgrammableDataObjectTests : IAsyncLifetime
         }
         finally { await db.Database.CloseConnectionAsync(); }
         Assert.Equal(3, await ObjectCountAsync());
-        Assert.Empty(await db.Database.GetPendingMigrationsAsync());
+        Assert.DoesNotContain("20261222193000_StatementReconciliationObjects", await db.Database.GetPendingMigrationsAsync());
         Assert.Equal(retained, await RetainedAsync());
     }
 
@@ -227,10 +227,10 @@ public sealed class ProgrammableDataObjectTests : IAsyncLifetime
         var result = new List<string>();
         foreach (var query in new[]
         {
-            "SELECT (SELECT * FROM dbo.BillingRuns ORDER BY Id FOR JSON PATH, INCLUDE_NULL_VALUES) AS [Value]",
+            "SELECT (SELECT Id, BuildingId, [From], [Until], SharedCost, Allocation, IssuedAt, DueDate, Version FROM dbo.BillingRuns ORDER BY Id FOR JSON PATH, INCLUDE_NULL_VALUES) AS [Value]",
             "SELECT (SELECT * FROM dbo.Statements ORDER BY Id FOR JSON PATH, INCLUDE_NULL_VALUES) AS [Value]",
             "SELECT (SELECT * FROM dbo.StatementLines ORDER BY Id FOR JSON PATH, INCLUDE_NULL_VALUES) AS [Value]",
-            "SELECT (SELECT * FROM dbo.Payments ORDER BY Id FOR JSON PATH, INCLUDE_NULL_VALUES) AS [Value]",
+            "SELECT (SELECT Id, StatementId, ActorId, IdempotencyKey, Amount, At, Version FROM dbo.Payments ORDER BY Id FOR JSON PATH, INCLUDE_NULL_VALUES) AS [Value]",
             "SELECT (SELECT * FROM dbo.Audit ORDER BY Id FOR JSON PATH, INCLUDE_NULL_VALUES) AS [Value]",
             "SELECT (SELECT * FROM dbo.Units ORDER BY Id FOR JSON PATH, INCLUDE_NULL_VALUES) AS [Value]"
         })
@@ -240,11 +240,26 @@ public sealed class ProgrammableDataObjectTests : IAsyncLifetime
 
     private async Task<Fixture> SeedAsync()
     {
-        await SeedData.SeedAsync(db);
-        var buildings = await db.Buildings.OrderBy(b => b.Name).ToListAsync();
-        var actor = new UserAccount { ObjectId = Guid.NewGuid(), PersonId = (await db.People.FirstAsync()).Id };
+        // Use the baseline columns so this fixture also verifies upgrades from the old schema.
+        var buildings = new[] { Guid.NewGuid(), Guid.NewGuid() };
+        foreach (var building in buildings)
+        {
+            var floor = Guid.NewGuid();
+            var unit = Guid.NewGuid();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO Buildings (Id, Name, Address, Contact, Status)
+                    VALUES ({building}, N'Synthetic building', N'Example', N'Example office', N'Active');
+                INSERT INTO Floors (Id, BuildingId, Number, Name) VALUES ({floor}, {building}, 1, N'First');
+                INSERT INTO Units (Id, BuildingId, FloorId, Number, Area, X, Y, Width, Height, IsCommonSpace)
+                    VALUES ({unit}, {building}, {floor}, N'101', 70, 0, 0, 90, 80, 0);
+                """);
+        }
+        var person = new Person { DisplayName = "Synthetic resident", Email = "resident@example.invalid", Phone = "+12025550100" };
+        db.People.Add(person);
+        var actor = new UserAccount { ObjectId = Guid.NewGuid(), PersonId = person.Id };
         db.Accounts.Add(actor);
-        var household = await db.Households.FirstAsync();
+        var household = new Household { Name = "Synthetic household" };
+        db.Households.Add(household);
         var period = new DateOnly(2020, 1, 1);
         async Task<Statement> AddStatement(Guid building, decimal total, bool overdue = false)
         {
@@ -257,7 +272,11 @@ public sealed class ProgrammableDataObjectTests : IAsyncLifetime
                 IssuedAt = new(2026, 12, 1, 0, 0, 0, TimeSpan.Zero)
             };
             period = period.AddMonths(1);
-            db.BillingRuns.Add(run);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO BillingRuns (Id, BuildingId, [From], [Until], SharedCost, Allocation, IssuedAt, DueDate)
+                    VALUES ({run.Id}, {run.BuildingId}, {run.From}, {run.Until}, {run.SharedCost},
+                        {(int)run.Allocation}, {run.IssuedAt}, {run.DueDate})
+                """);
             var statement = new Statement
             {
                 BillingRunId = run.Id,
@@ -272,14 +291,19 @@ public sealed class ProgrammableDataObjectTests : IAsyncLifetime
                 new StatementLine { StatementId = statement.Id, Amount = 0, Description = "Synthetic zero line" });
             return statement;
         }
-        var partial = await AddStatement(buildings[0].Id, 100.0001m);
-        var paid = await AddStatement(buildings[0].Id, 50m, overdue: true);
-        var zero = await AddStatement(buildings[0].Id, 0m);
-        var other = await AddStatement(buildings[1].Id, 77m);
-        db.Payments.AddRange(Payment(partial.Id, actor.Id, 10m), Payment(partial.Id, actor.Id, 20m),
-            Payment(paid.Id, actor.Id, 50m));
+        var partial = await AddStatement(buildings[0], 100.0001m);
+        var paid = await AddStatement(buildings[0], 50m, overdue: true);
+        var zero = await AddStatement(buildings[0], 0m);
+        var other = await AddStatement(buildings[1], 77m);
         await db.SaveChangesAsync();
-        return new(buildings[0].Id, buildings[1].Id, actor.Id, partial, paid, zero, other);
+        foreach (var payment in new[] { Payment(partial.Id, actor.Id, 10m), Payment(partial.Id, actor.Id, 20m),
+            Payment(paid.Id, actor.Id, 50m) })
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO Payments (Id, StatementId, ActorId, IdempotencyKey, Amount, At)
+                    VALUES ({payment.Id}, {payment.StatementId}, {payment.ActorId}, {payment.IdempotencyKey},
+                        {payment.Amount}, {payment.At})
+                """);
+        return new(buildings[0], buildings[1], actor.Id, partial, paid, zero, other);
     }
 
     private static SimulatedPayment Payment(Guid statementId, Guid actorId, decimal amount) => new()

@@ -1,5 +1,106 @@
 # Building Operations threat model (SEC-01)
 
+## Billing navigation follow-up (2026-12-23)
+
+The billing-only toolbar, filters and minimized preview remain inside the
+existing authenticated client boundary. Collections fetch only the existing
+authorized metadata pages; local search/filter state is not an authorization
+control and never expands API scope. Statement detail and photos remain
+on-demand scoped requests. No credentials, attachments, financial drafts or
+filter text enter browser storage, logs or a new destination. Preview/issue
+fingerprints, explicit confirmation, duplicate-click/pending guards and backend
+immutability remain authoritative for financial integrity. No permission or
+SQL schema change is introduced. Production-local stress testing also led to
+enforcing the existing 2,900,000-byte reading-request envelope at the public
+front door for known-length and chunked bodies, before proxying. Accepted
+bodies use bounded memory; backend authorization and decoded-photo validation
+remain authoritative. Fresh internal Next connections prevent stale-socket
+reuse without automatically replaying writes. Existing financial and photo
+content residual risks below remain unchanged.
+
+The later date/balance-list follow-up adds only the authorized statement's
+original issue timestamp and derived signed balance to its existing projection.
+Independent payment/adjustment aggregates preserve financial integrity without
+exposing receipt metadata or photo bytes. Local date filters do not broaden
+access or introduce stored search data. No new destination, schema, credential,
+write authority or external payment interaction is introduced.
+
+## M5-02 optional reading photos (2026-12-23)
+
+This supersedes the earlier period-only statement that no upload is introduced.
+The new bounded JSON photo crosses the existing authenticated browser/API/SQL
+boundary. The API checks meter write scope before content inspection and again
+after the building lock, then saves reading/photo/audit/outbox atomically.
+Binary fields are excluded from JSON entity responses and the existing explicit
+audit allowlist; list projections select media type without loading photo bytes.
+Both metadata and bytes are append-only under the existing reading guards.
+
+Mitigations for the existing upload/content and scoped-disclosure threats:
+2 MiB decoded limit, 2,900,000-byte request limit with safe correlated 413
+`payload_too_large` rejection, PNG/JPEG signature and container
+boundary checks, SQL paired-field/type/size CHECK, no supplied filename persisted,
+GUID download names, no web-root/public URL, exact meter/reading matching, current
+reader scope on every download, attachment disposition, no-store and nosniff.
+Browser file filters are usability only, not a validation boundary.
+
+Residual risk remains with backend/database owners and SEC-07 #137: signature/
+boundary checks are not a full image decode, malware scan, image re-encoding or
+EXIF removal. Photos can contain personal details or metadata; the form warns
+against them. No new codec dependency or third-party processing is introduced.
+This bounded M5-02 implementation does not complete the cross-module SEC-07
+task or claim hosted ingress verification or accepted residual risk.
+
+## Selected M5 financial controls (2026-12-22)
+
+Incremental A4/scoped-access assessment: only the exact building manager can
+change payment terms or add reasoned credits; administrator reads do not grant
+these writes. JSON rowversion protects settings. Issued content remains fixed;
+append-only adjustment rows retain authenticated actor/time and full retry
+identity. Actor-then-statement locks serialize credits with payments; adjusted
+charges cannot become negative, but credits after payment remain visible as
+credit owed without executing a refund. Dashboard/cache and overdue paths
+derive the same adjusted amounts. Independent SQL aggregates prevent fanout.
+
+Managers must supply payment date/method/reference. Residents cannot spoof
+provider fields; the injected fake provider makes no external call and needs
+no payment credentials. Scoped statement history exposes these bounded fields
+only to existing authorized readers. Reference and adjustment Reason can
+contain sensitive free text, so application audit redacts them; the new SQL
+adjustment trigger also redacts Reason and validates attribution. Legacy
+payment audit triggers remain unchanged and do not capture new receipt fields.
+No new network destination, credential store or real-money authority exists.
+Direct privileged SQL can bypass aggregate/scope checks; schema constraints
+and append-only triggers are not a complete authorization boundary. Existing
+database/application owners retain that risk and rollout responsibility.
+This is not a full security re-audit, hosted verification or accepted residual risk.
+
+### M5-02 reading periods
+
+M5-02 extends the same financial-history integrity control with required
+closing-period metadata, SQL exact-period uniqueness and API overlap checks
+serialized by building. Resident scope is revalidated after the meter reload;
+concurrent manager reassignment cannot reuse the stale pre-lock unit identity.
+No photo upload, external service, PII field or new trust boundary is introduced.
+Privileged SQL overlap writes remain a residual risk governed by the existing
+least-privilege database/application boundary; the unique index is not claimed
+as a SQL exclusion constraint for all interval shapes.
+
+### M5-01 meter metadata
+
+Meter installation/measurement details stay in the existing scoped billing
+flow. Exact-building managers write; administrator read access does not imply
+financial-write access. Resident reading access still requires the current
+eligible unit, and shared meters remain manager-owned. Building/unit locks
+and rowversion protect edits; checks use the meter reloaded after the building
+lock. Existing readings prohibit changing a known measurement unit or moving
+installation past a reading. SQL additionally enforces paired metadata and
+retirement date order. No new personal data, secret, external destination,
+upload surface, identity or trust boundary is introduced.
+The A4 financial-history integrity and existing scoped-access threats and
+residual-risk owners remain applicable. Direct privileged SQL writers can
+still bypass cross-row application checks; no full security acceptance or
+hosted deployment verification is claimed.
+
 ## DB-C06 SQL reconciliation amendment (2026-12-22)
 
 Incremental I1/E1/R1/D2 assessment, not new risk acceptance: the

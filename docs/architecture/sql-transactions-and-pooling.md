@@ -6,6 +6,16 @@ The EF Core SQL Server provider and local/demo hosting model are unchanged.
 
 ## Transaction ownership
 
+**M5-06/M5-09 (2026-12-22):** adjustments use the same actor-account guard
+then statement-row guard as payments. They compare full retry identity and
+recompute adjusted charges while locked; payment caps and both overdue checks
+include signed adjustments. A later credit can produce a credit owed, not a
+refund. Building settings use the existing building guard plus rowversion,
+serializing with previews/issuance. Fake-provider receipt creation is local
+and occurs after replay and balance checks, inside the existing transaction.
+No provider network transaction, new isolation level, pool setting, durable
+cache or distributed lock is introduced.
+
 | Workflow | Boundary |
 | --- | --- |
 | Shared controller writes, including repair transitions and assignment | `Changes.SaveAsync` starts an explicit `ReadCommitted` transaction if there is no active EF transaction. The write, related history, success audit, and outbox records save together. |

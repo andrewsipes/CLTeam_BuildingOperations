@@ -12,6 +12,9 @@ internal static class MeterReadQueries
             Version = r.Version,
             MeterId = r.MeterId,
             Date = r.Date,
+            PeriodFrom = r.PeriodFrom,
+            PeriodUntil = r.PeriodUntil,
+            PhotoContentType = r.PhotoContentType,
             Value = db.ReadingCorrections.Where(c => c.ReadingId == r.Id).OrderByDescending(c => c.Sequence)
                 .Select(c => (decimal?)c.Value).FirstOrDefault() ?? r.Value,
             OriginalValue = r.Value,

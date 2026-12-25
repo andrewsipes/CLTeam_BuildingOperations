@@ -198,6 +198,10 @@ namespace backend.Migrations
                     b.Property<DateOnly>("From")
                         .HasColumnType("date");
 
+                    b.Property<string>("InputFingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<DateTimeOffset>("IssuedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -250,6 +254,11 @@ namespace backend.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("nvarchar(120)");
 
+                    b.Property<int>("PaymentDueDays")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(30);
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -267,6 +276,8 @@ namespace backend.Migrations
 
                     b.ToTable("Buildings", t =>
                         {
+                            t.HasCheckConstraint("CK_Building_PaymentDueDays", "[PaymentDueDays] >= 0");
+
                             t.HasCheckConstraint("CK_Building_Status", "([Status] COLLATE Latin1_General_100_BIN2 = N'Active' AND DATALENGTH([Status]) = 12) OR ([Status] COLLATE Latin1_General_100_BIN2 = N'Inactive' AND DATALENGTH([Status]) = 16)");
                         });
                 });
@@ -335,6 +346,30 @@ namespace backend.Migrations
                             Enabled = true,
                             Kind = 0,
                             Name = "general",
+                            Version = new byte[0]
+                        },
+                        new
+                        {
+                            Id = new Guid("40000000-0000-0000-0000-000000000005"),
+                            Enabled = true,
+                            Kind = 1,
+                            Name = "cold-water",
+                            Version = new byte[0]
+                        },
+                        new
+                        {
+                            Id = new Guid("40000000-0000-0000-0000-000000000006"),
+                            Enabled = true,
+                            Kind = 1,
+                            Name = "hot-water",
+                            Version = new byte[0]
+                        },
+                        new
+                        {
+                            Id = new Guid("40000000-0000-0000-0000-000000000007"),
+                            Enabled = true,
+                            Kind = 1,
+                            Name = "heating",
                             Version = new byte[0]
                         });
                 });
@@ -750,6 +785,9 @@ namespace backend.Migrations
                     b.Property<Guid>("BuildingId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateOnly?>("InstalledOn")
+                        .HasColumnType("date");
+
                     b.Property<DateOnly?>("RetiredOn")
                         .HasColumnType("date");
 
@@ -760,6 +798,10 @@ namespace backend.Migrations
 
                     b.Property<Guid?>("UnitId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("UnitOfMeasure")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
 
                     b.Property<string>("Utility")
                         .IsRequired()
@@ -781,7 +823,10 @@ namespace backend.Migrations
 
                     b.HasIndex("UnitId", "BuildingId");
 
-                    b.ToTable("Meters");
+                    b.ToTable("Meters", t =>
+                        {
+                            t.HasCheckConstraint("CK_Meter_Details", "([UnitOfMeasure] IS NULL AND [InstalledOn] IS NULL) OR ([UnitOfMeasure] IS NOT NULL AND LEN(LTRIM(RTRIM([UnitOfMeasure]))) > 0 AND [InstalledOn] IS NOT NULL AND ([RetiredOn] IS NULL OR [RetiredOn] >= [InstalledOn]))");
+                        });
                 });
 
             modelBuilder.Entity("BuildingOperations.Shared.MeterReading", b =>
@@ -795,6 +840,20 @@ namespace backend.Migrations
 
                     b.Property<Guid>("MeterId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly?>("PeriodFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("PeriodUntil")
+                        .HasColumnType("date");
+
+                    b.Property<byte[]>("Photo")
+                        .HasMaxLength(2097152)
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<string>("PhotoContentType")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
 
                     b.Property<decimal>("Value")
                         .HasPrecision(18, 4)
@@ -811,8 +870,16 @@ namespace backend.Migrations
                     b.HasIndex("MeterId", "Date")
                         .IsUnique();
 
+                    b.HasIndex("MeterId", "PeriodFrom", "PeriodUntil")
+                        .IsUnique()
+                        .HasFilter("[PeriodFrom] IS NOT NULL AND [PeriodUntil] IS NOT NULL");
+
                     b.ToTable("Readings", t =>
                         {
+                            t.HasCheckConstraint("CK_Reading_Period", "([PeriodFrom] IS NULL AND [PeriodUntil] IS NULL) OR ([PeriodFrom] IS NOT NULL AND [PeriodUntil] IS NOT NULL AND [PeriodFrom] < [Date] AND [Date] <= [PeriodUntil] AND DATEDIFF(day, [PeriodFrom], [PeriodUntil]) BETWEEN 1 AND 366)");
+
+                            t.HasCheckConstraint("CK_Reading_Photo", "([Photo] IS NULL AND [PhotoContentType] IS NULL) OR ([Photo] IS NOT NULL AND DATALENGTH([Photo]) BETWEEN 1 AND 2097152 AND [PhotoContentType] IS NOT NULL AND [PhotoContentType] IN ('image/png', 'image/jpeg'))");
+
                             t.HasCheckConstraint("CK_Reading_Value", "[Value] >= 0");
                         });
 
@@ -1082,6 +1149,17 @@ namespace backend.Migrations
                     b.Property<Guid>("IdempotencyKey")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("Method")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateOnly?>("PaymentDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
                     b.Property<Guid>("StatementId")
                         .HasColumnType("uniqueidentifier");
 
@@ -1101,6 +1179,8 @@ namespace backend.Migrations
                     b.ToTable("Payments", t =>
                         {
                             t.HasCheckConstraint("CK_Payment_Amount", "[Amount] > 0 AND [Amount] = ROUND([Amount], 2)");
+
+                            t.HasCheckConstraint("CK_Payment_Metadata", "([PaymentDate] IS NULL AND [Method] IS NULL AND [Reference] IS NULL) OR ([PaymentDate] IS NOT NULL AND [Method] IS NOT NULL AND LEN(LTRIM(RTRIM([Method]))) > 0 AND [Reference] IS NOT NULL AND LEN(LTRIM(RTRIM([Reference]))) > 0)");
                         });
 
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
@@ -1212,6 +1292,54 @@ namespace backend.Migrations
                         .IsUnique();
 
                     b.ToTable("Statements");
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("BuildingOperations.Shared.StatementAdjustment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("IdempotencyKey")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("StatementId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StatementId");
+
+                    b.HasIndex("ActorId", "IdempotencyKey")
+                        .IsUnique();
+
+                    b.ToTable("StatementAdjustments", t =>
+                        {
+                            t.HasCheckConstraint("CK_Adjustment_Details", "[Amount] <> 0 AND [Amount] = ROUND([Amount], 2) AND LEN(LTRIM(RTRIM([Reason]))) > 0");
+                        });
 
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
@@ -1857,6 +1985,21 @@ namespace backend.Migrations
                     b.HasOne("BuildingOperations.Shared.Unit", null)
                         .WithMany()
                         .HasForeignKey("UnitId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("BuildingOperations.Shared.StatementAdjustment", b =>
+                {
+                    b.HasOne("BuildingOperations.Shared.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("BuildingOperations.Shared.Statement", null)
+                        .WithMany()
+                        .HasForeignKey("StatementId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
