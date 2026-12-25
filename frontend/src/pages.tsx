@@ -97,7 +97,9 @@ function PropertyManagementPage() {
             x: number(f, 'x'), y: number(f, 'y'), width: number(f, 'width'), height: number(f, 'height'),
             ...unitAttributes(f),
           })}>
-          <Field label="Floor"><select name="floorId" required><option value="">Select a floor</option>
+          <Field label="Floor"><select name="floorId" required>
+            <option value="">{map.loading ? 'Loading floors...' : map.error ? 'Floor lookup failed. Retry loading choices.' :
+              map.data?.floors.length === 0 ? 'No floors available' : 'Select a floor'}</option>
             {map.data?.floors.map(f => <option value={f.id} key={f.id}>{f.name}</option>)}</select></Field>
           <Field label="Unit number or common-area label" errorKey="number"><input name="number" required maxLength={30} /></Field>
           <UnitAttributes />
@@ -134,9 +136,14 @@ function LayoutEditor() {
   const [floorId, setFloorId] = useState('');
   const unit = map.data?.units.find(u => u.id === unitId);
   const floor = map.data?.floors.find(f => f.id === floorId);
-  return <section className="card"><h2>Edit floors and unit layouts</h2>
+  return <section className="card" aria-label="Floor and unit layout choices"><h2>Edit floors and unit layouts</h2>
+    {map.loading && <p role="status">Loading floor and unit layout choices...</p>}
+    <ErrorMessage error={map.error} />
+    {!!map.error && <button type="button" onClick={refresh}>Retry floor and unit layout choices</button>}
     <Field label="Floor to edit"><select value={floorId} onChange={e => setFloorId(e.target.value)}>
-      <option value="">Choose floor</option>{map.data?.floors.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+      <option value="">{map.loading ? 'Loading floors...' : map.error ? 'Floor lookup failed. Retry loading choices.' :
+        map.data?.floors.length === 0 ? 'No floors available' : 'Choose floor'}</option>
+      {map.data?.floors.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
     </select></Field>
     {floor && <ActionForm key={floor.id} title="Edit floor" onSuccess={refresh} onSubmit={f =>
       put(api, `/buildings/${buildingId}/floors/${floor.id}`, { name: text(f, 'name'), number: number(f, 'number') })}>
@@ -316,11 +323,15 @@ export function ResidentsPage() {
   const occupancyLeases = leases.data?.filter(l => !l.cancelled);
   const [editingPersonId, setEditingPersonId] = useState('');
   const editingPerson = people.data?.find(p => p.id === editingPersonId);
-  const personOptions = <><option value="">{people.data?.length === 0 ? 'No people available' : 'Choose a person'}</option>
+  const personOptions = <><option value="">{people.loading ? 'Loading people...' : people.error ? 'People lookup failed. Retry loading choices.' :
+    people.data?.length === 0 ? 'No people available' : 'Choose a person'}</option>
     {people.data?.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}</>;
-  const residentOptions = <><option value="">{residents.data?.length === 0 ? 'No residents available' : 'Choose a resident'}</option>
+  const residentOptions = <><option value="">{residents.loading ? 'Loading residents...' : residents.error ? 'Resident lookup failed. Retry loading choices.' :
+    residents.data?.length === 0 ? 'No residents available' : 'Choose a resident'}</option>
     {residents.data?.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}</>;
-  const householdOptions = <><option value="">Choose a household</option>{householdChoices.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</>;
+  const householdOptions = <><option value="">{households.loading ? 'Loading households...' : households.error ? 'Household lookup failed. Retry loading choices.' :
+    householdChoices.length === 0 ? 'No households available' : 'Choose a household'}</option>
+    {householdChoices.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</>;
   if (!buildingId || !(readsBuilding(profile, buildingId) || permits(profile, 'Resident', buildingId)))
     return <p>Select an authorized building to view resident records.</p>;
   return <><h1>Residents & leases</h1>
@@ -331,6 +342,8 @@ export function ResidentsPage() {
       <ErrorMessage error={residents.error} />
       <ErrorMessage error={households.error} />
       <ErrorMessage error={leases.error} />
+      {!!(people.error || residents.error || households.error || leases.error) &&
+        <button type="button" onClick={refresh}>Retry resident and lease choices</button>}
       {households.data && householdChoices.length === 0 && <p>No households available for lease forms.</p>}
     </>}
     {readsBuilding(profile, buildingId) && <section className="card" aria-labelledby="existing-leases-title">
@@ -454,7 +467,8 @@ export function ResidentsPage() {
         from: text(f, 'from'), until: optional(f, 'until'),
       })}>
         <Field label="Lease"><select name="lease" required>
-          <option value="">{occupancyLeases?.length === 0 ? 'No leases available for occupancy' : 'Choose a lease'}</option>
+          <option value="">{leases.loading ? 'Loading leases...' : leases.error ? 'Lease lookup failed. Retry loading choices.' :
+            occupancyLeases?.length === 0 ? 'No leases available for occupancy' : 'Choose a lease'}</option>
           {occupancyLeases?.map(l => <option key={l.id} value={l.id}>
             Unit {l.unitNumber} · {l.householdName} · {l.from} to {l.until}</option>)}</select></Field>
         <Field label="Occupied from"><input name="from" type="date" defaultValue={today()} required /></Field>

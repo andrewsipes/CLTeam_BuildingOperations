@@ -452,6 +452,35 @@ Synthetic browser evidence: notification
 
 ### FE-C04 existing view audit
 
+#### PX-02 lookup-state follow-up (2026-12-25)
+
+[PX-02 (#196)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/196)
+requires every data view to handle loading, empty, error and success.
+This follow-up reuses the existing FE-C04 collection, dashboard and detail
+states below. Each independently loaded person, resident, household and
+occupancy-lease selector now identifies pending or failed reads in its option,
+and shows an empty prompt only for a successful empty result. Failed choices
+offer workspace refresh without submitting a form. The floor creation and
+legacy floor-edit selectors likewise distinguish pending, failure, empty and
+populated geometry; the layout-choice section has its own status, alert and
+refresh control. Existing unit choices retain their four-state behavior.
+
+The [verification record](../testing/px-02-data-view-states.md) distinguishes
+the source audit of all existing view families from browser coverage of the
+changed lookups and a representative shared collection. It preserves the
+historical FE-C04 evidence below rather than treating it as a fresh test run.
+
+No route, rendering boundary, framework, API request/response, permission,
+cache policy, database schema or SQL access path changes. Existing successful
+forms and newly created household choices remain available. Backend
+authorization still governs every request; a lookup failure is not an empty
+dataset, scope selection, access denial or missing-resource result. The
+[Next.js ADR](../adr/006-nextjs-frontend.md) remains Proposed and unchanged.
+The [property](../specs/m2-properties-and-floor-maps.md) and
+[occupancy](../specs/m3-occupancy-and-leases.md) workflows, API conventions,
+data model/dictionary and threat-model boundaries remain accurate; this is
+feedback within existing authorized reads, with no new data or destination.
+
 Baseline: `preview` at `cd88715`, plus the Properties and view-state
 follow-up. This checks data-backed views and independently loaded options,
 not new workflows, authorization rules, or persistence.

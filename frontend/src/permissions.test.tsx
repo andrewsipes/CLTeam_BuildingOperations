@@ -794,8 +794,8 @@ test('resident forms distinguish a completed empty lookup from a pending one', a
 
   const person = within(screen.getByLabelText('Person to update'));
   const localResident = within(screen.getByLabelText('Resident for local login'));
-  expect(person.getByRole('option', { name: 'Choose a person' })).toBeVisible();
-  expect(localResident.getByRole('option', { name: 'Choose a resident' })).toBeVisible();
+  expect(person.getByRole('option', { name: 'Loading people...' })).toBeVisible();
+  expect(localResident.getByRole('option', { name: 'Loading residents...' })).toBeVisible();
 
   residents.resolve({ items: [], total: 0 });
   expect(await localResident.findByRole('option', { name: 'No residents available' })).toBeVisible();
@@ -805,6 +805,92 @@ test('resident forms distinguish a completed empty lookup from a pending one', a
 
   people.resolve({ items: [], total: 0 });
   expect(await person.findByRole('option', { name: 'No people available' })).toBeVisible();
+});
+
+test.each([
+  { resource: 'people', label: 'Person to update', loading: 'Loading people...', failed: 'People lookup failed. Retry loading choices.',
+    empty: 'No people available', item: { id: 'person-choice', displayName: 'Synthetic person' }, populated: 'Synthetic person' },
+  { resource: 'residents', label: 'Resident for local login', loading: 'Loading residents...', failed: 'Resident lookup failed. Retry loading choices.',
+    empty: 'No residents available', item: { id: 'resident-choice', displayName: 'Synthetic resident' }, populated: 'Synthetic resident' },
+  { resource: 'households', label: 'Household for member', loading: 'Loading households...', failed: 'Household lookup failed. Retry loading choices.',
+    empty: 'No households available', item: { id: 'household-choice', name: 'Synthetic household' }, populated: 'Synthetic household' },
+  { resource: 'leases', label: 'Lease', loading: 'Loading leases...', failed: 'Lease lookup failed. Retry loading choices.',
+    empty: 'No leases available for occupancy', item: { id: 'lease-choice', unitNumber: '101', householdName: 'Synthetic household',
+      from: '2026-01-01', until: '2027-01-01', cancelled: false }, populated: 'Unit 101 · Synthetic household · 2026-01-01 to 2027-01-01' },
+])('$resource choices distinguish pending, failure, retry, empty and populated results independently', async ({
+  resource, label, loading, failed, empty, item, populated,
+}) => {
+  const pending = Promise.withResolvers<{ items: typeof item[]; total: number }>();
+  let outcome: 'pending' | 'empty' | 'populated' = 'pending';
+  const api = vi.fn(async (path: string) => {
+    if (path === `/buildings/building/${resource}?page=1&pageSize=100`) {
+      if (outcome === 'pending') return pending.promise;
+      return { items: outcome === 'empty' ? [] : [item], total: outcome === 'empty' ? 0 : 1 };
+    }
+    if (path.endsWith('/map')) return { floors: [], units: [], occupiedUnitIds: [], openWorkOrderUnitIds: [], unitStatuses: [] };
+    return { items: [], total: 0 };
+  });
+  const view = workspace(<ResidentsPage />, api, 'BuildingManager', { localAccountsEnabled: true });
+  let choices = within(screen.getByLabelText(label, { exact: true }));
+  expect(choices.getByRole('option', { name: loading })).toBeVisible();
+  expect(choices.queryByRole('option', { name: empty })).not.toBeInTheDocument();
+  // Other lookups have completed without waiting for this dataset.
+  const otherLabel = resource === 'households' ? 'Person to update' : 'Household for member';
+  const otherEmpty = resource === 'households' ? 'No people available' : 'No households available';
+  expect(await within(screen.getByLabelText(otherLabel)).findByRole('option', { name: otherEmpty })).toBeVisible();
+  await act(async () => pending.reject(new ApiError(503, 'Choices temporarily unavailable.')));
+  expect(await choices.findByRole('option', { name: failed })).toBeVisible();
+  expect(choices.queryByRole('option', { name: empty })).not.toBeInTheDocument();
+
+  outcome = 'empty';
+  fireEvent.click(screen.getByRole('button', { name: 'Retry resident and lease choices' }));
+  expect(await choices.findByRole('option', { name: empty })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Retry resident and lease choices' })).not.toBeInTheDocument();
+
+  view.unmount();
+  outcome = 'pending';
+  workspace(<ResidentsPage />, api, 'BuildingManager', { localAccountsEnabled: true });
+  choices = within(screen.getByLabelText(label, { exact: true }));
+  expect(await choices.findByRole('option', { name: failed })).toBeVisible();
+  outcome = 'populated';
+  fireEvent.click(screen.getByRole('button', { name: 'Retry resident and lease choices' }));
+  expect(await choices.findByRole('option', { name: populated })).toBeVisible();
+  expect(choices.queryByRole('option', { name: empty })).not.toBeInTheDocument();
+});
+
+test('floor-edit choices report pending, failed, empty and populated maps with recovery', async () => {
+  const pending = Promise.withResolvers<BuildingMap>();
+  let outcome: 'pending' | 'empty' | 'populated' = 'pending';
+  const api = vi.fn(async () => {
+    if (outcome === 'pending') return pending.promise;
+    return { floors: outcome === 'empty' ? [] : [{ id: 'floor', name: 'Synthetic floor', number: 1, version: 'version' }],
+      units: [], occupiedUnitIds: [], openWorkOrderUnitIds: [], unitStatuses: [] };
+  });
+  const view = workspace(<PropertiesPage />, api, 'BuildingManager');
+  let layout = within(screen.getByRole('region', { name: 'Floor and unit layout choices' }));
+  const creation = within(screen.getByRole('form', { name: 'Add unit or shared space' }));
+  expect(layout.getByRole('status')).toHaveTextContent('Loading floor and unit layout choices...');
+  expect(layout.getByRole('option', { name: 'Loading floors...' })).toBeVisible();
+  expect(creation.getByRole('option', { name: 'Loading floors...' })).toBeVisible();
+  await act(async () => pending.reject(new ApiError(503, 'Map temporarily unavailable.')));
+  expect(await layout.findByRole('alert')).toHaveTextContent('Map temporarily unavailable.');
+  expect(layout.getByRole('option', { name: 'Floor lookup failed. Retry loading choices.' })).toBeVisible();
+  expect(creation.getByRole('option', { name: 'Floor lookup failed. Retry loading choices.' })).toBeVisible();
+  expect(layout.queryByRole('option', { name: 'No floors available' })).not.toBeInTheDocument();
+  outcome = 'empty';
+  fireEvent.click(layout.getByRole('button', { name: 'Retry floor and unit layout choices' }));
+  expect(await layout.findByRole('option', { name: 'No floors available' })).toBeVisible();
+  expect(creation.getByRole('option', { name: 'No floors available' })).toBeVisible();
+
+  view.unmount();
+  outcome = 'pending';
+  workspace(<PropertiesPage />, api, 'BuildingManager');
+  layout = within(screen.getByRole('region', { name: 'Floor and unit layout choices' }));
+  await layout.findByRole('button', { name: 'Retry floor and unit layout choices' });
+  outcome = 'populated';
+  fireEvent.click(layout.getByRole('button', { name: 'Retry floor and unit layout choices' }));
+  expect(await layout.findByRole('option', { name: 'Synthetic floor' })).toBeVisible();
+  expect(layout.queryByRole('option', { name: 'No floors available' })).not.toBeInTheDocument();
 });
 
 test('work-order actions distinguish triage, assigned execution, hold, and resident confirmation', () => {
