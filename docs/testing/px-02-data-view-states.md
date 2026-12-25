@@ -88,6 +88,23 @@ browser storage is needed. Stop only the temporary server you started.
 
 ## Validation and limitations
 
+### PR preparation follow-up (2026-12-25)
+
+The implementation was committed by the contributor as `4da3c8f` before PR
+preparation; the earlier session's uncommitted status is historical. The agent
+preserved that commit and reran the 102 focused component tests successfully.
+Preview remained `45756c85` and Main remained `ff238f44` at the publication check.
+Eight representative synthetic screenshots are included for review:
+resident choices [loading](../images/px-02-residents-loading.png),
+[error](../images/px-02-residents-error.png),
+[empty](../images/px-02-residents-empty.png),
+[populated](../images/px-02-residents-populated.png); floor choices
+[loading](../images/px-02-floors-loading.png),
+[error](../images/px-02-floors-error.png),
+[empty](../images/px-02-floors-empty.png),
+[populated](../images/px-02-floors-populated.png).
+The original browser results below remain local execution evidence, not CI.
+
 - `npm test -- src/permissions.test.tsx src/ui.test.tsx src/properties.test.tsx`:
   102 passed on the final component changes.
 - Full `npm test`: initially 281 passed and 41 dashboard setup failures under
