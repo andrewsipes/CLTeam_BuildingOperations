@@ -20,6 +20,15 @@ not provision hosted environments or change application/database architecture.
 See the [delivery flow](../architecture/image-delivery.md) and
 [Rancher runbook](../rancher-startup.md#published-tags-and-registry-access).
 
+## Backend package snapshot (2026-12-24)
+
+For reproducible backend builds, obtain the existing pinned Ubuntu libc
+overlay from the dated official Ubuntu snapshot documented in the
+[delivery flow](../architecture/image-delivery.md#backend-package-archive-snapshot-2026-12-24).
+The image version and all scan, publication and deployment gates remain
+unchanged. Snapshot availability and new security findings still require
+maintenance; this amendment does not change this ADR's Proposed status.
+
 ## App Service HTTPS ingress (2026-12-16)
 
 For hosted Entra applications, App Service HTTPS Only ingress can be the
