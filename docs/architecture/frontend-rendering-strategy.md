@@ -121,7 +121,8 @@ The API rechecks all authorization and financial invariants.
 The M3-05 follow-up adds a building-staff date lookup beside the existing
 history list. It only fetches after submission and uses typed paging with
 independent loading, error/retry, empty and populated states. Different dates
-or units do not retain previous roster results. Named roster reads bypass
+or units do not retain previous roster results. Resubmitting the same date
+also starts a fresh read from page one. Named roster reads bypass
 workspace caching; authorization stays in the API. The unit route and
 resident/technician views are unchanged.
 

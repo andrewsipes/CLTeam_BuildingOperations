@@ -133,12 +133,14 @@ test("M3-05: manager can answer who lived in unit 4B on March 1", async ({
     const reference = process.env.DEMO_REFERENCE_DATE;
     if (!reference) throw new Error("Disposable demo reference date required.");
     const year = Number(reference.slice(0, 4));
+    // The shared lifecycle scenario can end 4B's lease after the seed date.
+    const marchYear = reference < `${year}-03-01` ? year - 1 : year;
     await page.goto(href);
     await signIn(page, "mihai");
     const lookup = page.getByRole("region", {
       name: "Occupancy history by date",
     });
-    await lookup.getByLabel("Date to look up").fill(`${year}-03-01`);
+    await lookup.getByLabel("Date to look up").fill(`${marchYear}-03-01`);
     await lookup.getByRole("button", { name: "Look up date" }).click();
     await expect(
       lookup.getByRole("row", { name: "Ana Household occupant, Owner" }),
@@ -151,7 +153,8 @@ test("M3-05: manager can answer who lived in unit 4B on March 1", async ({
     await lookup.screenshot({
       path: testInfo.outputPath("m3-05-occupancy-history.png"),
     });
-    await lookup.getByLabel("Date to look up").fill(`${year - 3}-03-01`);
+    // The former owner period begins three years before the seed month.
+    await lookup.getByLabel("Date to look up").fill(`${year - 4}-03-01`);
     await lookup.getByRole("button", { name: "Look up date" }).click();
     await expect(lookup.getByText("No records found.")).toBeVisible();
   } finally {

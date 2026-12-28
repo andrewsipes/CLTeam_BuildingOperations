@@ -76,6 +76,16 @@ Local verification against the baseline above:
 
 No hosted CI, deployment, or issue closure is claimed.
 
+PR #374 review follow-up: the required `on` query parameter declares OpenAPI
+`format: date` without changing strict `yyyy-MM-dd` parsing or the
+`invalid_date` response. Every form submission refreshes the roster from
+page one, even when the date hasn't changed. The browser scenario uses the
+latest March 1 on or before the seed reference date and checks an empty date
+before the earliest seeded ownership. Locally, the four focused SQL/API
+cases, 14 frontend cases, and 42 API checker cases passed. Four Unit Detail
+browser scenarios passed with the December 28 seed, and the M3-05 scenario
+also passed with a February 1 seed. These are local checks, not hosted CI.
+
 ## Acceptance criteria and current evidence
 
 - **M3-01–02, 05:** Building-scoped people and households support dated

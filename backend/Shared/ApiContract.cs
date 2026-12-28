@@ -16,6 +16,7 @@ internal static class ApiContract
 {
     private const string Cookie = "Session";
     private const string Csrf = "Csrf";
+    private const string OccupancyHistoryPath = "api/v1/buildings/{buildingId}/units/{unitId}/occupancy-history";
     private static readonly JsonSerializerOptions ExampleJson = new(JsonSerializerDefaults.Web)
     {
         Converters = { new JsonStringEnumConverter() }
@@ -105,7 +106,7 @@ internal static class ApiContract
             var privateRead = context.Description.RelativePath switch
             {
                 "api/v1/me/profile" => "Personal contact details are not cacheable (no-store).",
-                "api/v1/buildings/{buildingId}/units/{unitId}/occupancy-history" => "Named occupancy history is not cacheable (no-store).",
+                OccupancyHistoryPath => "Named occupancy history is not cacheable (no-store).",
                 _ => null
             };
             if (privateRead != null && operation.Responses?.TryGetValue("200", out var privateResponse) == true &&
@@ -119,6 +120,9 @@ internal static class ApiContract
                     Schema = new OpenApiSchema { Type = JsonSchemaType.String }
                 };
             }
+            if (context.Description.RelativePath == OccupancyHistoryPath &&
+                operation.Parameters?.Single(p => p.Name == "on" && p.In == ParameterLocation.Query).Schema is OpenApiSchema on)
+                on.Format = "date";
             return Task.CompletedTask;
         });
 

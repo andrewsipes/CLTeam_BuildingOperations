@@ -104,22 +104,22 @@ export function UnitDetail({ id }: { id: string }) {
 function OccupancyHistory({ path }: { path: `/buildings/${string}/units/${string}` }) {
   const { api, revision } = useApplication();
   const [dateInput, setDateInput] = useState('');
-  const [selectedDate, setSelectedDate] = useState('');
+  const [lookup, setLookup] = useState({ date: '', submission: 0 });
   return <section className="card" aria-label="Occupancy history by date">
     <h2>Occupancy history by date</h2>
     <p>Look up recorded household occupants and owners on a date. Ownership does not indicate residence.</p>
     <form onSubmit={event => {
       event.preventDefault();
-      setSelectedDate(dateInput);
+      setLookup(previous => ({ date: dateInput, submission: previous.submission + 1 }));
     }}>
       <Field label="Date to look up">
         <input type="date" name="on" required value={dateInput} onChange={event => setDateInput(event.target.value)} />
       </Field>
       <button type="submit">Look up date</button>
     </form>
-    {selectedDate && <>
-      <h3>Records on {selectedDate}</h3>
-      <Collection api={api} path={`${path}/occupancy-history?${new URLSearchParams({ on: selectedDate })}`}
+    {lookup.date && <>
+      <h3>Records on {lookup.date}</h3>
+      <Collection key={lookup.submission} api={api} path={`${path}/occupancy-history?${new URLSearchParams({ on: lookup.date })}`}
         revision={revision} columns={['Person', 'Recorded capacity']}>
         {person => <><td>{person.displayName}</td>
           <td>{[person.isOccupant ? 'Household occupant' : null, person.isOwner ? 'Owner' : null].filter(Boolean).join(', ')}</td></>}

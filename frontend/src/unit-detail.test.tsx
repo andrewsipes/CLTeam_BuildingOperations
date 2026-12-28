@@ -74,12 +74,15 @@ test('restricted sections are explicit and make no private requests', async () =
   expect(api.mock.calls.some(([path]) => /\/(meters|statements|history)/.test(path))).toBe(false);
 });
 
-test('staff can look up a date, retry a failed roster, and replace it with an empty date', async () => {
+test('staff can retry a failed roster, resubmit the same date, and look up an empty date', async () => {
   const first = deferred<typeof empty>();
   const lookupPath = '/buildings/building/units/a/occupancy-history?on=2026-03-01&page=1&pageSize=25';
   const lookup = vi.fn().mockRejectedValueOnce(new Error('Roster unavailable'))
     .mockResolvedValueOnce({ ...empty, total: 2, items: [
       { id: 'occupant', displayName: 'Synthetic occupant', isOccupant: true, isOwner: true },
+      { id: 'owner', displayName: 'Synthetic owner', isOccupant: false, isOwner: true },
+    ] })
+    .mockResolvedValueOnce({ ...empty, total: 1, items: [
       { id: 'owner', displayName: 'Synthetic owner', isOccupant: false, isOwner: true },
     ] });
   const api = vi.fn(async (path: string) => path === '/buildings/building/units/a' ? detail :
@@ -95,10 +98,15 @@ test('staff can look up a date, retry a failed roster, and replace it with an em
   expect(await controls.findByRole('row', { name: 'Synthetic occupant Household occupant, Owner' })).toBeVisible();
   expect(controls.getByRole('row', { name: 'Synthetic owner Owner' })).toBeVisible();
 
+  fireEvent.click(controls.getByRole('button', { name: 'Look up date' }));
+  expect(controls.queryByText('Synthetic occupant')).not.toBeInTheDocument();
+  expect(await controls.findByRole('row', { name: 'Synthetic owner Owner' })).toBeVisible();
+  expect(lookup).toHaveBeenCalledTimes(3);
+
   fireEvent.change(controls.getByLabelText('Date to look up'), { target: { value: '2026-03-02' } });
   fireEvent.click(controls.getByRole('button', { name: 'Look up date' }));
   expect(controls.getByRole('status')).toHaveTextContent('Loading');
-  expect(controls.queryByText('Synthetic occupant')).not.toBeInTheDocument();
+  expect(controls.queryByText('Synthetic owner')).not.toBeInTheDocument();
   await act(async () => first.resolve(empty));
   expect(await controls.findByText('No records found.')).toBeVisible();
 });
