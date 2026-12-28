@@ -4,8 +4,8 @@
 - Requirements: [ARC-02 #204](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/204),
   preserving [M5-09](m5-utilities-and-billing.md#m5-09-simulated-payment-records).
 - Decision: [Proposed ADR 012](../adr/012-payment-application-boundary.md).
-- Implementation/verification: implemented and locally verified in this
-  uncommitted worktree; broader ARC-02 and human review remain pending.
+- Implementation/verification: implemented and locally verified; broader
+  ARC-02 and human review remain pending. See the publication recheck below.
 
 ## Problem and users
 
@@ -25,7 +25,8 @@ remain in force. [BE-C01 PR #368](https://github.com/andrewsipes/CLTeam_Building
 owns seven different files, including its module guard and documentation.
 Ryan approved progressing within Billing without editing those files.
 Retain module names and existing cross-module imports; integration must
-still verify the pending guard. No PR creation or issue closure is authorized.
+still verify the pending guard. Initial scope approval did not authorize
+PR creation or issue closure; the later publication approval is recorded below.
 
 Reuse `Access`, `Changes`, `BillingLocks`, `BillingBalances`,
 `ISimulatedPaymentProvider`, MVC validation and the central exception handler.
@@ -143,6 +144,29 @@ payment dictionary definitions and index rationale were compared with the
 relocated queries: actor/key equality and statement sums retain their
 existing indexes and lock order. No new plan measurement is claimed.
 The seven files changed by #368 remain outside this slice.
+
+## Publication recheck (2026-12-28)
+
+Ryan authorized opening a PR for this branch at 14:22 local. The implementation
+is already committed and pushed as `6d28d0577eeec86656730dde4383e54c8f142478`;
+the agent preserves that commit rather than amending it.
+
+Refreshed Preview is now `12278fa72746e982a37ef9c2ec2644654d99b07e`,
+after merging PX-02 PR #373. Main remains
+`ff238f44d617d909114a0ce756c59c028f24e952`. The intervening Preview changes
+affect frontend view states, browser tests and their documentation/images;
+they do not change this payment workflow, its SQL tests or OpenAPI contract.
+ARC-02 remains In progress; BE-C01 and M5-09 remain In progress; the applicable
+Done/closed ARC-01, BE-C06 and SEC-01 criteria were rechecked, not waived.
+
+The agent reran both ARC-08 commands above against the refreshed Preview:
+42/42 tests passed; the report still has 135 operations, 35 unresolved legacy
+success-schema gaps and zero failures. The same pinned SDK folder-mode
+whitespace verification passed for all ten changed C# files.
+The historical 43/43 and 26/26 backend results above remain focused local
+evidence; they are not a fresh full-suite result for the new target.
+PR CI and #368's compiled-guard integration must be reported separately.
+No issue closure, ADR acceptance, rebase or merge is authorized by publication.
 
 ## Open questions
 
