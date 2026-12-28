@@ -105,10 +105,54 @@ test('staff can retry a failed roster, resubmit the same date, and look up an em
 
   fireEvent.change(controls.getByLabelText('Date to look up'), { target: { value: '2026-03-02' } });
   fireEvent.click(controls.getByRole('button', { name: 'Look up date' }));
-  expect(controls.getByRole('status')).toHaveTextContent('Loading');
+  const status = controls.getByRole('status');
+  expect(status).toHaveTextContent('Loading');
   expect(controls.queryByText('Synthetic owner')).not.toBeInTheDocument();
   await act(async () => first.resolve(empty));
   expect(await controls.findByText('No records found.')).toBeVisible();
+  expect(controls.getByRole('status')).toBe(status);
+  expect(status).toHaveTextContent('0 records');
+});
+
+test('roster paging keeps focus and announces a page change without showing stale rows', async () => {
+  const pageTwo = deferred<typeof empty>();
+  const api = vi.fn(async (path: string) => {
+    if (path === '/buildings/building/units/a') return detail;
+    if (!path.includes('/occupancy-history?')) return empty;
+    if (path.includes('&page=2&')) return pageTwo.promise;
+    return { ...empty, total: 26, pageSize: 25, items: [
+      { id: 'first', displayName: 'First page occupant', isOccupant: true, isOwner: false },
+    ] };
+  });
+  render(wrap(api, 'a', 'building', true));
+  const controls = within(await screen.findByRole('region', { name: 'Occupancy history by date' }));
+  fireEvent.change(controls.getByLabelText('Date to look up'), { target: { value: '2026-03-01' } });
+  fireEvent.click(controls.getByRole('button', { name: 'Look up date' }));
+  const status = controls.getByRole('status');
+  await controls.findByText('First page occupant');
+  expect(status).toHaveTextContent('Page 1 · 26 records');
+  const next = controls.getByRole('button', { name: 'Next' });
+  next.focus();
+  fireEvent.click(next);
+  expect(controls.getByRole('status')).toBe(status);
+  expect(status).toHaveTextContent('Loading');
+  expect(next).toHaveFocus();
+  expect(next).toHaveAttribute('aria-disabled', 'true');
+  fireEvent.click(next);
+  expect(api.mock.calls.filter(([path]) => path.includes('/occupancy-history?'))).toHaveLength(2);
+  expect(controls.queryByText('First page occupant')).not.toBeInTheDocument();
+
+  await act(async () => pageTwo.resolve({ ...empty, total: 26, page: 2, pageSize: 25 }));
+  expect(next).toHaveFocus();
+  expect(next).toHaveAttribute('aria-disabled', 'true');
+  expect(status).toHaveTextContent('Page 2 · 26 records');
+  const previous = controls.getByRole('button', { name: 'Previous' });
+  previous.focus();
+  fireEvent.click(previous);
+  await controls.findByText('First page occupant');
+  expect(previous).toHaveFocus();
+  expect(previous).toHaveAttribute('aria-disabled', 'true');
+  expect(status).toHaveTextContent('Page 1 · 26 records');
 });
 
 test('optional sections have independent loading, failure, retry and empty states', async () => {

@@ -86,6 +86,17 @@ cases, 14 frontend cases, and 42 API checker cases passed. Four Unit Detail
 browser scenarios passed with the December 28 seed, and the M3-05 scenario
 also passed with a February 1 seed. These are local checks, not hosted CI.
 
+Accessibility follow-up: the roster announces its page and result count
+(including zero) through a polite status that stays mounted through each
+load. Keyboard focus stays on Next or Previous during paging and at the
+first or last page; an unavailable control cannot start a request. Previous
+rows clear while loading. The opt-in does not change other collections.
+Local lint, typecheck, browser-test formatting, production image build,
+15 focused frontend tests, and all four Unit Detail Chromium scenarios
+passed. The Chromium test uses real SQL for the populated and empty
+lookups, then a delayed synthetic response to verify multipage focus.
+This is not a manual screen-reader or full accessibility audit.
+
 ## Acceptance criteria and current evidence
 
 - **M3-01–02, 05:** Building-scoped people and households support dated

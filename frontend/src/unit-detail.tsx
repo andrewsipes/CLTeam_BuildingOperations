@@ -120,7 +120,7 @@ function OccupancyHistory({ path }: { path: `/buildings/${string}/units/${string
     {lookup.date && <>
       <h3>Records on {lookup.date}</h3>
       <Collection key={lookup.submission} api={api} path={`${path}/occupancy-history?${new URLSearchParams({ on: lookup.date })}`}
-        revision={revision} columns={['Person', 'Recorded capacity']}>
+        revision={revision} columns={['Person', 'Recorded capacity']} accessiblePaging>
         {person => <><td>{person.displayName}</td>
           <td>{[person.isOccupant ? 'Household occupant' : null, person.isOwner ? 'Owner' : null].filter(Boolean).join(', ')}</td></>}
       </Collection>

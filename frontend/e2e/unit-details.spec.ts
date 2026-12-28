@@ -157,6 +157,54 @@ test("M3-05: manager can answer who lived in unit 4B on March 1", async ({
     await lookup.getByLabel("Date to look up").fill(`${year - 4}-03-01`);
     await lookup.getByRole("button", { name: "Look up date" }).click();
     await expect(lookup.getByText("No records found.")).toBeVisible();
+    await expect(lookup.getByRole("status")).toHaveText("Page 1 · 0 records");
+
+    // Isolate keyboard paging from the size of the seeded 4B household.
+    const secondPage = Promise.withResolvers<void>();
+    await page.route(
+      (url) => url.pathname.endsWith("/occupancy-history"),
+      async (route) => {
+        const pageNumber = Number(
+          new URL(route.request().url()).searchParams.get("page"),
+        );
+        if (pageNumber === 2) await secondPage.promise;
+        const count = pageNumber === 1 ? 25 : 1;
+        await route.fulfill({
+          json: {
+            items: Array.from({ length: count }, (_, index) => ({
+              id: `${pageNumber}-${index}`,
+              displayName: `Synthetic occupant ${pageNumber}-${index}`,
+              isOccupant: true,
+              isOwner: false,
+            })),
+            pageNumber,
+            pageSize: 25,
+            total: 26,
+          },
+        });
+      },
+    );
+    const status = lookup.getByRole("status");
+    const next = lookup.getByRole("button", { name: "Next" });
+    const previous = lookup.getByRole("button", { name: "Previous" });
+    try {
+      await lookup.getByRole("button", { name: "Look up date" }).press("Enter");
+      await expect(status).toHaveText("Page 1 · 26 records");
+      await next.press("Enter");
+      await expect(status).toHaveText("Loading...");
+      await expect(next).toBeFocused();
+      await expect(next).toBeDisabled();
+      secondPage.resolve();
+      await expect(status).toHaveText("Page 2 · 26 records");
+      await expect(next).toBeFocused();
+      await expect(next).toBeDisabled();
+      await expect(lookup.getByText("Synthetic occupant 2-0")).toBeVisible();
+      await previous.press("Enter");
+      await expect(status).toHaveText("Page 1 · 26 records");
+      await expect(previous).toBeFocused();
+    } finally {
+      secondPage.resolve();
+    }
   } finally {
     await page.close();
   }
