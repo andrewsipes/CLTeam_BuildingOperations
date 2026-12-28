@@ -86,7 +86,66 @@ npm run test:e2e -- data-view-states
 No password, database bootstrap, seed, dependency installation or persistent
 browser storage is needed. Stop only the temporary server you started.
 
+The signature-scenario runner supplies `SIGNATURE_BASE_URL` from its explicit
+`-BaseUrl` argument. These tests accept that setting when `PX02_BASE_URL` is
+unset; an explicit `PX02_BASE_URL` takes precedence for standalone runs.
+Both paths require HTTP localhost and fail explicitly when no URL is supplied.
+For a CI-equivalent targeted run, unset `PX02_BASE_URL`, set
+`SIGNATURE_BASE_URL` to the temporary frontend, then run the same six tests.
+The responses remain synthetic even when the runner uses a Compose frontend.
+
 ## Validation and limitations
+
+### CI origin correction (2026-12-28)
+
+The required [Compose job](https://github.com/andrewsipes/CLTeam_BuildingOperations/actions/runs/51864424455/job/160346721037)
+failed in `Seed PX-08 data and run isolated browser scenarios`, before any
+PX-02 state assertions ran. All six PX-02 tests reported
+`Error: Set PX02_BASE_URL to a local frontend.` The existing runner supplies
+`SIGNATURE_BASE_URL`; the new spec previously ignored that input. The spec
+now accepts the runner's URL while preserving the explicit PX-02 override
+and the HTTP-localhost restriction. No CI scenario, assertion or image gate
+is removed or skipped.
+
+Preview was refreshed at `45756c85b6ac09f871b6c44616986e750c01c9e4`
+and Main at `ff238f44d617d909114a0ce756c59c028f24e952`. Both runners
+use `SIGNATURE_BASE_URL`. PX-02 remains open/In progress; FE-C04/FE-C05
+remain Done with their criteria preserved. The project board now lists #373
+in PX-02's Linked pull requests field. No overlapping open frontend work was
+found.
+
+Local verification used the existing Node 26.13.0/npm 11.20.0 installation
+and Edge, with a freshly built temporary production frontend:
+
+- `npm run lint`, `npm run format:check`, `npm run typecheck`,
+  `npm run build`: each passed.
+- With `PX02_BASE_URL` unset and
+  `SIGNATURE_BASE_URL=http://localhost:8095`,
+  `npm run test:e2e -- data-view-states`: six passed.
+- With `PX02_BASE_URL=http://localhost:8095` and
+  `SIGNATURE_BASE_URL=https://example.invalid`,
+  `npm run test:e2e -- data-view-states --output ../artifacts/playwright/px02-explicit-origin`:
+  six passed, verifying the standalone override takes precedence.
+- `npm run test:e2e -- data-view-states --grep people.choices --output ../artifacts/playwright/px02-origin-guards`:
+  three intentionally failing invocations verified explicit rejection before
+  navigation: non-local shared URL, neither URL configured, and non-local
+  PX-02 override despite a valid shared URL. Each exited unsuccessfully with
+  the expected configuration/localhost error; these are negative checks,
+  not successful application scenarios.
+- Root `.\scripts\Test-SignatureScenarios.Tests.ps1`: passed isolation,
+  failure propagation, evidence retention and disposable-project guards.
+- Root `node --test scripts/api-conventions.test.mjs`: 42 passed.
+- Root `node scripts/check-api-conventions.mjs --base origin/preview --report artifacts/api-conventions.md`:
+  passed; inspected all 135 operations, 35 existing/unresolved success-schema
+  gaps and zero failures.
+
+The temporary frontend returned HTTP 200 and was stopped after testing.
+Only browser-test URL selection and this runbook change; application code,
+API contracts, SQL access paths, authorization, dependencies, toolchain pins
+and deployment architecture are unchanged. Existing ADR/model/dictionary and
+threat-model assessments remain valid. Full SQL/component suites and the
+complete Compose/image job were not rerun locally for this test-only fix;
+a fresh required-check result on the pushed revision remains necessary.
 
 ### PR preparation follow-up (2026-12-25)
 

@@ -42,8 +42,11 @@ async function fixture(
   populated: unknown,
   empty: unknown,
 ) {
-  const base = process.env.PX02_BASE_URL;
-  if (!base) throw new Error("Set PX02_BASE_URL to a local frontend.");
+  const base = process.env.PX02_BASE_URL ?? process.env.SIGNATURE_BASE_URL;
+  if (!base)
+    throw new Error(
+      "Set PX02_BASE_URL or SIGNATURE_BASE_URL to a local frontend.",
+    );
   const origin = new URL(base);
   if (origin.protocol !== "http:" || origin.hostname !== "localhost")
     throw new Error(
