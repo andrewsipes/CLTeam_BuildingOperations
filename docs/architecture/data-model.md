@@ -278,6 +278,14 @@ Implementation paths: [access](../../backend/Shared/Access.cs),
 [dashboards](../../backend/Modules/Dashboards/DashboardController.cs), and
 [worker](../../backend/Shared/ScheduledOperations.cs).
 
+**ARC-02 payment slice (2026-12-28):** the
+[payment SQL adapter](../../backend/Modules/Billing/Adapters/SqlPayments.cs)
+now owns the same M5 payment access patterns behind application ports. The
+ERD, entity model, dictionary, existing actor/key and statement indexes,
+separate aggregates, constraints and normalization are unchanged. No new
+query access path or physical-plan claim is introduced; see
+[Proposed ADR 012](../adr/012-payment-application-boundary.md).
+
 **M3-06 recipient update (2026-12-17):** expiry reminders join the effective
 lease's household membership to enabled accounts, non-deleted people and
 the unit building's Resident role. Membership must overlap the remaining
