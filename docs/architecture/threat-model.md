@@ -501,6 +501,15 @@ rent shown to the manager matches the persisted and audited terms. The
 backend/domain owner maintains this invariant; direct SQL writers outside
 the application transaction are not covered.
 
+M3-05 (I1): the as-of-date property roster rechecks building-staff scope
+on each read, including archived units. Resident or technician access to
+the unit page does not grant roster access. The lookup only projects a stable
+row identifier, display name, and independent ownership/occupant flags;
+logical deletion masks the display name. Responses are `no-store` and
+bypass the workspace cache. Authorized staff can still see current names
+in their unit's history; the backend owner maintains this access boundary
+and the privacy owner maintains retention policy. No erasure is implied.
+
 Lease notes are bounded plain text for manager handoffs. Only a scoped
 manager can read them; the resident/unit history and lease mutation responses
 do not include them, and audit redacts the value. The backend owner maintains

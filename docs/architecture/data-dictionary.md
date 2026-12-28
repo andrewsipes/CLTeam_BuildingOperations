@@ -344,6 +344,13 @@ writes and unit classification use the same unit-row lock.
 
 ## M3: households, ownership, leases and occupancy
 
+M3-05 projects a staff-only date lookup from `Leases`, `Occupancies`, `Members`,
+`Ownerships`, and `People`. `IsOccupant` requires a non-cancelled effective lease
+and both recorded occupancy and membership on the requested date. `IsOwner`
+checks a separate ownership interval, including for common areas. These are
+query results, not stored flags. The lookup redacts logically deleted contacts'
+display names without altering their stored records, IDs, or relationships.
+
 M2-07 read-projection note (2026-12-21): unit-detail occupancy, section permissions,
 current lease, effective reading values, payment totals and dated history are
 computed API fields, not database columns. History uses existing From/Until

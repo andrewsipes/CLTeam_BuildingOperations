@@ -101,6 +101,12 @@ valid building reader return 403 `forbidden`. Existing safe ProblemDetails and
 | `/meters` | `Page<UnitMeter>`; serial ascending then Id, including retired unit meters. Each embeds at most five readings, Date descending then Id, using the latest correction sequence. Existing `/meters/{id}/readings` pages older effective readings. |
 | `/statements` | `Page<UnitStatement>`; issue timestamp descending then statement Id, with billed dates, due date, recorded total, payments and overdue flag. Membership must cover the billed period, not merely current residence or ownership. |
 | `/history` | `Page<UnitHistoryRecord>`; recorded lease/ownership/occupancy periods, From descending then kind and Id. Not a complete audit event log. |
+| `/occupancy-history` | `Page<UnitOccupancyPerson>`; staff-only, `on` required in `yyyy-MM-dd` format. One person per row, ordered by display name then ID, with independent `isOccupant` and `isOwner` flags. Successful reads are `no-store`. |
+
+The M3-05 dated roster returns 403 for callers without staff scope on a visible
+unit, 404 for an inaccessible or mismatched unit, and 400 for a missing date,
+an invalid `on` (`invalid_date`), or invalid pagination. A valid date with no
+matching records returns an empty page, not an authorization or validation error.
 
 Collections accept `page` (default 1) and `pageSize` (default 25);
 the shared 1-100 page-size validation and 400

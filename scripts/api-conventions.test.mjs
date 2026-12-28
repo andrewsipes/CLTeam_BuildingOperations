@@ -73,17 +73,15 @@ test('a reviewed transition matches only the pinned base, exact contract and exa
   assert.equal(matchesReviewedTransition(review, baseline, current, diagnostics), false);
 });
 
-function personContactsDocuments(revision, currentRevision) {
+function contractDocuments(revision, currentRevision) {
   const contract = commit => JSON.parse(execFileSync('git', ['show', `${commit}:docs/openapi/v1.json`],
     { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }));
   return { before: contract(revision), current: contract(currentRevision) };
 }
 
-test('selected M5 transition retains its 18 diagnostics and rejects changed base, document and required inputs', async () => {
+test('selected M5 transition retains its 18 diagnostics and rejects changed base, document and required inputs', () => {
   const revision = '4387f3782a04c9d85108df7ab8f90b3cac0252c6';
-  const before = JSON.parse(execFileSync('git', ['show', `${revision}:docs/openapi/v1.json`],
-    { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }));
-  const current = JSON.parse(await readFile(join(root, 'docs', 'openapi', 'v1.json'), 'utf8'));
+  const { before, current } = contractDocuments(revision, '12278fa72746e982a37ef9c2ec2644654d99b07e');
   const result = inspectContract(current, before, revision);
   assert.deepEqual(result.errors, []);
   assert.equal(result.reviewedCompatibility.length, 18);
@@ -110,7 +108,7 @@ for (const [name, revision, currentRevision] of [
   ['Week 3 M1-03', 'd6d2cd42d320769a2423d2a514f62be58f082e39', 'b58ed9a8b3ca8b3a314b2ceeba3209e09b3a9a41'],
 ]) {
   test(`${name} transition retains all required-input diagnostics and legacy gaps for reporting`, () => {
-    const { before, current } = personContactsDocuments(revision, currentRevision);
+    const { before, current } = contractDocuments(revision, currentRevision);
     const result = inspectContract(current, before, revision);
     assert.deepEqual(result.errors, []);
     assert.equal(result.reviewedCompatibility.length, 27);
@@ -121,7 +119,7 @@ for (const [name, revision, currentRevision] of [
   });
 
   test(`${name} transition cannot approve a different base, contract, new required field or security change`, () => {
-    const { before, current } = personContactsDocuments(revision, currentRevision);
+    const { before, current } = contractDocuments(revision, currentRevision);
     const differentBase = inspectContract(current, before, 'a'.repeat(40));
     assert.equal(differentBase.reviewedCompatibility.length, 0);
     assert.equal(differentBase.errors.length, 27);

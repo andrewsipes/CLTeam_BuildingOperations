@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+using System.Globalization;
 using BuildingOperations.Modules.Billing;
 using BuildingOperations.Shared;
 using Microsoft.AspNetCore.Mvc;
@@ -104,6 +106,42 @@ public sealed class UnitDetailsController(OperationsDbContext db, Access access)
             .PageAsync(page, pageSize, ct));
     }
 
+    [HttpGet("occupancy-history")]
+    [ProducesResponseType<Page<UnitOccupancyPerson>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<ActionResult<Page<UnitOccupancyPerson>>> OccupancyHistory(Guid buildingId, Guid unitId,
+        [FromQuery, Required] string on, CancellationToken ct, int page = 1, int pageSize = 25)
+    {
+        var unit = await VisibleUnitAsync(buildingId, unitId, ct);
+        await access.RequireBuildingReaderAsync(buildingId, ct);
+        if (!DateOnly.TryParseExact(on, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var selectedDate))
+            throw new DomainException(400, "invalid_date", "Use a calendar date in yyyy-MM-dd format.");
+
+        var occupants = from lease in db.Leases
+                        join occupancy in db.Occupancies on lease.Id equals occupancy.LeaseId
+                        join member in db.Members on lease.HouseholdId equals member.HouseholdId
+                        where !unit.IsCommonSpace && lease.UnitId == unitId && !lease.Cancelled &&
+                              lease.From <= selectedDate && selectedDate < lease.Until &&
+                              occupancy.From <= selectedDate && (occupancy.Until == null || selectedDate < occupancy.Until) &&
+                              member.From <= selectedDate && (member.Until == null || selectedDate < member.Until)
+                        select member.PersonId;
+        var owners = db.Ownerships.Where(o => o.UnitId == unitId && o.From <= selectedDate &&
+            (o.Until == null || selectedDate < o.Until)).Select(o => o.PersonId);
+        var people = db.People.AsNoTracking().Select(p => new
+        {
+            p.Id,
+            DisplayName = p.DeletedAt == null ? p.DisplayName : "Archived person",
+            IsOccupant = occupants.Contains(p.Id),
+            IsOwner = owners.Contains(p.Id)
+        });
+        return Ok(await people.Where(p => p.IsOccupant || p.IsOwner).OrderBy(p => p.DisplayName).ThenBy(p => p.Id)
+            .Select(p => new UnitOccupancyPerson(p.Id, p.DisplayName, p.IsOccupant, p.IsOwner))
+            .PageAsync(page, pageSize, ct));
+    }
+
     private async Task<Unit> VisibleUnitAsync(Guid buildingId, Guid unitId, CancellationToken ct)
     {
         if (!await (await access.BuildingsAsync(ct)).AnyAsync(b => b.Id == buildingId, ct))
@@ -150,3 +188,4 @@ public sealed record UnitMeter(Guid Id, string SerialNumber, string Utility, Dat
 public sealed record UnitStatement(Guid Id, DateOnly From, DateOnly Until, DateTimeOffset IssuedAt, DateOnly DueDate,
     decimal Total, decimal Paid, bool Overdue);
 public sealed record UnitHistoryRecord(Guid Id, string Kind, DateOnly From, DateOnly? Until, bool Cancelled);
+public sealed record UnitOccupancyPerson(Guid Id, string DisplayName, bool IsOccupant, bool IsOwner);

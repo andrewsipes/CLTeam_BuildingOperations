@@ -88,6 +88,18 @@ test('reads workspace identity and contact details fresh instead of caching them
   expect(await read(api, '/me/profile')).toEqual(second);
 });
 
+test('dated unit roster reads always reach the current session and authorization check', async () => {
+  const load = vi.fn().mockImplementation(async () => Response.json({ items: [], total: 0 }));
+  vi.stubGlobal('fetch', load);
+  const cache = createWorkspaceCache();
+  cache.activate('manager:building');
+  const api = cache.forScope('manager:building', request);
+  const path = '/buildings/building/units/unit/occupancy-history?on=2026-03-01';
+  await read(api, path);
+  await read(api, path);
+  expect(load).toHaveBeenCalledTimes(2);
+});
+
 test('a late request from a replaced permission scope does not restore its cache', async () => {
   const load = vi.fn().mockImplementation(async () => Response.json({ count: 1 }));
   vi.stubGlobal('fetch', load);

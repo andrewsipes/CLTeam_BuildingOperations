@@ -125,6 +125,40 @@ test("M2-07: manager opens the full page from the map with mouse and keyboard", 
   }
 });
 
+test("M3-05: manager can answer who lived in unit 4B on March 1", async ({
+  browser,
+}, testInfo) => {
+  const page = await browser.newPage({ baseURL: fixture().origin });
+  try {
+    const reference = process.env.DEMO_REFERENCE_DATE;
+    if (!reference) throw new Error("Disposable demo reference date required.");
+    const year = Number(reference.slice(0, 4));
+    await page.goto(href);
+    await signIn(page, "mihai");
+    const lookup = page.getByRole("region", {
+      name: "Occupancy history by date",
+    });
+    await lookup.getByLabel("Date to look up").fill(`${year}-03-01`);
+    await lookup.getByRole("button", { name: "Look up date" }).click();
+    await expect(
+      lookup.getByRole("row", { name: "Ana Household occupant, Owner" }),
+    ).toBeVisible();
+    await expect(
+      lookup.getByRole("row", {
+        name: /Synthetic resident .*Household occupant/,
+      }),
+    ).toBeVisible();
+    await lookup.screenshot({
+      path: testInfo.outputPath("m3-05-occupancy-history.png"),
+    });
+    await lookup.getByLabel("Date to look up").fill(`${year - 3}-03-01`);
+    await lookup.getByRole("button", { name: "Look up date" }).click();
+    await expect(lookup.getByText("No records found.")).toBeVisible();
+  } finally {
+    await page.close();
+  }
+});
+
 test("M2-07: direct unit URL survives sign-in and residents cannot read a neighbor's private sections", async ({
   browser,
 }, testInfo) => {
@@ -136,6 +170,19 @@ test("M2-07: direct unit URL survives sign-in and residents cannot read a neighb
     await expect(
       page.getByRole("region", { name: "Current lease" }),
     ).toContainText("Monthly rent");
+    await expect(
+      page.getByRole("region", { name: "Occupancy history by date" }),
+    ).toHaveCount(0);
+    const roster = await page.evaluate(
+      async ({ building, unit }) =>
+        (
+          await fetch(
+            `/api/v1/buildings/${building}/units/${unit}/occupancy-history?on=2026-03-01`,
+          )
+        ).status,
+      { building, unit },
+    );
+    expect(roster).toBe(403);
     await page.goto(`/map/${neighbor}?buildingId=${building}`);
     await expect(
       page.getByRole("region", { name: "Current lease" }),

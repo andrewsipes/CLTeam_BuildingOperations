@@ -102,15 +102,20 @@ internal static class ApiContract
                     Schema = new OpenApiSchema { Type = JsonSchemaType.String }
                 };
             }
-            if (context.Description.RelativePath == "api/v1/me/profile" &&
-                operation.Responses?.TryGetValue("200", out var profileResponse) == true &&
-                profileResponse is OpenApiResponse profile)
+            var privateRead = context.Description.RelativePath switch
             {
-                profile.Headers ??= new Dictionary<string, IOpenApiHeader>();
-                profile.Headers["Cache-Control"] = new OpenApiHeader
+                "api/v1/me/profile" => "Personal contact details are not cacheable (no-store).",
+                "api/v1/buildings/{buildingId}/units/{unitId}/occupancy-history" => "Named occupancy history is not cacheable (no-store).",
+                _ => null
+            };
+            if (privateRead != null && operation.Responses?.TryGetValue("200", out var privateResponse) == true &&
+                privateResponse is OpenApiResponse cacheSensitiveResponse)
+            {
+                cacheSensitiveResponse.Headers ??= new Dictionary<string, IOpenApiHeader>();
+                cacheSensitiveResponse.Headers["Cache-Control"] = new OpenApiHeader
                 {
                     Required = true,
-                    Description = "Personal contact details are not cacheable (no-store).",
+                    Description = privateRead,
                     Schema = new OpenApiSchema { Type = JsonSchemaType.String }
                 };
             }

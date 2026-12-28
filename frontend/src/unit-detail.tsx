@@ -1,18 +1,18 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useApplication } from './context';
+import { readsBuilding, useApplication } from './context';
 import { BuildingMap, Unit } from './types';
 import { operationLabel } from './floor-map-legend';
 import { workspaceUrl } from './workspace-navigation';
 import { RouteStatus } from './route-status';
 import { ApiError } from './api';
 import { read } from './workspace-api';
-import { Collection, date, ErrorMessage, useLoad } from './ui';
+import { Collection, date, ErrorMessage, Field, useLoad } from './ui';
 import { workOrdersHref } from './work-order-navigation';
 import { unitHref } from './unit-navigation';
 
 export function UnitDetail({ id }: { id: string }) {
-  const { api, buildingId, revision } = useApplication();
+  const { api, buildingId, profile, revision } = useApplication();
   const [attempt, setAttempt] = useState(0);
   const path = `/buildings/${buildingId}/units/${id}` as const;
   const result = useLoad(() => buildingId ? read(api, path) : Promise.resolve(null),
@@ -97,7 +97,35 @@ export function UnitDetail({ id }: { id: string }) {
             <p>{record.from} – {record.until ?? 'Open ended'}{record.until && ' (end exclusive)'}</p></article>}
         </Collection>}
     </section>
+    {readsBuilding(profile, buildingId) && <OccupancyHistory key={path} path={path} />}
   </>;
+}
+
+function OccupancyHistory({ path }: { path: `/buildings/${string}/units/${string}` }) {
+  const { api, revision } = useApplication();
+  const [dateInput, setDateInput] = useState('');
+  const [selectedDate, setSelectedDate] = useState('');
+  return <section className="card" aria-label="Occupancy history by date">
+    <h2>Occupancy history by date</h2>
+    <p>Look up recorded household occupants and owners on a date. Ownership does not indicate residence.</p>
+    <form onSubmit={event => {
+      event.preventDefault();
+      setSelectedDate(dateInput);
+    }}>
+      <Field label="Date to look up">
+        <input type="date" name="on" required value={dateInput} onChange={event => setDateInput(event.target.value)} />
+      </Field>
+      <button type="submit">Look up date</button>
+    </form>
+    {selectedDate && <>
+      <h3>Records on {selectedDate}</h3>
+      <Collection api={api} path={`${path}/occupancy-history?${new URLSearchParams({ on: selectedDate })}`}
+        revision={revision} columns={['Person', 'Recorded capacity']}>
+        {person => <><td>{person.displayName}</td>
+          <td>{[person.isOccupant ? 'Household occupant' : null, person.isOwner ? 'Owner' : null].filter(Boolean).join(', ')}</td></>}
+      </Collection>
+    </>}
+  </section>;
 }
 
 function MeterReadingHistory({ meterId }: { meterId: string }) {
