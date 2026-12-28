@@ -5,7 +5,7 @@ a { color: #146558; text-underline-offset: .18em; }
 button, input, select, textarea { font: inherit; }
 button { cursor: pointer; border: 1px solid #bccdd4; border-radius: .45rem; padding: .5rem .85rem; background: white; color: var(--ink); margin: .2rem .4rem .2rem 0; }
 button:hover:not(:disabled) { background: #e7f2ef; }
-button:disabled { cursor: not-allowed; opacity: .55; }
+button:disabled, .pager button[aria-disabled="true"] { cursor: not-allowed; opacity: .55; }
 button.primary { background: var(--accent); color: white; border-color: var(--accent); }
 button.primary:hover:not(:disabled) { background: #0e574d; }
 button.danger { color: #942a27; border-color: #942a27; }

@@ -33,6 +33,70 @@ Building managers need to record who occupies or owns each unit and for
 which dates. Residents need scoped access to their own history, and
 historical changes must not invalidate issued billing.
 
+## M3-05 as-of-date occupancy history (2026-12-28)
+
+For [M3-05 (#29)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/29),
+extend the existing M2-07 Unit Detail history with a dated people lookup.
+Baseline: Preview `12278fa72746e982a37ef9c2ec2644654d99b07e`; Main checked at
+`ff238f44d617d909114a0ce756c59c028f24e952`. Preserve the existing history,
+archived unit access, lease visibility, and independent view states.
+
+- Building managers for the unit's building and read-only administrators can
+  answer who lived in a unit on a selected calendar date. A household member
+  counts as an occupant only when membership, a non-cancelled effective lease
+  and recorded occupancy all cover that date. Start dates are inclusive and
+  end dates exclusive. An open occupancy or membership period does not
+  extend the lease. The model does not designate individual primary tenants.
+- Record ownership as a separate capacity, not proof of residence. Show a
+  person once with both labels when both facts apply. Use current display
+  names, not reconstructed historical names; logically deleted contacts keep a
+  generic historical label. Do not expose contact fields or financial terms.
+- Reuse unit-detail scope, bounded paging and private reads. Residents and
+  technicians keep their existing unit views but cannot query the roster.
+  Archived units still resolve by their retained ID. No migrations or new
+  data are needed.
+- Verify the boundaries and redaction in SQL, and use seeded unit 4B to
+  verify the date form, selected-day occupants, ownership labels and access.
+
+Local verification against the baseline above:
+
+- `.\scripts\Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~UnitDetails|FullyQualifiedName~ApiContractTests'`:
+  29 passed, including inclusive/exclusive boundaries, historical ended leases,
+  roster redaction and scope, and OpenAPI snapshot freshness.
+- From `frontend`, `npm test -- src/unit-detail.test.tsx src/workspace-cache.test.ts`
+  passed 14 tests. Lint, formatting, typecheck and client freshness also passed.
+- `npm run test:e2e -- e2e/unit-details.spec.ts --reporter=list` passed all
+  four scenarios on disposable production Compose with synthetic PX-08 data.
+  Unit 4B on March 1 returned two occupants, one also an owner; the resident
+  could still see their own lease but could not open the named roster.
+- All 42 ARC-08 checker tests and the compatibility comparison against
+  `origin/preview` passed. The existing 35 success-metadata gaps remain.
+  The M5 transition test now reads the immutable approved contract instead
+  of the working copy; its approval hashes and scope remain unchanged.
+
+No hosted CI, deployment, or issue closure is claimed.
+
+PR #374 review follow-up: the required `on` query parameter declares OpenAPI
+`format: date` without changing strict `yyyy-MM-dd` parsing or the
+`invalid_date` response. Every form submission refreshes the roster from
+page one, even when the date hasn't changed. The browser scenario uses the
+latest March 1 on or before the seed reference date and checks an empty date
+before the earliest seeded ownership. Locally, the four focused SQL/API
+cases, 14 frontend cases, and 42 API checker cases passed. Four Unit Detail
+browser scenarios passed with the December 28 seed, and the M3-05 scenario
+also passed with a February 1 seed. These are local checks, not hosted CI.
+
+Accessibility follow-up: the roster announces its page and result count
+(including zero) through a polite status that stays mounted through each
+load. Keyboard focus stays on Next or Previous during paging and at the
+first or last page; an unavailable control cannot start a request. Previous
+rows clear while loading. The opt-in does not change other collections.
+Local lint, typecheck, browser-test formatting, production image build,
+15 focused frontend tests, and all four Unit Detail Chromium scenarios
+passed. The Chromium test uses real SQL for the populated and empty
+lookups, then a delayed synthetic response to verify multipage focus.
+This is not a manual screen-reader or full accessibility audit.
+
 ## Acceptance criteria and current evidence
 
 - **M3-01–02, 05:** Building-scoped people and households support dated

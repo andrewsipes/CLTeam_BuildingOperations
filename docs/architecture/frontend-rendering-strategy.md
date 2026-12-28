@@ -118,6 +118,17 @@ The API rechecks all authorization and financial invariants.
 
 ### M2-07 complete unit page (2026-12-21)
 
+The M3-05 follow-up adds a building-staff date lookup beside the existing
+history list. It only fetches after submission and uses typed paging with
+independent loading, error/retry, empty and populated states. Different dates
+or units do not retain previous roster results. Resubmitting the same date
+also starts a fresh read from page one. A polite status reports loading and
+the resulting page and count, including zero. Roster pager buttons remain
+mounted and focusable during page loads, without keeping previous rows visible;
+unavailable controls do not trigger requests. Named roster reads bypass
+workspace caching; authorization stays in the API. The unit route and
+resident/technician views are unchanged.
+
 The existing dynamic `/map/[id]?buildingId=...` shell now loads a typed,
 unit-scoped summary rather than the whole map. After summary authorization,
 independent paginated collections load work, meters/readings, statements and

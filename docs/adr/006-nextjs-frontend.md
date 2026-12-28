@@ -26,6 +26,11 @@
 > decision changes. See the M2-07 section of the properties spec and rendering
 > strategy. This ADR remains Proposed.
 
+> M3-05 follow-up (2026-12-28): the same unit route requests a typed,
+> paginated staff-only roster by calendar date. The roster bypasses the
+> in-memory workspace cache and does not change the rendering, authorization
+> authority, or persistence boundary. This ADR remains Proposed.
+
 > M2-04 implementation note (2026-12-20): `/map/[id]` extends the existing
 > dynamic workspace route pattern for a read-only unit destination. Client
 > interactions and the scoped map API remain within the established frontend/API

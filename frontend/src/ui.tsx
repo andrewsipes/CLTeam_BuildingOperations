@@ -212,6 +212,7 @@ export function Collection<P extends PagedPath>({
   columns,
   pageSize = 25,
   retainOnRefresh = false,
+  accessiblePaging = false,
 }: {
   api: Api;
   path: P;
@@ -220,6 +221,7 @@ export function Collection<P extends PagedPath>({
   columns?: string[];
   pageSize?: number;
   retainOnRefresh?: boolean;
+  accessiblePaging?: boolean;
 }) {
   const [pagination, setPagination] = useState({ path, pageSize, page: 1 });
   const [readAttempt, setReadAttempt] = useState(0);
@@ -239,6 +241,8 @@ export function Collection<P extends PagedPath>({
         oldPage === page &&
         oldPageSize === pageSize),
   );
+  const previousUnavailable = loading || !data || page <= 1;
+  const nextUnavailable = loading || !data || page * data.pageSize >= data.total;
   return (
     <section className="collection">
       <ErrorMessage error={error} />
@@ -250,7 +254,7 @@ export function Collection<P extends PagedPath>({
           Retry loading records
         </button>
       )}
-      {loading && <p role="status">Loading...</p>}
+      {loading && !accessiblePaging && <p role="status">Loading...</p>}
       {data && (
         <>
           {data.items.length === 0 ? (
@@ -281,24 +285,34 @@ export function Collection<P extends PagedPath>({
               ))}
             </div>
           )}
-          <div className="pager">
-            <button
-              disabled={page <= 1}
-              onClick={() => setPagination({ path, pageSize, page: page - 1 })}
-            >
-              Previous
-            </button>
-            <span>
-              Page {page} · {data.total} records
-            </span>
-            <button
-              disabled={page * data.pageSize >= data.total}
-              onClick={() => setPagination({ path, pageSize, page: page + 1 })}
-            >
-              Next
-            </button>
-          </div>
         </>
+      )}
+      {(data || accessiblePaging) && (
+        <div className="pager">
+          <button
+            type="button"
+            disabled={!accessiblePaging && page <= 1}
+            aria-disabled={accessiblePaging ? previousUnavailable : undefined}
+            onClick={() => {
+              if (!accessiblePaging || !previousUnavailable) setPagination({ path, pageSize, page: page - 1 });
+            }}
+          >
+            Previous
+          </button>
+          <span role={accessiblePaging ? "status" : undefined}>
+            {accessiblePaging && loading ? "Loading..." : data && `Page ${page} · ${data.total} records`}
+          </span>
+          <button
+            type="button"
+            disabled={!accessiblePaging && !!data && page * data.pageSize >= data.total}
+            aria-disabled={accessiblePaging ? nextUnavailable : undefined}
+            onClick={() => {
+              if (!accessiblePaging || !nextUnavailable) setPagination({ path, pageSize, page: page + 1 });
+            }}
+          >
+            Next
+          </button>
+        </div>
       )}
     </section>
   );
