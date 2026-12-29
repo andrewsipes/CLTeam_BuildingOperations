@@ -138,6 +138,14 @@ public sealed class Lease : Entity
     [JsonIgnore, MaxLength(400)] public string? TerminationReason { get; set; }
     public DateTimeOffset? EndedAt { get; set; }
 }
+public sealed class LeaseDocument : Entity
+{
+    public Guid LeaseId { get; set; }
+    public Guid UploadedBy { get; set; }
+    public DateTimeOffset UploadedAt { get; set; }
+    public byte[] Content { get; set; } = [];
+}
+
 public sealed class LeaseDraft : Entity
 {
     public Guid UnitId { get; set; }

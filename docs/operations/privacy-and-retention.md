@@ -32,10 +32,20 @@ when joined to other records. A generated ID is not a guarantee of anonymity.
 | `Buildings.Name`, `Address`, `Contact`; `Floors.Name`, `Number`; `Units.Number`, location and `UnavailableReason` | Locate a property, unit or service contact and explain operational restrictions to authorized staff. A full address or a joined building/floor/unit identifies a residence; the reason is not a place for personal information. |
 | `Households.Id`, `Name`, `BuildingId`; `Members.HouseholdId`, `PersonId`, `From`, `Until`; `Ownerships.UnitId`, `PersonId`, `From`, `Until` | Represent who belongs to or owns a housing record and when the relationship is effective. Household names can contain personal identifiers. |
 | `LeaseDrafts` / `Leases` unit, household, dates, predecessor and lifecycle fields; rent, currency, deposit, notes and termination reason; `Occupancies.LeaseId`, `From`, `Until` | Record contractual obligations and occupancy dates, including renewal and ending. Notes and reasons are staff operational text, not general resident contact data. Do not enter real names or sensitive details into free text. |
+| `LeaseDocuments.LeaseId`, `UploadedBy`, `UploadedAt`, `Content` | Keep a synthetic lease's original attached PDF and identify which scoped manager attached it and when. No client filename is stored. |
 | `WorkOrders.ReportedBy`, `TechnicianId`, `BuildingId`, `UnitId`, `Title`, `Description`, status and timing; `History.ActorId`, `At`, `Status`; `Comments.AuthorId`, `Text`, `At`; `Notes.AuthorId`, `Text`, `At`; `Attachments.UploadedBy`, `WorkOrderId`, `ContentType`, `Content` | Track a repair, its location, responsibility, chronology and supporting material. Residents receive only their authorized repair data and public comments, not staff notes. Synthetic photos must not carry real people, addresses, or location metadata. |
 | `Meters` unit/building and serial; `Readings` meter, date and value; `ReadingCorrections` effective value, time, actor and reason; `BillingRuns` building/utility/period and allocation inputs; `Statements`, `StatementLines`, `Payments` lease/statement links, amounts, dates and payment reference | Attribute consumption, charges and simulated payments to the correct residence, preserve reconciliation and correction history. These are potentially identifying even without a name. Never enter real payment instruments or identifiers. |
 | `Announcements` building, floor, target role, title/body and publication dates; `Audit` actor/building/resource IDs, type/action/outcome, UTC time, correlation ID and bounded changes | Scope messages and preserve accountability. Keep message text synthetic. Audit omits or masks contact/free text and uses a restricted projection; historical account IDs still link to subjects. |
 | SQL volumes, backups, logs, exported files, screenshots and CI artifacts | Secondary copies used for recovery, diagnostics, review or reporting. Authorized application access does not follow a downloaded file. Treat copies as at least as sensitive as their source; do not capture sessions, secrets, or real personal data. |
+
+## Lease attachment retention
+
+M3-08 lease attachments contain synthetic PDF bytes and their lease, uploader,
+and upload time. No client filename is stored. The PDF follows the lease's
+retention and backup controls; there is no individual delete or replacement
+path. Downloaded copies remain the recipient's responsibility. The project
+does not approve uploading real signed leases or infer erasure from the
+contact-deletion workflow.
 
 ## Resident self-access
 

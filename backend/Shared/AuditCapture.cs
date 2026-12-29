@@ -123,6 +123,7 @@ internal static class AuditCapture
         StatusHistory => ["WorkOrderId", "Status", "ActorId", "At"],
         WorkComment or InternalNote => ["WorkOrderId", "AuthorId", "At"],
         Attachment => ["WorkOrderId", "UploadedBy", "ContentType"],
+        LeaseDocument => ["LeaseId", "UploadedBy", "UploadedAt"],
         MeterReading => ["MeterId", "Date", "PeriodFrom", "PeriodUntil", "Value"],
         MeterReadingCorrection => ["ReadingId", "Sequence", "PreviousValue", "Value", "At"],
         Meter => ["BuildingId", "UnitId", "Utility", "UnitOfMeasure", "InstalledOn", "RetiredOn"],

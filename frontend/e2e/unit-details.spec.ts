@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 
 const building = "53000000-0000-0000-0000-000000000001";
@@ -122,6 +123,87 @@ test("M2-07: manager opens the full page from the map with mouse and keyboard", 
     expect(errors).toEqual([]);
   } finally {
     await page.close();
+  }
+});
+
+test("M3-08: manager attaches a PDF and the lease resident downloads the original bytes", async ({
+  browser,
+}, testInfo) => {
+  const staff = await browser.newPage({ baseURL: fixture().origin });
+  const resident = await browser.newPage({ baseURL: fixture().origin });
+  try {
+    const objects = [
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>",
+    ];
+    let text = "%PDF-1.4\n";
+    const offsets = objects.map((object, index) => {
+      const offset = text.length;
+      text += `${index + 1} 0 obj\n${object}\nendobj\n`;
+      return `${String(offset).padStart(10, "0")} 00000 n \n`;
+    });
+    const xref = text.length;
+    const pdf = Buffer.from(
+      `${text}xref\n0 4\n0000000000 65535 f \n${offsets.join("")}trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`,
+    );
+    await staff.goto("/sign-in");
+    await signIn(staff, "mihai");
+    const lease = await staff.evaluate(async (unitId) => {
+      const response = await fetch(`/api/v1/units/${unitId}/leases`);
+      if (!response.ok) throw new Error("Could not read seeded leases.");
+      const leases: {
+        items: {
+          id: string;
+          cancelled: boolean;
+          from: string;
+          until: string;
+        }[];
+      } = await response.json();
+      const today = new Date().toISOString().slice(0, 10);
+      return leases.items.find(
+        (candidate) =>
+          !candidate.cancelled &&
+          candidate.from <= today &&
+          today < candidate.until,
+      )?.id;
+    }, unit);
+    expect(lease).toBeTruthy();
+    const leasePage = `/residents?leaseId=${lease}`;
+    await staff.goto(leasePage);
+    await staff.getByText("Signed lease PDF", { exact: true }).click();
+    await staff.getByLabel("PDF document").setInputFiles({
+      name: "synthetic-lease.pdf",
+      mimeType: "application/pdf",
+      buffer: pdf,
+    });
+    await staff
+      .getByRole("button", { name: "Attach PDF", exact: true })
+      .click();
+    await expect(staff.getByText("Signed lease PDF attached.")).toBeVisible();
+    await expect(
+      staff.getByRole("button", { name: "Download signed PDF" }),
+    ).toBeVisible();
+    await staff
+      .getByRole("main")
+      .screenshot({ path: testInfo.outputPath("m3-08-attached.png") });
+
+    await resident.goto(leasePage);
+    await signIn(resident, "ana");
+    await resident.getByText("Signed lease PDF", { exact: true }).click();
+    await expect(
+      resident.getByRole("button", { name: "Attach PDF", exact: true }),
+    ).toHaveCount(0);
+    const downloaded = resident.waitForEvent("download");
+    await resident.getByRole("button", { name: "Download signed PDF" }).click();
+    const file = await downloaded;
+    expect(file.suggestedFilename()).toMatch(/^lease-[0-9a-f-]{36}\.pdf$/);
+    const downloadedPath = await file.path();
+    if (!downloadedPath)
+      throw new Error("Browser did not retain the download.");
+    expect(await readFile(downloadedPath)).toEqual(pdf);
+  } finally {
+    await Promise.all([staff.close(), resident.close()]);
   }
 });
 

@@ -16,6 +16,7 @@ import { replaceSessionPage } from './session-navigation';
 import { isWorkspaceScreen, microsoftReturnQuery, signInQuery, workspaceScreens, workspaceUrl, type WorkspacePath } from './workspace-navigation';
 import { WorkspaceLayoutContext } from './workspace-layout';
 import { RouteStatus } from './route-status';
+import { LeaseDocument } from './lease-document';
 import { unitHref } from './floor-map';
 
 function App({ signInPage = false, workspacePath = '/', sessionExpired = false, workOrderId, initialBuildingId, unitId, leaseId }: {
@@ -200,6 +201,7 @@ function Workspace({ auth, onSignedOut, workspacePath, workOrderId, initialBuild
           <h1>Lease for unit {lease.data.unitNumber}</h1>
           <p>Building: {buildings.data.find(b => b.id === lease.data?.buildingId)?.name}</p>
           <dl><dt>Start date</dt><dd>{lease.data.from}</dd><dt>End date (exclusive)</dt><dd>{lease.data.until}</dd></dl>
+          <LeaseDocument key={lease.data.id} leaseId={lease.data.id} />
           <Link href={workspaceUrl('/residents', lease.data.buildingId)}>View all leases in this building</Link>
         </section> : lease.error instanceof ApiError && (lease.error.status === 403 || lease.error.status === 404) ?
           <RouteStatus status={lease.error.status} /> :

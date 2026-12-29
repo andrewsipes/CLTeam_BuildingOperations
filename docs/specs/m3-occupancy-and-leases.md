@@ -143,6 +143,66 @@ on the [M3-05 merged-image run](https://github.com/andrewsipes/CLTeam_BuildingOp
 That is earlier browser evidence, not a new browser run or a hosted deployment
 check. The new regression and this documentation remain local until reviewed.
 
+## M3-08 signed lease attachments (2026-12-29)
+
+[M3-08 (#32)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/32)
+attaches an already-signed PDF to an effective lease. Checked Preview
+`496184904985bcbadc0da6f21ea0e7a6059d8ed9` and Main
+`ff238f44d617d909114a0ce756c59c028f24e952`. The approved scope applies the
+relevant [SEC-07 controls](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/137)
+to this lease flow only; existing photo flows and shared policy acceptance
+remain separate.
+
+- A scoped building manager can attach one PDF to a non-cancelled effective
+  lease. Drafts cannot receive attachments, and an existing file cannot be
+  replaced or removed in the application. A successful upload and its
+  metadata-only audit record commit together; concurrent uploads have one
+  winner. Later cancellation or natural ending does not erase the document.
+- Existing effective lease readers can see attachment availability and
+  download. This includes staff who can read the lease and residents with
+  the correct grant and overlapping membership. Technicians, other-building
+  managers, and unrelated residents gain no access; missing and inaccessible
+  downloads return not found. The API rechecks scope on each request.
+- Files are limited to 2 MiB and accepted based on a PDF version line, terminal
+  marker and in-range cross-reference target, not client MIME or filename.
+  The original bytes are kept in private SQL storage. Both reads are
+  `no-store`; the binary is served as a download with a server-issued GUID
+  name and `nosniff`. There is no public URL or inline PDF preview.
+- The original bytes are not rewritten, which could invalidate an existing
+  signature. The application does not create or validate signatures,
+  independently parse the entire file, scan for malware, or sanitize PDF
+  active content. The path is limited to approved synthetic project data;
+  broader file-safety review is needed before a real-data rollout.
+
+The **Signed lease PDF** disclosure is available on the existing effective
+lease list, unit lease history, and direct lease page. It loads private
+metadata only when opened and displays an empty state or a scoped
+upload/download action. No existing lease response shape changes.
+
+The additive migration was scaffolded with [Microsoft dotnet-ef 10.0.12](https://www.nuget.org/packages/dotnet-ef/10.0.12),
+matching the existing EF Core Design version. The package declares MIT and
+Microsoft authorship. The maintainer approved this exact tool and version
+on 2026-12-29 for session-local migration scaffolding only; no application,
+CI or repository dependency was added.
+
+Local verification on this branch:
+
+- `.\scripts\Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~M308|FullyQualifiedName~M307|FullyQualifiedName~ModuleBoundaryTests|FullyQualifiedName~VersionedOpenApiMatchesTheCurrentGenerator'`
+  passed 8 cases, including concurrent upload, exact downloaded bytes,
+  manager/resident/technician/other-building scope, invalid/oversized files,
+  draft/cancelled denial, SQL immutability, and OpenAPI metadata.
+- `.\scripts\Test-MigrationPolicy.ps1 -BaseRef origin/preview` passed with
+  31 versioned migrations and no edits to integrated migration history.
+- Frontend lint, typecheck and client freshness, three focused frontend
+  suites (124 tests), and the API convention suite (42 tests) passed.
+  Compatibility against Preview passed with 35 pre-existing metadata gaps.
+- `npm run test:e2e -- e2e/unit-details.spec.ts --reporter=list` passed all
+  five Chromium scenarios on a disposable Rancher SQL and production-image
+  stack. The new case used a synthetic PDF and verified byte-for-byte
+  download by the authorized resident. The stack and volumes were removed.
+
+No hosted CI, deployment, shared SEC-07 completion, or closure is claimed.
+
 ## Acceptance criteria and current evidence
 
 - **M3-01–02, 05:** Building-scoped people and households support dated
