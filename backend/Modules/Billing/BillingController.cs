@@ -1,4 +1,6 @@
 using System.ComponentModel.DataAnnotations;
+using BuildingOperations.Modules.Billing.Application;
+using BuildingOperations.Modules.Billing.Domain;
 using BuildingOperations.Modules.Occupancy;
 using BuildingOperations.Shared;
 using Microsoft.AspNetCore.Mvc;
@@ -8,7 +10,7 @@ namespace BuildingOperations.Modules.Billing;
 
 [ApiController, Route("api/v1")]
 public sealed class BillingController(OperationsDbContext db, Access access, Changes changes, TimeProvider time,
-    ISimulatedPaymentProvider paymentProvider) : ControllerBase
+    SimulatedPaymentService payments) : ControllerBase
 {
     [HttpPost("meters")]
     [ProducesResponseType<MeterResponse>(StatusCodes.Status201Created)]
@@ -468,60 +470,10 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
     [ProducesResponseType<SimulatedPaymentResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Pay(Guid id, PaymentRequest request, CancellationToken ct)
     {
-        var statement = await (await access.StatementsAsync(ct)).SingleOrDefaultAsync(s => s.Id == id, ct)
-            ?? throw DomainException.NotFound();
-        var buildingId = await db.BillingRuns.Where(r => r.Id == statement.BillingRunId).Select(r => r.BuildingId).SingleAsync(ct);
-        var manager = await access.IsManagerAsync(buildingId, ct);
-        if (!manager &&
-            !await (await access.StatementsAsync(ct, ownOnly: true)).AnyAsync(s => s.Id == id, ct))
-            throw DomainException.Forbidden();
-        var actor = await access.AccountAsync(ct);
-        if (request.Amount != BillingCalculator.Money(request.Amount) || request.IdempotencyKey == Guid.Empty)
-            throw new DomainException(400, "invalid_payment", "Use a positive two-decimal amount and a nonempty idempotency key.");
-        if (manager && (request.PaymentDate is null || string.IsNullOrWhiteSpace(request.Method) || string.IsNullOrWhiteSpace(request.Reference)))
-            throw new DomainException(400, "payment_details_required", "Managers must supply payment date, method and reference.");
-        if (!manager && (request.PaymentDate is not null || request.Method is not null || request.Reference is not null))
-            throw new DomainException(400, "provider_details_managed", "The simulated provider supplies resident payment details.");
-        if (request.PaymentDate > access.Today)
-            throw DomainException.Unprocessable("future_payment", "A recorded payment cannot be future dated.");
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT [Id] FROM [Accounts] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {actor.Id}", ct);
-        await BillingLocks.LockStatementAsync(db, id, ct);
-        var existing = await db.Payments.SingleOrDefaultAsync(p => p.ActorId == actor.Id && p.IdempotencyKey == request.IdempotencyKey, ct);
-        if (existing != null)
-        {
-            if (existing.Amount != request.Amount || existing.StatementId != id ||
-                manager && (existing.PaymentDate != request.PaymentDate || existing.Method != request.Method!.Trim() ||
-                    existing.Reference != request.Reference!.Trim()))
-                throw DomainException.Conflict("payment_retry_mismatch", "The idempotency key belongs to a different payment.");
-            return Ok(new SimulatedPaymentResponse(existing.Id, Replayed: true, Simulated: true));
-        }
-        var paid = await db.Payments.Where(p => p.StatementId == id).SumAsync(p => (decimal?)p.Amount, ct) ?? 0m;
-        if (paid + request.Amount > statement.Total + await BillingBalances.AdjustmentsAsync(db, id, ct))
-            throw DomainException.Conflict("overpayment", "The payment exceeds the outstanding balance.");
-        var receipt = manager
-            ? new SimulatedPaymentReceipt(request.PaymentDate!.Value, request.Method!.Trim(), request.Reference!.Trim())
-            : paymentProvider.Create(request.IdempotencyKey);
-        var payment = new SimulatedPayment
-        {
-            StatementId = id,
-            ActorId = actor.Id,
-            Amount = request.Amount,
-            IdempotencyKey = request.IdempotencyKey,
-            At = time.GetUtcNow(),
-            PaymentDate = receipt.Date,
-            Method = receipt.Method,
-            Reference = receipt.Reference
-        };
-        db.Payments.Add(payment);
-        var run = await db.BillingRuns.SingleAsync(r => r.Id == statement.BillingRunId, ct);
-        await changes.RecordAsync("payment.simulated", payment.Id, run.BuildingId, ct);
-        changes.Notify($"payment:{payment.Id}", "payment.recorded", id, actor.Id);
-        await changes.SaveAsync(ct);
-        await changes.CommitAsync(tx, ct);
-        return Created($"/api/v1/statements/{id}/simulated-payments/{payment.Id}",
-            new SimulatedPaymentResponse(payment.Id, Replayed: false, Simulated: true));
+        var result = await payments.RecordAsync(id, new PaymentInput(request.IdempotencyKey, request.Amount,
+            request.PaymentDate, request.Method, request.Reference), ct);
+        var response = new SimulatedPaymentResponse(result.Id, result.Replayed, Simulated: true);
+        return result.Replayed ? Ok(response) : Created($"/api/v1/statements/{id}/simulated-payments/{result.Id}", response);
     }
 
     private Task<int> LockBuildingAsync(Guid id, CancellationToken ct) => db.Database.ExecuteSqlInterpolatedAsync(

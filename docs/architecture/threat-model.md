@@ -74,6 +74,18 @@ and append-only triggers are not a complete authorization boundary. Existing
 database/application owners retain that risk and rollout responsibility.
 This is not a full security re-audit, hosted verification or accepted residual risk.
 
+**ARC-02 payment boundary assessment (2026-12-28):** orchestration now uses
+application ports implemented by the existing scoped-access/SQL controls.
+These are logical components inside the same process, not new trust
+boundaries. Scope/manager precedence, provider-managed resident metadata,
+account-then-statement locking, atomic success audit/outbox and redaction
+remain unchanged. The fake provider still has no credentials, network or
+real-money authority. New regression coverage exercises provider and SQL
+save failures, rollback and separately correlated failure audit; this does
+not establish hosted/provider resilience or broaden the controls above.
+Existing risk owners and privileged-SQL limitations remain unchanged.
+See [the scoped design and evidence](../specs/arc-02-payment-boundaries.md).
+
 ### M5-02 reading periods
 
 M5-02 extends the same financial-history integrity control with required

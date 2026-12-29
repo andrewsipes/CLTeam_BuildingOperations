@@ -185,6 +185,14 @@ Existing rows retain null date/method/reference, displayed as unknown historical
 metadata rather than inferred from the recording timestamp. Scoped statement
 detail includes payment history; references are redacted from application audit.
 
+**ARC-02 implementation separation (2026-12-28):** the payment HTTP action
+retains its MVC request/response contract and audit annotation; orchestration
+and pure rules move behind [payment application/adapter boundaries](arc-02-payment-boundaries.md).
+The SQL adapter reuses the same scope checks, queries, lock order, financial
+save, success audit/outbox and commit helper. The local fake provider remains
+substitutable through its existing interface. This refactor adds no HTTP,
+financial, storage or real-provider behavior; broader ARC-02 remains open.
+
 ### Local validation update (2026-12-23; supersedes historical gaps below)
 
 The four selected prerequisite implementations are present on the uncommitted

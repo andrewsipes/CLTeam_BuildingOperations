@@ -89,8 +89,22 @@ public sealed partial class ApiTests
         resident.DefaultRequestHeaders.Authorization = new("Test", ApiFactory.ResidentOid.ToString());
         var route = $"/api/v1/statements/{id}/simulated-payments";
         var body = new { amount = 1m, idempotencyKey = Guid.NewGuid() };
-        Assert.Equal(HttpStatusCode.Created, (await resident.PostAsJsonAsync(route, body)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await resident.PostAsJsonAsync(route, body)).StatusCode);
+        using var created = await resident.PostAsJsonAsync(route, body);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var creation = await created.Content.ReadFromJsonAsync<JsonElement>();
+        var paymentId = creation.GetProperty("id").GetGuid();
+        Assert.Equal(3, creation.EnumerateObject().Count());
+        Assert.False(creation.GetProperty("replayed").GetBoolean());
+        Assert.True(creation.GetProperty("simulated").GetBoolean());
+        Assert.Equal($"{route}/{paymentId}", created.Headers.Location?.OriginalString);
+        using var replayed = await resident.PostAsJsonAsync(route, body);
+        Assert.Equal(HttpStatusCode.OK, replayed.StatusCode);
+        Assert.Null(replayed.Headers.Location);
+        var replay = await replayed.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(paymentId, replay.GetProperty("id").GetGuid());
+        Assert.Equal(3, replay.EnumerateObject().Count());
+        Assert.True(replay.GetProperty("replayed").GetBoolean());
+        Assert.True(replay.GetProperty("simulated").GetBoolean());
         Assert.Equal(1, provider.Calls);
         var responses = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => resident.PostAsJsonAsync(route,
             new { amount = total - 1m, idempotencyKey = Guid.NewGuid() })));
@@ -104,6 +118,70 @@ public sealed partial class ApiTests
             Assert.Equal("Simulation", p.GetProperty("method").GetString());
             Assert.StartsWith("synthetic-provider-", p.GetProperty("reference").GetString());
         });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SimulatedPaymentFailuresRollBackAndReleaseTheRetryKey(bool failInSql)
+    {
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var (id, _) = await AdjustableStatementAsync(manager);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var provider = new FailingPaymentProvider { Fail = !failInSql };
+        using var app = factory.WithWebHostBuilder(b =>
+        {
+            b.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(new Dictionary<string, string?>
+            { ["ConnectionStrings:Operations"] = db.Database.GetConnectionString() }));
+            b.ConfigureServices(s => s.AddSingleton<ISimulatedPaymentProvider>(provider));
+        });
+        using var resident = app.CreateClient();
+        resident.BaseAddress = new Uri("https://localhost");
+        resident.DefaultRequestHeaders.Authorization = new("Test", ApiFactory.ResidentOid.ToString());
+        var route = $"/api/v1/statements/{id}/simulated-payments";
+        var body = new { amount = 1m, idempotencyKey = Guid.NewGuid() };
+        if (failInSql)
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE TRIGGER [TR_Test_RejectPayment] ON [Payments] AFTER INSERT AS
+                BEGIN
+                    THROW 51002, 'Synthetic payment write failure.', 1;
+                END
+                """);
+        try
+        {
+            using var rejected = await resident.PostAsJsonAsync(route, body);
+            var problem = await ReadProblemAsync(rejected, HttpStatusCode.InternalServerError);
+            Assert.Equal("internal_error", problem.GetProperty("title").GetString());
+            Assert.DoesNotContain("Synthetic payment", problem.GetRawText());
+            Assert.False(await db.Payments.AnyAsync(p => p.StatementId == id));
+            Assert.False(await db.Outbox.AnyAsync(o => o.ResourceId == id && o.Kind == "payment.recorded"));
+            Assert.False(await db.Audit.AnyAsync(a => a.Action == "payment.simulated" && a.Outcome == "Success"));
+            var failure = await db.Audit.SingleAsync(a => a.ResourceId == id && a.Action == "payment.simulated" && a.Outcome == "Failure");
+            Assert.Equal(problem.GetProperty("traceId").GetString(), failure.CorrelationId);
+            using var details = JsonDocument.Parse(failure.ChangesJson!);
+            Assert.False(details.RootElement.GetProperty("committed").GetBoolean());
+        }
+        finally
+        {
+            if (failInSql)
+                await db.Database.ExecuteSqlRawAsync("DROP TRIGGER [TR_Test_RejectPayment];");
+        }
+        provider.Fail = false;
+        using var accepted = await resident.PostAsJsonAsync(route, body);
+        Assert.Equal(HttpStatusCode.Created, accepted.StatusCode);
+        var payment = await db.Payments.SingleAsync(p => p.StatementId == id);
+        Assert.Equal(body.idempotencyKey, payment.IdempotencyKey);
+        Assert.Equal("payment.recorded", (await db.Outbox.SingleAsync(o => o.ResourceId == id && o.Kind == "payment.recorded")).Kind);
+        Assert.True(await db.Audit.AnyAsync(a => a.ResourceId == payment.Id && a.Action == "payment.simulated" && a.Outcome == "Success"));
+    }
+
+    private sealed class FailingPaymentProvider : ISimulatedPaymentProvider
+    {
+        public bool Fail { get; set; }
+        public SimulatedPaymentReceipt Create(Guid key) => Fail
+            ? throw new InvalidOperationException("Synthetic payment provider failure.")
+            : new(DateOnly.FromDateTime(DateTime.UtcNow), "Simulation", $"synthetic-retry-{key:N}");
     }
 
     private sealed class CountingPaymentProvider : ISimulatedPaymentProvider
