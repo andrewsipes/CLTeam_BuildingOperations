@@ -82,6 +82,8 @@ internal static class ApiErrors
     public static (int Status, string Code, string Detail) Describe(Exception exception) => exception switch
     {
         DomainException e => (e.Status, e.Code, e.Message),
+        BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge } =>
+            (413, "payload_too_large", "The request body exceeds the allowed size."),
         DbUpdateConcurrencyException => (409, "concurrent_change", "The record changed. Reload and retry."),
         DbUpdateException { InnerException: SqlException { Number: 2601 or 2627 } } =>
             (409, "duplicate", "A record with the same unique key already exists."),

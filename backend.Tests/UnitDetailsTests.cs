@@ -148,6 +148,106 @@ public sealed partial class ApiTests
     }
 
     [Fact]
+    public async Task UnitDetailsOccupancyHistoryDistinguishesHouseholdOccupantsFromOwnersOnTheSelectedDate()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var on = new DateOnly(2035, 3, 1);
+        var lease = await db.Leases.SingleAsync(l => l.UnitId == factory.UnitId);
+        lease.From = on.AddDays(-10);
+        lease.Until = on.AddDays(5);
+        var occupancy = new Occupancy { LeaseId = lease.Id, From = on };
+        db.Occupancies.Add(occupancy);
+        var ownerOnly = AddPerson("Synthetic owner");
+        var former = AddPerson("Synthetic former member");
+        var archived = AddPerson("Synthetic hidden name");
+        archived.DeletedAt = DateTimeOffset.UtcNow;
+        var occupant = await db.Members.SingleAsync(m => m.HouseholdId == lease.HouseholdId);
+        occupant.From = on;
+        occupant.Until = on.AddDays(2);
+        db.AddRange(
+            new HouseholdMember { PersonId = occupant.PersonId, HouseholdId = lease.HouseholdId, From = on, Until = occupant.Until },
+            new HouseholdMember { PersonId = former.Id, HouseholdId = lease.HouseholdId, From = lease.From, Until = on },
+            new HouseholdMember { PersonId = archived.Id, HouseholdId = lease.HouseholdId, From = on },
+            new UnitOwnership { PersonId = ownerOnly.Id, UnitId = lease.UnitId, From = on.AddDays(-2) },
+            new UnitOwnership { PersonId = occupant.PersonId, UnitId = lease.UnitId, From = on, Until = on.AddDays(2) },
+            new UnitOwnership { PersonId = former.Id, UnitId = lease.UnitId, From = lease.From, Until = on });
+        var unit = await db.Units.SingleAsync(u => u.Id == lease.UnitId);
+        unit.DeletedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+
+        var people = await Read(on);
+        Assert.Equal(3, people.Total);
+        Assert.Contains(people.Items, p => p.Id == ownerOnly.Id && !p.IsOccupant && p.IsOwner);
+        Assert.Contains(people.Items, p => p.Id == occupant.PersonId && p.IsOccupant && p.IsOwner);
+        Assert.Contains(people.Items, p => p.Id == archived.Id && p is { DisplayName: "Archived person", IsOccupant: true, IsOwner: false });
+        Assert.DoesNotContain(people.Items, p => p.Id == former.Id);
+        Assert.DoesNotContain((await Read(on.AddDays(-1))).Items, p => p.IsOccupant);
+        Assert.DoesNotContain((await Read(occupant.Until!.Value)).Items, p => p.Id == occupant.PersonId);
+        Assert.DoesNotContain((await Read(lease.Until)).Items, p => p.IsOccupant);
+        var paged = await Read(on, "&page=2&pageSize=1");
+        Assert.Equal(3, paged.Total);
+        Assert.Equal(people.Items[1], Assert.Single(paged.Items));
+
+        lease.EndedAt = new DateTimeOffset(lease.Until.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        occupancy.Until = on.AddDays(1);
+        await db.SaveChangesAsync();
+        Assert.Equal(people.Items, (await Read(on)).Items);
+        Assert.DoesNotContain((await Read(occupancy.Until.Value)).Items, p => p.IsOccupant);
+        lease.EndedAt = null;
+        lease.Cancelled = true;
+        await db.SaveChangesAsync();
+        Assert.DoesNotContain((await Read(on)).Items, p => p.IsOccupant);
+
+        Person AddPerson(string name)
+        {
+            var person = new Person { DisplayName = name, Phone = SyntheticContacts.Phone };
+            person.Email = SyntheticContacts.Email(person.Id);
+            db.People.Add(person);
+            return person;
+        }
+
+        async Task<Page<UnitOccupancyPerson>> Read(DateOnly date, string paging = "") =>
+            (await manager.GetFromJsonAsync<Page<UnitOccupancyPerson>>(
+                $"{UnitDetailsUrl}/occupancy-history?on={date:yyyy-MM-dd}{paging}", Json))!;
+    }
+
+    [Fact]
+    public async Task UnitDetailsOccupancyHistoryRequiresBuildingStaffAndAnIsoCalendarDate()
+    {
+        const string on = "?on=2035-03-01";
+        var path = $"{UnitDetailsUrl}/occupancy-history";
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        using var admin = factory.Client(ApiFactory.AdminOid);
+        using var resident = factory.Client(ApiFactory.ResidentOid);
+        using var tech = factory.Client(ApiFactory.TechnicianOid);
+        using var outsider = factory.Client(ApiFactory.OutsiderOid);
+        using var invalid = await manager.GetAsync(path + "?on=2035-02-30");
+        var problem = await ReadProblemAsync(invalid, HttpStatusCode.BadRequest);
+        Assert.Equal("urn:building-operations:problem:invalid_date", problem.GetProperty("type").GetString());
+        using var missing = await manager.GetAsync(path);
+        await ReadProblemAsync(missing, HttpStatusCode.BadRequest);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        (await db.WorkOrders.SingleAsync(w => w.Id == factory.WorkOrderId)).TechnicianId = factory.TechnicianId;
+        await db.SaveChangesAsync();
+
+        using var residentDenied = await resident.GetAsync(path + on);
+        await ReadProblemAsync(residentDenied, HttpStatusCode.Forbidden);
+        using var techDenied = await tech.GetAsync(path + on);
+        await ReadProblemAsync(techDenied, HttpStatusCode.Forbidden);
+        using var outsiderDenied = await outsider.GetAsync(path + on);
+        await ReadProblemAsync(outsiderDenied, HttpStatusCode.NotFound);
+        using var mismatch = await admin.GetAsync(
+            $"/api/v1/buildings/{factory.OtherBuildingId}/units/{factory.UnitId}/occupancy-history{on}");
+        await ReadProblemAsync(mismatch, HttpStatusCode.NotFound);
+        using var allowed = await admin.GetAsync(path + on);
+        Assert.True(allowed.Headers.CacheControl?.NoStore);
+        Assert.Empty((await allowed.Content.ReadFromJsonAsync<Page<UnitOccupancyPerson>>(Json))!.Items);
+    }
+
+    [Fact]
     public async Task UnitDetailsReturnBoundedCorrectedReadingsAndRetiredMeters()
     {
         await using var scope = factory.Services.CreateAsyncScope();

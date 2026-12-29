@@ -73,18 +73,42 @@ test('a reviewed transition matches only the pinned base, exact contract and exa
   assert.equal(matchesReviewedTransition(review, baseline, current, diagnostics), false);
 });
 
-function personContactsDocuments(revision, currentRevision) {
+function contractDocuments(revision, currentRevision) {
   const contract = commit => JSON.parse(execFileSync('git', ['show', `${commit}:docs/openapi/v1.json`],
     { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }));
   return { before: contract(revision), current: contract(currentRevision) };
 }
+
+test('selected M5 transition retains its 18 diagnostics and rejects changed base, document and required inputs', () => {
+  const revision = '4387f3782a04c9d85108df7ab8f90b3cac0252c6';
+  const { before, current } = contractDocuments(revision, '12278fa72746e982a37ef9c2ec2644654d99b07e');
+  const result = inspectContract(current, before, revision);
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.reviewedCompatibility.length, 18);
+  assert.deepEqual(result.reviewedCompatibility, compatibilityErrors(before, current));
+  assert.deepEqual(result.gaps, inspectContract(current).gaps);
+  assert.match(result.reviewedTransition.description, /not a backward-compatible contract/);
+  assert.equal(inspectContract(current, before, 'a'.repeat(40)).reviewedCompatibility.length, 0);
+  for (const change of [
+    d => { d.info.description = 'Unreviewed contract'; },
+    d => { d.components.schemas.MeterRequest.required.push('otherInput');
+      d.components.schemas.MeterRequest.properties.otherInput = { type: 'string' }; },
+    d => { d.paths['/api/v1/meters'].post.security = [{ Unreviewed: [] }]; },
+  ]) {
+    const changed = structuredClone(current);
+    change(changed);
+    const rejected = inspectContract(changed, before, revision);
+    assert.equal(rejected.reviewedCompatibility.length, 0);
+    assert.ok(rejected.errors.length >= 18);
+  }
+});
 
 for (const [name, revision, currentRevision] of [
   ['M1-03', '1598640e81ad795a824719251175946ed148a1aa', 'b2f31cab71956d1bd5f33a02fce8fd7648d628d5'],
   ['Week 3 M1-03', 'd6d2cd42d320769a2423d2a514f62be58f082e39', 'b58ed9a8b3ca8b3a314b2ceeba3209e09b3a9a41'],
 ]) {
   test(`${name} transition retains all required-input diagnostics and legacy gaps for reporting`, () => {
-    const { before, current } = personContactsDocuments(revision, currentRevision);
+    const { before, current } = contractDocuments(revision, currentRevision);
     const result = inspectContract(current, before, revision);
     assert.deepEqual(result.errors, []);
     assert.equal(result.reviewedCompatibility.length, 27);
@@ -95,7 +119,7 @@ for (const [name, revision, currentRevision] of [
   });
 
   test(`${name} transition cannot approve a different base, contract, new required field or security change`, () => {
-    const { before, current } = personContactsDocuments(revision, currentRevision);
+    const { before, current } = contractDocuments(revision, currentRevision);
     const differentBase = inspectContract(current, before, 'a'.repeat(40));
     assert.equal(differentBase.reviewedCompatibility.length, 0);
     assert.equal(differentBase.errors.length, 27);
@@ -306,7 +330,7 @@ test('CLI reports repository coverage without modifying Git and rejects invalid 
   try {
     const output = join(directory, 'report.md');
     const before = execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' });
-    const checked = spawnSync(process.execPath, [script, '--base', 'HEAD', '--report', output], { cwd: root, encoding: 'utf8' });
+    const checked = spawnSync(process.execPath, [script, '--base', 'origin/preview', '--report', output], { cwd: root, encoding: 'utf8' });
     assert.equal(checked.status, 0, checked.stderr);
     assert.match(await readFile(output, 'utf8'), /NOT proof that runtime tests ran/);
     assert.match(await readFile(output, 'utf8'), /Success metadata gaps/);

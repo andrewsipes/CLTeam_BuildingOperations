@@ -88,19 +88,20 @@ test("M2-07: manager opens the full page from the map with mouse and keyboard", 
     const meters = page.getByRole("region", {
       name: "Meters and recent readings",
     });
-    await meters
+    const waterMeter = meters.getByRole("article").filter({
+      hasText: "DEMO-1-4B-WATER",
+    });
+    await expect(waterMeter).toHaveCount(1);
+    await waterMeter
       .getByRole("button", { name: "Show all reading history" })
       .click();
     await expect(
-      meters.getByRole("button", { name: "Hide reading history" }),
+      waterMeter.getByRole("button", { name: "Hide reading history" }),
     ).toBeVisible();
-    await expect(meters.getByRole("status")).toHaveCount(0);
-    await expect(meters.getByRole("alert")).toHaveCount(0);
-    await meters
-      .getByRole("button", { name: "Next", exact: true })
-      .first()
-      .click();
-    await expect(meters).toContainText("Page 2");
+    await expect(waterMeter.getByRole("status")).toHaveCount(0);
+    await expect(waterMeter.getByRole("alert")).toHaveCount(0);
+    await waterMeter.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(waterMeter).toContainText("Page 2");
     const statements = page.getByRole("region", { name: "Recent statements" });
     await statements.getByRole("button", { name: "Next", exact: true }).click();
     await expect(statements).toContainText("Page 2");
@@ -124,6 +125,91 @@ test("M2-07: manager opens the full page from the map with mouse and keyboard", 
   }
 });
 
+test("M3-05: manager can answer who lived in unit 4B on March 1", async ({
+  browser,
+}, testInfo) => {
+  const page = await browser.newPage({ baseURL: fixture().origin });
+  try {
+    const reference = process.env.DEMO_REFERENCE_DATE;
+    if (!reference) throw new Error("Disposable demo reference date required.");
+    const year = Number(reference.slice(0, 4));
+    // The shared lifecycle scenario can end 4B's lease after the seed date.
+    const marchYear = reference < `${year}-03-01` ? year - 1 : year;
+    await page.goto(href);
+    await signIn(page, "mihai");
+    const lookup = page.getByRole("region", {
+      name: "Occupancy history by date",
+    });
+    await lookup.getByLabel("Date to look up").fill(`${marchYear}-03-01`);
+    await lookup.getByRole("button", { name: "Look up date" }).click();
+    await expect(
+      lookup.getByRole("row", { name: "Ana Household occupant, Owner" }),
+    ).toBeVisible();
+    await expect(
+      lookup.getByRole("row", {
+        name: /Synthetic resident .*Household occupant/,
+      }),
+    ).toBeVisible();
+    await lookup.screenshot({
+      path: testInfo.outputPath("m3-05-occupancy-history.png"),
+    });
+    // The former owner period begins three years before the seed month.
+    await lookup.getByLabel("Date to look up").fill(`${year - 4}-03-01`);
+    await lookup.getByRole("button", { name: "Look up date" }).click();
+    await expect(lookup.getByText("No records found.")).toBeVisible();
+    await expect(lookup.getByRole("status")).toHaveText("Page 1 · 0 records");
+
+    // Isolate keyboard paging from the size of the seeded 4B household.
+    const secondPage = Promise.withResolvers<void>();
+    await page.route(
+      (url) => url.pathname.endsWith("/occupancy-history"),
+      async (route) => {
+        const pageNumber = Number(
+          new URL(route.request().url()).searchParams.get("page"),
+        );
+        if (pageNumber === 2) await secondPage.promise;
+        const count = pageNumber === 1 ? 25 : 1;
+        await route.fulfill({
+          json: {
+            items: Array.from({ length: count }, (_, index) => ({
+              id: `${pageNumber}-${index}`,
+              displayName: `Synthetic occupant ${pageNumber}-${index}`,
+              isOccupant: true,
+              isOwner: false,
+            })),
+            pageNumber,
+            pageSize: 25,
+            total: 26,
+          },
+        });
+      },
+    );
+    const status = lookup.getByRole("status");
+    const next = lookup.getByRole("button", { name: "Next" });
+    const previous = lookup.getByRole("button", { name: "Previous" });
+    try {
+      await lookup.getByRole("button", { name: "Look up date" }).press("Enter");
+      await expect(status).toHaveText("Page 1 · 26 records");
+      await next.press("Enter");
+      await expect(status).toHaveText("Loading...");
+      await expect(next).toBeFocused();
+      await expect(next).toBeDisabled();
+      secondPage.resolve();
+      await expect(status).toHaveText("Page 2 · 26 records");
+      await expect(next).toBeFocused();
+      await expect(next).toBeDisabled();
+      await expect(lookup.getByText("Synthetic occupant 2-0")).toBeVisible();
+      await previous.press("Enter");
+      await expect(status).toHaveText("Page 1 · 26 records");
+      await expect(previous).toBeFocused();
+    } finally {
+      secondPage.resolve();
+    }
+  } finally {
+    await page.close();
+  }
+});
+
 test("M2-07: direct unit URL survives sign-in and residents cannot read a neighbor's private sections", async ({
   browser,
 }, testInfo) => {
@@ -135,6 +221,19 @@ test("M2-07: direct unit URL survives sign-in and residents cannot read a neighb
     await expect(
       page.getByRole("region", { name: "Current lease" }),
     ).toContainText("Monthly rent");
+    await expect(
+      page.getByRole("region", { name: "Occupancy history by date" }),
+    ).toHaveCount(0);
+    const roster = await page.evaluate(
+      async ({ building, unit }) =>
+        (
+          await fetch(
+            `/api/v1/buildings/${building}/units/${unit}/occupancy-history?on=2026-03-01`,
+          )
+        ).status,
+      { building, unit },
+    );
+    expect(roster).toBe(403);
     await page.goto(`/map/${neighbor}?buildingId=${building}`);
     await expect(
       page.getByRole("region", { name: "Current lease" }),

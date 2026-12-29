@@ -636,8 +636,28 @@ describe('selected-contact directory', () => {
     })));
   });
 
+  test('manager records explicit meter installation and measurement details', async () => {
+    const api = vi.fn(async (path: string) => path.endsWith('/map') ? { units: [], floors: [] }
+      : path === '/settings/catalog' ? [{ id: 'utility', kind: 'UtilityType', name: 'cold-water', enabled: true }]
+        : { items: [], total: 0 });
+    workspace(<BillingPage />, api, 'BuildingManager');
+    fireEvent.click(screen.getByRole('button', { name: 'Add meter' }));
+    const form = await screen.findByRole('form', { name: 'Add meter' });
+    await within(form).findByRole('option', { name: 'cold-water' });
+    fireEvent.change(within(form).getByLabelText('Serial number'), { target: { value: 'CW-101' } });
+    fireEvent.change(within(form).getByLabelText('Utility'), { target: { value: 'cold-water' } });
+    fireEvent.change(within(form).getByLabelText('Unit of measure'), { target: { value: 'm3' } });
+    fireEvent.change(within(form).getByLabelText('Installed on'), { target: { value: '2026-01-01' } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/meters', 'POST', {
+      buildingId: 'building', unitId: null, serialNumber: 'CW-101', utility: 'cold-water',
+      unitOfMeasure: 'm3', installedOn: '2026-01-01',
+    }));
+  });
+
   test('manager can save meter retirement without deleting readings', async () => {
-    const meter = { id: 'meter', serialNumber: 'Meter A', utility: 'water', unitId: null, version: 'meter-version' };
+    const meter = { id: 'meter', serialNumber: 'Meter A', utility: 'water', unitId: null, version: 'meter-version',
+      unitOfMeasure: 'm3', installedOn: '2026-01-01' };
     const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/map') ? { units: [], floors: [] }
       : path === '/settings/catalog' ? [{ id: 'utility', kind: 'UtilityType', name: 'water', enabled: true }]
         : path.startsWith('/meters?') ? { items: [meter], total: 1 } : { items: [], total: 0 });
@@ -648,6 +668,7 @@ describe('selected-contact directory', () => {
     fireEvent.submit(form);
     await waitFor(() => expect(api).toHaveBeenCalledWith('/meters/meter', 'PUT', {
       serialNumber: 'Meter A', utility: 'water', unitId: null, retiredOn: '2026-11-30', version: 'meter-version',
+      unitOfMeasure: 'm3', installedOn: '2026-01-01',
     }));
   });
 test('administrator is not an implicit manager, resident, or technician', () => {
@@ -773,8 +794,8 @@ test('resident forms distinguish a completed empty lookup from a pending one', a
 
   const person = within(screen.getByLabelText('Person to update'));
   const localResident = within(screen.getByLabelText('Resident for local login'));
-  expect(person.getByRole('option', { name: 'Choose a person' })).toBeVisible();
-  expect(localResident.getByRole('option', { name: 'Choose a resident' })).toBeVisible();
+  expect(person.getByRole('option', { name: 'Loading people...' })).toBeVisible();
+  expect(localResident.getByRole('option', { name: 'Loading residents...' })).toBeVisible();
 
   residents.resolve({ items: [], total: 0 });
   expect(await localResident.findByRole('option', { name: 'No residents available' })).toBeVisible();
@@ -784,6 +805,92 @@ test('resident forms distinguish a completed empty lookup from a pending one', a
 
   people.resolve({ items: [], total: 0 });
   expect(await person.findByRole('option', { name: 'No people available' })).toBeVisible();
+});
+
+test.each([
+  { resource: 'people', label: 'Person to update', loading: 'Loading people...', failed: 'People lookup failed. Retry loading choices.',
+    empty: 'No people available', item: { id: 'person-choice', displayName: 'Synthetic person' }, populated: 'Synthetic person' },
+  { resource: 'residents', label: 'Resident for local login', loading: 'Loading residents...', failed: 'Resident lookup failed. Retry loading choices.',
+    empty: 'No residents available', item: { id: 'resident-choice', displayName: 'Synthetic resident' }, populated: 'Synthetic resident' },
+  { resource: 'households', label: 'Household for member', loading: 'Loading households...', failed: 'Household lookup failed. Retry loading choices.',
+    empty: 'No households available', item: { id: 'household-choice', name: 'Synthetic household' }, populated: 'Synthetic household' },
+  { resource: 'leases', label: 'Lease', loading: 'Loading leases...', failed: 'Lease lookup failed. Retry loading choices.',
+    empty: 'No leases available for occupancy', item: { id: 'lease-choice', unitNumber: '101', householdName: 'Synthetic household',
+      from: '2026-01-01', until: '2027-01-01', cancelled: false }, populated: 'Unit 101 · Synthetic household · 2026-01-01 to 2027-01-01' },
+])('$resource choices distinguish pending, failure, retry, empty and populated results independently', async ({
+  resource, label, loading, failed, empty, item, populated,
+}) => {
+  const pending = Promise.withResolvers<{ items: typeof item[]; total: number }>();
+  let outcome: 'pending' | 'empty' | 'populated' = 'pending';
+  const api = vi.fn(async (path: string) => {
+    if (path === `/buildings/building/${resource}?page=1&pageSize=100`) {
+      if (outcome === 'pending') return pending.promise;
+      return { items: outcome === 'empty' ? [] : [item], total: outcome === 'empty' ? 0 : 1 };
+    }
+    if (path.endsWith('/map')) return { floors: [], units: [], occupiedUnitIds: [], openWorkOrderUnitIds: [], unitStatuses: [] };
+    return { items: [], total: 0 };
+  });
+  const view = workspace(<ResidentsPage />, api, 'BuildingManager', { localAccountsEnabled: true });
+  let choices = within(screen.getByLabelText(label, { exact: true }));
+  expect(choices.getByRole('option', { name: loading })).toBeVisible();
+  expect(choices.queryByRole('option', { name: empty })).not.toBeInTheDocument();
+  // Other lookups have completed without waiting for this dataset.
+  const otherLabel = resource === 'households' ? 'Person to update' : 'Household for member';
+  const otherEmpty = resource === 'households' ? 'No people available' : 'No households available';
+  expect(await within(screen.getByLabelText(otherLabel)).findByRole('option', { name: otherEmpty })).toBeVisible();
+  await act(async () => pending.reject(new ApiError(503, 'Choices temporarily unavailable.')));
+  expect(await choices.findByRole('option', { name: failed })).toBeVisible();
+  expect(choices.queryByRole('option', { name: empty })).not.toBeInTheDocument();
+
+  outcome = 'empty';
+  fireEvent.click(screen.getByRole('button', { name: 'Retry resident and lease choices' }));
+  expect(await choices.findByRole('option', { name: empty })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Retry resident and lease choices' })).not.toBeInTheDocument();
+
+  view.unmount();
+  outcome = 'pending';
+  workspace(<ResidentsPage />, api, 'BuildingManager', { localAccountsEnabled: true });
+  choices = within(screen.getByLabelText(label, { exact: true }));
+  expect(await choices.findByRole('option', { name: failed })).toBeVisible();
+  outcome = 'populated';
+  fireEvent.click(screen.getByRole('button', { name: 'Retry resident and lease choices' }));
+  expect(await choices.findByRole('option', { name: populated })).toBeVisible();
+  expect(choices.queryByRole('option', { name: empty })).not.toBeInTheDocument();
+});
+
+test('floor-edit choices report pending, failed, empty and populated maps with recovery', async () => {
+  const pending = Promise.withResolvers<BuildingMap>();
+  let outcome: 'pending' | 'empty' | 'populated' = 'pending';
+  const api = vi.fn(async () => {
+    if (outcome === 'pending') return pending.promise;
+    return { floors: outcome === 'empty' ? [] : [{ id: 'floor', name: 'Synthetic floor', number: 1, version: 'version' }],
+      units: [], occupiedUnitIds: [], openWorkOrderUnitIds: [], unitStatuses: [] };
+  });
+  const view = workspace(<PropertiesPage />, api, 'BuildingManager');
+  let layout = within(screen.getByRole('region', { name: 'Floor and unit layout choices' }));
+  const creation = within(screen.getByRole('form', { name: 'Add unit or shared space' }));
+  expect(layout.getByRole('status')).toHaveTextContent('Loading floor and unit layout choices...');
+  expect(layout.getByRole('option', { name: 'Loading floors...' })).toBeVisible();
+  expect(creation.getByRole('option', { name: 'Loading floors...' })).toBeVisible();
+  await act(async () => pending.reject(new ApiError(503, 'Map temporarily unavailable.')));
+  expect(await layout.findByRole('alert')).toHaveTextContent('Map temporarily unavailable.');
+  expect(layout.getByRole('option', { name: 'Floor lookup failed. Retry loading choices.' })).toBeVisible();
+  expect(creation.getByRole('option', { name: 'Floor lookup failed. Retry loading choices.' })).toBeVisible();
+  expect(layout.queryByRole('option', { name: 'No floors available' })).not.toBeInTheDocument();
+  outcome = 'empty';
+  fireEvent.click(layout.getByRole('button', { name: 'Retry floor and unit layout choices' }));
+  expect(await layout.findByRole('option', { name: 'No floors available' })).toBeVisible();
+  expect(creation.getByRole('option', { name: 'No floors available' })).toBeVisible();
+
+  view.unmount();
+  outcome = 'pending';
+  workspace(<PropertiesPage />, api, 'BuildingManager');
+  layout = within(screen.getByRole('region', { name: 'Floor and unit layout choices' }));
+  await layout.findByRole('button', { name: 'Retry floor and unit layout choices' });
+  outcome = 'populated';
+  fireEvent.click(layout.getByRole('button', { name: 'Retry floor and unit layout choices' }));
+  expect(await layout.findByRole('option', { name: 'Synthetic floor' })).toBeVisible();
+  expect(layout.queryByRole('option', { name: 'No floors available' })).not.toBeInTheDocument();
 });
 
 test('work-order actions distinguish triage, assigned execution, hold, and resident confirmation', () => {
@@ -872,10 +979,12 @@ test('an assigned technician can start, hold, resume and resolve while viewing a
   expect(api.mock.calls.some(([path]) => path.includes('/technicians'))).toBe(false);
 });
 test('administrator cannot simulate payment through the UI', async () => {
-  const api = vi.fn().mockResolvedValue({ statement: { id: 'statement', total: 100 }, paid: 0, lines: [] });
+  const api = vi.fn().mockResolvedValue({ statement: { id: 'statement', total: 100 }, paid: 0, lines: [],
+    adjustments: [], payments: [], adjustedTotal: 100, balance: 100, dueDate: '2026-12-31' });
   workspace(<StatementView id="statement" />, api, 'Administrator');
   expect(await screen.findByText('Statement details')).toBeInTheDocument();
   expect(screen.queryByRole('form', { name: 'Record simulated payment' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('form', { name: 'Add statement adjustment' })).not.toBeInTheDocument();
 });
 test('manager configuration is read-only while administrator can manage catalogs', async () => {
   const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('sla')
@@ -1141,19 +1250,138 @@ test.each(['Administrator', 'BuildingManager'] as const)('%s sees existing lease
   expect(within(section).queryAllByText('Change lease')).toHaveLength(role === 'BuildingManager' ? 2 : 0);
   if (role === 'Administrator') expect(within(section).queryByRole('form')).not.toBeInTheDocument();
 });
-test('resident can view own meter readings and submit a reading without accessing tariffs', async () => {
-  const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/map') ? { units: [], floors: [] }
+test.each(['Resident', 'BuildingManager'] as const)('%s has separate view-only and record-only reading dialogs', async role => {
+  const pending = Promise.withResolvers<void>();
+  const api = vi.fn().mockImplementation(async (path: string, method?: string) => method === 'POST' ? pending.promise
+    : path === '/settings/catalog' ? []
+    : path.endsWith('/map') ? { units: [], floors: [] }
     : path.startsWith('/meters?') ? { items: [{ id: 'meter', serialNumber: 'Own water meter', utility: 'water', unitId: 'unit' }], total: 1 }
       : { items: [], total: 0 });
-  workspace(<BillingPage />, api, 'Resident');
-  fireEvent.click(await screen.findByRole('button', { name: 'View readings' }));
+  workspace(<BillingPage />, api, role);
+  const view = await screen.findByRole('button', { name: 'View readings' });
+  const record = screen.getByRole('button', { name: 'Record reading' });
+  expect(view).toHaveTextContent(/^View$/);
+  expect(record).toHaveTextContent(/^Record$/);
+  fireEvent.click(view);
+  const history = await screen.findByRole('dialog', { name: 'Meter readings - Own water meter' });
+  await within(history).findByText('No records found.');
+  expect(within(history).queryByRole('form')).not.toBeInTheDocument();
+  expect(within(history).queryByLabelText('Reading photo (optional)')).not.toBeInTheDocument();
+  fireEvent.click(within(history).getByRole('button', { name: 'Close readings' }));
+  const historyCalls = api.mock.calls.filter(([path]) => path.startsWith('/meters/meter/readings')).length;
+  fireEvent.click(record);
   const form = await screen.findByRole('form', { name: 'Record meter reading' });
+  expect(screen.getByRole('dialog', { name: 'Record meter reading - Own water meter' })).toBeVisible();
+  expect(screen.queryByRole('columnheader', { name: 'Reading' })).not.toBeInTheDocument();
+  expect(api.mock.calls.filter(([path]) => path.startsWith('/meters/meter/readings'))).toHaveLength(historyCalls);
+  fireEvent.change(screen.getByLabelText('Reading period starts'), { target: { value: '2026-11-01' } });
+  fireEvent.change(screen.getByLabelText('Reading period ends'), { target: { value: '2026-12-01' } });
   fireEvent.change(screen.getByLabelText('Reading date'), { target: { value: '2026-11-30' } });
   fireEvent.change(screen.getByLabelText('Cumulative reading'), { target: { value: '12' } });
   fireEvent.submit(form);
-  await waitFor(() => expect(api).toHaveBeenCalledWith('/meters/meter/readings', 'POST', { date: '2026-11-30', value: 12 }));
-  expect(api.mock.calls.some(([path]) => path.startsWith('/tariffs'))).toBe(false);
-  expect(screen.queryByRole('form', { name: 'Add meter' })).not.toBeInTheDocument();
+  await waitFor(() => expect(api).toHaveBeenCalledWith('/meters/meter/readings', 'POST', {
+    date: '2026-11-30', value: 12, periodFrom: '2026-11-01', periodUntil: '2026-12-01',
+  }));
+  const dialog = screen.getByRole('dialog');
+  expect(within(dialog).getByRole('button', { name: 'Close recording' })).toBeDisabled();
+  fireEvent(dialog, new Event('cancel', { bubbles: true, cancelable: true }));
+  expect(dialog).toBeInTheDocument();
+  await act(async () => pending.resolve());
+  await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Close recording' })).toBeEnabled());
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Close recording' }));
+  expect(record).toHaveFocus();
+  if (role === 'Resident') {
+    expect(api.mock.calls.some(([path]) => path.startsWith('/tariffs'))).toBe(false);
+    expect(screen.queryByRole('form', { name: 'Add meter' })).not.toBeInTheDocument();
+  }
+});
+test('reading history opens as a named modal and restores the trigger on close or Escape', async () => {
+  const api = vi.fn(async (path: string) => path.endsWith('/map') ? { units: [], floors: [] }
+    : path.startsWith('/meters?') ? { items: [
+      { id: 'one', serialNumber: 'Meter One', utility: 'water', unitId: 'unit' },
+      { id: 'two', serialNumber: 'Meter Two', utility: 'water', unitId: 'unit' },
+    ], total: 2 } : { items: [], total: 0 });
+  workspace(<BillingPage />, api, 'Resident');
+  const triggers = await screen.findAllByRole('button', { name: 'View readings' });
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  triggers[0].focus();
+  fireEvent.click(triggers[0]);
+  const dialog = await screen.findByRole('dialog', { name: 'Meter readings - Meter One' });
+  expect(dialog).toHaveFocus();
+  expect(document.body.style.overflow).toBe('hidden');
+  await within(dialog).findByText('No records found.');
+  expect(within(dialog).queryByRole('form')).not.toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Close readings' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(triggers[0]).toHaveFocus();
+  expect(document.body.style.overflow).not.toBe('hidden');
+  fireEvent.click(triggers[1]);
+  const next = await screen.findByRole('dialog', { name: 'Meter readings - Meter Two' });
+  expect(within(next).queryByRole('form')).not.toBeInTheDocument();
+  fireEvent(next, new Event('cancel', { bubbles: true, cancelable: true }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(triggers[1]).toHaveFocus();
+  const recordTriggers = screen.getAllByRole('button', { name: 'Record reading' });
+  fireEvent.click(recordTriggers[0]);
+  fireEvent.change(screen.getByLabelText('Cumulative reading'), { target: { value: '77' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Close recording' }));
+  expect(recordTriggers[0]).toHaveFocus();
+  fireEvent.click(recordTriggers[1]);
+  const recording = screen.getByRole('dialog', { name: 'Record meter reading - Meter Two' });
+  expect(within(recording).getByLabelText('Cumulative reading')).toHaveValue(null);
+  expect(within(recording).getByLabelText('Reading photo (optional)')).toHaveAttribute('accept', 'image/png,image/jpeg');
+  fireEvent(recording, new Event('cancel', { bubbles: true, cancelable: true }));
+  expect(recordTriggers[1]).toHaveFocus();
+});
+test('reading modal retains recoverable loading errors and administrator read-only photo history', async () => {
+  let fail = true;
+  const api = vi.fn(async (path: string) => {
+    if (path.endsWith('/map')) return { units: [], floors: [] };
+    if (path.startsWith('/meters?')) return { items: [
+      { id: 'meter', serialNumber: 'Read only', utility: 'water' },
+    ], total: 1 };
+    if (path.startsWith('/meters/meter/readings')) {
+      if (fail) throw new ApiError(403, 'Reading access denied');
+      return { items: [{ id: 'reading', date: '2026-11-30', value: 12, photoContentType: 'image/png' }], total: 1, pageSize: 25 };
+    }
+    return { items: [], total: 0 };
+  });
+  workspace(<BillingPage />, api, 'Administrator');
+  await screen.findByRole('button', { name: 'View readings' });
+  expect(screen.queryByRole('button', { name: 'Record reading' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'View readings' }));
+  const dialog = await screen.findByRole('dialog');
+  await within(dialog).findByRole('alert');
+  expect(within(dialog).getByText('Reading access denied')).toBeInTheDocument();
+  expect(within(dialog).queryByText('No records found.')).not.toBeInTheDocument();
+  fail = false;
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Retry loading records' }));
+  await within(dialog).findByRole('button', { name: 'Download reading photo 2026-11-30' });
+  expect(within(dialog).queryByRole('form')).not.toBeInTheDocument();
+});
+test('reading modal wraps Tab and Shift+Tab between its visible enabled controls', async () => {
+  const rect = new DOMRect(0, 0, 10, 10);
+  const geometry = vi.spyOn(HTMLElement.prototype, 'getClientRects')
+    .mockReturnValue(Object.assign([rect], { item: (index: number) => index === 0 ? rect : null }));
+  try {
+    const api = vi.fn(async (path: string) => path.endsWith('/map') ? { units: [], floors: [] }
+      : path.startsWith('/meters?') ? { items: [
+        { id: 'meter', serialNumber: 'Own meter', utility: 'water', unitId: 'unit' },
+      ], total: 1 } : { items: [], total: 0 });
+    workspace(<BillingPage />, api, 'Resident');
+    fireEvent.click(await screen.findByRole('button', { name: 'Record reading' }));
+    const dialog = screen.getByRole('dialog');
+    const first = within(dialog).getByRole('button', { name: 'Close recording' });
+    const last = within(dialog).getByRole('button', { name: 'Save' });
+    first.focus();
+    fireEvent.keyDown(first, { key: 'Tab', shiftKey: true });
+    expect(last).toHaveFocus();
+    fireEvent.keyDown(last, { key: 'Tab' });
+    expect(first).toHaveFocus();
+    dialog.focus();
+    fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });
+    expect(last).toHaveFocus();
+  } finally { geometry.mockRestore(); }
 });
 test('manager can edit floor and unit layouts through the scoped API', async () => {
   const api = vi.fn().mockResolvedValue({

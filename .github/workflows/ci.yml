@@ -234,7 +234,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'PX-08 seeding failed.' }
           docker compose run --rm --no-deps backend --seed-layout-features --exit
           if ($LASTEXITCODE -ne 0) { throw 'Layout feature seeding failed.' }
-          ./scripts/Test-SignatureScenarios.ps1 -BaseUrl http://localhost:8090 -ComposeProjectName $env:COMPOSE_PROJECT_NAME
+          ./scripts/Test-SignatureScenarios.ps1 -BaseUrl http://localhost:8090 -ComposeProjectName $env:COMPOSE_PROJECT_NAME -ExcludeScenarioFile billing-prerequisites.spec.ts
+      - name: Run billing prerequisites against a fresh disposable fixture
+        shell: pwsh
+        env:
+          SIGNATURE_BASE_URL: http://localhost:8090
+        run: |
+          if ($env:COMPOSE_PROJECT_NAME -ne 'building-operations-ci') { throw 'Fixture reset is restricted to the disposable CI project.' }
+          docker compose down --volumes
+          if ($LASTEXITCODE -ne 0) { throw 'Disposable CI fixture cleanup failed.' }
+          docker compose up --wait --wait-timeout 180
+          if ($LASTEXITCODE -ne 0) { throw 'Fresh disposable CI fixture startup failed.' }
+          docker compose run --rm --no-deps backend --seed --exit
+          if ($LASTEXITCODE -ne 0) { throw 'Fresh billing fixture seeding failed.' }
+          npm --prefix frontend run test:e2e -- billing-prerequisites.spec.ts --output ../artifacts/playwright/billing-prerequisites
+          if ($LASTEXITCODE -ne 0) { throw 'Isolated billing prerequisites failed.' }
       - name: Retain browser evidence
         if: ${{ !cancelled() && steps.signature-scenarios.outcome != 'skipped' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

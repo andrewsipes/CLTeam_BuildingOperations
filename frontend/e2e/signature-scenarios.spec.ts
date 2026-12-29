@@ -537,6 +537,7 @@ test("Scenario B: Aurora month-end statements and simulated payment", async ({
     const day = (offset: number, date: number) =>
       new Date(Date.UTC(year, month + offset, date)).toISOString().slice(0, 10);
     await openBuildingPage(page, "/billing");
+    await page.getByRole("button", { name: "Issue billing period" }).click();
     const preview = page.getByRole("form", {
       name: "Calculate billing preview",
     });
@@ -563,7 +564,9 @@ test("Scenario B: Aurora month-end statements and simulated payment", async ({
     await expect(
       page.getByRole("heading", { name: "Preview (not yet issued)" }),
     ).toBeVisible();
-    const apartmentPreview = page.getByRole("heading", { name: /^Unit 4B · / });
+    const apartmentPreview = page
+      .locator("summary")
+      .filter({ hasText: /^Unit 4B · / });
     await expect(apartmentPreview).toBeVisible();
     await apartmentPreview.locator("..").screenshot({
       path: evidence.outputPath("scenario-b-preview.png"),
@@ -593,7 +596,9 @@ test("Scenario B: Aurora month-end statements and simulated payment", async ({
       201,
     );
     await expect(
-      page.getByRole("button", { name: "Statements issued" }),
+      page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Statements issued" }),
     ).toBeDisabled();
     const run = await issued.json();
     expect(await replay(page, issued)).toMatchObject({
@@ -618,7 +623,9 @@ test("Scenario B: Aurora month-end statements and simulated payment", async ({
     const [statement] = matching;
     expect(statement.unitId).toBe(unit);
     const table = tenant.getByRole("table").filter({
-      has: tenant.getByRole("columnheader", { name: "Statement total" }),
+      has: tenant.getByRole("columnheader", {
+        name: "Adjusted statement total",
+      }),
     });
     const row = table.getByRole("row").nth(result.items.indexOf(statement) + 1);
     await expect(

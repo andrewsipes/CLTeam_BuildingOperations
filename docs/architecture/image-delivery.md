@@ -30,6 +30,19 @@ authenticates as a separate SQL-scoped identity. The probe checks hosted
 connectivity without applying migrations. See the
 [SQL probe setup](../operations/secrets-and-identity.md#hosted-sql-connectivity-check).
 
+## Backend package archive snapshot (2026-12-24)
+
+The backend's chiseled runtime overlay keeps `libc6=2.39-0ubuntu8.13`, but
+obtains its APT metadata and package from the official Ubuntu snapshot at
+`20261222T180000Z` because the live archive no longer indexes that version.
+The temporary build stage uses the pinned runtime image's CA bundle for
+HTTPS and fails if any package-index update fails.
+The pinned base images, package version, APT authentication, runtime
+contents, and image-scan and publication gates are unchanged. Snapshot
+availability is an external build dependency and does not replace ongoing
+vulnerability assessment or the planned move to an updated upstream image.
+This changes no service, API contract, SQL schema, access pattern or data model.
+
 ## Hosted App Service delivery
 
 The default-on deploy job consumes the verified digests after publication.

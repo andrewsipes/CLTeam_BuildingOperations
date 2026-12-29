@@ -1,6 +1,133 @@
 # FE-C02: Frontend rendering strategy
 
+### Browser-fixture integration follow-up (2026-12-23)
+
+The M5 browser workflow and month-end signature scenario each need Aurora's
+unissued month. CI runs both, on separate disposable Compose fixtures, rather
+than allowing one test's issued financial records to change the other's inputs.
+Only the guarded CI project is recreated; retained local deployments are not
+reset. This changes test isolation, not application deployment, API contracts,
+data-model constraints, or the decisions in ADRs 002 and 006.
+
+### Billing-only navigation follow-up (2026-12-23)
+
+The engineer selected Billing & utilities only, not an application-wide
+redesign. A top toolbar opens payment terms, billing-period inputs, new meters
+and tariffs. Statement detail and meter management also use the shared native
+dialog shell. The generated preview opens automatically in a wide dialog:
+all unit totals, resolved dates and charge lines remain available through
+expandable unit summaries and a detail search. Minimize/Escape retains that
+preview in client memory; Review preview reopens it without recalculation.
+Popup and toolbar issuance share the same confirmation, fingerprint request,
+pending/duplicate-click guard and retry behavior. Building changes discard it;
+edited inputs, saved terms/meters/tariffs/readings invalidate it.
+Page shortcuts occupy their own full-width row below the action buttons, with
+links wrapping within that row on narrow screens.
+
+Statements show Unit, Issue date (UTC), Adjusted statement total, Outstanding
+balance, Status and Details in that order. The API supplies the original run
+timestamp and live signed balance; negative balances are explicitly labeled
+as credits rather than unpaid charges. The list does not fetch every detail.
+Inclusive From/To filters use statement/run issue dates (UTC), meter installation
+dates, tariff effective dates and reading dates. Bounds are optional, intersect
+search/facets across all loaded pages and reset pagination. Clear resets all
+filters; reversed bounds show an error instead of misleading match counts.
+Unknown historical dates are retained unfiltered and excluded only while date
+bounds are active. Filters remain scoped in memory and reset on building changes.
+
+Statements, meters, tariff history, billing runs and reading history have named,
+keyboard-scrollable bounded table regions, sticky headers, search and applicable
+select filters. The billing-local collection reuses `all()` and the typed,
+account-scoped workspace cache to retrieve existing authorized pages sequentially
+in batches of 100, then searches the complete loaded metadata set and displays
+25 matching rows at a time. This is client-side filtering, not server search.
+It increases initial metadata reads for large collections; it does not fetch
+statement detail or photo bytes in bulk. Loading and later-page failures are
+explicit rather than showing partial results as a complete or empty dataset.
+Each collection can retry independently. Filters reset with building scope.
+
+Dialogs preserve accessible naming, Tab containment, Escape/Close, body scroll
+locking and opener focus. Pending writes cannot be dismissed. On small screens
+the toolbar wraps in normal flow; tables and dialogs scroll within the viewport.
+Existing separate reading View/Record permissions and atomic photo submissions
+are retained. API routes, payloads, pagination contracts, SQL access paths,
+schema and the reviewed data model/dictionary are unchanged. No new dependency,
+browser storage, authentication authority or service is introduced.
+
+Production browser validation also reproduced a transport race after early
+oversized-upload rejection: the outer proxy reused a Next.js socket that was
+closing, so an immediately following request could receive a 502/ECONNRESET.
+That internal loopback hop now uses a fresh connection per request. This costs
+an additional local TCP connection but avoids stale-socket reuse without
+automatically replaying financial writes. The streaming API boundary, 413
+contract and explicit user-driven issuance retries are unchanged. Repeated
+oversized requests also exposed the streaming early-rejection race on the
+upload itself. The public front door now bounds reading POST bodies to the
+same 2,900,000-byte backend limit before forwarding: oversized Content-Length
+and chunked bodies receive the same correlated 413, while remaining input is
+drained without forwarding it. Accepted reading bodies are bounded in memory;
+all other routes retain streaming. Backend scope and decoded-photo validation
+remain authoritative.
+
+### M5-02 reading modal and optional photo (2026-12-23)
+
+The meter row has separate **View** and **Record** buttons for residents and
+building managers. View opens only the paginated history and authorized photo
+downloads; it never includes a recording form or photo chooser. Record opens
+only the reading-entry form and optional photo chooser, without fetching or
+displaying history. Read-only roles have View only. The two dialogs share the
+same native dialog shell, but not their contents; there is no internal toggle
+that combines them. Their identity includes both meter and action so a new
+action cannot inherit a previous form draft.
+
+Each dialog provides an accessible title, native
+focus containment, Escape/Close, scroll locking and opener restoration. A pending
+submission cannot be dismissed accidentally. Building changes unmount it;
+reopening Record starts a clean form. View collections retain independent loading,
+empty, forbidden/error/retry, populated and pagination behavior.
+
+Optional PNG/JPEG selection uses the browser FileReader to send base64 in the
+existing typed JSON/CSRF request, atomically with reading fields. Errors retain
+the form/file and pending controls prevent duplicate clicks. The server remains
+the content/size, unit ownership and period authority. History only includes
+nullable media type; the existing authenticated blob download helper requests
+private attachments on demand. No blob URL, secret or file is stored in browser
+storage or shared workspace cache. No new route, framework or service is added.
+This action separation does not change API paths, requests, responses, role
+authorization, SQL schema/access paths or the data model/dictionary.
+
+### Selected M5 prerequisite views (2026-12-22)
+
+The existing client billing surface adds manager-only versioned payment terms,
+required meter metadata/reading periods, and optional named per-run expenses.
+Changing inputs or terms clears the pending preview; issue remains a deliberate
+confirmed action. Original totals, adjusted totals, due date, payment history
+and credit owed are separate facts. Unknown legacy receipt fields stay unknown;
+calendar dates are not converted to recording timestamps. Adjustment reasons
+and references render as React text, not HTML.
+
+Statement forms are keyed by statement identity and use in-memory retry keys:
+identical normalized inputs retain a key after a network error; changed inputs
+get another key. Managers supply date/method/reference; residents see the local
+fake-provider path; administrators receive no implicit mutation controls.
+Existing shared async loading/error/retry, scoped collections and post-commit
+cache invalidation are reused. Building changes discard prior selections,
+expenses and preview. No payment credentials, retry state in browser storage,
+new framework, route, SSR authority or external payment network is introduced.
+The API rechecks all authorization and financial invariants.
+
 ### M2-07 complete unit page (2026-12-21)
+
+The M3-05 follow-up adds a building-staff date lookup beside the existing
+history list. It only fetches after submission and uses typed paging with
+independent loading, error/retry, empty and populated states. Different dates
+or units do not retain previous roster results. Resubmitting the same date
+also starts a fresh read from page one. A polite status reports loading and
+the resulting page and count, including zero. Roster pager buttons remain
+mounted and focusable during page loads, without keeping previous rows visible;
+unavailable controls do not trigger requests. Named roster reads bypass
+workspace caching; authorization stays in the API. The unit route and
+resident/technician views are unchanged.
 
 The existing dynamic `/map/[id]?buildingId=...` shell now loads a typed,
 unit-scoped summary rather than the whole map. After summary authorization,
@@ -335,6 +462,35 @@ Synthetic browser evidence: notification
 [rolled back with draft retained](../images/fe-c06-comment-rollback.png).
 
 ### FE-C04 existing view audit
+
+#### PX-02 lookup-state follow-up (2026-12-25)
+
+[PX-02 (#196)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/196)
+requires every data view to handle loading, empty, error and success.
+This follow-up reuses the existing FE-C04 collection, dashboard and detail
+states below. Each independently loaded person, resident, household and
+occupancy-lease selector now identifies pending or failed reads in its option,
+and shows an empty prompt only for a successful empty result. Failed choices
+offer workspace refresh without submitting a form. The floor creation and
+legacy floor-edit selectors likewise distinguish pending, failure, empty and
+populated geometry; the layout-choice section has its own status, alert and
+refresh control. Existing unit choices retain their four-state behavior.
+
+The [verification record](../testing/px-02-data-view-states.md) distinguishes
+the source audit of all existing view families from browser coverage of the
+changed lookups and a representative shared collection. It preserves the
+historical FE-C04 evidence below rather than treating it as a fresh test run.
+
+No route, rendering boundary, framework, API request/response, permission,
+cache policy, database schema or SQL access path changes. Existing successful
+forms and newly created household choices remain available. Backend
+authorization still governs every request; a lookup failure is not an empty
+dataset, scope selection, access denial or missing-resource result. The
+[Next.js ADR](../adr/006-nextjs-frontend.md) remains Proposed and unchanged.
+The [property](../specs/m2-properties-and-floor-maps.md) and
+[occupancy](../specs/m3-occupancy-and-leases.md) workflows, API conventions,
+data model/dictionary and threat-model boundaries remain accurate; this is
+feedback within existing authorized reads, with no new data or destination.
 
 Baseline: `preview` at `cd88715`, plus the Properties and view-state
 follow-up. This checks data-backed views and independently loaded options,

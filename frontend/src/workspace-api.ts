@@ -11,8 +11,6 @@ type UndocumentedPages = {
   '/buildings/{buildingId}/residents': Model.Person;
   '/buildings/{buildingId}/technicians': Model.Person;
   '/households/{id}/members': Model.HouseholdMember;
-  '/meters': Model.Meter;
-  '/statements': Model.Statement;
   '/tariffs': Model.Tariff;
   '/units/{id}/occupancy': Model.Occupancy;
   '/work-orders': Model.WorkOrder;
@@ -27,12 +25,9 @@ type UndocumentedReads = { [P in keyof UndocumentedPages]: Model.Page<Undocument
   '/me': Model.Profile;
   '/settings/catalog': Model.CatalogEntry[];
   '/settings/sla': Model.Sla[];
-  '/statements/{id}': Model.StatementDetail;
 };
 
-type UndocumentedPostResults = {
-  '/billing-runs/preview': Model.Preview[];
-};
+type UndocumentedPostResults = Record<never, never>;
 
 type Operations = {
   [P in keyof paths as P extends `/api/v1${infer Path}` ? Path : never]: paths[P];
@@ -87,7 +82,8 @@ export type PageItem<P extends PagedPath> = Pages[Key<P, keyof Pages>];
 export type PutPath = Route<keyof Puts>;
 export type PeriodUpdatePath = Route<'/households/{householdId}/members/{id}' | '/leases/{leaseId}/occupancy/{id}' | '/units/{unitId}/owners/{id}'>;
 export type VersionedDeletePath = Route<Exclude<keyof Deletes, '/accounts/{id}/roles/{roleId}'>>;
-export type DownloadPath = Route<Extract<Routes<'get'>, '/buildings/{id}/work-orders.csv' | '/work-orders/{id}/attachments/{attachmentId}'>>;
+export type DownloadPath = Route<Extract<Routes<'get'>, '/buildings/{id}/work-orders.csv' | '/work-orders/{id}/attachments/{attachmentId}' |
+  '/meters/{id}/readings/{readingId}/photo'>>;
 
 export function withBuilding<P extends string>(path: P, buildingId: string): P | `${P}?buildingId=${string}` {
   return buildingId ? `${path}?buildingId=${encodeURIComponent(buildingId)}` : path;

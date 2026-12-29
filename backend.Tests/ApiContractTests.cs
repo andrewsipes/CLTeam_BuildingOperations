@@ -179,6 +179,21 @@ public sealed class ApiContractTests
     }
 
     [Fact]
+    public async Task OpenApiDescribesTheRequiredOccupancyHistoryDate()
+    {
+        using var factory = new ContractFactory();
+        using var client = Client(factory);
+        Authenticate(client);
+        var document = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"))!;
+        var operation = document["paths"]!["/api/v1/buildings/{buildingId}/units/{unitId}/occupancy-history"]!["get"]!;
+        var on = Assert.Single(operation["parameters"]!.AsArray(), p => (string?)p?["name"] == "on");
+        Assert.Equal("query", (string?)on!["in"]);
+        Assert.Equal(true, (bool?)on["required"]);
+        Assert.Equal("string", (string?)on["schema"]!["type"]);
+        Assert.Equal("date", (string?)on["schema"]!["format"]);
+    }
+
+    [Fact]
     public async Task OpenApiDistinguishesCreationFromSuccessfulRetries()
     {
         using var factory = new ContractFactory();

@@ -70,7 +70,8 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
         }
         var overdue = await db.Statements.Where(s => !s.Overdue &&
             db.BillingRuns.Any(r => r.Id == s.BillingRunId && r.DueDate < today) &&
-            (db.Payments.Where(p => p.StatementId == s.Id).Sum(p => (decimal?)p.Amount) ?? 0) < s.Total)
+            (db.Payments.Where(p => p.StatementId == s.Id).Sum(p => (decimal?)p.Amount) ?? 0) <
+                s.Total + (db.StatementAdjustments.Where(a => a.StatementId == s.Id).Sum(a => (decimal?)a.Amount) ?? 0m))
             .OrderBy(s => s.Id).Select(s => s.Id).Take(100).ToListAsync(ct);
         var overdueCount = 0;
         foreach (var id in overdue)
@@ -78,7 +79,7 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
             await BillingLocks.LockStatementAsync(db, id, ct);
             var statement = await db.Statements.SingleAsync(s => s.Id == id, ct);
             var paid = await db.Payments.Where(p => p.StatementId == id).SumAsync(p => (decimal?)p.Amount, ct) ?? 0m;
-            if (statement.Overdue || paid >= statement.Total) continue;
+            if (statement.Overdue || paid >= statement.Total + await BillingBalances.AdjustmentsAsync(db, id, ct)) continue;
             statement.Overdue = true;
             overdueCount++;
             var building = await db.BillingRuns.Where(r => r.Id == statement.BillingRunId).Select(r => r.BuildingId).SingleAsync(ct);

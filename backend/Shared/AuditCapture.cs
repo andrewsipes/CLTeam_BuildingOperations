@@ -70,6 +70,7 @@ internal static class AuditCapture
         BillingRun => "billing_run.issued",
         Statement => entry.State == EntityState.Added ? "statement.issued" : "statement.updated",
         SimulatedPayment => "payment.simulated",
+        StatementAdjustment => "statement.adjusted",
         Announcement => entry.State == EntityState.Added ? "announcement.created" : "announcement.updated",
         _ => null
     };
@@ -122,14 +123,15 @@ internal static class AuditCapture
         StatusHistory => ["WorkOrderId", "Status", "ActorId", "At"],
         WorkComment or InternalNote => ["WorkOrderId", "AuthorId", "At"],
         Attachment => ["WorkOrderId", "UploadedBy", "ContentType"],
-        MeterReading => ["MeterId", "Date", "Value"],
+        MeterReading => ["MeterId", "Date", "PeriodFrom", "PeriodUntil", "Value"],
         MeterReadingCorrection => ["ReadingId", "Sequence", "PreviousValue", "Value", "At"],
-        Meter => ["BuildingId", "UnitId", "Utility", "RetiredOn"],
+        Meter => ["BuildingId", "UnitId", "Utility", "UnitOfMeasure", "InstalledOn", "RetiredOn"],
         Tariff => ["BuildingId", "Utility", "EffectiveFrom", "Rate"],
         BillingRun => ["BuildingId", "From", "Until", "SharedCost", "Allocation", "IssuedAt", "DueDate"],
         Statement => ["BillingRunId", "UnitId", "HouseholdId", "Total", "Overdue"],
         StatementLine => ["StatementId", "Amount"],
-        SimulatedPayment => ["StatementId", "ActorId", "Amount", "At"],
+        SimulatedPayment => ["StatementId", "ActorId", "Amount", "At", "PaymentDate", "Method"],
+        StatementAdjustment => ["StatementId", "ActorId", "Amount", "At"],
         Announcement => ["BuildingId", "FloorId", "TargetRole", "PublishAt", "ExpiresAt", "Published", "Expired"],
         UserAccount => ["PersonId", "Enabled"],
         Person => ["BuildingId", "DeletedAt"],
@@ -141,7 +143,7 @@ internal static class AuditCapture
         Unit => ["BuildingId", "FloorId", "Area", "Type", "Rooms", "X", "Y", "Width", "Height", "IsCommonSpace"],
         SlaPolicy => ["Priority", "Hours", "AutoCloseHours"],
         ConfigurationEntry => ["Kind", "Enabled"],
-        Building => [],
+        Building => ["PaymentDueDays"],
         _ => throw new InvalidOperationException("Audited entity has no safe field policy.")
     };
 
@@ -158,6 +160,8 @@ internal static class AuditCapture
         WorkOrder => ["Title", "Description"],
         WorkComment or InternalNote => ["Text"],
         MeterReadingCorrection => ["Reason"],
+        StatementAdjustment => ["Reason"],
+        SimulatedPayment => ["Reference"],
         Announcement => ["Title", "Body"],
         StatementLine => ["Description"],
         _ => []

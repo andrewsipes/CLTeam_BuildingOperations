@@ -31,7 +31,8 @@ public sealed class DashboardController(OperationsDbContext db, Access access, T
                                 r.Until,
                                 r.DueDate,
                                 r.IssuedAt,
-                                s.Total,
+                                Total = s.Total + (db.StatementAdjustments.Where(a => a.StatementId == s.Id)
+                                    .Sum(a => (decimal?)a.Amount) ?? 0m),
                                 Paid = db.Payments.Where(p => p.StatementId == s.Id).Sum(p => (decimal?)p.Amount) ?? 0m
                             })
             .FirstOrDefaultAsync(ct);
@@ -126,9 +127,8 @@ public sealed class DashboardController(OperationsDbContext db, Access access, T
             throw DomainException.Forbidden();
     }
 
-    private async Task<decimal> BalanceAsync(IQueryable<Statement> statements, CancellationToken ct) =>
-        (await statements.SumAsync(s => (decimal?)s.Total, ct) ?? 0m) -
-        (await db.Payments.Where(p => statements.Any(s => s.Id == p.StatementId)).SumAsync(p => (decimal?)p.Amount, ct) ?? 0m);
+    private Task<decimal> BalanceAsync(IQueryable<Statement> statements, CancellationToken ct) =>
+        BillingBalances.OutstandingAsync(db, statements, ct);
 
     private async Task<MeteringSnapshot> MeteringAsync(IQueryable<Meter> query, CancellationToken ct)
     {

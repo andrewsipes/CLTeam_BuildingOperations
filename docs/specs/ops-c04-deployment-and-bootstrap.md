@@ -77,6 +77,19 @@ the validation gates. This changes neither deployment topology, API behavior,
 SQL schema, data-model relationships, nor the data dictionary; no ADR decision
 or acceptance status changes.
 
+### Backend package archive snapshot (2026-12-24)
+
+The live Ubuntu archive no longer indexes the pinned `libc6=2.39-0ubuntu8.13`.
+The backend build uses the official Ubuntu snapshot at `20261222T180000Z` for
+both package-index update and download, retaining the same package and
+authenticated APT verification. The build stage uses the pinned runtime
+image's CA bundle for HTTPS and fails if an index update fails. Snapshot
+availability is an external build dependency; review the pin and source as
+upstream packages change. This is not a security upgrade or a scan exception:
+image scans and all existing Compose and release gates still apply. The
+snapshot changes neither the runtime topology nor the API, SQL model, or
+dictionary.
+
 ## Frontend runtime security amendment (2026-12-22)
 
 The December 9 frontend overlay above is historical. Debian's

@@ -96,13 +96,23 @@ public sealed partial class ApiTests
             new { status = "Triaged", work.Version }));
         responses.Add(await manager.PostAsJsonAsync("/api/v1/announcements", new
         {
-            buildingId = factory.BuildingId, title = "PRIVATE TITLE", body = "PRIVATE ANNOUNCEMENT BODY",
-            publishAt = DateTimeOffset.UtcNow.AddMinutes(-1), expiresAt = DateTimeOffset.UtcNow.AddDays(1)
+            buildingId = factory.BuildingId,
+            title = "PRIVATE TITLE",
+            body = "PRIVATE ANNOUNCEMENT BODY",
+            publishAt = DateTimeOffset.UtcNow.AddMinutes(-1),
+            expiresAt = DateTimeOffset.UtcNow.AddDays(1)
         }));
         foreach (var response in responses) response.EnsureSuccessStatusCode();
 
-        var bill = new { buildingId = factory.BuildingId, from, until, sharedCost = 10m,
-            allocation = "Equal", dueDate = until.AddDays(14) };
+        var bill = new
+        {
+            buildingId = factory.BuildingId,
+            from,
+            until,
+            sharedCost = 10m,
+            allocation = "Equal",
+            dueDate = until.AddDays(14)
+        };
         var issued = await manager.PostAsJsonAsync("/api/v1/billing-runs", bill);
         issued.EnsureSuccessStatusCode();
         responses.Add(issued);
@@ -181,7 +191,7 @@ public sealed partial class ApiTests
             await manager.PostAsJsonAsync($"/api/v1/work-orders/{factory.WorkOrderId}/transitions",
                 new { status = "Triaged", version = new byte[8] }),
             await manager.PostAsJsonAsync($"/api/v1/meters/{Guid.NewGuid()}/readings",
-                new { date = lease.From, value = 1 }),
+                ReadingInput(lease.From, 1)),
             await manager.PostAsJsonAsync("/api/v1/billing-runs",
                 new { buildingId = factory.BuildingId, from = lease.From, until = lease.From, allocation = "Equal" }),
             await resident.PostAsJsonAsync($"/api/v1/statements/{Guid.NewGuid()}/simulated-payments",
@@ -217,7 +227,8 @@ public sealed partial class ApiTests
         var originalRent = lease.MonthlyRent;
         var context = new DefaultHttpContext
         {
-            RequestServices = scope.ServiceProvider, TraceIdentifier = $"after-commit-{Guid.NewGuid():N}",
+            RequestServices = scope.ServiceProvider,
+            TraceIdentifier = $"after-commit-{Guid.NewGuid():N}",
             User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("oid", ApiFactory.ManagerOid.ToString())], "Test"))
         };
         context.Request.RouteValues["id"] = lease.Id.ToString();
@@ -257,8 +268,11 @@ public sealed partial class ApiTests
         (await db.WorkOrders.SingleAsync(w => w.Id == factory.WorkOrderId)).DueAt = now.AddHours(-1);
         var announcement = new Announcement
         {
-            BuildingId = factory.BuildingId, Title = "Synthetic scheduler audit", Body = "Private body",
-            PublishAt = now.AddMinutes(-2), ExpiresAt = now.AddHours(1)
+            BuildingId = factory.BuildingId,
+            Title = "Synthetic scheduler audit",
+            Body = "Private body",
+            PublishAt = now.AddMinutes(-2),
+            ExpiresAt = now.AddHours(1)
         };
         db.Announcements.Add(announcement);
         await db.SaveChangesAsync();
@@ -313,15 +327,30 @@ public sealed partial class ApiTests
         var until = new DateOnly(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1);
         var from = until.AddMonths(-1);
         var created = await manager.PostAsJsonAsync("/api/v1/meters",
-            new { buildingId = factory.BuildingId, unitId = factory.UnitId, serialNumber = "audit-meter", utility = "water" });
+            new
+            {
+                buildingId = factory.BuildingId,
+                unitId = factory.UnitId,
+                serialNumber = "audit-meter",
+                utility = "water",
+                unitOfMeasure = "m3",
+                installedOn = new DateOnly(2020, 1, 1)
+            });
         created.EnsureSuccessStatusCode();
         var meter = (await created.Content.ReadFromJsonAsync<Meter>(Json))!;
         foreach (var (day, value) in new[] { (from, 10m), (until, 20m) })
-            (await manager.PostAsJsonAsync($"/api/v1/meters/{meter.Id}/readings", new { date = day, value })).EnsureSuccessStatusCode();
+            (await manager.PostAsJsonAsync($"/api/v1/meters/{meter.Id}/readings", ReadingInput(day, value))).EnsureSuccessStatusCode();
         (await manager.PostAsJsonAsync("/api/v1/tariffs",
             new { buildingId = factory.BuildingId, utility = "water", effectiveFrom = from, rate = 2m })).EnsureSuccessStatusCode();
-        var bill = new { buildingId = factory.BuildingId, from, until, sharedCost = 0m,
-            allocation = "Equal", dueDate = until.AddDays(14) };
+        var bill = new
+        {
+            buildingId = factory.BuildingId,
+            from,
+            until,
+            sharedCost = 0m,
+            allocation = "Equal",
+            dueDate = until.AddDays(14)
+        };
         var preview = await manager.PostAsJsonAsync("/api/v1/billing-runs/preview", bill);
         preview.EnsureSuccessStatusCode();
         var old = (await preview.Content.ReadFromJsonAsync<List<JsonElement>>())!;
@@ -365,7 +394,12 @@ public sealed partial class ApiTests
 
         var stalePreview = await manager.PostAsJsonAsync("/api/v1/billing-runs", new
         {
-            bill.buildingId, bill.from, bill.until, bill.sharedCost, bill.allocation, bill.dueDate,
+            bill.buildingId,
+            bill.from,
+            bill.until,
+            bill.sharedCost,
+            bill.allocation,
+            bill.dueDate,
             expectedFingerprints = old.Select(p => p.GetProperty("fingerprint").GetString()).ToArray()
         });
         Assert.Equal(HttpStatusCode.Conflict, stalePreview.StatusCode);

@@ -257,7 +257,14 @@ public sealed partial class ApiTests
             Assert.True(gate.Reached.Task.IsCompletedSuccessfully);
             using var manager = factory.Client(ApiFactory.ManagerOid);
             (await manager.PostAsJsonAsync($"/api/v1/statements/{statement.Id}/simulated-payments",
-                new { amount = 100m, idempotencyKey = Guid.NewGuid() }, timeout.Token)).EnsureSuccessStatusCode();
+                new
+                {
+                    amount = 100m,
+                    idempotencyKey = Guid.NewGuid(),
+                    paymentDate = DateOnly.FromDateTime(DateTime.UtcNow),
+                    method = "Cash",
+                    reference = "Synthetic worker race receipt"
+                }, timeout.Token)).EnsureSuccessStatusCode();
         }
         finally
         {

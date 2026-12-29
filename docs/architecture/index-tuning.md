@@ -1,6 +1,62 @@
 # DB-C05: query indexes and measured execution plans
 
+### Statement-list projection (2026-12-23)
+
+The authorized, paged statement list now selects BillingRuns.IssuedAt by its
+primary key and independently sums payments and adjustments by StatementId.
+This extends the existing adjustment-total projection without joining both
+child collections (which would multiply rows and money). Existing StatementId
+indexes support these lookups; no index or write-path changes are introduced.
+Date filtering remains client-local after authorized metadata pagination.
+SQL-backed list/detail checks cover empty sums, multiple payments/adjustments,
+full settlement and later credits. These establish correctness, not a new
+latency benchmark; historical DB-C05 measured plans remain dated evidence.
+
+### M5-02 photo access (2026-12-23)
+
+Optional photo bytes are not index keys or INCLUDE columns. Existing meter/date
+and exact-period indexes remain unchanged. Reading-list projections fetch only
+nullable PhotoContentType, not the varbinary payload; exact photo downloads use
+the reading primary key plus meter ownership. Storing up to 2 MiB increases SQL
+and backup storage/write volume; the binary may use off-row LOB pages. This is a
+bounded local implementation, not a claim of measured photo-query performance.
+Existing building-lock, append-only and transaction/pooling boundaries remain.
+
 Part of [DB-C05 (#112)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/112).
+
+## Selected M5 access-path amendment (2026-12-22)
+
+StatementAdjustments adds ascending unique `(ActorId, IdempotencyKey)` for
+actor-scoped retry lookup and its actor FK, and nonunique `(StatementId)`
+for scoped history and sums. Neither has INCLUDE columns or a filter.
+Each insert maintains both bounded keys plus its audit row; no history is
+deleted. Independent statement/payment/adjustment aggregates avoid fanout.
+Existing payment `(ActorId, IdempotencyKey)` and `(StatementId)` indexes
+are reused for receipt history and retries; new nullable receipt metadata,
+building terms and the run fingerprint add no secondary indexes. There is
+no new performance benchmark or production Query Store claim: SQL tests
+establish correctness/concurrency, not workload latency. The original paired
+DB-C05 execution-plan evidence below remains historical and unchanged.
+
+### M5-02 period uniqueness
+
+M5-02 additionally creates unique `(MeterId, PeriodFrom, PeriodUntil)`,
+filtered to both period dates nonnull. It enforces exact-period uniqueness and
+supports the meter/period-start overlap probe; its remaining end predicate and
+the legacy Date probe remain residual/application concerns, not exclusion-index
+guarantees. Date uniqueness remains for boundary lookups. The extra bounded
+index adds storage and insert maintenance per period-bearing reading; no
+historical row receives fabricated period keys. No new measured plan claim is
+made; SQL/concurrency tests verify correctness rather than performance.
+
+### M5-01 metadata
+
+Installation and measurement details add no query key, index or relationship.
+The existing unique meter serial and `(MeterId, Date)` reading indexes continue
+to support list/history and date validation under the same building lock.
+The list projection now includes two extra bounded values; no new measured
+performance or covering-index claim is made. Historical plans below are
+unchanged evidence, not measurements of this amendment.
 
 ## DB-C06 additive reporting assessment (2026-12-22)
 
@@ -62,7 +118,7 @@ their relative execution frequency.
 |---|---|---|
 | 1 | Identity account lookup by `ObjectId`; [`CurrentAccount.FindAsync`](../../backend/Shared/BuildingAuthorization.cs) / Microsoft sign-in | Retain unique `IX_Accounts_ObjectId`. Equality resolves one account; another index or contact-data copy adds no value. Enabled/deleted-person checks still apply; local account-ID lookup uses the existing PK. |
 | 2 | Authorized building inventory ordered by unit number; [`PropertiesController.Units`](../../backend/Modules/Properties/PropertiesController.cs) | Retain unique `IX_Units_BuildingId_Number`. Building equality supplies the leading key; number order/uniqueness already exist. `DeletedAt` remains an explicit residual predicate, not a global authorization filter. |
-| 3 | Unit lease overlap/history by date; [`LeaseRules`](../../backend/Modules/Occupancy/LeaseRules.cs) and [`OccupancyController`](../../backend/Modules/Occupancy/OccupancyController.cs) | Retain `IX_Leases_UnitId_From_Until`. Unit equality narrows the interval search; the second date bound remains residual. The index does not enforce non-overlap: the existing PK lock and transaction do. |
+| 3 | Unit lease overlap/history by date; [`LeaseRules`](../../backend/Modules/Occupancy/LeaseRules.cs), [`OccupancyController`](../../backend/Modules/Occupancy/OccupancyController.cs), and the [unit detail lookup](../../backend/Modules/Properties/UnitDetailsController.cs) | Retain `IX_Leases_UnitId_From_Until`. Unit equality narrows the interval search; the second date bound remains residual. The M3-05 lookup also uses the existing unique lease link on Occupancies and indexed household/unit links on Members and Ownerships. No new index or write cost is introduced; query-plan evidence for the existing lease check does not establish performance of the new person projection. The index does not enforce non-overlap: the existing PK lock and transaction do. |
 | 4 | Building/status work queue; [`WorkOrdersController.List`](../../backend/Modules/Maintenance/WorkOrdersController.cs) | Retain `IX_WorkOrders_BuildingId_Status_CreatedAt`. Equality prefixes support the filtered queue. Optional filters, multi-status results and additional sort keys can still require residual filtering/sorting; no universal covering claim. |
 | 5 | Exact/range meter readings; [`BillingController`](../../backend/Modules/Billing/BillingController.cs) and [`MeterReadQueries`](../../backend/Modules/Billing/MeterReadQueries.cs) | Retain unique `IX_Readings_MeterId_Date`. Equality plus a date/range supplies billing boundaries and uniqueness. Value retrieval may still use the clustered key. |
 | 6 | Latest correction for each reading; [`MeterReadQueries`](../../backend/Modules/Billing/MeterReadQueries.cs) | Retain unique `IX_ReadingCorrections_ReadingId_Sequence`. A backward sequence traversal finds the latest correction without a duplicate descending index. |

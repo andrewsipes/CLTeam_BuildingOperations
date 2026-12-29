@@ -22,6 +22,8 @@ public sealed partial class ApiTests : IAsyncLifetime
         Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
     };
     private ApiFactory factory = null!;
+    private static object ReadingInput(DateOnly date, decimal value) =>
+        new { date, value, periodFrom = date.AddDays(-1), periodUntil = date };
     public async Task InitializeAsync()
     {
         // Each test owns a unique database; no shared or pre-existing database is dropped.
@@ -123,21 +125,28 @@ public sealed partial class ApiTests : IAsyncLifetime
     {
         using var client = factory.Client(ApiFactory.ManagerOid);
         using var created = await client.PostAsJsonAsync("/api/v1/meters",
-            new { buildingId = factory.BuildingId, serialNumber = "synthetic-validation-meter", utility = "water" });
+            new
+            {
+                buildingId = factory.BuildingId,
+                serialNumber = "synthetic-validation-meter",
+                utility = "water",
+                unitOfMeasure = "m3",
+                installedOn = new DateOnly(2020, 1, 1)
+            });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var meter = await created.Content.ReadFromJsonAsync<Meter>(Json);
         var path = $"/api/v1/meters/{meter!.Id}/readings";
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
 
-        using var initial = await client.PostAsJsonAsync(path, new { date = today.AddDays(-2), value = 10 });
+        using var initial = await client.PostAsJsonAsync(path, ReadingInput(today.AddDays(-2), 10));
         await ReadCreatedAsync(initial, path);
-        using var future = await client.PostAsJsonAsync(path, new { date = today.AddDays(2), value = 12 });
+        using var future = await client.PostAsJsonAsync(path, ReadingInput(today.AddDays(2), 12));
         Assert.Equal("future_reading", (await ReadProblemAsync(future, HttpStatusCode.UnprocessableEntity)).GetProperty("title").GetString());
-        using var decreasing = await client.PostAsJsonAsync(path, new { date = today.AddDays(-1), value = 8 });
+        using var decreasing = await client.PostAsJsonAsync(path, ReadingInput(today.AddDays(-1), 8));
         Assert.Equal("non_monotonic_reading", (await ReadProblemAsync(decreasing, HttpStatusCode.Conflict)).GetProperty("title").GetString());
 
         client.DefaultRequestHeaders.Accept.ParseAdd("text/plain");
-        using var plain = await client.PostAsJsonAsync(path, new { date = today.AddDays(2), value = 12 });
+        using var plain = await client.PostAsJsonAsync(path, ReadingInput(today.AddDays(2), 12));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, plain.StatusCode);
         Assert.Empty(await plain.Content.ReadAsStringAsync());
     }
@@ -153,7 +162,14 @@ public sealed partial class ApiTests : IAsyncLifetime
         if (!acceptsProblemDetails)
             client.DefaultRequestHeaders.Accept.ParseAdd("text/plain");
         var serial = $"synthetic-meter-{Guid.NewGuid():N}";
-        var meter = new { buildingId = factory.BuildingId, serialNumber = serial, utility = "water" };
+        var meter = new
+        {
+            buildingId = factory.BuildingId,
+            serialNumber = serial,
+            utility = "water",
+            unitOfMeasure = "m3",
+            installedOn = new DateOnly(2020, 1, 1)
+        };
         using var created = await client.PostAsJsonAsync("/api/v1/meters", meter);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
 
@@ -564,13 +580,15 @@ public sealed partial class ApiTests : IAsyncLifetime
         {
             buildingId = factory.BuildingId,
             serialNumber = "synthetic-notification-meter",
+            unitOfMeasure = "m3",
+            installedOn = new DateOnly(2020, 1, 1),
             utility = "water"
         });
         Assert.Equal(HttpStatusCode.Created, meterResponse.StatusCode);
         var meter = await meterResponse.Content.ReadFromJsonAsync<Meter>(Json);
 
         using var readingResponse = await manager.PostAsJsonAsync($"/api/v1/meters/{meter!.Id}/readings",
-            new { date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1), value = 10 });
+            ReadingInput(DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1), 10));
         var reading = await ReadCreatedAsync(readingResponse, $"/api/v1/meters/{meter.Id}/readings");
         var readingId = reading.GetProperty("id").GetGuid();
 

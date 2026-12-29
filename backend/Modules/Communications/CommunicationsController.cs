@@ -191,8 +191,7 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
                 OpenWorkOrders = await work.CountAsync(w => w.Status != WorkStatus.Closed && w.Status != WorkStatus.Cancelled, ct),
                 OverdueWorkOrders = await work.CountAsync(w => w.DueAt < time.GetUtcNow() &&
                     w.Status != WorkStatus.Closed && w.Status != WorkStatus.Cancelled && w.Status != WorkStatus.Resolved, ct),
-                OutstandingBalance = (await statements.SumAsync(s => (decimal?)s.Total, ct) ?? 0m) -
-                    (await db.Payments.Where(p => statements.Select(s => s.Id).Contains(p.StatementId)).SumAsync(p => (decimal?)p.Amount, ct) ?? 0m),
+                OutstandingBalance = await BillingBalances.OutstandingAsync(db, statements, ct),
                 UnreadNotifications = await db.Notifications.CountAsync(n => n.UserAccountId == user.Id && !n.Read, ct)
             };
         }));

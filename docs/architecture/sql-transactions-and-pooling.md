@@ -6,6 +6,26 @@ The EF Core SQL Server provider and local/demo hosting model are unchanged.
 
 ## Transaction ownership
 
+**ARC-02 payment slice (2026-12-28):** the payment action delegates to
+`SimulatedPaymentService`; its SQL transaction adapter now owns payment
+transaction disposal, the unchanged account-then-statement guards, retry
+lookup, separate aggregates and payment/audit/outbox save. The application
+commits through that adapter and the existing `Changes.CommitAsync`.
+An exact replay or exception disposes without commit; failed lock acquisition
+also disposes before propagating. No SQL predicate, access path, isolation,
+pooling, cache invalidation or failure-audit boundary changes.
+See [Proposed ADR 012](../adr/012-payment-application-boundary.md).
+
+**M5-06/M5-09 (2026-12-22):** adjustments use the same actor-account guard
+then statement-row guard as payments. They compare full retry identity and
+recompute adjusted charges while locked; payment caps and both overdue checks
+include signed adjustments. A later credit can produce a credit owed, not a
+refund. Building settings use the existing building guard plus rowversion,
+serializing with previews/issuance. Fake-provider receipt creation is local
+and occurs after replay and balance checks, inside the existing transaction.
+No provider network transaction, new isolation level, pool setting, durable
+cache or distributed lock is introduced.
+
 | Workflow | Boundary |
 | --- | --- |
 | Shared controller writes, including repair transitions and assignment | `Changes.SaveAsync` starts an explicit `ReadCommitted` transaction if there is no active EF transaction. The write, related history, success audit, and outbox records save together. |
