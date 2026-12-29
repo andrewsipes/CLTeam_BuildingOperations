@@ -5,13 +5,11 @@ import type { paths } from './generated/openapi';
 type UndocumentedPages = {
   '/accounts': Model.Account;
   '/announcements': Model.Announcement;
-  '/billing-runs': Model.BillingRun;
   '/buildings/{buildingId}/households': Model.Household;
   '/buildings/{id}/maintenance-units': Model.Unit;
   '/buildings/{buildingId}/residents': Model.Person;
   '/buildings/{buildingId}/technicians': Model.Person;
   '/households/{id}/members': Model.HouseholdMember;
-  '/tariffs': Model.Tariff;
   '/units/{id}/occupancy': Model.Occupancy;
   '/work-orders': Model.WorkOrder;
   '/work-orders/{id}/internal-notes': Model.TextEntry;
@@ -93,8 +91,8 @@ export function read<P extends ReadPath>(api: Model.Api, path: P): Promise<ReadR
   return api(path);
 }
 
-export function readPage<P extends PagedPath>(api: Model.Api, path: P, page: number, pageSize: number): Promise<Model.Page<PageItem<P>>> {
-  return api(`${path}${path.includes('?') ? '&' : '?'}page=${page}&pageSize=${pageSize}`);
+export function readPage<P extends PagedPath>(api: Model.Api, path: P, page: number, pageSize: number, query = ''): Promise<Model.Page<PageItem<P>>> {
+  return api(`${path}${path.includes('?') ? '&' : '?'}page=${page}&pageSize=${pageSize}${query ? `&${query}` : ''}`);
 }
 
 type Body<T> = T extends undefined ? [] : [body: T];

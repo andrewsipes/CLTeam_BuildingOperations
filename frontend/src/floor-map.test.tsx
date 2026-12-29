@@ -205,7 +205,7 @@ test('inventory and embedded maps preserve their static rendering contracts', ()
   expect(screen.getAllByRole('img')).toHaveLength(2);
   expect(view.container.querySelectorAll('svg rect')).toHaveLength(3);
   expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
-  expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(4);
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
   view.rerender(<FloorMap map={map} embedded />);
   expect(screen.getAllByRole('img')).toHaveLength(2);
   expect(screen.queryByRole('link')).not.toBeInTheDocument();

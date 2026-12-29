@@ -1,5 +1,14 @@
 # ADR 006: Next.js frontend baseline
 
+> PX-01 amendment (2026-12-29): units, the contact directory and the four
+> billing tables now request a single authorized server page with optional
+> search, filters and stable sorting. Billing dropdowns use separately scoped
+> metadata, not values from the current page. Full map geometry, form choices
+> and reading-history local filtering retain their existing read contracts.
+> This supersedes browser aggregation for the four tables in the December 23
+> note, without changing framework, persistent storage, write authority or
+> accepting this Proposed ADR. See the [PX-01 spec](../specs/px-01-server-list-queries.md).
+
 > Billing navigation follow-up (2026-12-23): Billing & utilities now uses a
 > top action toolbar, scoped searchable/scrollable collections and shared native
 > client dialogs. Billing previews can be minimized/reopened and issued from

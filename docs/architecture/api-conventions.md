@@ -1,5 +1,34 @@
 # API conventions (ARC-08)
 
+### PX-01 bounded list queries (2026-12-29)
+
+The [PX-01 contract](../specs/px-01-server-list-queries.md#api-contract)
+adds optional search/filter/sort parameters to units, people, meters, tariffs,
+billing runs and statements. Its endpoint table specifies every parameter,
+length and permitted sort; defaults and existing authorization are preserved.
+These predicates and filtered totals execute in SQL before paging, with ID
+tie-breakers. People retain `q` and additive management/resident grouping.
+Malformed dates, lengths, sorts and enum values use safe MVC 400 validation;
+reversed bounds use correlated 422 `invalid_date_range`. Calendar bounds are
+inclusive; issuance timestamps use UTC midnight through exclusive next-day
+midnight, without overflowing `9999-12-31`. Unknown installation dates match
+only without installation bounds. Exact ISO dates/decimal search are supported,
+not arbitrary concatenated-row search. No new concurrency or retry header.
+
+GET `/api/v1/billing/filter-options` optionally accepts `buildingId` and returns
+`units:[{id,number}]`, `meterUtilities:[]`, `tariffUtilities:[]`. Units derive
+only from readable statements, including retained historical units. Utilities
+reuse the exact meter reader query and existing tariff building-reader policy;
+without a building the two utility arrays are empty. This endpoint provides
+metadata, not financial rows, contacts, receipts or photos.
+Tariff/run list success schemas now describe their unchanged JSON fields using
+explicit response records; generated clients no longer need those two fallbacks.
+Evidence: [SQL list tests](../../backend.Tests/ListQueryTests.cs).
+The refreshed Preview report has 137 operations, zero failures and 33 retained
+legacy success-schema gaps. Existing compatibility review pins are unchanged;
+code generation and this report do not certify every legacy schema or prose.
+This amendment supersedes the older client-local filtering description below.
+
 ### Statement-list dates and balances (2026-12-23)
 
 GET `/api/v1/statements` and the nested statement in detail responses add

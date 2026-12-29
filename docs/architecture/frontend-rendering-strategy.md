@@ -1,5 +1,28 @@
 # FE-C02: Frontend rendering strategy
 
+### PX-01 server-page amendment (2026-12-29)
+
+This supersedes December 23 aggregation for statements, meters, tariffs and
+billing runs. These tables and property inventory reuse the typed `Collection`
+through `ServerRecords`, fetching only a selected page (25 by default; 50/100
+available). The contact directory pages its selection options independently
+for management/residents. Search/filter/sort changes reset page one; displayed
+counts are server-filtered totals. Metadata dropdowns come from a separately
+loaded/retryable scoped endpoint, never the current page. Date predicates and
+signed balances remain backend-owned. Invalid ranges show an alert without a
+misleading table/count. Row actions and dialogs are preserved.
+
+Account/building/query/page/size identities invalidate old results and reject
+late responses. Same-query revision refreshes retain rows to preserve dialog
+opener focus; failures remain explicit. Mutation shrinkage recovers the last
+valid page. Maps still read full geometry/status overlays and form choices;
+the static property map no longer renders a duplicate all-row inventory.
+Its independently paginated table preserves the original columns and unknown/
+private occupancy semantics. Reading-history dialogs deliberately retain the
+existing local collection and filters. No router, token storage, dependency,
+deployment or authentication-authority change.
+See the [contract and verification criteria](../specs/px-01-server-list-queries.md).
+
 ### Browser-fixture integration follow-up (2026-12-23)
 
 The M5 browser workflow and month-end signature scenario each need Aurora's

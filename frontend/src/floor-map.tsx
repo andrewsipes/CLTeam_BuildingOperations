@@ -195,14 +195,6 @@ export function FloorMap({ map, inventory = false, embedded = false, buildingNam
         <UnitTooltipFields unit={tooltipUnit} status={statusById.get(tooltipUnit.id)}
           showOccupancy={map.occupiedUnitIds !== null} />
       </div>, document.body)}
-    {inventory && map.units.length > 0 && <div className="table-scroll"><table><thead><tr>
-      <th>Unit or common area</th><th>Area (m²)</th><th>Type</th><th>Rooms</th><th>Floor</th><th>Occupancy</th><th>Operation</th>
-    </tr></thead><tbody>{map.units.map(unit => <tr key={unit.id}><td>{unit.number}</td><td>{unit.area}</td>
-      <td>{unit.isCommonSpace ? 'Common area' : unit.type || 'Not recorded'}</td>
-      <td>{unit.isCommonSpace ? 'Not applicable' : unit.rooms ?? 'Not recorded'}</td>
-      <td>{map.floors.find(floor => floor.id === unit.floorId)?.name || 'Not recorded'}</td>
-      <td>{unit.isCommonSpace ? 'Not applicable' : statusById.get(unit.id)?.occupancy || 'Not shared'}</td>
-      <td>{operationLabel(statusById.get(unit.id)?.operationalState)}</td></tr>)}</tbody></table></div>}
     {selectedUnit && <UnitDetailDialog key={selectedUnit.id} map={map} unit={selectedUnit} buildingName={buildingName}
       opener={opener} fallback={mapSection} onClose={() => setSelectedId(undefined)} />}
   </section>;

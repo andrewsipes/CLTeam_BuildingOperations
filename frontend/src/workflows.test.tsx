@@ -359,6 +359,7 @@ test('repair submission preserves values, blocks duplicate writes, and focuses t
 test('changing billing inputs invalidates a preview before statements can be issued', async () => {
   const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/preview')
     ? [{ unitId: 'unit', total: 100, lines: [{ description: 'Rent', amount: 100 }] }]
+    : path.startsWith('/billing/filter-options') ? { units: [], meterUtilities: [], tariffUtilities: [] }
     : path === '/settings/catalog' ? [] : path.endsWith('/map') ? { units: [], floors: [] } : { items: [], total: 0, page: 1, pageSize: 25 });
   workspace(<BillingPage />, api, 'BuildingManager', 'manager');
   fireEvent.click(screen.getByRole('button', { name: 'Issue billing period' }));
@@ -381,6 +382,7 @@ test('changing billing inputs invalidates a preview before statements can be iss
 
 test('billing uses configured terms, sends individual expenses, and requires a fresh preview after settings change', async () => {
   const api = vi.fn().mockImplementation(async (path: string, method?: string) =>
+    path.startsWith('/billing/filter-options') ? { units: [], meterUtilities: [], tariffUtilities: [] } :
     path.endsWith('/billing-settings') ? { dueDays: method === 'PUT' ? 7 : 30, version: 'terms-version' } :
       path.endsWith('/preview') ? [{ unitId: 'unit', total: 110, dueDate: '2026-12-31', fingerprint: 'preview-key', lines: [] }] :
         path === '/settings/catalog' ? [] : path.endsWith('/map') ? { units: [], floors: [] } : { items: [], total: 0 });

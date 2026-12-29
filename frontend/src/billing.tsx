@@ -6,7 +6,8 @@ import { ActionForm, amount, ErrorMessage, Field, number, optional, text, today,
 import { UnitOptions, useMap } from './pages';
 import { MeterReadingsDialog } from './meter-readings-dialog';
 import { BillingDialog } from './billing-dialog';
-import { billingDate, BillingRecords } from './billing-records';
+import { billingDate } from './billing-records';
+import { ServerRecords } from './server-records';
 
 function validateBillingPeriod(data: FormData) {
   const errors: Record<string, string[]> = {};
@@ -67,6 +68,11 @@ export function BillingPage() {
     [api, buildingId, manager, revision]);
   const catalog = useLoad(() => manager ? read(api, '/settings/catalog') : Promise.resolve([]), [api, manager, revision]);
   const utilities = catalog.data?.filter(c => c.kind === 'UtilityType' && c.enabled);
+  const [filterAttempt, setFilterAttempt] = useState(0);
+  const filterOptions = useLoad(() => read(api, withBuilding('/billing/filter-options', buildingId)),
+    [api, buildingId, revision, filterAttempt]);
+  const filterOptionsUnavailable = filterOptions.loading || !!filterOptions.error;
+  const utilityOptions = (values: string[]) => values.map(value => ({ value, label: value }));
   const label = (id: string) => map.data?.units.find(u => u.id === id)?.number ||
     (buildingId && map.loading ? 'Loading unit name...' : 'Unit name unavailable');
   function open(event: React.MouseEvent<HTMLButtonElement>, value: typeof dialog) {
@@ -112,6 +118,11 @@ export function BillingPage() {
       : 'Preview ready. Review it or issue it using the toolbar.'}</p>}
     {dialog !== 'preview' && <ErrorMessage error={error} />}
     <ErrorMessage error={map.error} />
+    <ErrorMessage error={filterOptions.error} />
+    {filterOptions.loading && <p role="status">Loading billing filter options...</p>}
+    {!!filterOptions.error && <button onClick={() => setFilterAttempt(value => value + 1)}>Retry billing filter options</button>}
+    {filterOptions.data && !filterOptions.data.units.length && !filterOptions.data.meterUtilities.length &&
+      !filterOptions.data.tariffUtilities.length && <p>No additional billing filter options available.</p>}
     {manager && <>
       <ErrorMessage error={catalog.error} />
       {catalog.loading && <p role="status">Loading utility types...</p>}
@@ -119,15 +130,18 @@ export function BillingPage() {
     </>}
     <section className="billing-module" id="billing-statements" aria-labelledby="billing-statements-title">
     <h2 id="billing-statements-title">Statements</h2>
-    <BillingRecords key={buildingId} title="Statements" api={api} revision={revision} path={withBuilding('/statements', buildingId)}
-      searchText={s => `${label(s.unitId)} ${billingDate(s.issuedAt)} ${amount(s.total + s.adjustmentTotal)} ${amount(s.balance)} ${s.balance < 0 ? 'credit' : ''} ${s.overdue ? 'Overdue' : 'Issued'}`}
-      dateFilter={{ label: 'Statement issue date (UTC)', value: s => s.issuedAt }}
-      facets={[{ name: 'status', value: s => s.overdue ? 'Overdue' : 'Issued' }, { name: 'unit', value: s => label(s.unitId) }]}
+    <ServerRecords key={buildingId} title="Statements" api={api} revision={revision} path={withBuilding('/statements', buildingId)}
+      dateFilter="Statement issue date (UTC)"
+      sorts={[{ value: 'id', label: 'Statement ID' }, { value: 'newest', label: 'Newest' }, { value: 'oldest', label: 'Oldest' },
+        { value: 'balance', label: 'Lowest balance' }, { value: 'balance-desc', label: 'Highest balance' }]}
+      facets={[{ name: 'status', options: utilityOptions(['Issued', 'Overdue']) },
+        { name: 'unit', parameter: 'unitId', disabled: filterOptionsUnavailable,
+          options: filterOptions.data?.units.map(unit => ({ value: unit.id, label: unit.number })) ?? [] }]}
       columns={['Unit', 'Issue date (UTC)', 'Adjusted statement total', 'Outstanding balance', 'Status', 'Details']}>
       {s => <><td>{label(s.unitId)}</td><td>{billingDate(s.issuedAt)}</td><td>{amount(s.total + s.adjustmentTotal)}</td>
         <td>{amount(s.balance)}{s.balance < 0 && ' (credit)'}</td><td>{s.overdue ? 'Overdue' : 'Issued'}</td>
         <td><button aria-haspopup="dialog" onClick={event => { setStatementId(s.id); open(event, 'statement'); }}>View statement</button></td></>}
-    </BillingRecords>
+    </ServerRecords>
     </section>
     {dialog === 'statement' && statementId && <BillingDialog title="View statement" opener={opener}
       busy={formPending} onClose={() => setDialog(undefined)} closeLabel="Close statement">
@@ -213,10 +227,12 @@ export function BillingPage() {
     {(reader || resident) && <>
       <section className="billing-module" id="billing-meters" aria-labelledby="billing-meters-title">
       <h2 id="billing-meters-title">Meters</h2>
-      <BillingRecords key={buildingId} title="Meters" api={api} revision={revision} path={`/meters?buildingId=${buildingId}`}
-        dateFilter={{ label: 'Meter installation date', value: m => m.installedOn }}
-        searchText={m => `${m.serialNumber} ${m.utility} ${m.unitOfMeasure || 'Unknown'} ${m.installedOn || 'Unknown'} ${m.unitId ? label(m.unitId) : 'Shared building meter'} ${m.retiredOn || 'Active'}`}
-        facets={[{ name: 'state', value: m => m.retiredOn ? 'Retired' : 'Active' }, { name: 'utility', value: m => m.utility }]}
+      <ServerRecords key={buildingId} title="Meters" api={api} revision={revision} path={`/meters?buildingId=${buildingId}`}
+        dateFilter="Meter installation date"
+        sorts={[{ value: 'serial', label: 'Serial number' }, { value: 'serial-desc', label: 'Serial number descending' },
+          { value: 'newest', label: 'Newest installation' }, { value: 'oldest', label: 'Oldest installation' }]}
+        facets={[{ name: 'state', options: utilityOptions(['Active', 'Retired']) },
+          { name: 'utility', disabled: filterOptionsUnavailable, options: utilityOptions(filterOptions.data?.meterUtilities ?? []) }]}
         columns={['Serial', 'Utility', 'Measure', 'Installed', 'Scope', 'State', 'Actions']}>
         {m => <><td>{m.serialNumber}</td><td>{m.utility}</td><td>{m.unitOfMeasure || 'Unknown'}</td><td>{m.installedOn || 'Unknown'}</td><td>{m.unitId ? `Unit ${label(m.unitId)}` : 'Shared building meter'}</td>
           <td>{m.retiredOn ? `Retired ${m.retiredOn}` : 'Active'}</td>
@@ -229,7 +245,7 @@ export function BillingPage() {
             {manager && <button aria-haspopup="dialog" aria-label={`Manage meter ${m.serialNumber}`} onClick={event => {
               setEditingMeter(m); open(event, 'edit-meter');
             }}>Manage meter</button>}</td></>}
-      </BillingRecords>
+      </ServerRecords>
       </section>
       {manager && editingMeter && dialog === 'edit-meter' && <BillingDialog title="Manage meter" opener={opener} busy={formPending}
         onClose={() => setDialog(undefined)} closeLabel="Close meter changes">
@@ -284,22 +300,25 @@ export function BillingPage() {
         </ActionForm></BillingDialog>}
       {reader && <section className="billing-module" id="billing-tariffs" aria-labelledby="billing-tariffs-title">
         <h2 id="billing-tariffs-title">Tariff history</h2>
-        <BillingRecords key={buildingId} title="Tariff history" api={api} revision={revision} path={`/tariffs?buildingId=${buildingId}`}
-          dateFilter={{ label: 'Tariff effective date', value: t => t.effectiveFrom }}
-          searchText={t => `${t.utility} ${t.effectiveFrom} ${t.rate}`}
-          facets={[{ name: 'utility', value: t => t.utility }]} columns={['Utility', 'Effective from', 'Rate']}>
+        <ServerRecords key={buildingId} title="Tariff history" api={api} revision={revision} path={`/tariffs?buildingId=${buildingId}`}
+          dateFilter="Tariff effective date"
+          sorts={[{ value: 'newest', label: 'Newest effective date' }, { value: 'oldest', label: 'Oldest effective date' },
+            { value: 'rate', label: 'Lowest rate' }, { value: 'rate-desc', label: 'Highest rate' }]}
+          facets={[{ name: 'utility', disabled: filterOptionsUnavailable, options: utilityOptions(filterOptions.data?.tariffUtilities ?? []) }]}
+          columns={['Utility', 'Effective from', 'Rate']}>
         {t => <><td>{t.utility}</td><td>{t.effectiveFrom}</td><td>{t.rate}</td></>}
-      </BillingRecords></section>}
+      </ServerRecords></section>}
     </>}
     {reader && <section className="billing-module" id="billing-runs" aria-labelledby="billing-runs-title">
       <h2 id="billing-runs-title">Billing runs and common expenses</h2>
-      <BillingRecords key={buildingId} title="Billing runs" api={api} revision={revision} path={`/billing-runs?buildingId=${buildingId}`}
-        dateFilter={{ label: 'Billing run issue date (UTC)', value: r => r.issuedAt }}
-        searchText={r => `${r.from} ${r.until} ${amount(r.sharedCost)} ${r.allocation} ${r.dueDate}`}
-        facets={[{ name: 'allocation', value: r => r.allocation }]}
+      <ServerRecords key={buildingId} title="Billing runs" api={api} revision={revision} path={`/billing-runs?buildingId=${buildingId}`}
+        dateFilter="Billing run issue date (UTC)"
+        sorts={[{ value: 'newest', label: 'Newest' }, { value: 'oldest', label: 'Oldest' },
+          { value: 'cost', label: 'Lowest cost' }, { value: 'cost-desc', label: 'Highest cost' }]}
+        facets={[{ name: 'allocation', options: utilityOptions(['Equal', 'FloorArea']) }]}
         columns={['From', 'Until', 'Common expenses', 'Allocation', 'Due']}>
         {r => <><td>{r.from}</td><td>{r.until}</td><td>{amount(r.sharedCost)}</td><td>{r.allocation}</td><td>{r.dueDate}</td></>}
-      </BillingRecords></section>}
+      </ServerRecords></section>}
   </>;
 }
 

@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Globalization;
 using BuildingOperations.Modules.Billing.Application;
 using BuildingOperations.Modules.Billing.Domain;
 using BuildingOperations.Modules.Occupancy;
@@ -44,7 +45,38 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
 
     [HttpGet("meters")]
     [ProducesResponseType<Page<MeterResponse>>(StatusCodes.Status200OK)]
-    public async Task<IActionResult> Meters(Guid buildingId, CancellationToken ct, int page = 1, int pageSize = 25)
+    public async Task<IActionResult> Meters(Guid buildingId, CancellationToken ct, int page = 1, int pageSize = 25,
+        [StringLength(200)] string? search = null, [StringLength(30)] string? utility = null,
+        [RegularExpression("^(Active|Retired)$")] string? state = null, DateOnly? from = null, DateOnly? until = null,
+        [RegularExpression("^(serial|serial-desc|newest|oldest)$")] string sort = "serial")
+    {
+        var query = await ReadableMetersAsync(buildingId, ct);
+        Queries.DateRange(from, until);
+        if (!string.IsNullOrWhiteSpace(utility)) query = query.Where(m => m.Utility == utility.Trim());
+        if (state == "Active") query = query.Where(m => m.RetiredOn == null);
+        if (state == "Retired") query = query.Where(m => m.RetiredOn != null);
+        if (from is { } start) query = query.Where(m => m.InstalledOn >= start);
+        if (until is { } end) query = query.Where(m => m.InstalledOn <= end);
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var (value, day, _) = ParseSearch(search);
+            query = query.Where(m => m.SerialNumber.Contains(value) || m.Utility.Contains(value) ||
+                (m.UnitOfMeasure != null && m.UnitOfMeasure.Contains(value)) ||
+                db.Units.Any(u => u.Id == m.UnitId && u.Number.Contains(value)) ||
+                (day != null && (m.InstalledOn == day || m.RetiredOn == day)));
+        }
+        var ordered = sort switch
+        {
+            "serial-desc" => query.OrderByDescending(m => m.SerialNumber).ThenBy(m => m.Id),
+            "newest" => query.OrderByDescending(m => m.InstalledOn).ThenBy(m => m.Id),
+            "oldest" => query.OrderBy(m => m.InstalledOn).ThenBy(m => m.Id),
+            _ => query.OrderBy(m => m.SerialNumber).ThenBy(m => m.Id)
+        };
+        return Ok(await ordered.Select(m => new MeterResponse(m.Id, m.Version, m.BuildingId, m.UnitId,
+            m.SerialNumber, m.Utility, m.UnitOfMeasure, m.InstalledOn, m.RetiredOn)).PageAsync(page, pageSize, ct));
+    }
+
+    private async Task<IQueryable<Meter>> ReadableMetersAsync(Guid buildingId, CancellationToken ct)
     {
         var query = db.Meters.AsNoTracking().Where(m => m.BuildingId == buildingId &&
             (m.UnitId == null || db.Units.Any(u => u.Id == m.UnitId && u.DeletedAt == null)));
@@ -53,11 +85,23 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
             var units = (await access.ResidentUnitsAsync(ct)).Select(u => u.Id);
             query = query.Where(m => m.UnitId != null && units.Contains(m.UnitId.Value));
         }
-        return Ok(await query
-            .OrderBy(m => m.SerialNumber).ThenBy(m => m.Id)
-            .Select(m => new MeterResponse(m.Id, m.Version, m.BuildingId, m.UnitId,
-                m.SerialNumber, m.Utility, m.UnitOfMeasure, m.InstalledOn, m.RetiredOn))
-            .PageAsync(page, pageSize, ct));
+        return query;
+    }
+
+    [HttpGet("billing/filter-options")]
+    [ProducesResponseType<BillingFilterOptions>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> FilterOptions(CancellationToken ct, Guid? buildingId = null)
+    {
+        var statements = await access.StatementsAsync(ct);
+        if (buildingId is { } building)
+            statements = statements.Where(s => db.BillingRuns.Any(r => r.Id == s.BillingRunId && r.BuildingId == building));
+        var units = await db.Units.AsNoTracking().Where(u => statements.Any(s => s.UnitId == u.Id))
+            .OrderBy(u => u.Number).ThenBy(u => u.Id).Select(u => new BillingUnitOption(u.Id, u.Number)).ToArrayAsync(ct);
+        var meters = buildingId is { } meterBuilding
+            ? await (await ReadableMetersAsync(meterBuilding, ct)).Select(m => m.Utility).Distinct().OrderBy(u => u).ToArrayAsync(ct) : [];
+        var tariffs = buildingId is { } tariffBuilding && await access.IsPropertyEditorAsync(tariffBuilding, ct)
+            ? await db.Tariffs.Where(t => t.BuildingId == tariffBuilding).Select(t => t.Utility).Distinct().OrderBy(u => u).ToArrayAsync(ct) : [];
+        return Ok(new BillingFilterOptions(units, meters, tariffs));
     }
 
     [HttpPut("meters/{id:guid}")]
@@ -268,11 +312,33 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
     }
 
     [HttpGet("tariffs")]
-    public async Task<IActionResult> Tariffs(Guid buildingId, CancellationToken ct, int page = 1, int pageSize = 25)
+    [ProducesResponseType<Page<TariffResponse>>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> Tariffs(Guid buildingId, CancellationToken ct, int page = 1, int pageSize = 25,
+        [StringLength(200)] string? search = null, [StringLength(30)] string? utility = null,
+        DateOnly? from = null, DateOnly? until = null,
+        [RegularExpression("^(newest|oldest|rate|rate-desc)$")] string sort = "newest")
     {
         await access.RequireBuildingReaderAsync(buildingId, ct);
-        return Ok(await db.Tariffs.AsNoTracking().Where(t => t.BuildingId == buildingId)
-            .OrderByDescending(t => t.EffectiveFrom).ThenBy(t => t.Id).PageAsync(page, pageSize, ct));
+        Queries.DateRange(from, until);
+        var query = db.Tariffs.AsNoTracking().Where(t => t.BuildingId == buildingId);
+        if (!string.IsNullOrWhiteSpace(utility)) query = query.Where(t => t.Utility == utility.Trim());
+        if (from is { } start) query = query.Where(t => t.EffectiveFrom >= start);
+        if (until is { } end) query = query.Where(t => t.EffectiveFrom <= end);
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var (value, day, amount) = ParseSearch(search);
+            query = query.Where(t => t.Utility.Contains(value) || (day != null && t.EffectiveFrom == day) ||
+                (amount != null && t.Rate == amount));
+        }
+        var ordered = sort switch
+        {
+            "oldest" => query.OrderBy(t => t.EffectiveFrom).ThenBy(t => t.Id),
+            "rate" => query.OrderBy(t => t.Rate).ThenBy(t => t.Id),
+            "rate-desc" => query.OrderByDescending(t => t.Rate).ThenBy(t => t.Id),
+            _ => query.OrderByDescending(t => t.EffectiveFrom).ThenBy(t => t.Id)
+        };
+        return Ok(await ordered.Select(t => new TariffResponse(t.Id, t.Version, t.BuildingId, t.Utility, t.EffectiveFrom, t.Rate))
+            .PageAsync(page, pageSize, ct));
     }
 
     [HttpPost("billing-runs/preview")]
@@ -289,11 +355,34 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
     }
 
     [HttpGet("billing-runs")]
-    public async Task<IActionResult> Runs(Guid buildingId, CancellationToken ct, int page = 1, int pageSize = 25)
+    [ProducesResponseType<Page<BillingRunResponse>>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> Runs(Guid buildingId, CancellationToken ct, int page = 1, int pageSize = 25,
+        [StringLength(200)] string? search = null, AllocationMethod? allocation = null,
+        DateOnly? from = null, DateOnly? until = null,
+        [RegularExpression("^(newest|oldest|cost|cost-desc)$")] string sort = "newest")
     {
         await access.RequireBuildingReaderAsync(buildingId, ct);
-        return Ok(await db.BillingRuns.AsNoTracking().Where(r => r.BuildingId == buildingId)
-            .OrderByDescending(r => r.IssuedAt).ThenBy(r => r.Id).PageAsync(page, pageSize, ct));
+        var range = Queries.DateRange(from, until);
+        var query = db.BillingRuns.AsNoTracking().Where(r => r.BuildingId == buildingId);
+        if (allocation is { } method) query = query.Where(r => r.Allocation == method);
+        if (range.From is { } start) query = query.Where(r => r.IssuedAt >= start);
+        if (range.UntilExclusive is { } end) query = query.Where(r => r.IssuedAt < end);
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var (_, day, amount) = ParseSearch(search);
+            var selected = Enum.TryParse<AllocationMethod>(search.Trim(), true, out var parsed) ? parsed : (AllocationMethod?)null;
+            query = query.Where(r => (day != null && (r.From == day || r.Until == day || r.DueDate == day)) ||
+                (amount != null && r.SharedCost == amount) || (selected != null && r.Allocation == selected));
+        }
+        var ordered = sort switch
+        {
+            "oldest" => query.OrderBy(r => r.IssuedAt).ThenBy(r => r.Id),
+            "cost" => query.OrderBy(r => r.SharedCost).ThenBy(r => r.Id),
+            "cost-desc" => query.OrderByDescending(r => r.SharedCost).ThenBy(r => r.Id),
+            _ => query.OrderByDescending(r => r.IssuedAt).ThenBy(r => r.Id)
+        };
+        return Ok(await ordered.Select(r => new BillingRunResponse(r.Id, r.Version, r.BuildingId, r.From, r.Until, r.SharedCost,
+            r.Allocation, r.IssuedAt, r.DueDate, r.InputFingerprint)).PageAsync(page, pageSize, ct));
     }
 
     [HttpPost("billing-runs")]
@@ -357,18 +446,56 @@ public sealed class BillingController(OperationsDbContext db, Access access, Cha
 
     [HttpGet("statements")]
     [ProducesResponseType<Page<StatementSummary>>(StatusCodes.Status200OK)]
-    public async Task<IActionResult> Statements(CancellationToken ct, Guid? buildingId = null, int page = 1, int pageSize = 25)
+    public async Task<IActionResult> Statements(CancellationToken ct, Guid? buildingId = null, int page = 1, int pageSize = 25,
+        [StringLength(200)] string? search = null, Guid? unitId = null,
+        [RegularExpression("^(Issued|Overdue)$")] string? status = null, DateOnly? from = null, DateOnly? until = null,
+        [RegularExpression("^(id|newest|oldest|balance|balance-desc)$")] string sort = "id")
     {
         var query = (await access.StatementsAsync(ct)).AsNoTracking();
+        var range = Queries.DateRange(from, until);
         if (buildingId is { } building) query = query.Where(s => db.BillingRuns.Any(r => r.Id == s.BillingRunId && r.BuildingId == building));
-        return Ok(await query.OrderBy(s => s.Id).Select(s => new StatementSummary(
-            s.Id, s.Version, s.BillingRunId, s.UnitId, s.HouseholdId, s.Total, s.Overdue,
-            db.StatementAdjustments.Where(a => a.StatementId == s.Id).Sum(a => (decimal?)a.Amount) ?? 0m,
-            db.BillingRuns.Where(r => r.Id == s.BillingRunId).Select(r => r.IssuedAt).Single(),
-            s.Total + (db.StatementAdjustments.Where(a => a.StatementId == s.Id).Sum(a => (decimal?)a.Amount) ?? 0m)
-                - (db.Payments.Where(p => p.StatementId == s.Id).Sum(p => (decimal?)p.Amount) ?? 0m)))
-            .PageAsync(page, pageSize, ct));
+        if (unitId is { } unit) query = query.Where(s => s.UnitId == unit);
+        if (status != null) query = query.Where(s => s.Overdue == (status == "Overdue"));
+        var summaries = query.Select(s => new
+        {
+            s.Id,
+            s.Version,
+            s.BillingRunId,
+            s.UnitId,
+            s.HouseholdId,
+            s.Total,
+            s.Overdue,
+            AdjustmentTotal = db.StatementAdjustments.Where(a => a.StatementId == s.Id).Sum(a => (decimal?)a.Amount) ?? 0m,
+            IssuedAt = db.BillingRuns.Where(r => r.Id == s.BillingRunId).Select(r => r.IssuedAt).Single(),
+            Balance = s.Total + (db.StatementAdjustments.Where(a => a.StatementId == s.Id).Sum(a => (decimal?)a.Amount) ?? 0m)
+                - (db.Payments.Where(p => p.StatementId == s.Id).Sum(p => (decimal?)p.Amount) ?? 0m)
+        });
+        if (range.From is { } start) summaries = summaries.Where(s => s.IssuedAt >= start);
+        if (range.UntilExclusive is { } end) summaries = summaries.Where(s => s.IssuedAt < end);
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var (value, day, amount) = ParseSearch(search);
+            var dateRange = Queries.DateRange(day, day);
+            summaries = summaries.Where(s => db.Units.Any(u => u.Id == s.UnitId && u.Number.Contains(value)) ||
+                (amount != null && (s.Total + s.AdjustmentTotal == amount || s.Balance == amount)) ||
+                (day != null && s.IssuedAt >= dateRange.From && (dateRange.UntilExclusive == null || s.IssuedAt < dateRange.UntilExclusive)));
+        }
+        var ordered = sort switch
+        {
+            "newest" => summaries.OrderByDescending(s => s.IssuedAt).ThenBy(s => s.Id),
+            "oldest" => summaries.OrderBy(s => s.IssuedAt).ThenBy(s => s.Id),
+            "balance" => summaries.OrderBy(s => s.Balance).ThenBy(s => s.Id),
+            "balance-desc" => summaries.OrderByDescending(s => s.Balance).ThenBy(s => s.Id),
+            _ => summaries.OrderBy(s => s.Id)
+        };
+        return Ok(await ordered.Select(s => new StatementSummary(s.Id, s.Version, s.BillingRunId, s.UnitId, s.HouseholdId,
+            s.Total, s.Overdue, s.AdjustmentTotal, s.IssuedAt, s.Balance)).PageAsync(page, pageSize, ct));
     }
+
+    private static (string Text, DateOnly? Day, decimal? Amount) ParseSearch(string search) =>
+        (search.Trim(),
+            DateOnly.TryParseExact(search.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ? day : null,
+            decimal.TryParse(search.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out var amount) ? amount : null);
 
     [HttpGet("statements/{id:guid}")]
     [ProducesResponseType<StatementDetail>(StatusCodes.Status200OK)]
@@ -632,6 +759,12 @@ public sealed record TariffRequest(Guid BuildingId, [Required, StringLength(30)]
     [Range(typeof(decimal), "0", "1000000")] decimal Rate);
 public sealed record BillingIssueResponse(Guid Id, bool Replayed);
 public sealed record SimulatedPaymentResponse(Guid Id, bool Replayed, bool Simulated);
+public sealed record BillingUnitOption(Guid Id, string Number);
+public sealed record TariffResponse(Guid Id, byte[] Version, Guid BuildingId, string Utility, DateOnly EffectiveFrom, decimal Rate);
+public sealed record BillingRunResponse(Guid Id, byte[] Version, Guid BuildingId, DateOnly From, DateOnly Until,
+    decimal SharedCost, AllocationMethod Allocation, DateTimeOffset IssuedAt, DateOnly DueDate, string? InputFingerprint);
+public sealed record BillingFilterOptions(IReadOnlyList<BillingUnitOption> Units, IReadOnlyList<string> MeterUtilities,
+    IReadOnlyList<string> TariffUtilities);
 public sealed record BillingRequest(Guid BuildingId, DateOnly From, DateOnly Until,
     [Range(typeof(decimal), "0", "100000000")] decimal SharedCost, AllocationMethod Allocation, DateOnly? DueDate = null,
     IReadOnlyList<string>? ExpectedFingerprints = null, IReadOnlyList<CommonExpenseInput>? Expenses = null);

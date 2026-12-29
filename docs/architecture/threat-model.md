@@ -1,5 +1,26 @@
 # Building Operations threat model (SEC-01)
 
+## PX-01 scoped list and metadata amendment (2026-12-29)
+
+For T1/I1/I2/D2 on the existing browser/API/SQL flow, list filters remain
+parameterized EF queries after stored-grant/relationship scope; dropdowns and
+search text never grant access. The new billing filter endpoint derives units
+from authorized historical statements and utilities from the same readable
+meter query/existing tariff policy. It exposes no balances, contact details,
+receipts or photo bytes. SQL tests cover resident, technician, foreign manager
+and manager metadata isolation, filtered totals and safe correlated errors.
+Client query/scope identities reject stale responses; account/building changes
+discard rows/options, while same-query revision refresh retains rows for focus.
+
+Row responses are capped at 100; length/sort/date validation limits accepted
+input, not query CPU. Optional substring/aggregate sorts and distinct metadata
+can still scan large authorized datasets. Backend/database owners retain this
+D2 performance risk pending representative plan/workload measurements; metadata
+is intentionally not a financial-row download. Existing cache authentication,
+no-token-storage, transport, write authority, secrets and deployment boundaries
+are unchanged. These focused checks do not certify every endpoint or hosted
+ingress, or alter the stable threat IDs/residual-risk owners below.
+
 ## Billing navigation follow-up (2026-12-23)
 
 The billing-only toolbar, filters and minimized preview remain inside the

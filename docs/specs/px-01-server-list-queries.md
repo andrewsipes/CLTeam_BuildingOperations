@@ -6,7 +6,8 @@
   spec before code changes on 2026-12-29.
 - Baselines: Preview `cb59526e566ab34e4485ee6d373540dd486b9d07`;
   Main `ff238f44d617d909114a0ce756c59c028f24e952`.
-- Status: implementation and verification pending; no issue closure authorized.
+- Status: implemented and locally verified; human review, target integration
+  and hosted acceptance remain pending. No issue closure is authorized.
 
 ## Problem and users
 
@@ -29,9 +30,9 @@ this is an explicit scope boundary, not a claim that every collection has
 been migrated. No router, write workflow, payment/credit rule, persistence
 technology, index or dependency change is planned.
 
-Open BE-C01 PR #368 owns seven separate files, including its module guard,
+At the approved baseline, open BE-C01 PR #368 owned seven separate files, including its module guard,
 root README/AGENTS, spec index and ApiContractTests. Do not edit them.
-Open M3-07 PR #376 changes PermissionTests and the M3 spec; use separate
+Then-open M3-07 PR #376 changed PermissionTests and the M3 spec; use separate
 query regression tests rather than overlapping those files. Applicable closed/
 Done FE-C04 #90, BE-C05 #101, PX-02 #196 and DB-C05 #112 remain binding.
 Applicable M2/M5 specs, Proposed ADR 006, API conventions, model/dictionary,
@@ -137,3 +138,56 @@ and applicable frontend lint/format/type/test/server/build checks. Record actual
 commands/results and limits; mocks/builds do not establish hosted acceptance.
 The spec commit precedes implementation but does not establish Ryan's personal
 AI-03 authorship or AI-04 journal progress.
+
+## Implementation and verification record (2026-12-29)
+
+The backend applies authorized SQL predicates, stable ordering, counts and
+bounded pages for the six collections above. The frontend uses server pages
+for the four billing tables, inventory and contact choices; complete map and
+form-choice reads and local reading-history filters remain deliberate exceptions.
+Same-query mutation refresh retains rows to preserve dialog-opener focus;
+changed queries or account/building scope discard old rows.
+
+The agent ran the following checks. These are agent verification results,
+not claims of Ryan's manual testing or human approval.
+
+| Command | Result |
+|---|---|
+| `.\scripts\Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~Px01'` | 14/14 SQL-backed tests passed, including validation, date boundaries, scoped metadata and financial-aggregate isolation. |
+| `.\scripts\Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~Px01\|FullyQualifiedName~Statement\|FullyQualifiedName~Meter\|FullyQualifiedName~Directory\|FullyQualifiedName~AuditViewer\|FullyQualifiedName~ListFilters'` | 53/53 SQL-backed regressions passed before the final additional PX-01 validation case; includes 13 of the PX-01 cases. Counts overlap and must not be added together. |
+| From `frontend`: `npm test -- --maxWorkers=2 --reporter=dot` with process-only `NODE_OPTIONS=--no-experimental-webstorage` | 328/328 passed. |
+| From `frontend`: `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm run api:check` | Passed. |
+| From `frontend`: `npm run test:server` | 13/13 passed. |
+| From `frontend`: `npm run build` | Passed. |
+| `node --test scripts\api-conventions.test.mjs` | 42/42 passed. |
+| `node scripts\check-api-conventions.mjs --base origin/preview --report artifacts\api-conventions.md` | Passed; 137 operations, 33 retained legacy success-schema gaps, zero compatibility failures. These gaps remain incomplete documentation coverage. |
+| From `frontend`: `npm run test:e2e -- list-queries.spec.ts data-view-states.spec.ts --reporter=line` | 8/8 passed against the current production frontend on localhost:3315 with `PX01_BASE_URL`/`PX02_BASE_URL` and both browser channels set to `msedge`. |
+
+Browser evidence uses synthetic intercepted API responses. It verifies bounded
+requests, paging/search/sort/page-size/reset, changed building scope, independent
+loading/error/retry/empty/populated states, complete map geometry, paged contacts,
+and mobile table focus/overflow. The agent inspected desktop populated/error
+and mobile screenshots. This does not establish a deployed end-to-end flow,
+manual screen-reader acceptance or production-scale SQL performance.
+An initial browser selector incorrectly used exact label text for a select
+whose label also contained option text; using the combobox's accessible name
+resolved that test failure. No runtime workaround was added for it.
+
+Local frontend verification used host Node 26.13.0/npm 11.20.0, rather than the
+documented Node 24.23.0 development/container runtime. Node 26's WebStorage
+default conflicted with jsdom; the process-only flag above enabled the full
+test run. CI's Node 24.22.3 and the offline helper's npm 11.19.1 retain their
+existing roles and pins. No runtime/dependency pin changed. A supported
+Node 24 execution and hosted verification are still required evidence.
+SQL checks used the repository's isolated pinned SDK/SQL runner.
+
+Final target inspection refreshed Preview to
+`496184904985bcbadc0da6f21ea0e7a6059d8ed9`; Main remains
+`ff238f44d617d909114a0ce756c59c028f24e952`.
+M3-07 #376 and BE-C01 #368 have merged since the approved baseline.
+Their lease access requirements, controller-only API contract, Proposed ADR 001
+and explicit module-import policy were reviewed. PX-01 retains existing lease
+authorization and introduces no cross-module import or controller invocation.
+Their target-only tests have not run in this working branch; do not treat this
+review as execution of those new tests. No open Preview PR remained at inspection.
+The branch has not merged Main or silently integrated the updated target.

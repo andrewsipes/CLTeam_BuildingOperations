@@ -20,6 +20,11 @@ const map: BuildingMap = {
     { unitId: 'common', occupancy: null, operationalState: 'Normal' }],
 };
 
+function mapOrInventory(path: string, value = map) {
+  return path.startsWith('/buildings/building/units?')
+    ? { items: value.units, total: value.units.length, pageNumber: 1, pageSize: 25 } : value;
+}
+
 function workspace(api: Api, role: Role = 'BuildingManager', status: BuildingStatus = 'Active', grantBuilding = 'building') {
   return render(<Application.Provider value={{
     api, profile: { id: 'staff', personId: 'person', roles: [{ id: 'grant', role, buildingId: role === 'Administrator' ? null : grantBuilding }] },
@@ -30,7 +35,7 @@ function workspace(api: Api, role: Role = 'BuildingManager', status: BuildingSta
 }
 
 test('property inventory displays building metadata, unit type, zero rooms, floor and common areas', async () => {
-  workspace(vi.fn().mockResolvedValue(map));
+  workspace(vi.fn().mockImplementation(async (path: string) => mapOrInventory(path)));
   const inventory = await screen.findByRole('table');
   expect(screen.getByText('Office - office@example.invalid')).toBeVisible();
   expect(screen.getByText('Building status').nextElementSibling).toHaveTextContent('Active');
@@ -45,7 +50,7 @@ test('property inventory displays building metadata, unit type, zero rooms, floo
 });
 
 test.each(['Active', 'Inactive'] as const)('building forms offer only Active and Inactive and load saved %s status', async status => {
-  const api = vi.fn().mockResolvedValue(map);
+  const api = vi.fn().mockImplementation(async (path: string) => mapOrInventory(path));
   workspace(api, 'Administrator', status);
   const create = within(screen.getByRole('form', { name: 'Create building' }));
   fireEvent.change(create.getByLabelText('Building name'), { target: { value: 'New building' } });
@@ -73,7 +78,7 @@ test.each(['Active', 'Inactive'] as const)('building forms offer only Active and
 });
 
 test.each<Role>(['Administrator', 'BuildingManager'])('%s unit forms offer all four types and submit room count and square-metre area', async role => {
-  const api = vi.fn().mockResolvedValue(map);
+  const api = vi.fn().mockImplementation(async (path: string) => mapOrInventory(path));
   workspace(api, role);
   const form = screen.getByRole('form', { name: 'Add unit or shared space' });
   await within(form).findByRole('option', { name: 'Basement level' });
@@ -95,7 +100,7 @@ test.each<Role>(['Administrator', 'BuildingManager'])('%s unit forms offer all f
 
 test.each<Role>(['Administrator', 'BuildingManager'])('%s common-area forms omit apartment-only fields and the unit editor loads persisted attributes', async role => {
   const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/availability')
-    ? { unitId: 'unit', isUnavailable: false, reason: null, version: 'availability-version' } : map);
+    ? { unitId: 'unit', isUnavailable: false, reason: null, version: 'availability-version' } : mapOrInventory(path));
   workspace(api, role);
   const form = screen.getByRole('form', { name: 'Add unit or shared space' });
   await within(form).findByRole('option', { name: 'Basement level' });
@@ -144,16 +149,16 @@ test.each([
   ['UnderMaintenance', 'Under maintenance', '#a9cbea'],
   ['OpenIssue', 'Open issue', '#f5be72'],
   ['Normal', 'Normal', '#a7d8c4'],
-] as const)('map displays %s over occupancy with a readable label and matching inventory', (state, label, color) => {
+] as const)('map displays %s over occupancy with a readable label and matching inventory', async (state, label, color) => {
   const statuses: BuildingMap = { ...map, unitStatuses: [
     { unitId: 'unit', occupancy: 'Occupied', operationalState: state },
     { unitId: 'common', occupancy: null, operationalState: 'Normal' },
   ] };
-  render(<FloorMap map={statuses} inventory />);
-  const svg = screen.getByRole('img');
+  workspace(vi.fn().mockImplementation(async (path: string) => mapOrInventory(path, statuses)));
+  const svg = await screen.findByRole('img');
   expect(svg.querySelector('rect')).toHaveAttribute('fill', color);
   expect(svg.querySelector('title')).toHaveTextContent(`S1: Occupied; ${label}`);
-  const row = within(screen.getByRole('table')).getByRole('row', { name: /S1/ });
+  const row = within(await screen.findByRole('table')).getByRole('row', { name: /S1/ });
   expect(row).toHaveTextContent('Occupied');
   expect(within(row).getByRole('cell', { name: label })).toBeVisible();
 });
@@ -187,7 +192,7 @@ test('map labels shrink only when measured text exceeds the unit and reset after
 
 test('manager requires a reason and submits only manual availability with its version', async () => {
   const api = vi.fn().mockImplementation(async (path: string) => path.endsWith('/availability')
-    ? { unitId: 'unit', isUnavailable: false, reason: null, version: 'availability-version' } : map);
+    ? { unitId: 'unit', isUnavailable: false, reason: null, version: 'availability-version' } : mapOrInventory(path));
   workspace(api);
   await screen.findByRole('table');
   fireEvent.change(screen.getByLabelText('Unit to edit'), { target: { value: 'unit' } });
@@ -213,7 +218,7 @@ test('availability conflicts retain the draft; explicit reload obtains the versi
   const api = vi.fn().mockImplementation(async (path: string, method?: string) => {
     if (method === 'PUT') throw new ApiError(409, 'Unit changed. Reload before saving.');
     return path.endsWith('/availability')
-      ? { unitId: 'unit', isUnavailable: true, reason: 'Saved reason', version } : map;
+      ? { unitId: 'unit', isUnavailable: true, reason: 'Saved reason', version } : mapOrInventory(path);
   });
   const cache = createWorkspaceCache();
   cache.activate('manager:building');
@@ -240,7 +245,7 @@ test('availability conflicts retain the draft; explicit reload obtains the versi
 test('failed availability read cannot masquerade as available and can be retried', async () => {
   let failed = true;
   const api = vi.fn().mockImplementation(async (path: string) => {
-    if (!path.endsWith('/availability')) return map;
+    if (!path.endsWith('/availability')) return mapOrInventory(path);
     if (failed) throw new ApiError(503, 'Availability lookup unavailable.');
     return { unitId: 'unit', isUnavailable: false, reason: null, version: 'v1' };
   });
@@ -258,7 +263,7 @@ test('a pending availability write blocks duplicate saves and discard/reload', a
   const pending = Promise.withResolvers<unknown>();
   const api = vi.fn().mockImplementation(async (path: string, method?: string) => method === 'PUT'
     ? pending.promise : path.endsWith('/availability')
-      ? { unitId: 'unit', isUnavailable: false, reason: null, version: 'v1' } : map);
+      ? { unitId: 'unit', isUnavailable: false, reason: null, version: 'v1' } : mapOrInventory(path));
   workspace(api);
   await screen.findByRole('table');
   fireEvent.change(screen.getByLabelText('Unit to edit'), { target: { value: 'unit' } });
@@ -273,7 +278,7 @@ test('a pending availability write blocks duplicate saves and discard/reload', a
 });
 
 test('administrator without a building-manager role cannot edit availability', async () => {
-  const api = vi.fn().mockResolvedValue(map);
+  const api = vi.fn().mockImplementation(async (path: string) => mapOrInventory(path));
   workspace(api, 'Administrator');
   await screen.findByRole('table');
   fireEvent.change(screen.getByLabelText('Unit to edit'), { target: { value: 'unit' } });

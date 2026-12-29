@@ -497,6 +497,10 @@ export interface paths {
                     page?: number | string;
                     pageSize?: number | string;
                     includeArchived?: boolean;
+                    search?: string;
+                    floorId?: string;
+                    isCommonSpace?: boolean;
+                    sort?: string;
                 };
                 header?: never;
                 path: {
@@ -3291,6 +3295,7 @@ export interface paths {
                     pageSize?: number | string;
                     group?: string;
                     q?: string;
+                    sort?: string;
                 };
                 header?: never;
                 path?: never;
@@ -4750,6 +4755,12 @@ export interface paths {
                     buildingId?: string;
                     page?: number | string;
                     pageSize?: number | string;
+                    search?: string;
+                    utility?: string;
+                    state?: string;
+                    from?: string;
+                    until?: string;
+                    sort?: string;
                 };
                 header?: never;
                 path?: never;
@@ -4801,6 +4812,45 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/filter-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    buildingId?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["BillingFilterOptions"];
+                        "application/json": components["schemas"]["BillingFilterOptions"];
+                        "text/json": components["schemas"]["BillingFilterOptions"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5068,6 +5118,11 @@ export interface paths {
                     buildingId?: string;
                     page?: number | string;
                     pageSize?: number | string;
+                    search?: string;
+                    utility?: string;
+                    from?: string;
+                    until?: string;
+                    sort?: string;
                 };
                 header?: never;
                 path?: never;
@@ -5080,7 +5135,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["PageOfTariffResponse"];
+                        "application/json": components["schemas"]["PageOfTariffResponse"];
+                        "text/json": components["schemas"]["PageOfTariffResponse"];
+                    };
                 };
             };
         };
@@ -5177,6 +5236,11 @@ export interface paths {
                     buildingId?: string;
                     page?: number | string;
                     pageSize?: number | string;
+                    search?: string;
+                    allocation?: components["schemas"]["AllocationMethod"];
+                    from?: string;
+                    until?: string;
+                    sort?: string;
                 };
                 header?: never;
                 path?: never;
@@ -5189,7 +5253,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["PageOfBillingRunResponse"];
+                        "application/json": components["schemas"]["PageOfBillingRunResponse"];
+                        "text/json": components["schemas"]["PageOfBillingRunResponse"];
+                    };
                 };
             };
         };
@@ -5254,6 +5322,12 @@ export interface paths {
                     buildingId?: string;
                     page?: number | string;
                     pageSize?: number | string;
+                    search?: string;
+                    unitId?: string;
+                    status?: string;
+                    from?: string;
+                    until?: string;
+                    sort?: string;
                 };
                 header?: never;
                 path?: never;
@@ -5637,6 +5711,11 @@ export interface components {
             /** Format: byte */
             version: string;
         };
+        BillingFilterOptions: {
+            units: components["schemas"]["BillingUnitOption"][];
+            meterUtilities: string[];
+            tariffUtilities: string[];
+        };
         BillingIssueResponse: {
             /** Format: uuid */
             id: string;
@@ -5671,6 +5750,26 @@ export interface components {
             expectedFingerprints?: null | string[];
             expenses?: null | components["schemas"]["CommonExpenseInput"][];
         };
+        BillingRunResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: byte */
+            version: string;
+            /** Format: uuid */
+            buildingId: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            until: string;
+            /** Format: double */
+            sharedCost: number | string;
+            allocation: components["schemas"]["AllocationMethod"];
+            /** Format: date-time */
+            issuedAt: string;
+            /** Format: date */
+            dueDate: string;
+            inputFingerprint: null | string;
+        };
         BillingSettings: {
             /** Format: int32 */
             dueDays: number | string;
@@ -5682,6 +5781,11 @@ export interface components {
             dueDays: number | string;
             /** Format: byte */
             version: string;
+        };
+        BillingUnitOption: {
+            /** Format: uuid */
+            id: string;
+            number: string;
         };
         /**
          * @example {
@@ -6408,6 +6512,15 @@ export interface components {
             /** Format: int32 */
             total: number | string;
         };
+        PageOfBillingRunResponse: {
+            items: components["schemas"]["BillingRunResponse"][];
+            /** Format: int32 */
+            pageNumber: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
         /**
          * @example {
          *       "items": [
@@ -6518,6 +6631,15 @@ export interface components {
         };
         PageOfStatementSummary: {
             items: components["schemas"]["StatementSummary"][];
+            /** Format: int32 */
+            pageNumber: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
+        PageOfTariffResponse: {
+            items: components["schemas"]["TariffResponse"][];
             /** Format: int32 */
             pageNumber: number | string;
             /** Format: int32 */
@@ -6886,6 +7008,19 @@ export interface components {
             version?: string;
         };
         TariffRequest: {
+            /** Format: uuid */
+            buildingId: string;
+            utility: string;
+            /** Format: date */
+            effectiveFrom: string;
+            /** Format: double */
+            rate: number | string;
+        };
+        TariffResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: byte */
+            version: string;
             /** Format: uuid */
             buildingId: string;
             utility: string;
