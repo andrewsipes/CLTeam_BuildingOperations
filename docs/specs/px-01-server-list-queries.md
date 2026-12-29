@@ -6,8 +6,8 @@
   spec before code changes on 2026-12-29.
 - Baselines: Preview `cb59526e566ab34e4485ee6d373540dd486b9d07`;
   Main `ff238f44d617d909114a0ce756c59c028f24e952`.
-- Status: implemented and locally verified; human review, target integration
-  and hosted acceptance remain pending. No issue closure is authorized.
+- Status: implemented, integrated with refreshed Preview and locally verified;
+  human review and hosted acceptance remain pending. No issue closure is authorized.
 
 ## Problem and users
 
@@ -178,7 +178,8 @@ documented Node 24.23.0 development/container runtime. Node 26's WebStorage
 default conflicted with jsdom; the process-only flag above enabled the full
 test run. CI's Node 24.22.3 and the offline helper's npm 11.19.1 retain their
 existing roles and pins. No runtime/dependency pin changed. A supported
-Node 24 execution and hosted verification are still required evidence.
+Node 24 execution was initially pending; the subsequent container verification
+below supplies it. Hosted verification remains pending.
 SQL checks used the repository's isolated pinned SDK/SQL runner.
 
 Final target inspection refreshed Preview to
@@ -188,6 +189,40 @@ M3-07 #376 and BE-C01 #368 have merged since the approved baseline.
 Their lease access requirements, controller-only API contract, Proposed ADR 001
 and explicit module-import policy were reviewed. PX-01 retains existing lease
 authorization and introduces no cross-module import or controller invocation.
-Their target-only tests have not run in this working branch; do not treat this
-review as execution of those new tests. No open Preview PR remained at inspection.
-The branch has not merged Main or silently integrated the updated target.
+No open Preview PR remained at inspection.
+
+After Ryan explicitly authorized committing, integrating, verifying, pushing
+and opening a Preview PR, the implementation was committed as `91aa621` and
+Preview was merged as `36f48aaf9aa4932822e8e187a184b05def315831`.
+Main was compared, not merged. The integrated run passed **81/81** tests:
+
+```powershell
+.\scripts\Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~Px01|FullyQualifiedName~ModuleBoundary|FullyQualifiedName~ApiContract|FullyQualifiedName~M307|FullyQualifiedName~Statement|FullyQualifiedName~Meter|FullyQualifiedName~Directory|FullyQualifiedName~AuditViewer|FullyQualifiedName~ListFilters'
+```
+
+This includes the newly merged module dependency guard, controller-only
+business-endpoint checks in three environments, dated lease-membership access
+regression, and current OpenAPI-generator equality. It overlaps the earlier
+SQL runs rather than adding 81 distinct tests to those counts.
+`.\scripts\Test-CSharpFormatting.ps1 -BaseRevision origin/preview` exited
+successfully; the local workspace loader emitted warnings.
+
+Supported-runtime verification then passed using the unchanged pinned
+Node 24.23.0 Alpine image, whose actual bundled npm reports **11.21.3**.
+The host npm, CI Node and offline-helper npm versions above have distinct roles;
+no claim is made that their bundled npm versions match.
+
+```powershell
+docker build --target build --tag px01-verification-2b454b7b --file frontend\Dockerfile --progress plain frontend
+docker run --rm --name px01-node24-tests-2b454b7b --network none --cpus 2 --memory 3g --entrypoint sh px01-verification-2b454b7b -c 'node --version && npm --version && npm test -- --maxWorkers=2 --reporter=dot && npm run test:server'
+```
+
+The current-source container production build passed. Its full component
+suite passed **328/328**, and server tests passed **13/13**, without the
+Node 26 WebStorage flag. This supplements rather than relabels the earlier
+host-runtime/browser results. No container was deployed.
+
+Synthetic visual evidence is retained with the change:
+[desktop populated controls](../images/px-01-billing-populated.png),
+[explicit error/retry](../images/px-01-billing-error.png), and
+[mobile focused scroll region](../images/px-01-billing-mobile.png).
