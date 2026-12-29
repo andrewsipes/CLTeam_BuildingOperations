@@ -91,6 +91,86 @@ public sealed partial class ApiTests
     }
 
     [Fact]
+    public async Task M307LeaseReadsFollowDatedMembershipAcrossSuccessiveLeasesAndDetailRoutes()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var first = await db.Leases.SingleAsync(l => l.UnitId == factory.UnitId);
+        var boundary = first.From.AddMonths(1);
+        first.Until = boundary;
+        var originalMember = await db.Members.SingleAsync(m => m.HouseholdId == first.HouseholdId);
+        originalMember.Until = boundary;
+
+        var successorHousehold = new Household { BuildingId = factory.BuildingId, Name = "Synthetic successor household" };
+        var successor = new Lease
+        {
+            UnitId = first.UnitId,
+            HouseholdId = successorHousehold.Id,
+            From = boundary,
+            Until = boundary.AddMonths(1)
+        };
+        var technicianPerson = await db.Accounts.Where(a => a.Id == factory.TechnicianId).Select(a => a.PersonId).SingleAsync();
+        db.AddRange(successorHousehold, successor,
+            new HouseholdMember { HouseholdId = successorHousehold.Id, PersonId = originalMember.PersonId, From = boundary.AddDays(-1), Until = boundary },
+            new HouseholdMember { HouseholdId = first.HouseholdId, PersonId = technicianPerson, From = first.From });
+        await db.SaveChangesAsync();
+
+        var listPath = $"/api/v1/units/{factory.UnitId}/leases";
+        string Detail(Guid id) => $"/api/v1/leases/{id}";
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        using var admin = factory.Client(ApiFactory.AdminOid);
+        using var resident = factory.Client(ApiFactory.ResidentOid);
+        using var technician = factory.Client(ApiFactory.TechnicianOid);
+        using var otherManager = factory.Client(ApiFactory.OutsiderOid);
+        using var anonymous = factory.Client();
+
+        foreach (var staff in new[] { manager, admin })
+        {
+            Assert.Equal(new[] { successor.Id, first.Id }, await LeaseIds(staff));
+            using var detail = await staff.GetAsync(Detail(successor.Id));
+            Assert.Equal(HttpStatusCode.OK, detail.StatusCode);
+        }
+
+        Assert.Equal(first.Id, Assert.Single(await LeaseIds(resident)));
+        var own = await resident.GetFromJsonAsync<JsonElement>(Detail(first.Id));
+        Assert.Equal(first.Id, own.GetProperty("id").GetGuid());
+        Assert.Equal(factory.BuildingId, own.GetProperty("buildingId").GetGuid());
+        using var successorDenied = await resident.GetAsync(Detail(successor.Id));
+        await ReadProblemAsync(successorDenied, HttpStatusCode.NotFound);
+
+        foreach (var denied in new[] { technician, otherManager })
+        {
+            Assert.Empty(await LeaseIds(denied));
+            using var detail = await denied.GetAsync(Detail(first.Id));
+            await ReadProblemAsync(detail, HttpStatusCode.NotFound);
+        }
+
+        var residentGrant = await db.Roles.SingleAsync(r => r.UserAccountId == factory.ResidentId &&
+            r.BuildingId == factory.BuildingId && r.Role == Role.Resident);
+        db.Roles.Remove(residentGrant);
+        db.Roles.Add(new RoleAssignment
+        {
+            UserAccountId = factory.ResidentId,
+            BuildingId = factory.OtherBuildingId,
+            Role = Role.Resident
+        });
+        await db.SaveChangesAsync();
+        Assert.Empty(await LeaseIds(resident));
+        using var wrongScope = await resident.GetAsync(Detail(first.Id));
+        await ReadProblemAsync(wrongScope, HttpStatusCode.NotFound);
+
+        foreach (var path in new[] { listPath, Detail(first.Id) })
+        {
+            using var response = await anonymous.GetAsync(path);
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        }
+
+        async Task<Guid[]> LeaseIds(HttpClient client) =>
+            (await client.GetFromJsonAsync<JsonElement>(listPath)).GetProperty("items")
+                .EnumerateArray().Select(item => item.GetProperty("id").GetGuid()).ToArray();
+    }
+
+    [Fact]
     public async Task BuildingLeaseResidentNamesFollowTheLeaseMembershipPeriod()
     {
         await using var scope = factory.Services.CreateAsyncScope();

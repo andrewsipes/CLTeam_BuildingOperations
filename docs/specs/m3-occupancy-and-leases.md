@@ -97,6 +97,52 @@ passed. The Chromium test uses real SQL for the populated and empty
 lookups, then a delayed synthetic response to verify multipage focus.
 This is not a manual screen-reader or full accessibility audit.
 
+## M3-07 lease access verification (2026-12-29)
+
+[M3-07 (#31)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/31)
+verifies the existing role and relationship checks, not a new access policy.
+Baseline: Preview `cb59526e566ab34e4485ee6d373540dd486b9d07`; Main compared at
+`ff238f44d617d909114a0ce756c59c028f24e952`. Both have the shared lease-read
+policy and lifecycle controllers. Preview additionally has the M3-05 staff
+roster, which does not expand resident or technician lease access.
+
+| Caller | Effective lease reads | Lease changes |
+| --- | --- | --- |
+| Building manager | Building and unit lists and direct detail in the managed building | Create, draft, activate, amend, terminate, cancel, and renew within that scope, subject to lifecycle rules |
+| Administrator without manager grant | Effective lease reads, with manager-only notes and termination reason withheld | No lease writes or draft management |
+| Resident | Unit history and direct detail for leases overlapping the caller's dated household membership with a Resident grant for that building | None |
+| Technician without another eligible role, or manager of another building | No lease payload, even by guessed direct ID | None |
+
+The current per-unit lease collection returns an empty page when the caller
+has no matching leases. Direct detail returns `404` if the lease is missing
+or out of scope. The building-wide effective lease list remains staff-only;
+draft list/detail and mutations require a scoped manager grant. A technician's
+work assignment or household membership alone does not grant lease access.
+An ended membership can still authorize the corresponding historical lease,
+but membership ending at the next lease's inclusive start does not carry over.
+
+The focused [permission regression](../../backend.Tests/PermissionTests.cs)
+exercises the same unit with two successive leases, directly compares list
+and detail results, and verifies that moving the Resident grant to another
+building revokes both read paths. Existing [draft and terms](../../backend.Tests/LeaseIntegrityTests.cs),
+[lease lifecycle](../../backend.Tests/LifecycleTests.cs), and
+[unit-detail](../../backend.Tests/UnitDetailsTests.cs) tests cover scoped
+writes, denial, archived history and secondary projections. No production
+code, API contract, indexes, schema, policy, or data exposure changes are
+introduced. The [API conventions](../architecture/api-conventions.md) and
+[threat model](../architecture/threat-model.md) retain their current controls.
+
+The targeted Rancher SQL run passed **10/10** tests:
+
+```powershell
+.\scripts\Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~M307|FullyQualifiedName~NamedHouseholdAndLeaseLookups|FullyQualifiedName~BuildingLeaseResidentNames|FullyQualifiedName~ManagerCanAmendEndAndCancelLeases|FullyQualifiedName~LeaseDraftsAreScopedToTheManagingBuilding|FullyQualifiedName~LeaseDraftDoesNotGrantResidentAccess|FullyQualifiedName~LeaseTermsCarryThroughActivation|FullyQualifiedName~EarlyTerminationPreservesLeaseHistory|FullyQualifiedName~UnitDetailsAreScoped|FullyQualifiedName~UnitDetailsKeepNeighbors'
+```
+
+The existing Unit Detail and lease lifecycle browser scenarios also passed
+on the [M3-05 merged-image run](https://github.com/andrewsipes/CLTeam_BuildingOperations/actions/runs/52402935175/job/162097252035).
+That is earlier browser evidence, not a new browser run or a hosted deployment
+check. The new regression and this documentation remain local until reviewed.
+
 ## Acceptance criteria and current evidence
 
 - **M3-01–02, 05:** Building-scoped people and households support dated
