@@ -412,13 +412,29 @@ test("selected M5 prerequisites persist through the real UI, API and SQL boundar
     const meterRow = manager
       .getByRole("row")
       .filter({ hasText: "SYNTHETIC-M5-BROWSER" });
+    const filteredMeters = manager.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        url.pathname === "/api/v1/meters" &&
+        url.searchParams.get("search") === "SYNTHETIC-M5-BROWSER" &&
+        response.request().method() === "GET"
+      );
+    });
     await meterCollection
       .getByLabel("Search meters", { exact: true })
       .fill("SYNTHETIC-M5-BROWSER");
+    const filteredResponse = await filteredMeters;
+    expect(filteredResponse.status()).toBe(200);
+    expect(await filteredResponse.json()).toMatchObject({
+      pageNumber: 1,
+      pageSize: 25,
+      total: 1,
+      items: [{ id: meterBody.id }],
+    });
     await expect(meterRow).toBeVisible();
-    await expect(meterCollection).toContainText(
-      `1 of ${meterPage.total} records match`,
-    );
+    await expect(
+      meterCollection.getByRole("group", { name: "Meters pages" }),
+    ).toContainText("Page 1 · 1 records");
     await meterRow.screenshot({
       path: testInfo.outputPath("manager-meter-metadata.png"),
     });
