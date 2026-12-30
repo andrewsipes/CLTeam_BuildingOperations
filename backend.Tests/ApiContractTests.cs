@@ -179,6 +179,26 @@ public sealed class ApiContractTests
     }
 
     [Fact]
+    public async Task M308OpenApiDescribesMultipartUploadAndPrivateBinaryDownload()
+    {
+        using var factory = new ContractFactory();
+        using var client = Client(factory);
+        Authenticate(client);
+        var document = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"))!;
+        var paths = document["paths"]!;
+        const string path = "/api/v1/leases/{id}/document";
+        var upload = paths[path]!["post"]!;
+        Assert.Equal("file", (string?)Assert.Single(upload["requestBody"]!["content"]!["multipart/form-data"]!["schema"]!["required"]!.AsArray()));
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""[{"Session":[],"Csrf":[]}]"""), upload["security"]));
+        Assert.NotNull(upload["responses"]!["201"]!["headers"]!["Location"]);
+
+        var download = paths[path]!["get"]!["responses"]!["200"]!;
+        Assert.Equal("binary", (string?)download["content"]!["application/pdf"]!["schema"]!["format"]);
+        Assert.True((bool?)download["headers"]!["Cache-Control"]!["required"]);
+        Assert.True((bool?)paths[$"{path}/metadata"]!["get"]!["responses"]!["200"]!["headers"]!["Cache-Control"]!["required"]);
+    }
+
+    [Fact]
     public async Task OpenApiDescribesTheRequiredOccupancyHistoryDate()
     {
         using var factory = new ContractFactory();

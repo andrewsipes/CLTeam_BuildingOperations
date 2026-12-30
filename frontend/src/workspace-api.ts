@@ -81,7 +81,7 @@ export type PutPath = Route<keyof Puts>;
 export type PeriodUpdatePath = Route<'/households/{householdId}/members/{id}' | '/leases/{leaseId}/occupancy/{id}' | '/units/{unitId}/owners/{id}'>;
 export type VersionedDeletePath = Route<Exclude<keyof Deletes, '/accounts/{id}/roles/{roleId}'>>;
 export type DownloadPath = Route<Extract<Routes<'get'>, '/buildings/{id}/work-orders.csv' | '/work-orders/{id}/attachments/{attachmentId}' |
-  '/meters/{id}/readings/{readingId}/photo'>>;
+  '/meters/{id}/readings/{readingId}/photo' | '/leases/{id}/document'>>;
 
 export function withBuilding<P extends string>(path: P, buildingId: string): P | `${P}?buildingId=${string}` {
   return buildingId ? `${path}?buildingId=${encodeURIComponent(buildingId)}` : path;

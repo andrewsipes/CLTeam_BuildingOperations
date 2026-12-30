@@ -11,6 +11,7 @@ import { UnitDetail } from './unit-detail';
 import { FloorLayoutEditor } from './floor-layout-editor';
 import { UnitAttributes, unitAttributes } from './unit-form';
 import { hasFixedUnitSize } from './layout-kind';
+import { LeaseDocument } from './lease-document';
 export { FloorMap } from './floor-map';
 import { Account, Announcement, BuildingMap, BuildingStatus, CatalogEntry, Household, Role, RoleGrant } from './types';
 import { ActionForm, Collection, date, ErrorMessage, Field, number, optional, text, today, useLoad, VersionedRemoval } from './ui';
@@ -229,7 +230,8 @@ function LeaseHistory() {
       <Collection api={api} revision={revision} path={`/units/${safeUnit}/leases`} retainOnRefresh
         columns={['Household', 'From', 'Until (exclusive)', 'Monthly rent', 'State']}>
       {l => <><td>{l.householdName}</td><td>{l.from}</td><td>{l.until}</td><td><LeaseAmounts lease={l} /></td>
-        <td><LeaseActions lease={l} manager={manager} fallback="Recorded" report={report} /></td></>}
+        <td><LeaseActions lease={l} manager={manager} fallback="Recorded" report={report} />
+          <LeaseDocument leaseId={l.id} /></td></>}
     </Collection>}</LeaseChangeFeedback>}
     {safeUnit && <h3>Ownership records</h3>}
     {safeUnit && <p>Each owner has a separate dated record. Multiple owners may hold the same unit at the same time. End dates are exclusive; a blank end is open-ended.</p>}
@@ -379,6 +381,7 @@ export function ResidentsPage() {
           <td><LeaseActions lease={l} manager={manager} report={report}
             fallback={l.from > today() ? 'Upcoming' : l.until <= today() ? 'Expired (awaiting Ended)' : 'Current'} />
             {manager && <LeaseNotes notes={l.notes} />}
+            <LeaseDocument leaseId={l.id} />
             <RenewalLink previousLeaseId={l.previousLeaseId} />
             {manager && !l.cancelled && <details><summary>Draft renewal for unit {l.unitNumber}</summary>
               <LeaseRenewalForm buildingId={buildingId} lease={l} report={report} />

@@ -49,6 +49,15 @@ Existing building-lock, append-only and transaction/pooling boundaries remain.
 
 Part of [DB-C05 (#112)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/112).
 
+## M3-08 private document lookup (2026-12-29)
+
+`IX_LeaseDocuments_LeaseId` is unique and supports the exact lease-to-document
+lookup and one-document invariant. `IX_LeaseDocuments_UploadedBy` is the
+nonunique uploader FK index; neither index includes file bytes or uses a filter.
+Each upload adds one bounded binary row and maintains both indexes. Existing
+lease lists, lock order and pooling are unchanged. No execution-plan benchmark
+or capacity claim is made for downloads.
+
 ## Selected M5 access-path amendment (2026-12-22)
 
 StatementAdjustments adds ascending unique `(ActorId, IdempotencyKey)` for

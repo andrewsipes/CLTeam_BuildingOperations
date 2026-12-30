@@ -17,6 +17,7 @@ internal static class ApiContract
     private const string Cookie = "Session";
     private const string Csrf = "Csrf";
     private const string OccupancyHistoryPath = "api/v1/buildings/{buildingId}/units/{unitId}/occupancy-history";
+    private const string LeaseDocumentPath = "api/v1/leases/{id}/document";
     private static readonly JsonSerializerOptions ExampleJson = new(JsonSerializerDefaults.Web)
     {
         Converters = { new JsonStringEnumConverter() }
@@ -107,6 +108,7 @@ internal static class ApiContract
             {
                 "api/v1/me/profile" => "Personal contact details are not cacheable (no-store).",
                 OccupancyHistoryPath => "Named occupancy history is not cacheable (no-store).",
+                LeaseDocumentPath or LeaseDocumentPath + "/metadata" => "Lease documents and their metadata are not cacheable (no-store).",
                 _ => null
             };
             if (privateRead != null && operation.Responses?.TryGetValue("200", out var privateResponse) == true &&
@@ -123,6 +125,19 @@ internal static class ApiContract
             if (context.Description.RelativePath == OccupancyHistoryPath &&
                 operation.Parameters?.Single(p => p.Name == "on" && p.In == ParameterLocation.Query).Schema is OpenApiSchema on)
                 on.Format = "date";
+            if (context.Description.RelativePath == LeaseDocumentPath)
+            {
+                if (method == "POST" && operation.RequestBody?.Content?.TryGetValue("multipart/form-data", out var form) == true &&
+                    form is OpenApiMediaType { Schema: OpenApiSchema fileForm })
+                    fileForm.Required = new HashSet<string> { "file" };
+                if (method == "GET" && operation.Responses?.TryGetValue("200", out var download) == true &&
+                    download is OpenApiResponse pdf && pdf.Content?.TryGetValue("application/pdf", out var media) == true &&
+                    media is OpenApiMediaType pdfContent)
+                {
+                    pdfContent.Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" };
+                    pdf.Description = "Private PDF attachment with a server-generated filename and nosniff header.";
+                }
+            }
             return Task.CompletedTask;
         });
 

@@ -483,6 +483,21 @@ and occupancy guards. Direct SQL must
 use that protocol too; see [integrity evidence](data-integrity.md).
 Writers also protect already-issued billing history.
 
+### LeaseDocuments (LeaseDocument)
+
+Columns in addition to `Id` (GUID PK) and `Version` (`rowversion`):
+
+| Column | SQL type | Nullable | Purpose / constraints |
+| --- | --- | --- | --- |
+| `LeaseId` | `uniqueidentifier` | No | Restricted FK to `Leases.Id`; unique `IX_LeaseDocuments_LeaseId` |
+| `UploadedBy` | `uniqueidentifier` | No | Restricted FK to `Accounts.Id`; nonunique `IX_LeaseDocuments_UploadedBy` |
+| `UploadedAt` | `datetimeoffset` | No | UTC upload timestamp |
+| `Content` | `varbinary(max)` | No | Original PDF bytes; `CK_LeaseDocument_Size` requires 1–2,097,152 bytes |
+
+SQL rejects updates and deletes with `TR_LeaseDocuments_Immutable`. PDF shape,
+lease status and permission checks are application rules. There is no stored
+client filename or client MIME; list and metadata projections do not load bytes.
+
 ### Occupancies (Occupancy)
 
 | Column | SQL type | Null | Meaning / reference |

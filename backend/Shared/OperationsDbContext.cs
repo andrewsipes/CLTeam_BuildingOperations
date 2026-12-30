@@ -18,6 +18,7 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
     public DbSet<HouseholdMember> Members => Set<HouseholdMember>();
     public DbSet<UnitOwnership> Ownerships => Set<UnitOwnership>();
     public DbSet<Lease> Leases => Set<Lease>();
+    public DbSet<LeaseDocument> LeaseDocuments => Set<LeaseDocument>();
     public DbSet<LeaseDraft> LeaseDrafts => Set<LeaseDraft>();
     public DbSet<Occupancy> Occupancies => Set<Occupancy>();
     public DbSet<SlaPolicy> SlaPolicies => Set<SlaPolicy>();
@@ -126,6 +127,14 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
             "AND DATEPART(TZOFFSET, [EndedAt]) = 0 AND CONVERT(date, [EndedAt]) >= [Until])"));
         b.Entity<Lease>().HasIndex(l => new { l.Until, l.Id })
             .HasFilter("[EndedAt] IS NULL AND [Cancelled] = 0 AND [OriginalUntil] IS NULL");
+        b.Entity<LeaseDocument>().HasOne<Lease>().WithMany().HasForeignKey(d => d.LeaseId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<LeaseDocument>().HasOne<UserAccount>().WithMany().HasForeignKey(d => d.UploadedBy).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<LeaseDocument>().HasIndex(d => d.LeaseId).IsUnique();
+        b.Entity<LeaseDocument>().ToTable(t =>
+        {
+            t.HasCheckConstraint("CK_LeaseDocument_Size", "DATALENGTH([Content]) BETWEEN 1 AND 2097152");
+            t.UseSqlOutputClause(false);
+        });
         b.Entity<LeaseDraft>().HasOne<Unit>().WithMany().HasForeignKey(x => x.UnitId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<LeaseDraft>().HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<LeaseDraft>().HasOne<Lease>().WithMany().HasForeignKey(x => x.PreviousLeaseId).OnDelete(DeleteBehavior.Restrict);
@@ -291,7 +300,7 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
     {
         foreach (var entry in ChangeTracker.Entries())
         {
-            if (entry.Entity is AuditEntry or StatusHistory or MeterReading or MeterReadingCorrection or Tariff or StatementLine or StatementAdjustment or SimulatedPayment or BillingRun &&
+            if (entry.Entity is AuditEntry or StatusHistory or MeterReading or MeterReadingCorrection or Tariff or StatementLine or StatementAdjustment or SimulatedPayment or BillingRun or LeaseDocument &&
                 entry.State is EntityState.Modified or EntityState.Deleted)
                 throw DomainException.Conflict("immutable_record", "Historical and issued records cannot be changed.");
             if (entry.Entity is Statement && entry.State == EntityState.Modified &&

@@ -1,5 +1,10 @@
 # ADR 002: SQL Server and local Rancher Compose hosting
 
+> M3-08 (2026-12-29): private SQL holds one immutable, size-limited original
+> PDF per effective lease. A separate binary row keeps blobs out of lease
+> lists, and the existing initializer applies the additive migration.
+> No new store or deployment authority, and this ADR remains Proposed.
+
 - Status: Proposed for review; records the existing implementation
 - Requirement: [DB-C01 (#108)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/108)
 - Scope: Local development, testing, and project demonstrations; not production hosting
