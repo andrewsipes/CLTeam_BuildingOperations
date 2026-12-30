@@ -1,5 +1,10 @@
 # ADR 006: Next.js frontend baseline
 
+> M3-08 (2026-12-29): lease surfaces use an on-demand private metadata read
+> and existing same-origin multipart/CSRF and download transport. They do not
+> render PDF contents or cache document metadata. The browser/API authority
+> split and Proposed status are unchanged.
+
 > Billing navigation follow-up (2026-12-23): Billing & utilities now uses a
 > top action toolbar, scoped searchable/scrollable collections and shared native
 > client dialogs. Billing previews can be minimized/reopened and issued from

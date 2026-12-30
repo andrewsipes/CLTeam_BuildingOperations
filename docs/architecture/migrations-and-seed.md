@@ -10,6 +10,15 @@ and [PX-08 (#198)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issu
 See the [spec](../specs/db-c04-migrations-and-seed.md) and
 [proposed initialization decision](../adr/009-controlled-database-initialization.md).
 
+## M3-08 private lease documents (2026-12-29)
+
+M3-08 adds `20261229194605_LeaseDocuments` with a private table, restrictive
+foreign keys, size and uniqueness constraints and an immutable trigger.
+No existing rows or seed fixtures are rewritten. Down refuses to drop
+populated documents without an approved archive and downgrade plan. The
+existing separate initializer applies the migration before the updated API;
+no retained or hosted database was authorized for local validation.
+
 ## Immutable migration source formatting
 
 Integrated migration source must remain byte-for-byte unchanged, including

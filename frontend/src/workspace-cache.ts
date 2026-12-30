@@ -18,6 +18,7 @@ export function createWorkspaceCache() {
       if (activeScope !== scope) return transport<T>(path, method, body);
       // Identity, sensitive roster reads, and availability must not reuse a cached response.
       if (method === 'GET' && (/^\/me(?:\/profile)?(?:\?|$)/.test(path) ||
+        /^\/leases\/[^/]+\/document\/metadata$/.test(path) ||
         /^\/buildings\/[^/]+\/units\/[^/]+\/(?:availability$|occupancy-history(?:\?|$))/.test(path)))
         return transport<T>(path);
       if (method !== 'GET') {

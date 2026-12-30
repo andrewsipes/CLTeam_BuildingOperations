@@ -263,7 +263,7 @@ claims that every predicate has a covering index or measured performance.
 |---|---|---|
 | M1 identity/access | People, Accounts, LocalCredentials, Sessions, Roles; DashboardPreferences also serves M7 | Resolve unique `ObjectId` or normalized local username; join account/person; load additive building grants; look up session by PK and account/revocation index; load one caller-owned layout by account PK. |
 | M2 properties/maps | Buildings, Floors, Units | List authorized buildings with contact and Active/Inactive status, floors by building/level and units/common areas by building/number with type, m² area and rooms; composite floor/unit relationship preserves building identity. Read geometry and derive occupancy/repair markers rather than persist duplicate map state. |
-| M3 occupancy | Households, Members, Ownerships, LeaseDrafts, Leases, Occupancies; shared People/Units | Join person-to-household membership and unit-to-lease intervals; retrieve owners/history. The staff-only dated lookup intersects effective lease, occupancy and membership and evaluates ownership separately, projecting one row per matching person. Managers list drafts by the unit's building and target activation by draft ID. Lease index starts with `UnitId, From, Until`; FK indexes support drafts, memberships and ownerships. Unit-row locking, not the date index alone, prevents lease overlap. |
+| M3 occupancy | Households, Members, Ownerships, LeaseDrafts, Leases, Occupancies, LeaseDocuments; shared People/Units | Join dated membership, lease, occupancy and ownership for history. Managers list drafts by building and activate by ID. The `UnitId, From, Until` lease index supports date reads; the unit guard prevents overlap. A private PDF is looked up by the unique lease FK after checking read scope; lease lists do not load its bytes. |
 | M4 maintenance | SlaPolicies, ConfigurationEntries, WorkOrders, History, Comments, Notes, Attachments | Building/status/time queue uses the composite index; technician and reporter have separate FK indexes. Load order children by `WorkOrderId`; enforce private-note/attachment access at the API. Scheduler scans due/auto-close state; no dedicated due-date index is claimed. |
 | M5 utilities/finance | Meters, Readings, ReadingCorrections, Tariffs, BillingRuns, Statements, StatementLines, StatementAdjustments, Payments | Unique serial; unique meter/date and filtered meter/period, plus reading/sequence; latest correction per reading; tariff by building/utility/effective date. Building-period and run-unit unique keys support retry-safe issuance. Household history scopes statement reads; payments and adjustments by statement and unique actor/idempotency key. Separate aggregates avoid fanout. |
 | M6 communications | Announcements, Outbox, Notifications | Filter announcements by building/time/audience. The worker's creation-time batch uses a covering `(CreatedAt, Id)` index filtered to pending outbox rows; unique outbox key still deduplicates events. Recipient inbox paging uses covering `(UserAccountId ASC, At DESC, Id ASC)`; unread counts use the account prefix and included Read value. Read state remains recipient-owned. See [DB-C05 definitions and actual plans](index-tuning.md). |
@@ -364,6 +364,8 @@ erDiagram
     Leases |o--o{ LeaseDrafts : PreviousLeaseId
     Leases |o--o{ Leases : PreviousLeaseId
     Leases ||--o| Occupancies : LeaseId
+    Leases ||--o| LeaseDocuments : LeaseId
+    Accounts ||--o{ LeaseDocuments : UploadedBy
     Buildings {
         uuid Id PK
         string Contact
@@ -462,6 +464,14 @@ erDiagram
         date OriginalUntil "nullable"
         string TerminationReason "nullable, manager-only"
         datetime EndedAt "nullable, UTC worker timestamp"
+    }
+    LeaseDocuments {
+        uuid Id PK
+        uuid LeaseId FK, UK
+        uuid UploadedBy FK
+        datetimeoffset UploadedAt
+        varbinary Content
+        rowversion Version
     }
     Occupancies {
         uuid Id PK

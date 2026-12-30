@@ -47,6 +47,19 @@ Residual risk remains with backend/database owners and SEC-07 #137: signature/
 boundary checks are not a full image decode, malware scan, image re-encoding or
 EXIF removal. Photos can contain personal details or metadata; the form warns
 against them. No new codec dependency or third-party processing is introduced.
+M3-08 (I1/I2/T3/D2) adds a bounded PDF attachment for effective leases.
+Upload requires a scoped manager and CSRF; metadata and binary download
+recheck the existing M3-07 lease read scope. Private SQL keeps original
+bytes and no client filename; the API sends the PDF as an attachment with a
+generated filename, `no-store` and `nosniff`. Audit captures only the author,
+time and relationship. A unique lease link, append-only SQL trigger and
+file/request limits bound overwrites and per-lease storage. Content checks
+reject non-PDF or truncated envelopes but are not a full parser, malware
+scan or proof that active PDF content is absent. No browser inline preview
+or signature verification is provided. The backend/SEC-07 owner retains
+file-safety and capacity risk; the privacy owner retains retention and
+authorized-copy risk. Real resident files are out of scope.
+
 This bounded M5-02 implementation does not complete the cross-module SEC-07
 task or claim hosted ingress verification or accepted residual risk.
 
@@ -371,9 +384,10 @@ review, executed tests, and checks still required. Named owner roles are
 4. Entra configuration, edge TLS, cloud grants, secret stores, backups and log
    retention must be verified by their operators for each hosted environment.
    Configuration examples and passing local tests do not establish that.
-5. External payment processing, email/SMS, a distributed cache and lease-PDF
-   delivery are not modeled as existing services. Payments are simulated;
-   notifications are currently in-app. Adding these changes this model.
+5. External payment processing, email/SMS, a distributed cache and external
+   PDF processing/delivery are not modeled as existing services. Payments are
+   simulated, notifications are in-app, and lease PDFs are private SQL
+   attachments. Adding external services changes this model.
 
 Sources: [README production status](../../README.md#production-status),
 [hosting ADR 002](../adr/002-database-engine-and-hosting.md),
@@ -577,7 +591,7 @@ or completion of all BE-C08 job-health criteria.
 | --- | --- | --- |
 | T1 / High / A2-A4, F1/F5 | Malformed/injected fields alter queries, execute markup or change unintended fields. MVC annotations and constrained request models validate input; EF LINQ and parameterized SQL handle stored/query values. Repair/announcement text is rendered as React text, not rich HTML. Enforced nonce CSP and output headers provide defense in depth. E1/E9; [input/output sources](#5-cross-cutting-controls-and-known-limits). | Plain-text rendering does not sanitize HTML or justify adding a markup renderer. New raw SQL, rich text, document routes or export columns require explicit review/tests. Local checks do not certify hosted ingress or every spreadsheet client. Backend + frontend owners; [SEC-04 #135](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/135). |
 | T2 / High / A4/A5, F5/F6 | Concurrent/replayed business writes duplicate payments, change issued bills, overlap leases or leave success audit for rolled-back operations. Domain validation, rowversions, operation-specific SQL locks/transactions, unique keys, immutable-history triggers and scoped payment replay keys protect these invariants. [Audit capture](audit-capture.md) distinguishes committed/rejected operations. E4. | These are operation-specific, not universal idempotency/ETag guarantees. A permitted manager can still submit incorrect source readings; immutable history does not prove the real-world input. Backend/domain owner; preserve [API conventions](api-conventions.md) and [integrity rules](data-integrity.md). |
-| T3 / High / A3/A6, F1/F5 | A misleading or resource-heavy upload carries active content or sensitive metadata. [Upload/download code](../../backend/Modules/Maintenance/WorkOrdersController.cs) checks order scope, PNG/JPEG leading signatures, 2 MiB file and 2,200,000-byte request limits; stores bytes in SQL and derives download names/types without trusting the supplied filename. E5. | Leading bytes are not a full decoder, malware scan or metadata scrub. No per-order photo-count cap is enforced here. Shared lease-PDF policy and stronger file-content handling remain unresolved; do not claim support for lease uploads. Backend owner; [SEC-07 #137](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/137). |
+| T3 / High / A3/A6, F1/F5 | A misleading or resource-heavy upload carries active content or sensitive metadata. [Repair](../../backend/Modules/Maintenance/WorkOrdersController.cs) and [lease PDF](../../backend/Modules/Occupancy/LeaseDocumentsController.cs) uploads enforce resource scope, content checks, a 2 MiB file cap and a 2,200,000-byte request cap. Private SQL stores bytes and the server derives attachment names and media types. E5 and the M3-08 tests. | Content checks are not full parsing, malware scanning or metadata scrubbing. No per-order photo-count cap is enforced. Full shared SEC-07 acceptance and real-data rollout remain separate. Backend owner; [SEC-07 #137](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/137). |
 | T4 / High / A2-A4, B1/B2 | An attacker induces a signed-in browser to mutate records from another site. [Antiforgery/cookie setup](../../backend/Shared/SessionAuthentication.cs) and [request middleware](../../backend/Program.cs) validate mutation tokens outside the nonlocal Testing shortcut; application cookies use SameSite Strict. **SEC-05 update (2026-12-15):** if an unsafe request supplies `Origin`, the backend requires an exact match to configured `Cors:Origins` before antiforgery validation. CORS preflight and mutation tests cover allowed and untrusted origins in [LocalAuthTests](../../backend.Tests/LocalAuthTests.cs). OIDC has separate nonce/state protections. E2/E3. | CORS is not authorization or a substitute for CSRF. Requests without Origin still rely on antiforgery and SameSite controls. Direct integration tests do not establish all browser/origin combinations or hosted SameSite behavior; verify the actual proxy and public HTTPS origin before hosted acceptance. Backend + frontend/deployment owners; [SEC-05 #136](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/136). |
 
 ### Repudiation
