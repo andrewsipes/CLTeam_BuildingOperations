@@ -149,7 +149,8 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
             await LeaseRules.LockBuildingAsync(db, building, ct);
         foreach (var unit in reminders.Concat(endings).GroupBy(l => l.UnitId).OrderBy(g => g.Key))
         {
-            await LeaseRules.LockUnitAsync(db, unit.Key, ct);
+            // Archival can happen after the exclusive end date but before the worker records it.
+            await LeaseRules.LockUnitAsync(db, unit.Key, ct, allowArchived: true);
             var building = unit.First().BuildingId;
             if (endingsByUnit.Contains(unit.Key))
             {
@@ -187,7 +188,7 @@ public sealed class ScheduledOperations(OperationsDbContext db, TimeProvider tim
         join unit in db.Units on lease.UnitId equals unit.Id
         from grant in db.Roles.Where(r => r.Role == Role.Administrator || r.BuildingId == unit.BuildingId)
         join account in db.Accounts on grant.UserAccountId equals account.Id
-        where account.Enabled &&
+        where unit.DeletedAt == null && account.Enabled &&
                    (grant.Role == Role.Administrator || grant.Role == Role.BuildingManager ||
                     grant.Role == Role.Resident &&
                     db.People.Any(p => p.Id == account.PersonId && p.DeletedAt == null) &&

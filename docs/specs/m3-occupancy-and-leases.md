@@ -15,6 +15,26 @@ existing lease/account keys. Building/unit guards, eligibility rechecks,
 audience and natural-ending rules remain unchanged. Safe committed-run logs
 supplement the existing instance-local health; no schema or API changes.
 
+## M3-06 natural ending after unit archival (2026-12-30)
+
+On Preview `0b17c1641c956e8ab04df10142a1e73254a99885` (Main checked at
+`ff238f44d617d909114a0ce756c59c028f24e952`), a manager can archive a fully
+billed unit after its lease expires but before the worker records `Ended`.
+The scheduler now takes the same unit lock without rejecting that archived
+unit, records `Ended` and its audit entry once, and still excludes archived
+units from expiry reminders. The unit stays archived. Manager write guards,
+lease dates, recipient policy, and the API and SQL schema are unchanged.
+
+The SQL regression archives through the floor-layout API before running
+the worker. It reproduced `unit_archived` on unchanged Preview. With the
+fix, 21 focused SQL tests passed, including the new case, UTC date
+boundaries, recipient deduplication, and existing archival guards. On
+unchanged Preview, 12 scheduler tests and the M3-06 cross-building Chromium
+reminder scenario passed. These are local results. The
+[Preview rollout run](https://github.com/andrewsipes/CLTeam_BuildingOperations/actions/runs/52832158393)
+stopped at a separate billing smoke check (`POST billing-runs`, 409 instead
+of 201); hosted deployment was not verified.
+
 ## Problem and scope
 
 ### Required move-in contacts (2026-12-14, M1-03)
