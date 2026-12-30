@@ -182,6 +182,7 @@ metadata when opened and displays an empty state or a scoped upload/download
 action. The upload form warns against real leases or personal data. If an upload
 gets a conflict or its outcome is ambiguous, the disclosure keeps the error
 visible while refreshing metadata so a committed document can be downloaded.
+If the lease still has no document, a retry can reuse the selected file.
 No existing lease response shape changes.
 
 The additive migration was scaffolded with [Microsoft dotnet-ef 10.0.12](https://www.nuget.org/packages/dotnet-ef/10.0.12),
@@ -212,6 +213,12 @@ The focused M3-08 Chromium case verified the
 [synthetic upload warning](../images/m3-08-upload-warning.png), the
 [conflict and refreshed download](../images/m3-08-upload-recovery.png) in
 a second manager tab, and a byte-identical resident download.
+
+The post-merge follow-up passed three raw SQL constraint cases and 14 frontend
+tests covering the picker, metadata retry, download retry, and read-only empty
+state. The staff inventory remains staff-only. Residents with an authorized
+lease link can still download an archived attachment; discovery of archived
+leases without a known link is deferred.
 
 These are local results, not deployment, shared SEC-07 completion, or closure.
 

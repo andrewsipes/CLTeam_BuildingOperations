@@ -23,7 +23,8 @@ function LeaseDocumentControls({ leaseId }: { leaseId: string }) {
   const uploadingResult = useRef<HTMLParagraphElement>(null);
   const downloading = useRef(false);
   const [busy, setBusy] = useState(false);
-  const result = useLoad(() => read(api, `${path}/metadata`), [api, path, revision, attempt]);
+  const result = useLoad(() => read(api, `${path}/metadata`), [api, path, revision, attempt],
+    ([previousApi, previousPath]) => previousApi === api && previousPath === path);
   const documentId = result.data?.documentId;
   useEffect(() => { if (uploaded) uploadingResult.current?.focus(); }, [uploaded]);
 
@@ -52,8 +53,8 @@ function LeaseDocumentControls({ leaseId }: { leaseId: string }) {
       <button type="button" disabled={busy} onClick={save}>{busy ? 'Downloading...' : 'Download signed PDF'}</button>
       <ErrorMessage error={downloadError} />
     </> : <>
-      <p>No signed PDF attached.</p>
-      {result.data.canUpload && <ActionForm title="Attach signed lease PDF" submit="Attach PDF"
+      {!uploaded && <p>No signed PDF attached.</p>}
+      {result.data.canUpload && !uploaded && <ActionForm title="Attach signed lease PDF" submit="Attach PDF"
         validate={(form): FieldErrors => {
           const file = form.get('file');
           return file instanceof File && file.size > 0 && file.size <= 2_097_152
