@@ -154,9 +154,10 @@ to this lease flow only; existing photo flows and shared policy acceptance
 remain separate.
 
 - A scoped building manager can attach one PDF to a non-cancelled effective
-  lease. Drafts cannot receive attachments, and an existing file cannot be
-  replaced or removed in the application. A successful upload and its
-  metadata-only audit record commit together; concurrent uploads have one
+  lease for a non-archived unit. Archived lease documents remain readable to
+  existing lease readers. Drafts cannot receive attachments, and an existing
+  file cannot be replaced or removed in the application. A successful upload
+  and its metadata-only audit record commit together; concurrent uploads have one
   winner. Later cancellation or natural ending does not erase the document.
 - Existing effective lease readers can see attachment availability and
   download. This includes staff who can read the lease and residents with
@@ -165,6 +166,7 @@ remain separate.
   downloads return not found. The API rechecks scope on each request.
 - Files are limited to 2 MiB and accepted based on a PDF version line, terminal
   marker and in-range cross-reference target, not client MIME or filename.
+  Cross-reference stream object headers accept PDF whitespace between tokens.
   The original bytes are kept in private SQL storage. Both reads are
   `no-store`; the binary is served as a download with a server-issued GUID
   name and `nosniff`. There is no public URL or inline PDF preview.
@@ -176,8 +178,11 @@ remain separate.
 
 The **Signed lease PDF** disclosure is available on the existing effective
 lease list, unit lease history, and direct lease page. It loads private
-metadata only when opened and displays an empty state or a scoped
-upload/download action. No existing lease response shape changes.
+metadata when opened and displays an empty state or a scoped upload/download
+action. The upload form warns against real leases or personal data. If an upload
+gets a conflict or its outcome is ambiguous, the disclosure keeps the error
+visible while refreshing metadata so a committed document can be downloaded.
+No existing lease response shape changes.
 
 The additive migration was scaffolded with [Microsoft dotnet-ef 10.0.12](https://www.nuget.org/packages/dotnet-ef/10.0.12),
 matching the existing EF Core Design version. The package declares MIT and
@@ -201,7 +206,14 @@ Local verification on this branch:
   stack. The new case used a synthetic PDF and verified byte-for-byte
   download by the authorized resident. The stack and volumes were removed.
 
-No hosted CI, deployment, shared SEC-07 completion, or closure is claimed.
+The December 30 review follow-up passed 13 focused backend cases, including
+archived read-only access and four cross-reference stream header cases.
+The focused M3-08 Chromium case verified the
+[synthetic upload warning](../images/m3-08-upload-warning.png), the
+[conflict and refreshed download](../images/m3-08-upload-recovery.png) in
+a second manager tab, and a byte-identical resident download.
+
+These are local results, not deployment, shared SEC-07 completion, or closure.
 
 ## Acceptance criteria and current evidence
 

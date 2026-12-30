@@ -59,7 +59,8 @@ public sealed class LeaseDocumentsController(OperationsDbContext db, Access acce
             l.Cancelled,
             DocumentId = db.LeaseDocuments.Where(d => d.LeaseId == l.Id).Select(d => (Guid?)d.Id).SingleOrDefault()
         }).SingleOrDefaultAsync(ct) ?? throw DomainException.NotFound();
-        return Ok(new LeaseDocumentMetadata(metadata.DocumentId, manager && !metadata.Cancelled && metadata.DocumentId == null));
+        return Ok(new LeaseDocumentMetadata(metadata.DocumentId,
+            manager && unit.DeletedAt == null && !metadata.Cancelled && metadata.DocumentId == null));
     }
 
     [HttpGet]

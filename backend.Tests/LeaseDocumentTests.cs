@@ -118,6 +118,47 @@ public sealed partial class ApiTests
         Assert.False(await db.Audit.AnyAsync(a => a.Action == "lease.document_added" && a.Outcome == "Success"));
     }
 
+    [Fact]
+    public async Task M308ArchivedUnitKeepsLeaseDocumentsReadableButDoesNotOfferUpload()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var unit = await db.Units.SingleAsync(u => u.Id == factory.UnitId);
+        var lease = await db.Leases.SingleAsync(l => l.UnitId == unit.Id);
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        var path = $"/api/v1/leases/{lease.Id}/document";
+        var pdf = SyntheticLeasePdf();
+        var archivedAt = DateTimeOffset.UtcNow;
+
+        unit.DeletedAt = archivedAt;
+        await db.SaveChangesAsync();
+        Assert.Equal(new LeaseDocumentMetadata(null, false), await manager.GetFromJsonAsync<LeaseDocumentMetadata>($"{path}/metadata"));
+        using var rejected = await UploadLeasePdf(manager, path, pdf);
+        Assert.Equal("unit_archived", (await ReadProblemAsync(rejected, HttpStatusCode.Conflict)).GetProperty("title").GetString());
+
+        unit.DeletedAt = null;
+        await db.SaveChangesAsync();
+        using var created = await UploadLeasePdf(manager, path, pdf);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var metadata = await created.Content.ReadFromJsonAsync<LeaseDocumentMetadata>();
+        Assert.NotNull(metadata?.DocumentId);
+
+        unit.DeletedAt = archivedAt;
+        await db.SaveChangesAsync();
+        Assert.Equal(metadata, await manager.GetFromJsonAsync<LeaseDocumentMetadata>($"{path}/metadata"));
+        Assert.Equal(pdf, await manager.GetByteArrayAsync(path));
+    }
+
+    [Theory]
+    [InlineData("4 0 obj\t", true)]
+    [InlineData("4\f0\0obj\n", true)]
+    [InlineData("4 0object\t", false)]
+    [InlineData("4 0 objx\t", false)]
+    public void M308CrossReferenceStreamRequiresDelimitedObjectHeader(string objectHeader, bool accepted)
+    {
+        Assert.Equal(accepted, LeasePdf.HasExpectedStructure(SyntheticLeasePdf(objectHeader)));
+    }
+
     private static async Task<HttpResponseMessage> UploadLeasePdf(HttpClient client, string path, byte[] bytes)
     {
         using var form = new MultipartFormDataContent();
@@ -126,9 +167,9 @@ public sealed partial class ApiTests
         return await client.PostAsync(path, form);
     }
 
-    private static byte[] SyntheticLeasePdf()
+    private static byte[] SyntheticLeasePdf(string? crossReferenceObjectHeader = null)
     {
-        var document = new StringBuilder("%PDF-1.4\n");
+        var document = new StringBuilder(crossReferenceObjectHeader is null ? "%PDF-1.4\n" : "%PDF-1.7\n");
         var offsets = new List<int>();
         foreach (var item in new[]
         {
@@ -141,6 +182,15 @@ public sealed partial class ApiTests
             document.Append(CultureInfo.InvariantCulture, $"{offsets.Count} 0 obj\n{item}\nendobj\n");
         }
         var xref = document.Length;
+        if (crossReferenceObjectHeader is not null)
+        {
+            var entries = new StringBuilder("000000FFFF");
+            foreach (var offset in offsets.Append(xref))
+                entries.Append(CultureInfo.InvariantCulture, $"01{offset:X4}0000");
+            entries.Append('>');
+            document.Append(CultureInfo.InvariantCulture, $"{crossReferenceObjectHeader}<< /Type /XRef /Size 5 /Root 1 0 R /W [1 2 2] /Filter /ASCIIHexDecode /Length {entries.Length} >>\nstream\n{entries}\nendstream\nendobj\nstartxref\n{xref}\n%%EOF\n");
+            return Encoding.ASCII.GetBytes(document.ToString());
+        }
         document.Append("xref\n0 4\n0000000000 65535 f \n");
         foreach (var offset in offsets)
             document.Append(CultureInfo.InvariantCulture, $"{offset:D10} 00000 n \n");

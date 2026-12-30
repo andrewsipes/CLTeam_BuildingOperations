@@ -113,10 +113,12 @@ matching records returns an empty page, not an authorization or validation error
 - `POST /api/v1/leases/{id}/document` uses session and CSRF protection and one
   multipart `file` part. A scoped manager receives `201` with metadata and
   `Location` pointing to the download. Invalid content or files over 2 MiB
-  return `400 invalid_file`; the request cap is 2,200,000 bytes. Cancelled
-  leases and duplicates return `409 lease_cancelled` or `lease_document_exists`.
+  return `400 invalid_file`; the request cap is 2,200,000 bytes. Archived
+  units, cancelled leases and duplicates return `409 unit_archived`,
+  `lease_cancelled` or `lease_document_exists`, respectively.
 - `GET /api/v1/leases/{id}/document/metadata` returns `{documentId, canUpload}`;
-  `documentId` is null for an authorized lease without a file. The hint does
+  `documentId` is null for an authorized lease without a file. The upload
+  hint is false for archived units without changing read access; it does
   not authorize uploads. `GET /api/v1/leases/{id}/document` returns binary
   `application/pdf`, `Content-Disposition: attachment` with a generated
   filename, and `X-Content-Type-Options: nosniff`. Both reads are `no-store`

@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import type { FieldErrors } from './api';
 import { useApplication } from './context';
 import { ActionForm, ErrorMessage, Field, useLoad } from './ui';
 import { post, read } from './workspace-api';
@@ -16,7 +17,9 @@ function LeaseDocumentControls({ leaseId }: { leaseId: string }) {
   const path = `/leases/${leaseId}/document` as const;
   const [attempt, setAttempt] = useState(0);
   const [uploaded, setUploaded] = useState(false);
+  const [uploadError, setUploadError] = useState<unknown>();
   const [downloadError, setDownloadError] = useState<unknown>();
+  const uploadInstructions = useId();
   const uploadingResult = useRef<HTMLParagraphElement>(null);
   const downloading = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -41,6 +44,7 @@ function LeaseDocumentControls({ leaseId }: { leaseId: string }) {
 
   return <>
     {uploaded && <p ref={uploadingResult} tabIndex={-1} role="status">Signed lease PDF attached.</p>}
+    <ErrorMessage error={uploadError} />
     {result.loading && <p role="status">Loading lease document...</p>}
     <ErrorMessage error={result.error} />
     {!!result.error && <button type="button" onClick={() => setAttempt(value => value + 1)}>Try again</button>}
@@ -49,17 +53,26 @@ function LeaseDocumentControls({ leaseId }: { leaseId: string }) {
       <ErrorMessage error={downloadError} />
     </> : <>
       <p>No signed PDF attached.</p>
-      {result.data.canUpload && <ActionForm title="Attach signed lease PDF" submit="Attach PDF" onSubmit={async form => {
-        const file = form.get('file');
-        if (!(file instanceof File) || file.size < 1 || file.size > 2_097_152)
-          throw new Error('Choose a PDF document up to 2 MiB.');
-        await post(api, path, form);
-      }} onSuccess={() => {
-        setUploaded(true);
-        setAttempt(value => value + 1);
-      }}>
-        <p>Choose an already-signed PDF. Attachments cannot be replaced in this app.</p>
-        <Field label="PDF document" errorKey="file"><input type="file" name="file" accept="application/pdf,.pdf" required /></Field>
+      {result.data.canUpload && <ActionForm title="Attach signed lease PDF" submit="Attach PDF"
+        validate={(form): FieldErrors => {
+          const file = form.get('file');
+          return file instanceof File && file.size > 0 && file.size <= 2_097_152
+            ? {} : { file: ['Choose a PDF document up to 2 MiB.'] };
+        }}
+        onSubmit={form => post(api, path, form)}
+        onPendingChange={pending => { if (pending) setUploadError(undefined); }}
+        onError={error => {
+          setUploadError(error);
+          setAttempt(value => value + 1);
+        }}
+        onSuccess={() => {
+          setUploaded(true);
+          setAttempt(value => value + 1);
+        }}>
+        <p id={uploadInstructions}>Use a synthetic, signed PDF only. Do not upload real leases or personal data. Attachments cannot be replaced.</p>
+        <Field label="PDF document" errorKey="file">
+          <input type="file" name="file" accept="application/pdf,.pdf" aria-describedby={uploadInstructions} required />
+        </Field>
       </ActionForm>}
     </>)}
   </>;

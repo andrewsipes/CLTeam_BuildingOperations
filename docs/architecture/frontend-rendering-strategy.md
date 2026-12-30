@@ -122,7 +122,9 @@ The existing lease lists, unit history and direct lease page reuse one
 client-side disclosure. It requests authorized, uncached metadata only
 when opened and separates loading, empty, error/retry and download states.
 The manager upload uses the existing same-origin multipart/CSRF transport;
-the download is an attachment, not an inline viewer. No route or server
+the form warns against real leases or personal data. Non-field upload errors
+remain visible while the disclosure refreshes attachment availability. The
+download is an attachment, not an inline viewer. No route or server
 rendering strategy changes.
 
 ### M2-07 complete unit page (2026-12-21)

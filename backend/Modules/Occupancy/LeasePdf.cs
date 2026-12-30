@@ -39,19 +39,21 @@ internal static class LeasePdf
             return true;
         // PDF 1.5+ may point to an indirect cross-reference stream instead of a table.
         return ReadNumber(ref target) && ReadNumber(ref target) && target.Length > 3 &&
-            target.StartsWith("obj"u8) && (IsLineEnd(target[3]) || target[3] is (byte)' ' or (byte)'<');
+            target.StartsWith("obj"u8) && (IsWhitespace(target[3]) || target[3] == '<');
     }
 
     private static bool ReadNumber(ref ReadOnlySpan<byte> value)
     {
         if (value.IsEmpty || value[0] is < (byte)'0' or > (byte)'9' ||
-            !Utf8Parser.TryParse(value, out int _, out var count) || count >= value.Length)
+            !Utf8Parser.TryParse(value, out int _, out var count) || count >= value.Length || !IsWhitespace(value[count]))
             return false;
-        var trimmed = value[count..].TrimStart(" \t\r\n"u8);
-        if (trimmed.Length == value.Length - count) return false;
-        value = trimmed;
+        do { count++; } while (count < value.Length && IsWhitespace(value[count]));
+        value = value[count..];
         return true;
     }
+
+    private static bool IsWhitespace(byte value) =>
+        value is 0 or (byte)'\t' or (byte)'\f' or (byte)' ' || IsLineEnd(value);
 
     private static bool IsLineEnd(byte value) => value is (byte)'\r' or (byte)'\n';
 }

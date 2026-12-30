@@ -126,10 +126,12 @@ test("M2-07: manager opens the full page from the map with mouse and keyboard", 
   }
 });
 
-test("M3-08: manager attaches a PDF and the lease resident downloads the original bytes", async ({
+test("M3-08: manager attaches a PDF, stale upload recovers, and the resident downloads the original bytes", async ({
   browser,
 }, testInfo) => {
-  const staff = await browser.newPage({ baseURL: fixture().origin });
+  const staffContext = await browser.newContext({ baseURL: fixture().origin });
+  const staff = await staffContext.newPage();
+  const staleStaff = await staffContext.newPage();
   const resident = await browser.newPage({ baseURL: fixture().origin });
   try {
     const objects = [
@@ -170,13 +172,22 @@ test("M3-08: manager attaches a PDF and the lease resident downloads the origina
     }, unit);
     expect(lease).toBeTruthy();
     const leasePage = `/residents?leaseId=${lease}`;
-    await staff.goto(leasePage);
-    await staff.getByText("Signed lease PDF", { exact: true }).click();
-    await staff.getByLabel("PDF document").setInputFiles({
-      name: "synthetic-lease.pdf",
-      mimeType: "application/pdf",
-      buffer: pdf,
-    });
+    for (const manager of [staff, staleStaff]) {
+      await manager.goto(leasePage);
+      await manager.getByText("Signed lease PDF", { exact: true }).click();
+      const input = manager.getByLabel("PDF document");
+      await expect(input).toHaveAccessibleDescription(
+        /Do not upload real leases or personal data/,
+      );
+      await input.setInputFiles({
+        name: "synthetic-lease.pdf",
+        mimeType: "application/pdf",
+        buffer: pdf,
+      });
+    }
+    await staleStaff
+      .getByRole("main")
+      .screenshot({ path: testInfo.outputPath("m3-08-upload-warning.png") });
     await staff
       .getByRole("button", { name: "Attach PDF", exact: true })
       .click();
@@ -187,6 +198,22 @@ test("M3-08: manager attaches a PDF and the lease resident downloads the origina
     await staff
       .getByRole("main")
       .screenshot({ path: testInfo.outputPath("m3-08-attached.png") });
+
+    await staleStaff
+      .getByRole("button", { name: "Attach PDF", exact: true })
+      .click();
+    await expect(
+      staleStaff.getByRole("button", { name: "Download signed PDF" }),
+    ).toBeVisible();
+    await expect(staleStaff.getByRole("main").getByRole("alert")).toContainText(
+      "A signed PDF is already attached to this lease.",
+    );
+    await expect(
+      staleStaff.getByRole("button", { name: "Attach PDF", exact: true }),
+    ).toHaveCount(0);
+    await staleStaff
+      .getByRole("main")
+      .screenshot({ path: testInfo.outputPath("m3-08-upload-recovery.png") });
 
     await resident.goto(leasePage);
     await signIn(resident, "ana");
@@ -203,7 +230,7 @@ test("M3-08: manager attaches a PDF and the lease resident downloads the origina
       throw new Error("Browser did not retain the download.");
     expect(await readFile(downloadedPath)).toEqual(pdf);
   } finally {
-    await Promise.all([staff.close(), resident.close()]);
+    await Promise.all([staffContext.close(), resident.close()]);
   }
 });
 
