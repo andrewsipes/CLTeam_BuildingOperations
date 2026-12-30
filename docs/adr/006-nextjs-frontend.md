@@ -1,5 +1,13 @@
 # ADR 006: Next.js frontend baseline
 
+> PX-01 amendment (2026-12-29): units, the contact directory and the four
+> billing tables now request a single authorized server page with optional
+> search, filters and stable sorting. Billing dropdowns use separately scoped
+> metadata, not values from the current page. Full map geometry, form choices
+> and reading-history local filtering retain their existing read contracts.
+> This supersedes browser aggregation for the four tables in the December 23
+> note, without changing framework, persistent storage, write authority or
+> accepting this Proposed ADR. See the [PX-01 spec](../specs/px-01-server-list-queries.md).
 > M3-08 (2026-12-29): lease surfaces use an on-demand private metadata read
 > and existing same-origin multipart/CSRF and download transport. They do not
 > render PDF contents or cache document metadata. The browser/API authority

@@ -28,6 +28,7 @@ function workspace(api: Mock, role: Role = 'BuildingManager', buildingId = 'buil
 }
 function fixture() {
   return vi.fn(async (path: string) => {
+    if (path.startsWith('/billing/filter-options')) return { units: [{ id: 'unit', number: '101' }], meterUtilities: ['water'], tariffUtilities: ['water'] };
     if (path === '/settings/catalog') return [];
     if (path.endsWith('/map')) return { units: [{ id: 'unit', number: '101' }], floors: [] };
     if (path.endsWith('/billing-settings')) return { dueDays: 30, version: 'terms-version' };
@@ -213,16 +214,22 @@ test('billing records search and facets include later API pages and reset local 
 
 test('statement columns use UTC issuance and authoritative balances, including paid and credit balances', async () => {
   const original = fixture().getMockImplementation()!;
-  const api = vi.fn().mockImplementation(async (path: string) => path.startsWith('/statements?') ? {
-    items: [
+  const api = vi.fn().mockImplementation(async (path: string) => {
+    if (!path.startsWith('/statements?')) return original(path);
+    const parameters = new URL(path, 'https://example.invalid').searchParams;
+    const items = [
       { id: 'partial', unitId: 'unit', total: 100, adjustmentTotal: -10, balance: 65,
         issuedAt: '2026-12-02T00:30:00+02:00', overdue: false },
       { id: 'paid', unitId: 'paid-unit', total: 100, adjustmentTotal: 0, balance: 0,
         issuedAt: '2026-12-03T00:00:00Z', overdue: false },
       { id: 'credit', unitId: 'credit-unit', total: 100, adjustmentTotal: -10, balance: -10,
         issuedAt: '2026-12-04T00:00:00Z', overdue: true },
-    ], total: 3,
-  } : original(path));
+    ].filter(item => {
+      const day = new Date(item.issuedAt).toISOString().slice(0, 10);
+      return (!parameters.get('from') || day >= parameters.get('from')!) && (!parameters.get('until') || day <= parameters.get('until')!);
+    });
+    return { items, total: items.length, pageSize: 25 };
+  });
   const view = render(workspace(api));
   const region = within(await screen.findByRole('region', { name: 'Statements records' }));
   await waitFor(() => expect(region.getAllByRole('row')).toHaveLength(4));
@@ -236,8 +243,8 @@ test('statement columns use UTC issuance and authoritative balances, including p
   expect(region.getByText('-10.00 (credit)')).toBeVisible();
   fireEvent.change(screen.getByLabelText('Statements from date'), { target: { value: '2026-12-01' } });
   fireEvent.change(screen.getByLabelText('Statements to date'), { target: { value: '2026-12-01' } });
-  expect(region.getAllByRole('row')).toHaveLength(2);
-  expect(region.getByText('65.00')).toBeVisible();
+  await waitFor(() => expect(within(screen.getByRole('region', { name: 'Statements records' })).getAllByRole('row')).toHaveLength(2));
+  expect(screen.getByText('65.00')).toBeVisible();
   view.rerender(workspace(api, 'BuildingManager', 'other-building'));
   expect(screen.getByLabelText('Statements from date')).toHaveValue('');
   expect(screen.getByLabelText('Statements to date')).toHaveValue('');

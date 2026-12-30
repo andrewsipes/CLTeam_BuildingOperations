@@ -1,5 +1,16 @@
 # Feature spec: M2 properties and floor maps (retrospective)
 
+## PX-01 inventory read amendment (2026-12-29)
+
+The inventory table is independently server-paged, searchable by unit number/
+type and filterable by floor/common-space flag, with number/area ordering and
+25/50/100 page sizes. Preserve all original columns, status/occupancy meanings,
+scope and row ordering defaults. The separate static map still renders complete
+geometry and overlays; form choices are not truncated to a table page.
+Loading/errors/retry for the map and inventory remain explicit and independent.
+No geometry, schema, lease or write workflow changes.
+See [PX-01](px-01-server-list-queries.md) for reset/recovery and verification.
+
 - Requirements: [M2 (#10)](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/10);
   baseline and implementation: [feature-spec index](README.md).
 - Evidence: [property API](../../backend/Modules/Properties/PropertiesController.cs),

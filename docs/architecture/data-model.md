@@ -1,5 +1,21 @@
 # M1-M7 relational data model
 
+## PX-01 authorized read paths (2026-12-29)
+
+Optional list predicates/sorts now execute in the existing SQL read models
+for Units, People, Meters, Tariffs, BillingRuns and Statements before filtered
+count/Skip/Take. Statement balances retain independent adjustment/payment sums;
+metadata units use an existence query over authorized historical statements.
+Meter utility metadata shares the list's editor/resident-unit scope; tariff
+utilities retain building-reader scope. The complete map read remains separate
+from paged inventory. See the [query contract](../specs/px-01-server-list-queries.md)
+and [physical-path assessment](index-tuning.md#px-01-read-path-amendment-2026-12-29).
+
+No table, column, relationship, ERD cardinality, EF model/migration/snapshot,
+normalization/embedding decision, stored balance or transaction/pooling
+boundary changes. Filters and scope are application query rules, not new SQL
+constraints or row-level security. Existing ERDs remain accurate.
+
 ## Selected M5 prerequisites (2026-12-22)
 
 The current model has 36 application tables. `StatementAdjustments` is a

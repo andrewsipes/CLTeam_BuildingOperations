@@ -213,6 +213,9 @@ export function Collection<P extends PagedPath>({
   pageSize = 25,
   retainOnRefresh = false,
   accessiblePaging = false,
+  query = '',
+  label,
+  emptyMessage = 'No records found.',
 }: {
   api: Api;
   path: P;
@@ -222,25 +225,30 @@ export function Collection<P extends PagedPath>({
   pageSize?: number;
   retainOnRefresh?: boolean;
   accessiblePaging?: boolean;
+  query?: string;
+  label?: string;
+  emptyMessage?: string;
 }) {
-  const [pagination, setPagination] = useState({ path, pageSize, page: 1 });
+  const [pagination, setPagination] = useState({ api, path, query, pageSize, page: 1 });
   const [readAttempt, setReadAttempt] = useState(0);
   const page =
-    pagination.path === path && pagination.pageSize === pageSize
+    pagination.api === api && pagination.path === path && pagination.query === query && pagination.pageSize === pageSize
       ? pagination.page
       : 1;
-  if (pagination.path !== path || pagination.pageSize !== pageSize)
-    setPagination({ path, pageSize, page });
+  if (pagination.api !== api || pagination.path !== path || pagination.query !== query || pagination.pageSize !== pageSize)
+    setPagination({ api, path, query, pageSize, page });
   const { data, error, loading } = useLoad(
-    () => readPage(api, path, page, pageSize),
-    [api, path, page, pageSize, revision, readAttempt],
+    () => readPage(api, path, page, pageSize, query),
+    [api, path, page, pageSize, revision, readAttempt, query],
     retainOnRefresh &&
-      (([oldApi, oldPath, oldPage, oldPageSize]) =>
+      (([oldApi, oldPath, oldPage, oldPageSize, , , oldQuery]) =>
         oldApi === api &&
         oldPath === path &&
         oldPage === page &&
-        oldPageSize === pageSize),
+        oldPageSize === pageSize && oldQuery === query),
   );
+  const lastPage = data && Math.max(1, Math.ceil(data.total / pageSize));
+  if (lastPage && page > lastPage) setPagination({ api, path, query, pageSize, page: lastPage });
   const previousUnavailable = loading || !data || page <= 1;
   const nextUnavailable = loading || !data || page * data.pageSize >= data.total;
   return (
@@ -254,14 +262,13 @@ export function Collection<P extends PagedPath>({
           Retry loading records
         </button>
       )}
-      {loading && !accessiblePaging && <p role="status">Loading...</p>}
+      {loading && (!accessiblePaging || label) && <p role="status">{label ? `Loading ${label.toLowerCase()}...` : 'Loading...'}</p>}
       {data && (
         <>
-          {data.items.length === 0 ? (
-            <p className="empty">No records found.</p>
-          ) : columns ? (
-            <div className="table-scroll">
-              <table>
+          {columns ? (
+            <div className={`table-scroll${label ? ' billing-records-scroll' : ''}`}
+              role={label ? 'region' : undefined} aria-label={label ? `${label} records` : undefined} tabIndex={label ? 0 : undefined}>
+              {data.items.length === 0 ? <p className="empty">{emptyMessage}</p> : <table>
                 <thead>
                   <tr>
                     {columns.map((c) => (
@@ -276,9 +283,9 @@ export function Collection<P extends PagedPath>({
                     <tr key={item.id}>{children(item)}</tr>
                   ))}
                 </tbody>
-              </table>
+              </table>}
             </div>
-          ) : (
+          ) : data.items.length === 0 ? <p className="empty">{emptyMessage}</p> : (
             <div className="cards">
               {data.items.map((item) => (
                 <React.Fragment key={item.id}>{children(item)}</React.Fragment>
@@ -288,13 +295,13 @@ export function Collection<P extends PagedPath>({
         </>
       )}
       {(data || accessiblePaging) && (
-        <div className="pager">
+        <div className="pager" role={label ? 'group' : undefined} aria-label={label ? `${label} pages` : undefined}>
           <button
             type="button"
-            disabled={!accessiblePaging && page <= 1}
+            disabled={!accessiblePaging && previousUnavailable}
             aria-disabled={accessiblePaging ? previousUnavailable : undefined}
             onClick={() => {
-              if (!accessiblePaging || !previousUnavailable) setPagination({ path, pageSize, page: page - 1 });
+              if (!previousUnavailable) setPagination({ api, path, query, pageSize, page: page - 1 });
             }}
           >
             Previous
@@ -304,10 +311,10 @@ export function Collection<P extends PagedPath>({
           </span>
           <button
             type="button"
-            disabled={!accessiblePaging && !!data && page * data.pageSize >= data.total}
+            disabled={!accessiblePaging && nextUnavailable}
             aria-disabled={accessiblePaging ? nextUnavailable : undefined}
             onClick={() => {
-              if (!accessiblePaging || !nextUnavailable) setPagination({ path, pageSize, page: page + 1 });
+              if (!nextUnavailable) setPagination({ api, path, query, pageSize, page: page + 1 });
             }}
           >
             Next

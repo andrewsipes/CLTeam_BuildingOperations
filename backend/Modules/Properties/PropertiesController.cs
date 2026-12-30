@@ -250,12 +250,29 @@ public sealed class PropertiesController(OperationsDbContext db, Access access, 
 
     [HttpGet("{id:guid}/units")]
     [ProducesResponseType<Page<Unit>>(StatusCodes.Status200OK)]
-    public async Task<IActionResult> Units(Guid id, CancellationToken ct, int page = 1, int pageSize = 25, bool includeArchived = false)
+    public async Task<IActionResult> Units(Guid id, CancellationToken ct, int page = 1, int pageSize = 25, bool includeArchived = false,
+        [StringLength(200)] string? search = null, Guid? floorId = null, bool? isCommonSpace = null,
+        [RegularExpression("^(number|number-desc|area|area-desc)$")] string sort = "number")
     {
         if (!await (await access.BuildingsAsync(ct)).AnyAsync(b => b.Id == id, ct)) throw DomainException.NotFound();
         await access.RequireBuildingReaderAsync(id, ct);
-        return Ok(await db.Units.AsNoTracking().Where(u => u.BuildingId == id && (includeArchived || u.DeletedAt == null)).OrderBy(u => u.Number)
-            .ThenBy(u => u.Id).PageAsync(page, pageSize, ct));
+        var units = db.Units.AsNoTracking().Where(u => u.BuildingId == id && (includeArchived || u.DeletedAt == null));
+        if (floorId is { } floor) units = units.Where(u => u.FloorId == floor);
+        if (isCommonSpace is { } common) units = units.Where(u => u.IsCommonSpace == common);
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var value = search.Trim();
+            var type = Enum.TryParse<UnitType>(value, true, out var parsed) ? parsed : (UnitType?)null;
+            units = units.Where(u => u.Number.Contains(value) || (type != null && u.Type == type));
+        }
+        var ordered = sort switch
+        {
+            "number-desc" => units.OrderByDescending(u => u.Number).ThenBy(u => u.Id),
+            "area" => units.OrderBy(u => u.Area).ThenBy(u => u.Id),
+            "area-desc" => units.OrderByDescending(u => u.Area).ThenBy(u => u.Id),
+            _ => units.OrderBy(u => u.Number).ThenBy(u => u.Id)
+        };
+        return Ok(await ordered.PageAsync(page, pageSize, ct));
     }
 
     [HttpGet("{id:guid}/maintenance-units")]

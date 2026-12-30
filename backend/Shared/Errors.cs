@@ -99,6 +99,14 @@ public sealed record Page<T>(IReadOnlyList<T> Items, int PageNumber, int PageSiz
 
 public static class Queries
 {
+    public static (DateTimeOffset? From, DateTimeOffset? UntilExclusive) DateRange(DateOnly? from, DateOnly? until)
+    {
+        if (from > until)
+            throw DomainException.Unprocessable("invalid_date_range", "From date must be on or before To date.");
+        return (from is { } start ? new(start.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero) : null,
+            until is { } end && end < DateOnly.MaxValue ? new(end.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero) : null);
+    }
+
     public static async Task<Page<T>> PageAsync<T>(this IQueryable<T> query, int page, int pageSize, CancellationToken ct)
     {
         if (page < 1 || pageSize is < 1 or > 100 || (long)(page - 1) * pageSize > int.MaxValue)

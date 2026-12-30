@@ -112,9 +112,14 @@ async function fixture(
     }
     if (path.endsWith("/map")) return route.fulfill({ json: map });
     if (
-      ["people", "residents", "households", "leases", "lease-drafts"].some(
-        (name) => path === `/buildings/${building}/${name}`,
-      )
+      [
+        "people",
+        "residents",
+        "households",
+        "leases",
+        "lease-drafts",
+        "units",
+      ].some((name) => path === `/buildings/${building}/${name}`)
     )
       return route.fulfill({
         json: { items: [], total: 0, page: 1, pageSize: 25 },

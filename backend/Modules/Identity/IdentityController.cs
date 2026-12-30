@@ -63,7 +63,8 @@ public sealed class IdentityController(OperationsDbContext db, Access access, Ch
     [ProducesResponseType<Page<PersonDirectoryResponse>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> People(CancellationToken ct, int page = 1, int pageSize = 25,
         [RegularExpression("^(management|residents)$")] string? group = null,
-        [StringLength(254)] string? q = null)
+        [StringLength(254)] string? q = null,
+        [RegularExpression("^(name|name-desc|email)$")] string sort = "name")
     {
         await access.RequireAdminAsync(ct);
         var people = db.People.AsNoTracking().Where(p => p.DeletedAt == null);
@@ -81,7 +82,13 @@ public sealed class IdentityController(OperationsDbContext db, Access access, Ch
             people = people.Where(p => p.DisplayName.Contains(search) || p.Email.Contains(search) || p.Phone.Contains(search) ||
                 db.Accounts.Any(a => a.PersonId == p.Id && db.LocalCredentials.Any(c => c.UserAccountId == a.Id && c.UserName.Contains(search))));
         }
-        return Ok(await DirectoryPeople(people.OrderBy(p => p.DisplayName).ThenBy(p => p.Id)).PageAsync(page, pageSize, ct));
+        var ordered = sort switch
+        {
+            "name-desc" => people.OrderByDescending(p => p.DisplayName).ThenBy(p => p.Id),
+            "email" => people.OrderBy(p => p.Email).ThenBy(p => p.Id),
+            _ => people.OrderBy(p => p.DisplayName).ThenBy(p => p.Id)
+        };
+        return Ok(await DirectoryPeople(ordered).PageAsync(page, pageSize, ct));
     }
 
     [HttpGet("people/{id:guid}")]

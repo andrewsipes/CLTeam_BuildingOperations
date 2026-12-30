@@ -1,5 +1,25 @@
 # M1-M7 SQL data dictionary
 
+## PX-01 query-access amendment (2026-12-29)
+
+The [server-list contract](../specs/px-01-server-list-queries.md) adds optional
+predicates and ordering over existing columns only. Units use BuildingId,
+DeletedAt, FloorId, IsCommonSpace, Number, Type and Area; People retain active/
+group/contact predicates and order by DisplayName/Email. Meters use the existing
+building/resident-unit scope, SerialNumber/Utility/UnitOfMeasure/unit-number
+search and nullable installation/retirement dates. Tariffs use building/utility,
+EffectiveFrom and Rate. Runs use building/allocation, issuance, period/due dates
+and SharedCost. Statements use the existing historic household scope, run
+building/issuance, UnitId/Overdue and independently derived adjustment/balance
+values. All lists retain filtered totals and ID tie-breakers.
+
+Metadata returns distinct scoped unit IDs/numbers and utility names through
+these same read paths. No physical definition, type/nullability, key,
+relationship, CHECK, index key order/direction/uniqueness/INCLUDE/filter,
+normalization or embedded storage changes. Substring/aggregate/alternate sorts
+are not universally covered by existing indexes; see the
+[index rationale](index-tuning.md#px-01-read-path-amendment-2026-12-29).
+
 ## DB-C06 nonmaterialized reporting objects (2026-12-22)
 
 No table columns, keys, indexes or EF snapshot change.

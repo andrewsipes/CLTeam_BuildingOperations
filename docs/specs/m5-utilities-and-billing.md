@@ -1,5 +1,19 @@
 # Feature spec: M5 utilities, billing, and payments (retrospective)
 
+## PX-01 collection amendment (2026-12-29)
+
+This supersedes the December 23 browser-aggregation implementation for the four
+main tables. Statements, meters, tariffs and billing runs now fetch only the
+selected server page, with backend search/filter/sort and filtered totals.
+The [PX-01 endpoint table](px-01-server-list-queries.md#api-contract) defines
+supported fields/defaults, exact-date/decimal searches and UTC inclusive bounds.
+Dropdown choices use independently retryable scoped metadata, including
+authorized historical statement units, instead of values from the current page.
+Preserve named scroll regions, Clear/date feedback, loading/empty/error/populated
+states, actions/dialogs and signed-credit/Overdue semantics. Reading history
+explicitly retains its prior local filters. Full map/form choices and payment/
+credit/preview/issuance rules are unchanged; no schema or dependency change.
+
 ## PR integration verification (2026-12-23)
 
 The full post-Preview-integration SQL suite passes 538/538. Hosted CI exposed

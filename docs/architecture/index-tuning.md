@@ -1,5 +1,30 @@
 # DB-C05: query indexes and measured execution plans
 
+### PX-01 read-path amendment (2026-12-29)
+
+This supersedes the older client-local date-filter statement below.
+SQL applies authorized scope, optional filters, deterministic ordering,
+Skip/Take and filtered counts for inventory, contacts and the four billing
+tables. Existing ascending unique Units `(BuildingId, Number)` supports the
+default building/number path; unique meter serial supports its default order.
+Tariffs retain unique `(BuildingId, Utility, EffectiveFrom)` and BillingRuns
+retain unique `(BuildingId, From, Until)`; neither is a universal match for
+date/rate/issuance/cost ordering. Statements retain run/unit uniqueness and FK
+indexes; correlated payment/adjustment sums use existing StatementId indexes.
+Statement-unit metadata uses authorized statement existence, while utility
+choices use distinct readable meter/tariff values.
+
+No index/migration/EF snapshot or physical key order/direction, uniqueness,
+INCLUDE or filter is changed. Optional substring search, contact group
+predicates, nonleading date filters, counts and aggregate-balance/alternate
+sorts can scan or sort; bounded responses do not establish bounded SQL CPU.
+There is no speculative covering index, added per-write index storage, or
+index rollout. Existing write/storage and transaction/pooling trade-offs remain.
+SQL integration tests verify results/scope and money aggregates, not new
+latency or actual execution-plan measurements. Historical DB-C05 plans below
+remain dated evidence; obtain representative actual plans/IO before proposing
+additional indexes for these optional paths.
+
 ### Statement-list projection (2026-12-23)
 
 The authorized, paged statement list now selects BillingRuns.IssuedAt by its

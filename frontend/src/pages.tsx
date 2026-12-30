@@ -1,18 +1,19 @@
-import { post, put, read, remove, withBuilding, type PeriodUpdatePath, type ReadResult } from './workspace-api';
+import { post, put, read, readPage, remove, withBuilding, type PeriodUpdatePath, type ReadResult } from './workspace-api';
 import React, { useEffect, useId, useOptimistic, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { all, permits, readsBuilding, useApplication } from './context';
 import { workOrdersHref } from './work-order-navigation';
 import { workspaceUrl } from './workspace-navigation';
 import { UnitAvailabilityEditor } from './unit-availability';
-import { FloorMap } from './floor-map';
+import { FloorMap, operationLabel } from './floor-map';
+import { ServerRecords } from './server-records';
 import { UnitDetail } from './unit-detail';
 import { FloorLayoutEditor } from './floor-layout-editor';
 import { UnitAttributes, unitAttributes } from './unit-form';
 import { hasFixedUnitSize } from './layout-kind';
 import { LeaseDocument } from './lease-document';
 export { FloorMap } from './floor-map';
-import { Account, Announcement, BuildingStatus, CatalogEntry, Household, Role, RoleGrant } from './types';
+import { Account, Announcement, BuildingMap, BuildingStatus, CatalogEntry, Household, Role, RoleGrant } from './types';
 import { ActionForm, Collection, date, ErrorMessage, Field, number, optional, text, today, useLoad, VersionedRemoval } from './ui';
 
 export function useMap(retainOnRefresh = false) {
@@ -66,6 +67,7 @@ function PropertyManagementPage() {
         <button onClick={refresh}>Retry property inventory</button>
       </>}
       {map.data && <FloorMap map={map.data} inventory />}
+      {buildingId && <UnitInventory map={map.data} key={buildingId} />}
     </section>
     {manager && <LeaseHistory />}
     <div className="form-grid">
@@ -111,6 +113,26 @@ function PropertyManagementPage() {
         <LayoutEditor />
       </>}
     </div></>;
+}
+
+function UnitInventory({ map }: { map?: BuildingMap | null }) {
+  const { api, buildingId, revision } = useApplication();
+  return <ServerRecords api={api} path={`/buildings/${buildingId}/units`} title="Unit inventory" revision={revision}
+    sorts={[{ value: 'number', label: 'Unit number' }, { value: 'number-desc', label: 'Unit number descending' },
+      { value: 'area', label: 'Smallest area' }, { value: 'area-desc', label: 'Largest area' }]}
+    facets={[{ name: 'floor', parameter: 'floorId', disabled: !map,
+      options: map?.floors.map(floor => ({ value: floor.id, label: floor.name })) ?? [] },
+    { name: 'space', parameter: 'isCommonSpace', options: [{ value: 'false', label: 'Units' }, { value: 'true', label: 'Common areas' }] }]}
+    columns={['Unit or common area', 'Area (m²)', 'Type', 'Rooms', 'Floor', 'Occupancy', 'Operation']}>
+    {unit => {
+      const status = map?.unitStatuses.find(status => status.unitId === unit.id);
+      return <><td>{unit.number}</td><td>{unit.area}</td><td>{unit.isCommonSpace ? 'Common area' : unit.type || 'Not recorded'}</td>
+        <td>{unit.isCommonSpace ? 'Not applicable' : unit.rooms ?? 'Not recorded'}</td>
+        <td>{map?.floors.find(floor => floor.id === unit.floorId)?.name || 'Not recorded'}</td>
+        <td>{unit.isCommonSpace ? 'Not applicable' : status?.occupancy || 'Not shared'}</td>
+        <td>{operationLabel(status?.operationalState)}</td></>;
+    }}
+  </ServerRecords>;
 }
 
 const buildingStatuses = ['Active', 'Inactive'] as const;
@@ -855,22 +877,37 @@ function ContactGroup({ group, title, onOpen }: {
   const [search, setSearch] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [choice, setChoice] = useState('');
-  const results = useLoad(() => all(api, `/people?group=${group}&q=${encodeURIComponent(search)}`),
-    [api, group, search, revision, attempt]);
-  const person = results.data?.find(person => person.id === choice);
+  const [sort, setSort] = useState('name');
+  const [pageSize, setPageSize] = useState(25);
+  const [page, setPage] = useState(1);
+  const [account, setAccount] = useState(() => api);
+  if (account !== api) {
+    setAccount(() => api); setPage(1); setChoice(''); setSearch(''); setQuery(''); setSort('name'); setPageSize(25);
+  }
+  const results = useLoad(() => readPage(api, `/people?group=${group}&q=${encodeURIComponent(search)}&sort=${sort}`, page, pageSize),
+    [api, group, search, sort, page, pageSize, revision, attempt]);
+  const lastPage = results.data && Math.max(1, Math.ceil(results.data.total / pageSize));
+  if (lastPage && page > lastPage) { setPage(lastPage); setChoice(''); }
+  const person = results.data?.items.find(person => person.id === choice);
   if (results.data && choice && !person) setChoice('');
   const unavailable = results.loading || !!results.error || !person;
   return <section className="card" aria-labelledby={`${group}-contacts-title`}>
     <h2 id={`${group}-contacts-title`}>{title}</h2>
     <form className="contact-search" aria-label={`Search ${title.toLowerCase()}`} onSubmit={event => {
-      event.preventDefault(); setChoice(''); setSearch(query.trim()); setAttempt(value => value + 1);
+      event.preventDefault(); setChoice(''); setPage(1); setSearch(query.trim()); setAttempt(value => value + 1);
     }}>
       <Field label={`Search ${title.toLowerCase()} contacts`}><input type="search" value={query} maxLength={254}
         placeholder="Name, email, phone or username" onChange={event => setQuery(event.target.value)} /></Field>
       <button type="submit">Search</button>{search && <button type="button" onClick={() => {
-        setChoice(''); setQuery(''); setSearch('');
+        setChoice(''); setPage(1); setQuery(''); setSearch('');
       }}>Clear search</button>}
     </form>
+    <Field label={`Sort ${title.toLowerCase()} contacts`}><select value={sort} onChange={event => {
+      setSort(event.target.value); setPage(1); setChoice('');
+    }}><option value="name">Name</option><option value="name-desc">Name descending</option><option value="email">Email</option></select></Field>
+    <Field label={`Contacts per page for ${title.toLowerCase()}`}><select value={pageSize} onChange={event => {
+      setPageSize(Number(event.target.value)); setPage(1); setChoice('');
+    }}>{[25, 50, 100].map(size => <option key={size} value={size}>{size}</option>)}</select></Field>
     <p className="muted">{group === 'management'
       ? 'Administrators, building managers, technicians and recorded owners.'
       : 'Residents, household members and contacts awaiting access setup.'}</p>
@@ -879,10 +916,10 @@ function ContactGroup({ group, title, onOpen }: {
     {results.loading && <p role="status">Loading {title.toLowerCase()} contacts...</p>}
     <div className="contact-selection">
       <Field label={`Select ${title.toLowerCase()} contact`}><select value={person?.id || ''}
-        disabled={results.loading || !!results.error || !results.data?.length}
+        disabled={results.loading || !!results.error || !results.data?.items.length}
         onChange={event => setChoice(event.target.value)}>
         <option value="">Choose a contact</option>
-        {results.data?.map(person => <option key={person.id} value={person.id}>
+        {results.data?.items.map(person => <option key={person.id} value={person.id}>
           {person.displayName} · {person.email}{person.isOwner ? ' · Recorded owner' :
             group === 'residents' && !person.isResident ? ' · Unassigned contact' : ''}
         </option>)}
@@ -893,9 +930,14 @@ function ContactGroup({ group, title, onOpen }: {
       </div>
     </div>
     {results.data && <>
-      {results.data.length === 0 && <p className="empty">{search ? 'No matching contacts.' : 'No contacts in this group.'}</p>}
-      <p className="muted">{results.data.length} {results.data.length === 1 ? 'contact' : 'contacts'}</p>
+      {results.data.items.length === 0 && <p className="empty">{search ? 'No matching contacts.' : 'No contacts in this group.'}</p>}
+      <p className="muted">{results.data.total} {results.data.total === 1 ? 'contact' : 'contacts'}</p>
     </>}
+    <div className="pager" role="group" aria-label={`${title} contact pages`}>
+      <button disabled={results.loading || !results.data || page <= 1} onClick={() => { setChoice(''); setPage(page - 1); }}>Previous</button>
+      <span>Page {page}{lastPage ? ` of ${lastPage}` : ''}</span>
+      <button disabled={results.loading || !results.data || page >= (lastPage ?? 1)} onClick={() => { setChoice(''); setPage(page + 1); }}>Next</button>
+    </div>
   </section>;
 }
 
