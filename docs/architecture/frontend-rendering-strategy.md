@@ -147,7 +147,9 @@ when opened and separates loading, empty, error/retry and download states.
 The manager upload uses the existing same-origin multipart/CSRF transport;
 the form warns against real leases or personal data. Non-field upload errors
 remain visible while the disclosure refreshes attachment availability. The
-download is an attachment, not an inline viewer. No route or server
+file picker stays mounted during that refresh for the same lease and API
+so a manager can retry without choosing the file again. The download is
+an attachment, not an inline viewer. No route or server
 rendering strategy changes.
 
 ### M2-07 complete unit page (2026-12-21)

@@ -42,6 +42,9 @@ public sealed partial class ApiTests
     [InlineData("history-status", 547, "CK_History_Status")]
     [InlineData("empty-attachment", 547, "CK_Attachment_Size")]
     [InlineData("oversized-attachment", 547, "CK_Attachment_Size")]
+    [InlineData("lease-document-empty", 547, "CK_LeaseDocument_Size")]
+    [InlineData("lease-document-oversized", 547, "CK_LeaseDocument_Size")]
+    [InlineData("lease-document-duplicate", 2601, "IX_LeaseDocuments_LeaseId")]
     [InlineData("reading-negative", 547, "CK_Reading_Value")]
     [InlineData("reading-unique", 2601, "IX_Readings_MeterId_Date")]
     [InlineData("correction-value", 547, "CK_ReadingCorrection_Value")]
@@ -115,6 +118,9 @@ public sealed partial class ApiTests
             "history-status" => $"INSERT History (Id, WorkOrderId, Status, At) VALUES ({id}, {factory.WorkOrderId}, 8, {at})",
             "empty-attachment" => $"INSERT Attachments (Id, WorkOrderId, UploadedBy, ContentType, Content) VALUES ({id}, {factory.WorkOrderId}, {factory.ResidentId}, 'image/png', 0x)",
             "oversized-attachment" => $"INSERT Attachments (Id, WorkOrderId, UploadedBy, ContentType, Content) VALUES ({id}, {factory.WorkOrderId}, {factory.ResidentId}, 'image/png', {new byte[2097153]})",
+            "lease-document-empty" => $"INSERT LeaseDocuments (Id, LeaseId, UploadedBy, UploadedAt, Content) VALUES ({id}, {lease.Id}, {adminId}, {at}, 0x)",
+            "lease-document-oversized" => $"INSERT LeaseDocuments (Id, LeaseId, UploadedBy, UploadedAt, Content) VALUES ({id}, {lease.Id}, {adminId}, {at}, {new byte[2097153]})",
+            "lease-document-duplicate" => $"INSERT LeaseDocuments (Id, LeaseId, UploadedBy, UploadedAt, Content) VALUES ({id}, {lease.Id}, {adminId}, {at}, 0x01), ({missing}, {lease.Id}, {adminId}, {at}, 0x01)",
             "reading-negative" => $"INSERT Readings (Id, MeterId, Date, Value) VALUES ({id}, {meter.Id}, {until}, -0.0001)",
             "reading-unique" => $"INSERT Readings (Id, MeterId, Date, Value) VALUES ({id}, {meter.Id}, {from}, 0)",
             "correction-value" => $"INSERT ReadingCorrections (Id, ReadingId, Sequence, PreviousValue, Value, Reason, At) VALUES ({id}, {reading.Id}, 1, 0, -0.0001, 'Synthetic', {at})",
