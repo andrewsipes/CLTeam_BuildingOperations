@@ -31,6 +31,9 @@ internal static class ApiContract
             document.Info.Description = "Server-side Microsoft Entra sign-in and Development/Testing-only Local sign-in "
                 + "both use revocable secure cookie sessions. Bearer tokens are not accepted. Building and role permissions still apply.";
             document.Components ??= new();
+            document.Extensions ??= new Dictionary<string, IOpenApiExtension>();
+            document.Extensions["x-validation-messages"] =
+                new JsonNodeExtension(JsonSerializer.SerializeToNode(RequestValidation.Messages)!);
             document.Components.SecuritySchemes = new Dictionary<string, IOpenApiSecurityScheme>
             {
                 [Cookie] = new OpenApiSecurityScheme

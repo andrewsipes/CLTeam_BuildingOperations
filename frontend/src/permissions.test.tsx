@@ -1132,7 +1132,7 @@ test('manager saves a lease draft and can retry after an activation conflict', a
 
 test('lease actions retain pending input across reloads and focus the result outside the rows', async () => {
   const lease = { id: 'lease', householdId: 'household', householdName: 'Household', unitId: 'unit', unitNumber: '101',
-    from: '2000-01-01', until: '2099-01-01', monthlyRent: 731.0049, version: 'lease-version', cancelled: false, residentNames: [] };
+    from: '2000-01-01', until: '2099-01-01', monthlyRent: 731.0049, currency: 'EUR', version: 'lease-version', cancelled: false, residentNames: [] };
   const pending = Promise.withResolvers<never>();
   const refreshed = Promise.withResolvers<{ items: typeof lease[]; total: number; pageSize: number }>();
   const historyPath = '/buildings/building/leases';
@@ -1155,9 +1155,11 @@ test('lease actions retain pending input across reloads and focus the result out
   const termination = section.getByRole('form', { name: 'Terminate lease for Household' });
   const renewal = section.getByRole('form', { name: /Draft renewal for Household/ });
   const reason = within(termination).getByLabelText('Termination reason');
+  fireEvent.change(within(termination).getByLabelText('Termination effective date'), { target: { value: '2098-01-01' } });
   fireEvent.change(reason, { target: { value: 'Synthetic agreement' } });
   fireEvent.submit(termination);
   fireEvent.click(within(renewal).getByLabelText('Continue memberships ending with this lease'));
+  fireEvent.change(within(renewal).getByLabelText('Renewal end (exclusive)'), { target: { value: '2100-01-01' } });
   fireEvent.submit(renewal);
   expect(await section.findByText('Renewal draft saved for unit 101.')).toBeVisible();
   const feedback = section.getByRole('group', { name: 'Lease action result' });
@@ -1173,7 +1175,7 @@ test('lease actions retain pending input across reloads and focus the result out
 
 test.each([false, true])('lease forms keep dirty inputs only on an unchanged-version refresh (changed: %s)', async changed => {
   const lease = { id: 'lease', householdId: 'household', householdName: 'Household', unitId: 'unit', unitNumber: '101',
-    from: '2000-01-01', until: '2099-01-01', monthlyRent: 731, version: 'lease-v1', cancelled: false, residentNames: [] };
+    from: '2000-01-01', until: '2099-01-01', monthlyRent: 731, currency: 'EUR', version: 'lease-v1', cancelled: false, residentNames: [] };
   const refreshed = Promise.withResolvers<{ items: typeof lease[]; total: number; pageSize: number }>();
   const historyPath = '/buildings/building/leases';
   let reloading = false;
@@ -1198,7 +1200,9 @@ test.each([false, true])('lease forms keep dirty inputs only on an unchanged-ver
   const oldReason = reason();
   fireEvent.change(oldRent, { target: { value: '800' } });
   fireEvent.change(oldReason, { target: { value: 'Unsaved reason' } });
-  fireEvent.submit(section.getByRole('form', { name: /Draft renewal for Household/ }));
+  const renewal = section.getByRole('form', { name: /Draft renewal for Household/ });
+  fireEvent.change(within(renewal).getByLabelText('Renewal end (exclusive)'), { target: { value: '2100-01-01' } });
+  fireEvent.submit(renewal);
   expect(await section.findByText('Renewal draft saved for unit 101.')).toBeVisible();
   expect(rent()).toBe(oldRent);
   expect(reason()).toBe(oldReason);

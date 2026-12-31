@@ -29,6 +29,11 @@ a substitute for a feature spec or end-to-end verification.
 existing contract and its ongoing maintenance gates, without introducing new
 ETag/idempotency-header behavior or claiming legacy metadata is complete.
 
+[PX-03: consistent client and server validation](px-03-consistent-validation.md)
+records the approved shared message policy, full-path field matching and
+local verification. MVC and the API's domain/authorization rules remain
+authoritative; implementation publication and human review are pending.
+
 For new major features, use the [template](feature-spec-template.md), version
 the spec before starting AI-assisted implementation, and link it from the
 implementation PR. For [AI-03](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/148),

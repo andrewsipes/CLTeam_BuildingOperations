@@ -1,5 +1,20 @@
 # Building Operations threat model (SEC-01)
 
+## PX-03 request-validation follow-up (2026-12-30; T1, I2, E1)
+
+Shared forms use the API's public message policy for local feedback. Browser
+checks can be bypassed; MVC, domain rules, resource authorization and file
+inspection remain authoritative at B2. The generated dictionary contains
+only safe rule templates and declared bounds, never submitted values.
+Full field paths preserve nested indexes and unmatched errors remain visible.
+Drafts/files remain in the mounted form, without new storage, logging,
+transmission destinations or trust boundaries. Existing safe 400 correlation
+and 409/422 semantics remain covered by
+[focused API tests](../../backend.Tests/RequestValidationTests.cs) and
+[shared-form tests](../../frontend/src/form-validation.test.tsx).
+These sources require fresh execution evidence; they do not prove hosted flows.
+T1/I2 residual risks and backend/frontend/operations ownership remain unchanged.
+
 ## PX-01 scoped list and metadata amendment (2026-12-29)
 
 For T1/I1/I2/D2 on the existing browser/API/SQL flow, list filters remain

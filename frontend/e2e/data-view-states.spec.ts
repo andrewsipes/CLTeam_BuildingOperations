@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { BuildingMap } from "../src/types";
+import { validationMessages } from "../src/generated/validation-messages";
 
 test.use({ channel: process.env.PX02_BROWSER_CHANNEL });
 
@@ -35,6 +36,91 @@ const emptyMap: BuildingMap = {
   units: [],
   unitStatuses: [],
 };
+
+test("PX-03 shared form validation preserves correction and pending behavior", async ({
+  page,
+}, testInfo) => {
+  const data = await fixture(page, "/unused", {}, {});
+  data.setState("populated");
+  await page.route("**/api/v1/auth/csrf", (route) =>
+    route.fulfill({ json: { token: "px03-synthetic-csrf" } }),
+  );
+  let writes = 0;
+  const pending = Promise.withResolvers<void>();
+  await page.route(`**/api/v1/buildings/${building}/people`, async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    writes++;
+    expect(route.request().postDataJSON()).toEqual({
+      displayName: "Synthetic PX-03 contact",
+      email: "synthetic@example.invalid",
+      phone: "+12025550100",
+    });
+    if (writes === 1)
+      return route.fulfill({
+        status: 400,
+        contentType: "application/problem+json",
+        headers: { "X-Correlation-ID": "px03-synthetic" },
+        json: {
+          title: "One or more validation errors occurred.",
+          status: 400,
+          traceId: "px03-synthetic",
+          errors: { Email: [validationMessages.email] },
+        },
+      });
+    await pending.promise;
+    return route.fulfill({ status: 201, json: { id: "synthetic-person" } });
+  });
+  try {
+    await page.goto(`${data.origin}/residents?buildingId=${building}`);
+    const form = page.getByRole("form", { name: "Create building person" });
+    const name = form.getByLabel("New person's display name");
+    const email = form.getByLabel("Email", { exact: true });
+    const phone = form.getByLabel("Phone", { exact: true });
+    const save = form.getByRole("button", { name: "Save", exact: true });
+    await name.fill(" ");
+    await save.click();
+    await expect(name).toBeFocused();
+    await expect(name).toHaveAccessibleDescription(validationMessages.required);
+    expect(writes).toBe(0);
+    await name.fill("Synthetic PX-03 contact");
+    await email.fill("invalid");
+    await phone.fill("+12025550100");
+    await save.click();
+    await expect(email).toBeFocused();
+    await expect(email).toHaveAccessibleDescription(validationMessages.email);
+    expect(writes).toBe(0);
+    await email.fill("synthetic@example.invalid");
+    await save.click();
+    await expect(form.getByRole("alert")).toContainText(
+      validationMessages.email,
+    );
+    await expect(email).toBeFocused();
+    await expect(name).toHaveValue("Synthetic PX-03 contact");
+    await expect(email).toHaveValue("synthetic@example.invalid");
+    await form.screenshot({
+      path: testInfo.outputPath("px-03-inline-error.png"),
+    });
+    expect(writes).toBe(1);
+    await save.click();
+    await expect(
+      form.getByRole("button", { name: "Working..." }),
+    ).toBeDisabled();
+    await form.evaluate((element) =>
+      element.dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true }),
+      ),
+    );
+    expect(writes).toBe(2);
+    pending.resolve();
+    await expect(form.getByRole("status")).toHaveText(
+      "Completed successfully.",
+    );
+    await form.screenshot({ path: testInfo.outputPath("px-03-corrected.png") });
+    expect(writes).toBe(2);
+  } finally {
+    pending.resolve();
+  }
+});
 
 async function fixture(
   page: Page,

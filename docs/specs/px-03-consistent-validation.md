@@ -1,7 +1,7 @@
 # PX-03: consistent client and server validation
 
 - Work item: [PX-03 #197](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/197).
-- Status: approved scope; implementation and verification pending.
+- Status: implemented and locally verified; implementation publication and human review pending.
 - Authorship: Copilot-assisted specification. Ryan approved the scope below
   and explicitly authorized committing this specification before code changes
   on 2026-12-30. This does not establish personal AI-03 authorship or AI-04 credit.
@@ -102,3 +102,87 @@ Keep existing ARC-08 legacy metadata gaps visible.
 
 No implementation commit, push, pull request, issue closure, Done transition
 or ADR acceptance is authorized by the specification-only commit approval.
+
+## Implementation and verification (2026-12-30)
+
+Ryan approved rebasing the specification and carrying the uncommitted changes
+onto refreshed Preview after #377 merged. The checked target is now
+`0b17c1641c956e8ab04df10142a1e73254a99885`; Main remains
+`ff238f44d617d909114a0ce756c59c028f24e952`. The rebased specification-only
+commit is `10485b51f27a12396f36ee2019e528f3f44aa3fe`. PX-01 paging, filtered
+counts, complete map/choice reads and collection behavior are preserved.
+Open #379 concerns lease-upload reconciliation; PX-03 does not change its
+disclosure, attachment lifecycle or server authority.
+
+The agent implemented and executed the checks below. Ryan approved scope,
+the initial specification commit and the rebase; this record does not attribute
+the implementation, test execution or defect detection to Ryan.
+
+- MVC metadata supplies standard messages without changing annotation bounds.
+  String-length validation retains separate minimum/maximum messages; array
+  bounds use item wording. Email/phone attributes' built-in initialized defaults
+  are normalized alongside other default annotations.
+- OpenAPI exports the public policy; the existing generator produces both
+  client types and messages. The regenerated client types retain the existing
+  schemas because no operation/request/response shape changes.
+- Shared controls validate before pending disables them. Exact complete
+  paths/indexes, recognized root prefixes and explicit lease-term aliases
+  prevent unrelated nested fields from sharing errors. Unmatched errors remain
+  in the alert. Unnamed required confirmation checkboxes retain stable local
+  field keys, so suppressing browser bubbles cannot bypass deletion consent.
+- Existing pending/lease regression fixtures now supply required fields instead
+  of relying on `fireEvent.submit` bypassing browser validity. Repair whitespace
+  feedback uses the shared required message; its pending, draft and server-error
+  focus assertions remain.
+
+### Executed checks
+
+| Command | Result |
+|---|---|
+| `.\scripts\Update-OpenApi.ps1` | Passed; build 0 warnings / 0 errors; refreshed policy metadata. |
+| `npm run api:generate` / `npm run api:check` | Passed; both generated outputs checked. A temporary stale-policy mutation was rejected with `Generated validation messages are stale. Run npm run api:generate.` and the exact original bytes were restored before the successful freshness check. |
+| `.\scripts\Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~BuildingOperations.Tests.ApiTests'` | **426/426 passed** against disposable SQL, including PX-03 required/format/length/pattern/array/range/nested cases, PX-01 list queries and safe 400/409/422 regressions. |
+| `npm run lint` / `npm run format:check` / `npm run typecheck` | Passed, including under the existing pinned Node build image. |
+| `npm test -- --maxWorkers=1 --reporter=dot` | **347/347 passed**, including 19 focused shared-form cases and existing permission, pending, financial, lease and upload tests. |
+| `npm run test:server` | **13/13 passed** on the pinned runtime. |
+| `docker build --tag buildingops-px03-validation:10485b5 --file frontend\Dockerfile frontend` | Passed; existing Dockerfile ran `npm run build` successfully. No Dockerfile, image pin or dependency version changed. |
+| `npm run test:e2e -- e2e/data-view-states.spec.ts --reporter=line` | **7/7 passed**, using `PX02_BASE_URL=http://localhost:8098` and `PX02_BROWSER_CHANNEL=msedge` against the local production image. |
+| `node --test scripts/api-conventions.test.mjs` | **42/42 passed**. |
+| `node scripts/check-api-conventions.mjs --base origin/preview --report artifacts/api-conventions.md` | Passed against `0b17c16`; **140 operations, 33 retained success-schema gaps, 0 failures**. The report was inspected; it does not establish runtime execution or complete legacy coverage. |
+| `git diff --check` | Passed. |
+
+The final frontend suite ran inside the existing Alpine/musl build image:
+Node **24.23.0**, bundled npm **11.21.3**, verified by executing both tools.
+Initial host checks used Node 26.13.0/npm 11.20.0; the process-only
+`NODE_OPTIONS=--no-experimental-webstorage` addressed that host's jsdom setup.
+CI's Node 24.22.3 and offline helpers' npm 11.19.1 retain their documented
+validation/cache roles. They were not changed or claimed identical to the image.
+The new generation wrapper changes commands only and uses the already-declared
+`openapi-typescript`; no new dependency or package-manager installation was added.
+Docker performed the existing manifest's routine `npm ci`.
+
+An intermediate pinned-runtime run failed an existing unit-detail timing
+assertion with `expected ... to have a length of 3 but got 1`. An unchanged
+Preview replay and a current-tree isolated replay each passed 9/9; the final
+full run above passed without changing that test or unit-detail implementation.
+React key/`act(...)` warnings remain visible; no unrelated warning cleanup or
+test exclusion was made.
+
+### Browser evidence and limits
+
+The synthetic Chromium/Edge flow verified whitespace and email rejection
+without a POST, inline descriptions and first-error focus, a correlated mocked
+MVC rejection with retained values, correction/retry, pending controls and a
+duplicate-submit guard, followed by success. Direct MVC behavior was verified
+separately by the real-SQL tests; the browser fixture intercepts API calls and
+does not establish an integrated UI/API/SQL or hosted run.
+
+![Synthetic server field error with retained values](../images/px-03-inline-error.png)
+
+![Synthetic corrected form after successful retry](../images/px-03-corrected.png)
+
+The agent inspected both screenshots. Owned frontend containers, verification
+image tags and the temporary baseline archive were removed after checks.
+No implementation commit, push, PR, issue comment, task-hour mutation, closure,
+Done transition or ADR acceptance was performed. Human review and authorization
+for implementation publication remain necessary.
