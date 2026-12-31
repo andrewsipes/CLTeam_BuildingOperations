@@ -29,7 +29,10 @@ scheduler package, database table, HTTP endpoint, or dependency.
 
 - Natural lease ending respects the exclusive UTC date and existing unit
   guard; cancelled, early-terminated, already-ended leases and drafts remain
-  excluded. Expiry reminders keep the M3-06 audience and one-per-lease/account
+  excluded. The worker can record a natural ending after the unit is archived;
+  expired leases must not block the scheduled batch. Archived units are
+  excluded from reminder selection and the guarded recheck. Expiry reminders
+  keep the M3-06 audience and one-per-lease/account
   identity, but select at most 100 distinct leases with pending recipients
   per run. Subsequent runs must drain the remaining candidates.
 - SLA breaches notify enabled managers/administrators once per due-time

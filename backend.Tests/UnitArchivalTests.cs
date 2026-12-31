@@ -49,6 +49,50 @@ public sealed partial class ApiTests
     }
 
     [Fact]
+    public async Task M306SchedulerEndsNaturallyExpiredLeaseAfterUnitArchival()
+    {
+        var unit = await IntegrityUnitAsync();
+        using var manager = factory.Client(ApiFactory.ManagerOid);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OperationsDbContext>();
+        var now = DateTimeOffset.UtcNow;
+        var today = DateOnly.FromDateTime(now.UtcDateTime);
+        var lease = new Lease
+        {
+            UnitId = unit.Id,
+            HouseholdId = factory.HouseholdId,
+            From = today.AddMonths(-1),
+            Until = today
+        };
+        var run = new BillingRun
+        {
+            BuildingId = unit.BuildingId,
+            From = lease.From,
+            Until = lease.Until,
+            DueDate = today,
+            IssuedAt = now
+        };
+        db.AddRange(lease, run, new Statement { BillingRunId = run.Id, UnitId = unit.Id, HouseholdId = lease.HouseholdId });
+        await db.SaveChangesAsync();
+        using var archived = await manager.PutAsJsonAsync($"/api/v1/buildings/{unit.BuildingId}/floors/{unit.FloorId}/layout",
+            new { removedUnits = new[] { new { id = unit.Id, version = unit.Version } } });
+        archived.EnsureSuccessStatusCode();
+        Assert.Null(lease.EndedAt);
+
+        var services = scope.ServiceProvider;
+        var scheduler = new ScheduledOperations(db, new WorkOrderClock(now),
+            services.GetRequiredService<ReadCache>(), services.GetRequiredService<AuditFailureWriter>());
+        db.ChangeTracker.Clear();
+        await scheduler.RunAsync(default);
+        db.ChangeTracker.Clear();
+        await scheduler.RunAsync(default);
+        Assert.Equal(now, await db.Leases.Where(l => l.Id == lease.Id).Select(l => l.EndedAt).SingleAsync());
+        Assert.NotNull(await db.Units.Where(u => u.Id == unit.Id).Select(u => u.DeletedAt).SingleAsync());
+        Assert.Single(await db.Audit.Where(a => a.ResourceId == lease.Id && a.Action == "lease.ended" && a.Outcome == "Success").ToListAsync());
+        Assert.False(await db.Notifications.AnyAsync(n => n.ResourceId == lease.Id && n.Kind == "lease.expiring"));
+    }
+
+    [Fact]
     public async Task UnitArchivalPreservesHistoryRejectsNewAssignmentsAndRestoresOriginalIdentity()
     {
         var unit = await IntegrityUnitAsync();

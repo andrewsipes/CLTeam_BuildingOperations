@@ -186,3 +186,55 @@ image tags and the temporary baseline archive were removed after checks.
 No implementation commit, push, PR, issue comment, task-hour mutation, closure,
 Done transition or ADR acceptance was performed. Human review and authorization
 for implementation publication remain necessary.
+
+## Publication integration (2026-12-31)
+
+Ryan committed the implementation as
+`a2d3cf76e53dab7165eef54f38f76ff35ef4f015` and subsequently authorized a PR
+into Preview. This supersedes the earlier publication-authorization status,
+without changing the historical verification record above or rewriting his
+commit. The refreshed Preview revision is
+`01f6d71a5b117f862197ff38c86fb0bb167d9d28`; Main remains
+`ff238f44d617d909114a0ce756c59c028f24e952`.
+
+Preview's merged #379 PDF-picker reconciliation and #380 archived-unit lease
+scheduling fixes were integrated. The first combined frontend run passed
+350/352 tests: two newly merged PDF-size cases supplied their file only through
+mocked FormData, so shared required validation correctly saw an empty picker.
+The agent populated the simulated picker as well, preserving the PDF-specific
+size checks rather than changing runtime validation or weakening assertions.
+
+The agent executed these additional checks on the integrated tree:
+
+| Command | Result |
+|---|---|
+| `npm run api:check` / `npm run lint` / `npm run format:check` / `npm run typecheck` | Passed. |
+| `npm test -- --maxWorkers=1 --reporter=dot` | **352/352 passed**, including the merged PDF-picker tests and the corrected size-case fixtures. Existing React key/`act(...)` warnings remain. |
+| `npm run test:server` | **13/13 passed**. |
+| `npm run build` | Passed on the existing host Node 26.13.0/npm 11.20.0. The process-only webstorage flag was used for jsdom; no toolchain pins changed. |
+| `.\scripts\Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~Px03\|FullyQualifiedName~M306SchedulerEndsNaturallyExpiredLeaseAfterUnitArchival\|FullyQualifiedName~MalformedInputReturnsFieldErrors\|FullyQualifiedName~MeterReadingsDistinguishInvalidDates'` | **17/17 passed** against disposable SQL, including #380's scheduling regression and safe 400/409/422 behavior. |
+| `node --test scripts/api-conventions.test.mjs` | **42/42 passed**. |
+| `node scripts/check-api-conventions.mjs --base origin/preview --report artifacts/api-conventions.md` | Passed against `01f6d71`; inspected report: **140 operations, 33 retained success-schema gaps, 0 failures**. |
+| `git diff --check` / `git diff --cached --check` | Passed before publication. |
+
+The 426-test backend run, pinned-image Docker build and seven synthetic browser
+scenarios above were executed before this integration, against `0b17c16`.
+They were not rerun in full on the new target and must not be presented as
+new-target results. The refreshed component tests cover the upload interaction;
+the browser evidence still uses mocked API responses and does not establish
+hosted or integrated browser/API/SQL acceptance.
+
+Ryan approved a **1.00-hour session-based estimate**, allocated once to #197.
+Its previously unset native **Hours Logged** field was set to **1.00** and read
+back successfully. The estimate rounds approximately 0.90 hours of recorded
+agent/model/tool execution at the calculation cutoff, excluding permission and
+answer waits (including the overnight pause) and the intervening idle period.
+It does not measure Ryan's personal active effort or claim time saved.
+
+This publication does not change SQL entities, relationships, indexes, query
+access paths, transaction boundaries or embedding decisions; the reviewed data
+model and dictionary therefore need no edits. API validation wording and public
+policy metadata are documented in the same change; authorization, safe errors
+and domain statuses remain unchanged. ADR006 remains Proposed. CI, human review
+and any remaining hosted acceptance must be checked separately. Neither issue
+closure nor a Done transition is authorized.
