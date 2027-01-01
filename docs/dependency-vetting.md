@@ -45,6 +45,25 @@ normal dependency scans and relevant tests. Update the
 dependency changes. Audits are separate from identity, maintenance, and
 license checks.
 
+## M7-05 CI dependency patches (2027-01-01)
+
+Before manifest changes, Ryan explicitly approved **"Approve ws@8.23.4 and
+js-yaml@4.3.3 overrides"** for [PR #382](https://github.com/andrewsipes/CLTeam_BuildingOperations/pull/382).
+These patch existing development transitives rather than add direct app
+dependencies. The PR's npm scan reported four High findings in `ws@8.23.0`
+(CVE-2026-162250 through CVE-2026-162253) and one in `js-yaml@4.3.2`
+(CVE-2026-162278). No ignore entry, scanner rule, severity or exit-code change
+is authorized or required.
+
+| Check | Exact evidence / decision |
+| --- | --- |
+| Need / scope | `ws` is used by jsdom; `js-yaml` is used by ESLint and the OpenAPI toolchain. Retain existing framework/direct dependency versions and override only these packages. |
+| Identity | The configured `packagefeedproxy.microsoft.io/npm/` metadata and downloaded archives agree on `ws` **8.23.4** and `js-yaml` **4.3.3**. Both SHA-512 digests matched before installation. [ws exact release](https://www.npmjs.com/package/ws/v/8.23.4), [js-yaml exact release](https://www.npmjs.com/package/js-yaml/v/4.3.3). |
+| Maintenance / age | Feed publication dates are **2026-12-18 17:26:21 UTC** for ws and **2026-12-06 17:38:35 UTC** for js-yaml, both older than seven days. The archive identities reference [websockets/ws](https://github.com/websockets/ws) and [nodeca/js-yaml](https://github.com/nodeca/js-yaml); both upstream repositories were active/not archived on January 1. |
+| Exact licenses | Each exact published archive declares MIT and contains `package/LICENSE` with the MIT permission/notice terms. Retain the copyright and permission notices when redistributing covered material. This bounded check does not certify the complete released-image inventory. |
+| Toolchain | Lockfile generation uses the existing pinned Node **24.23.0** Alpine builder, whose bundled npm was executed and verified as **11.21.3**. CI retains Node **24.22.3**; the offline helper retains npm **11.19.1** for its separate cache role. No image, CI/helper or framework pin is upgraded. |
+| Verification | Regenerate the lock with the verified builder; require clean locked installation, frontend regressions/build and the unchanged dev-inclusive High/Critical Trivy gate. Actual commands/results are recorded in PR #382, not inferred from artifact metadata or this approval. |
+
 ## Worked example: OpenAPI type generation
 
 **Retrospective check, 2026-12-08.** [PR #291](https://github.com/andrewsipes/CLTeam_BuildingOperations/pull/291)

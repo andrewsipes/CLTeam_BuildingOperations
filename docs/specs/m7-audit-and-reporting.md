@@ -97,6 +97,25 @@ record the focused impact. ADR 007 remains Proposed and its audit format and
 transaction boundary are preserved. No deployment, hosted CI, full browser
 acceptance, task-hour allocation, issue closure or Done transition is claimed.
 
+### PR #382 CI remediation (2027-01-01)
+
+The first hosted run failed one of
+595 API tests: a January 1 period-boundary fixture expected
+`invalid_reading_period` while supplying a future reading date. Its completed
+historical month now isolates the intended validation. The isolated M5 browser
+also returned 409 when recording yesterday's reading after issuing a period
+through today; the [calendar-safe billing fixture](m5-utilities-and-billing.md#calendar-safe-isolated-ci-fixture-2027-01-01-pr-382)
+keeps both scenarios valid without changing production rules.
+
+The npm gate reported five High findings in existing development transitives.
+Ryan approved exact `ws@8.23.4` and `js-yaml@4.3.3` overrides before adoption;
+the [vetting record](../dependency-vetting.md#m7-05-ci-dependency-patches-2027-01-01)
+contains artifact, license, age and toolchain evidence. No scanner exception
+or image/CI/helper/runtime pin changes. The CSV contract, SQL schema/indexes
+and architecture decisions above remain unchanged. Final local/hosted
+verification is recorded in [PR #382](https://github.com/andrewsipes/CLTeam_BuildingOperations/pull/382);
+the earlier local evidence remains a dated record, not an all-green CI claim.
+
 ## Data changes
 
 Audit records live separately from operational entities. The

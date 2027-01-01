@@ -750,6 +750,17 @@ frontend owners retain the I1/I2/D2 residual-risk ownership above.
 
 ## 5. Cross-cutting controls and known limits
 
+- **M7-05 CI maintenance (2027-01-01, E2):** the approved `ws@8.23.4` and
+  `js-yaml@4.3.3` overrides patch five High findings in existing development
+  transitives. Exact artifact/license and approval evidence is recorded in
+  [dependency vetting](../dependency-vetting.md#m7-05-ci-dependency-patches-2027-01-01).
+  Locked installation and dev-inclusive High/Critical scanning remain required;
+  no finding is suppressed. The isolated billing fixture uses an older seed
+  reference without weakening issued-boundary rules or resetting retained data.
+  No new provider, delivery authority, identity, storage or data flow is added.
+  Release/deployment owners retain E2's supply-chain/provenance responsibilities;
+  final gate results are recorded in PR #382 rather than inferred from approval.
+
 - **Frontend runtime amendment (2026-12-22, E2/I3):** the approved pinned
   Alpine/musl base removes the frontend's vulnerable Debian glibc dependency.
   The final image copies a cleaned filesystem into `scratch`, so SDK layers

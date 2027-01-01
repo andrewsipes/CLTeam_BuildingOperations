@@ -25,7 +25,7 @@ public sealed partial class ApiTests
         var meter = await PeriodMeterAsync("Period bounds");
         using var resident = factory.Client(ApiFactory.ResidentOid);
         var path = $"/api/v1/meters/{meter}/readings";
-        var until = new DateOnly(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1);
+        var until = new DateOnly(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1).AddMonths(-1);
         var from = until.AddMonths(-1);
         var input = new { date = until.AddDays(-1), value = 10m, periodFrom = from, periodUntil = until };
         using var missing = await resident.PostAsJsonAsync(path, new { date = until, value = 10 });
