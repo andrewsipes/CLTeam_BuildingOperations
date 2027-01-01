@@ -168,11 +168,21 @@ test("selected M5 prerequisites persist through the real UI, API and SQL boundar
     await expect(manager.getByRole("dialog")).toHaveCount(0);
 
     const today = new Date();
+    const referenceDate = process.env.DEMO_REFERENCE_DATE;
+    const reference = new Date(`${referenceDate}T00:00:00Z`);
+    if (
+      !referenceDate ||
+      Number.isNaN(reference.getTime()) ||
+      reference.toISOString().slice(0, 10) !== referenceDate
+    )
+      throw new Error(
+        "Supply the disposable fixture's ISO demo reference date.",
+      );
     const month = new Date(
-      Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1),
+      Date.UTC(reference.getUTCFullYear(), reference.getUTCMonth(), 1),
     );
     const previous = new Date(
-      Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1),
+      Date.UTC(reference.getUTCFullYear(), reference.getUTCMonth() - 1, 1),
     );
     const iso = (date: Date) => date.toISOString().slice(0, 10);
     await manager

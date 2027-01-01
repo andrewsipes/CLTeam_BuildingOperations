@@ -28,6 +28,26 @@ Production-image Edge verification passes for the complete M5 workflow, the
 unit-history workflow with both the seeded and newly added meters present, and
 Scenario B's monthly issuance/payment/notification workflow on a fresh fixture.
 
+### Fresh-fixture month-boundary correction (2027-01-01)
+
+The dedicated M5 CI step seeds with `DEMO_REFERENCE_DATE` set to UTC today
+minus two days, after verifying its exact disposable project name. The browser
+requires that same canonical `yyyy-MM-dd` reference and derives billing month
+boundaries from it; it still records new readings on actual today/yesterday.
+This preserves a real calendar-month issuance while keeping its closing
+boundary strictly before yesterday, including the first two days of a month.
+Using the current month on January 1 had correctly triggered `409` for a
+reading inside an issued period. Runtime protection and seed implementation
+are unchanged; the ordinary scenarios retain their previous fixture reference.
+
+The corrected scenario passed **1/1** locally against newly built production
+frontend/API images and fresh synthetic SQL, using
+`npm --prefix frontend run test:e2e -- billing-prerequisites.spec.ts --output ../artifacts/playwright/px03-date-verification`.
+The owned fixture and verification image tags were cleaned afterward.
+See [PX-03's dated CI correction](px-03-consistent-validation.md#month-boundary-ci-fixture-correction-2027-01-01-local-evidence)
+for exact checks, checked target revisions and unresolved audit/secret-scan gates.
+This is local evidence, not a complete new-head CI or hosted acceptance result.
+
 ## Billing navigation feedback (2026-12-23)
 
 The statement list orders its columns as Unit, Issue date (UTC), Adjusted
@@ -246,7 +266,8 @@ manager receipt and credit, meter metadata, explicit reading period, resident
 fake-provider receipt and administrator read-only controls. API reads assert
 the persisted values rather than treating screenshots alone as proof. To run
 the tracked test, provide `SIGNATURE_BASE_URL` for a disposable HTTP localhost
-fixture and its `DEMO_PASSWORD`, then run
+fixture, its `DEMO_PASSWORD` and the exact `DEMO_REFERENCE_DATE` used to seed
+it (canonical `yyyy-MM-dd`), then run
 `npm exec playwright test e2e/billing-prerequisites.spec.ts` from `frontend`
 with the project's declared browser installed (or an explicit installed-Edge
 configuration). The test intentionally changes the disposable fixture, not a

@@ -257,3 +257,56 @@ Git-history scan reported three findings without identifying their files.
 These gates remain unresolved. No dependency adoption, suppression, secret
 inspection or history rewrite was performed. The PR description records the
 current evidence and limits; new-head CI is a separate verification.
+
+### Month-boundary CI fixture correction (2027-01-01; local evidence)
+
+Run `53165847535`, at PR head `66fe062`, failed API validation with
+`future_reading` instead of the asserted `invalid_reading_period` and failed
+the fresh M5 browser fixture with a reading POST returning `409` instead of
+`201`. On the first day of a month, the former test's out-of-period reading
+was tomorrow; the latter scenario issued through the current month's first
+day before trying to record yesterday's reading. Both API responses correctly
+enforced the existing domain rules.
+
+The agent corrected the reading-period test to anchor its closing boundary
+in the previous month. The dedicated fresh CI fixture now sets
+`DEMO_REFERENCE_DATE` to UTC today minus two days, after its exact disposable
+project guard. The browser derives its monthly billing boundaries from that
+same explicit canonical ISO reference; newly recorded readings still use
+actual today/yesterday. The seed's unissued monthly closing boundary is thus
+strictly before yesterday, including January 1/2 and leap/year boundaries.
+Missing or invalid references fail explicitly. The ordinary signature fixtures
+retain their existing reference. Runtime validation, monthly exact-boundary
+readings and issued-period protection are unchanged.
+
+Checked targets remain Preview `01f6d71a5b117f862197ff38c86fb0bb167d9d28` and
+Main `ff238f44d617d909114a0ce756c59c028f24e952`. This correction reuses the
+existing seed, disposable-project guard, browser workflow and isolated SQL
+runner. It preserves #379's upload interaction and #380's archived-unit
+scheduling implementation; no unrelated feature work is included.
+
+| Local check | Actual result |
+|---|---|
+| `.\scripts\Test-Backend.ps1 -KeepResults -Filter 'FullyQualifiedName~ReadingPeriods\|FullyQualifiedName~MeterReadingsDistinguishInvalidDates\|FullyQualifiedName~Px03'` | **18/18 passed** against isolated SQL, including bounds, overlaps/concurrency, legacy periods and safe 400/409/422 policy. |
+| `npm run format:check` / `npm run typecheck` from `frontend` | Passed after formatting the changed browser fixture with existing Prettier. |
+| `dotnet format whitespace backend.Tests\backend.Tests.csproj --include backend.Tests\ReadingPeriodTests.cs --verify-no-changes --no-restore` | Passed after the existing formatter normalized that file's Windows line endings; workspace-loading warnings remained. |
+| `.\scripts\Test-SignatureScenarios.Tests.ps1` | Passed scenario isolation, failure propagation, evidence retention and disposable-project guards. |
+| `docker build --tag buildingops-px03-ci-fix-frontend:66fe062 --file frontend\Dockerfile frontend` / `docker build --tag buildingops-px03-ci-fix-backend:66fe062 --file backend\Dockerfile backend` | Passed using unchanged pinned Dockerfiles and separate verification tags, without replacing existing application tags. |
+| `npm --prefix frontend run test:e2e -- billing-prerequisites.spec.ts --output ../artifacts/playwright/px03-date-verification` | **1/1 passed** against those current production images and a uniquely named fresh synthetic SQL fixture with the shifted reference. Browser request-failure diagnostics were emitted; the scenario's UI/API/persistence assertions passed. Owned containers, volumes and image tags were cleaned afterward. |
+| UTC fixture-invariant check, every date in 2024–2031 | **2,922 dates passed**, including first/second days, leap days and year boundaries: issued boundary precedes yesterday, and the invalid-period reading is never future. |
+| `node --test scripts/api-conventions.test.mjs` / `node scripts/check-api-conventions.mjs --base origin/preview --report artifacts/api-conventions.md` | **42/42 passed**; inspected report retains **140 operations, 33 existing success-schema gaps, 0 failures** at the checked Preview revision. |
+
+These are local, uncommitted corrections, not new-head CI results. The complete
+603-test suite and every browser scenario were not rerun. The remaining npm
+audit findings in unchanged `js-yaml`/`ws` and historical Gitleaks findings for
+the synthetic CSRF marker remain unresolved; no dependency changes, scanner
+exceptions or history rewrite were applied without explicit human approval.
+No additional task hours, issue closure or Done transition is claimed.
+
+ARC-08 is unaffected: the changes alter test dates/fixture configuration only,
+not routes, parameters, responses, errors, headers or date formats. OpenAPI and
+generated client artifacts therefore remain unchanged. The reviewed data model,
+dictionary and index access patterns remain valid because no schema, query,
+transaction or persistence change is involved. SEC-01 trust/authorization/data
+boundaries, deployment architecture and runtime/toolchain pins are unchanged;
+no ADR decision changes, and ADR006 remains Proposed.

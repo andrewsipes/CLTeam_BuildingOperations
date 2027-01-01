@@ -241,6 +241,8 @@ jobs:
           SIGNATURE_BASE_URL: http://localhost:8090
         run: |
           if ($env:COMPOSE_PROJECT_NAME -ne 'building-operations-ci') { throw 'Fixture reset is restricted to the disposable CI project.' }
+          # Keep the issued seed month before yesterday's new reading, including on the first two days of a month.
+          $env:DEMO_REFERENCE_DATE = [DateTime]::UtcNow.AddDays(-2).ToString('yyyy-MM-dd')
           docker compose down --volumes
           if ($LASTEXITCODE -ne 0) { throw 'Disposable CI fixture cleanup failed.' }
           docker compose up --wait --wait-timeout 180
