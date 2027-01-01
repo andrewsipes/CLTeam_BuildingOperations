@@ -238,3 +238,22 @@ policy metadata are documented in the same change; authorization, safe errors
 and domain statuses remain unchanged. ADR006 remains Proposed. CI, human review
 and any remaining hosted acceptance must be checked separately. Neither issue
 closure nor a Done transition is authorized.
+
+### Initial PR CI follow-up (2027-01-01)
+
+PR #381 targets Preview. Its initial API job passed **603/603 tests**, then
+rejected two whitespace locations in the new binary-version test's anonymous
+initializer. The agent split those properties onto separate lines and ran the
+existing formatter only on PX-03's changed C# files.
+`.\scripts\Test-CSharpFormatting.ps1 -BaseRevision origin/preview` then passed.
+The initial Windows check encountered checkout CRLF markers; the existing
+formatter normalized the affected working copies without adding toolchain
+changes. The code correction changes whitespace only.
+
+Initial CI also passed Compose/image checks, migrations, documentation and
+Windows local-credential checks. Its frontend dependency gate reported five
+HIGH findings in existing unchanged `js-yaml` 4.3.2 and `ws` 8.23.0; the redacted
+Git-history scan reported three findings without identifying their files.
+These gates remain unresolved. No dependency adoption, suppression, secret
+inspection or history rewrite was performed. The PR description records the
+current evidence and limits; new-head CI is a separate verification.

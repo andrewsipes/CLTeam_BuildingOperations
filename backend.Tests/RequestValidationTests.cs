@@ -86,8 +86,10 @@ public sealed partial class ApiTests
         using var client = factory.Client(ApiFactory.AdminOid);
         using var response = await client.PutAsJsonAsync($"/api/v1/people/{Guid.NewGuid()}", new
         {
-            displayName = "Synthetic contact", email = "version@example.invalid",
-            phone = "+12025550100", version = Convert.ToBase64String(new byte[length])
+            displayName = "Synthetic contact",
+            email = "version@example.invalid",
+            phone = "+12025550100",
+            version = Convert.ToBase64String(new byte[length])
         });
         var problem = await ReadProblemAsync(response, HttpStatusCode.BadRequest);
         Assert.Contains(expected, problem.GetProperty("errors").GetProperty("Version")
