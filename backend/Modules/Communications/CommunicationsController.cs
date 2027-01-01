@@ -279,9 +279,15 @@ public sealed class CommunicationsController(OperationsDbContext db, Access acce
     }
 
     [HttpGet("buildings/{id:guid}/work-orders.csv")]
+    [ProducesResponseType<string>(StatusCodes.Status200OK, "text/csv")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity, "application/problem+json")]
     public async Task<IActionResult> Export(Guid id, CancellationToken ct)
     {
         await access.RequireBuildingReaderAsync(id, ct);
+        if (!await db.Buildings.AnyAsync(b => b.Id == id, ct)) throw DomainException.NotFound();
         var rows = await db.WorkOrders.AsNoTracking().Where(w => w.BuildingId == id)
             .OrderBy(w => w.CreatedAt).Take(10001).Select(w => new { w.Id, w.Title, w.Status, w.Priority, w.CreatedAt }).ToListAsync(ct);
         if (rows.Count > 10000) throw new DomainException(422, "export_too_large", "Export exceeds the 10,000 row limit.");

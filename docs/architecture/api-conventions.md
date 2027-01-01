@@ -1,5 +1,30 @@
 # API conventions (ARC-08)
 
+### M7-05 work-order CSV export (2027-01-01)
+
+`GET /api/v1/buildings/{id}/work-orders.csv` permits an enabled administrator
+or a manager with a stored grant for that building. Authorization precedes
+existence lookup; unauthorized callers receive `403 forbidden`, while an
+authorized missing building receives `404 not_found`. Anonymous callers
+receive 401. An existing empty building returns the CSV header with 200.
+
+Success is UTF-8 `text/csv` with attachment filename `work-orders.csv` and
+columns `Id,Title,Status,Priority,CreatedAt`. CRLF separates records; titles
+are quoted and embedded quotes doubled. Leading whitespace is trimmed and
+spreadsheet formula prefixes are apostrophe-escaped. Timestamps use the
+existing round-trip format. At most 10,000 data rows are returned; 10,001
+candidates produce `422 export_too_large`, without a truncated export.
+Domain errors retain central ProblemDetails codes and correlation IDs.
+Successful exports record actor/building/correlation metadata, not CSV bytes.
+
+The [M7-05 contract and SQL evidence](../specs/m7-audit-and-reporting.md#m7-05-permission-aware-csv-contract-2027-01-01)
+define scope and boundary verification. OpenAPI declares the existing CSV
+string body and error statuses; attachment-header guarantees are not newly
+declared in its metadata. Routes, columns, role grants, limit, formatting and
+download UI are unchanged. The authorized missing-building 404 corrects a
+previous success-shaped response. No ETag, idempotency header, retry or
+concurrency behavior is added.
+
 ### PX-01 bounded list queries (2026-12-29)
 
 The [PX-01 contract](../specs/px-01-server-list-queries.md#api-contract)
