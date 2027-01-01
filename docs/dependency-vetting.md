@@ -64,6 +64,38 @@ This example verifies one exact dependency version. It does not establish
 that vetting occurred before #291 merged. The README records the broader
 ARC-10 inventory and checks that remain open.
 
+## PX-03 existing npm security overrides (2027-01-01)
+
+Ryan explicitly authorized the exact changes in the current Copilot engineering
+session before the successful manifest edit:
+**"I authorize the ws@8.23.4 and js-yaml@4.3.3 overrides"**.
+This is approval for those existing-package security patches, not unrelated
+packages, scanner distributions or future upgrades. Neither package is added as
+a direct dependency. Commit `c141c0bd515d1605da56d81e2d82fcb531d69240` records the
+manifest and lockfile changes; its publication is not attributed to the agent.
+
+| Package / scope | Exact-version evidence and decision |
+| --- | --- |
+| `js-yaml@4.3.3` / existing development and generation dependency through ESLint and Redocly | The configured npm feed confirms name, version, MIT license, `nodeca/js-yaml` repository and SHA-512 integrity. Upstream tag `4.3.3` points to `ea935ddd194d273e74d9351b0dcde17f5b4bf8e4`; no GitHub release record was found for that tag. The active upstream and exact tag establish identity/maintenance evidence, not a claim that it is the latest release. [Exact-version license](https://raw.githubusercontent.com/nodeca/js-yaml/4.3.3/LICENSE) was verified as MIT. This patch addresses CI's High CVE-2026-162278. |
+| `ws@8.23.4` / existing jsdom development/test dependency | The configured feed confirms name, version, MIT license, `websockets/ws` repository and SHA-512 integrity. The active upstream's [8.23.4 release](https://github.com/websockets/ws/releases/tag/8.23.4) was published 2026-12-18; the [exact-version license](https://raw.githubusercontent.com/websockets/ws/8.23.4/LICENSE) was verified as MIT. This patch addresses the four High CVEs reported by CI: CVE-2026-162250, CVE-2026-162251, CVE-2026-162252 and CVE-2026-162253. |
+
+Retain the MIT copyright and permission notices when redistributing covered
+material. The lockfile comparison against prior PR head `bb45cd2` found exactly
+two changed existing package records and no unrelated dependency changes.
+`npm install --package-lock-only --ignore-scripts --no-audit` and
+`npm ci --no-audit` succeeded through the configured feed. No registry bypass,
+new framework/toolchain pin or scanner suppression is part of these changes.
+
+At source commit `c141c0b`, local frontend lint, formatting, generated-client
+freshness, types, 352 component tests, 13 server tests and production build passed.
+`npm audit --audit-level=high` exited 0 with two Moderate findings and no
+High/Critical findings; this does not certify the Moderate findings resolved.
+The [hosted frontend/Trivy job](https://github.com/andrewsipes/CLTeam_BuildingOperations/actions/runs/53190270543/job/164713788533)
+also passed. The secret-scan gate remains failed; its proposed exact synthetic
+marker/file exception was denied by the execution permission system despite
+human authorization and was not applied. Full PR approval and remaining
+security/release gates are separate from this package/license verification.
+
 ## DB-C04 security pin
 
 On 2026-12-10, the engineer explicitly approved adding

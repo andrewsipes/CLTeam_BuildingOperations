@@ -13,9 +13,15 @@ validation/cache-tool pins do not define the container version.
 
 Use the configured package-manager feed/proxy. The image defaults to the CFS
 proxy; pass `NPM_REGISTRY` from your environment when another feed is configured.
-An existing `.env` setting still overrides the default. The `ws`, `tldts`, and LRU cache
-overrides pin feed-available versions published more than seven days ago because
-the incoming lockfile referenced versions unavailable from CFS.
+An existing `.env` setting still overrides the default. The `tldts` and LRU cache
+overrides retain feed-available versions selected because the incoming lockfile
+referenced unavailable versions. The `ws` **8.23.4** and `js-yaml` **4.3.3**
+overrides instead pin explicitly authorized security patches for existing
+transitive dependencies; no new direct dependency is added. Their purpose and
+exact-version license evidence are in the
+[dependency-vetting record](../docs/dependency-vetting.md#px-03-existing-npm-security-overrides-2027-01-01).
+The original seven-day feed-selection rationale does not describe these security
+overrides. Node/npm and Docker/CI/offline-helper pins remain unchanged.
 
 ### Run the Compose stack when Docker cannot reach npm
 

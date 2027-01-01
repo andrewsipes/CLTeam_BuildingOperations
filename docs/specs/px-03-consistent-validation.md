@@ -310,3 +310,47 @@ dictionary and index access patterns remain valid because no schema, query,
 transaction or persistence change is involved. SEC-01 trust/authorization/data
 boundaries, deployment architecture and runtime/toolchain pins are unchanged;
 no ADR decision changes, and ADR006 remains Proposed.
+
+### Authorized existing-dependency patches (2027-01-01)
+
+Ryan explicitly authorized `ws@8.23.4` and `js-yaml@4.3.3` overrides, the
+exact synthetic CSRF marker/file scanner exception, validation, publication to
+existing PR #381, description maintenance and CI verification. The dependency
+manifest edit and locked install succeeded; the execution permission system
+still denied the scanner exception. No alternative suppression, default-rule
+change or history rewrite was attempted. The authorized package changes
+appeared in published commit `c141c0bd515d1605da56d81e2d82fcb531d69240`; authorship
+or publication of that concurrent commit is not attributed to the agent.
+
+Both packages were already transitive and remain nondirect. Comparing the
+lockfile with `bb45cd2` verified exactly the two authorized existing records
+changed. See the [exact-version vetting and approval record](../dependency-vetting.md#px-03-existing-npm-security-overrides-2027-01-01).
+The frontend guide distinguishes these security overrides from older
+feed-availability selections. Existing host Node 26.13.0/npm 11.20.0, pinned
+Docker Node 24.23.0/npm 11.21.3, CI Node 24.22.3 and offline npm 11.19.1 retain
+their separate documented roles; no runtime, build-command or toolchain pin
+changes.
+
+| Check at source commit `c141c0b` | Actual result |
+| --- | --- |
+| `npm install --package-lock-only --ignore-scripts --no-audit` / `npm ci --no-audit` from `frontend` | Passed through the configured feed. |
+| `npm run lint` / `npm run format:check` / `npm run api:check` / `npm run typecheck` from `frontend` | Passed. |
+| `npm test -- --maxWorkers=1 --reporter=dot` / `npm run test:server` / `npm run build` from `frontend` | **352/352**, **13/13** and production build passed. Existing React key/`act(...)` warnings remain. Host validation used process-only `NODE_OPTIONS=--no-experimental-webstorage`. |
+| `npm audit --audit-level=high` from `frontend` | Exited 0: **two Moderate findings, no High/Critical findings**. Moderate risks are not declared fixed or accepted. |
+| `node --test scripts/api-conventions.test.mjs` / `node scripts/check-api-conventions.mjs --base origin/preview --report artifacts/api-conventions.md` | **42/42 passed**; inspected report retains **140 operations, 33 success-schema gaps, 0 failures** against Preview `01f6d71`. |
+| [Hosted frontend build/test/Trivy audit](https://github.com/andrewsipes/CLTeam_BuildingOperations/actions/runs/53190270543/job/164713788533) | Passed at `c141c0b`, resolving the five previously reported High findings. |
+
+At that hosted readback, documentation, Windows credentials and migrations
+also passed; API and Compose were still running and secret scanning failed.
+Later-head CI must be checked separately; no all-green PR claim is made.
+The denied scanner change, backlog refresh and threat-model maintenance update
+were not bypassed. No new task-hour allocation, issue closure or Done transition
+is claimed.
+
+This dependency-only follow-up changes no API route, schema, error, header,
+retry/date/money contract or domain rule; OpenAPI/client artifacts stay fresh
+and unchanged. SQL model, dictionary, ERDs, indexes/access paths, normalization,
+transaction/pooling and service boundaries remain valid without no-op edits.
+SEC-01's E2 controls remain in force; its supplemental maintenance evidence edit
+was denied, not applied. Stable threat IDs, trust boundaries and ADR decisions
+are unchanged. ADR006 remains Proposed.
