@@ -55,6 +55,7 @@ test.each([0, 2_097_153])('a %i-byte file gets an inline error without submittin
   openDocument();
   const form = await screen.findByRole('form', { name: 'Attach signed lease PDF' });
   const file = new File([new Uint8Array(size)], 'synthetic.pdf', { type: 'application/pdf' });
+  fireEvent.change(within(form).getByLabelText('PDF document'), { target: { files: [file] } });
   // jsdom does not populate native FormData from a simulated file picker.
   const picker = vi.spyOn(FormData.prototype, 'get').mockReturnValue(file);
   try {

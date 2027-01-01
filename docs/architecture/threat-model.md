@@ -1,5 +1,20 @@
 # Building Operations threat model (SEC-01)
 
+## PX-03 request-validation follow-up (2026-12-30; T1, I2, E1)
+
+Shared forms use the API's public message policy for local feedback. Browser
+checks can be bypassed; MVC, domain rules, resource authorization and file
+inspection remain authoritative at B2. The generated dictionary contains
+only safe rule templates and declared bounds, never submitted values.
+Full field paths preserve nested indexes and unmatched errors remain visible.
+Drafts/files remain in the mounted form, without new storage, logging,
+transmission destinations or trust boundaries. Existing safe 400 correlation
+and 409/422 semantics remain covered by
+[focused API tests](../../backend.Tests/RequestValidationTests.cs) and
+[shared-form tests](../../frontend/src/form-validation.test.tsx).
+These sources require fresh execution evidence; they do not prove hosted flows.
+T1/I2 residual risks and backend/frontend/operations ownership remain unchanged.
+
 ## PX-01 scoped list and metadata amendment (2026-12-29)
 
 For T1/I1/I2/D2 on the existing browser/API/SQL flow, list filters remain
@@ -728,6 +743,24 @@ frontend owners retain the I1/I2/D2 residual-risk ownership above.
 
 ## 5. Cross-cutting controls and known limits
 
+- **PX-03 scanner maintenance (2027-01-01, I3/E2):** the
+  [Git-history configuration](../../.gitleaks.toml) retains Gitleaks defaults
+  and permits only the exact noncredential `px03-synthetic-csrf` response
+  marker in the intercepted `frontend/e2e/data-view-states.spec.ts` fixture,
+  with both selectors required. Ryan explicitly approved that scope; the
+  [scan policy](../operations/security-scanning.md#px-03-git-history-false-positive-scope-2027-01-01)
+  records approval and maintenance requirements. Pinned-scanner controls
+  detect a different marker in that file and the same marker in another
+  file; the local full-history scan on source `9e457ad` reports zero findings
+  with this configuration. Published-head CI remains separate verification.
+  This is not risk acceptance for a real credential or permission to inspect
+  unredacted logs. Default rules, image-secret gates, history scanning,
+  runtime CSRF/session controls and stable threat IDs remain unchanged.
+  Maintainers retain responsibility for reviewing the exact scope on scanner,
+  fixture and release changes; pattern-based detection still cannot prove
+  absence of all credentials. The separately authorized `ws@8.23.4` and
+  `js-yaml@4.3.3` patches passed the hosted frontend audit; remaining Moderate
+  findings are not declared resolved or accepted.
 - **Frontend runtime amendment (2026-12-22, E2/I3):** the approved pinned
   Alpine/musl base removes the frontend's vulnerable Debian glibc dependency.
   The final image copies a cleaned filesystem into `scratch`, so SDK layers

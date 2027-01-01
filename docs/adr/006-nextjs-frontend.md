@@ -8,6 +8,14 @@
 > This supersedes browser aggregation for the four tables in the December 23
 > note, without changing framework, persistent storage, write authority or
 > accepting this Proposed ADR. See the [PX-01 spec](../specs/px-01-server-list-queries.md).
+
+> PX-03 (2026-12-30): shared client forms validate rendered controls using the
+> API's generated public message policy before sending requests. Full-path field
+> errors retain array indexes and unmapped feedback remains visible. The API
+> remains authoritative; no storage, service, dependency or transport boundary
+> changes. See the [rendering strategy](../architecture/frontend-rendering-strategy.md)
+> and [PX-03 scope](../specs/px-03-consistent-validation.md). This ADR remains Proposed.
+
 > M3-08 (2026-12-29): lease surfaces use an on-demand private metadata read
 > and existing same-origin multipart/CSRF and download transport. They do not
 > render PDF contents or cache document metadata. The browser/API authority

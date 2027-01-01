@@ -13,9 +13,15 @@ validation/cache-tool pins do not define the container version.
 
 Use the configured package-manager feed/proxy. The image defaults to the CFS
 proxy; pass `NPM_REGISTRY` from your environment when another feed is configured.
-An existing `.env` setting still overrides the default. The `ws`, `tldts`, and LRU cache
-overrides pin feed-available versions published more than seven days ago because
-the incoming lockfile referenced versions unavailable from CFS.
+An existing `.env` setting still overrides the default. The `tldts` and LRU cache
+overrides retain feed-available versions selected because the incoming lockfile
+referenced unavailable versions. The `ws` **8.23.4** and `js-yaml` **4.3.3**
+overrides instead pin explicitly authorized security patches for existing
+transitive dependencies; no new direct dependency is added. Their purpose and
+exact-version license evidence are in the
+[dependency-vetting record](../docs/dependency-vetting.md#px-03-existing-npm-security-overrides-2027-01-01).
+The original seven-day feed-selection rationale does not describe these security
+overrides. Node/npm and Docker/CI/offline-helper pins remain unchanged.
 
 ### Run the Compose stack when Docker cannot reach npm
 
@@ -78,19 +84,34 @@ such as `unitId`. MVC `ProblemDetails.errors` render alongside their controls;
 the first invalid control in form order receives focus, and errors without a
 matching control remain visible in the form alert.
 
-Use native constraints for required values, lengths, ranges, and number
-precision. Mirror payload-only rules that need multiple fields or whitespace
-checks in the `validate` callback, as in repair reporting and billing preview.
-The generated OpenAPI types check request shapes, not validation at runtime.
-Leave authorization, concurrency, and database-dependent rules to the API.
-These changes do not alter the data model or API contracts.
+Declare required values, lengths, patterns, date/number bounds and number
+precision with native attributes. Before disabling pending controls, `ActionForm`
+checks them and renders messages generated from the API's
+`x-validation-messages` policy. `noValidate` prevents competing browser bubbles;
+it does not disable this shared validation. Email and phone checks follow the
+existing .NET annotations rather than stricter HTML email/telephone formats.
+Keep cross-field rules in `validate`, as in billing preview. Standard control
+errors take precedence over a callback's message for the same field.
+
+Use complete DTO paths in `errorKey`, including `terms.currency` and
+`expenses[1].name`. Matching ignores case and a JSON `$` root, preserves array
+indexes, and recognizes a single `request`, `body`, `input` or `model` prefix.
+It never falls back to the last segment of an unknown nested path.
+Editing clears obsolete feedback; failed submissions retain values and files.
+The API still enforces validation, authorization, concurrency and domain rules
+even when a caller bypasses the browser. The generated OpenAPI types check
+shapes, not runtime validity. See [PX-03](../docs/specs/px-03-consistent-validation.md)
+for the intentional request-error prose change and verification scope.
 
 ## Update the generated API client
 
 After an API contract change, run `pwsh -File scripts/Update-OpenApi.ps1`
 from the repository root, then `npm run api:generate` from `frontend`.
-Check in the updated OpenAPI document and generated types together.
-`npm run api:check` verifies that the generated types match the document.
+Check in the updated OpenAPI document, generated types and generated validation
+messages together. `generate-api.mjs` uses the existing installed
+`openapi-typescript` executable and emits the public message dictionary without
+an additional dependency. `npm run api:check` checks both outputs against the
+document and fails if the policy is missing, invalid or stale.
 The workspace client derives paths, methods, request bodies, and documented
 JSON responses from these types. For endpoints that do not yet declare a
 response schema, it uses explicit response models until the server contract

@@ -473,6 +473,29 @@ types; validation/framework problems need not use those domain URNs.
 `traceId` correlates with the `X-Correlation-ID` response header.
 Never return rejected values, raw database/parser exceptions, or stack traces.
 
+### PX-03 request-validation policy (2026-12-30)
+
+Standard MVC required, length, email, phone, pattern and numeric-range errors
+use the public [request-validation policy](../../backend/Shared/RequestValidation.cs).
+The OpenAPI root `x-validation-messages` dictionary supplies the same templates
+to the frontend generator. `{1}` and `{2}` are declared bounds, never rejected
+input. This intentionally standardizes error prose, including safe binding
+messages `Enter a value.` / `Enter a valid value.`, without changing routes,
+request shapes, limits, success responses, error status or correlation headers.
+The MVC title remains `One or more validation errors occurred.`; existing
+explicitly customized/resource-backed annotation messages remain authoritative.
+
+The client uses full field paths, including array indexes and JSON-root
+normalization. A missing matching control leaves the message in the form alert.
+Client validation does not replace MVC or authorize writes. File-content,
+cross-field, stored-state, authorization and domain checks remain server-owned;
+409/422 codes/details retain their existing meaning. There is no new ETag,
+idempotency header, retry or concurrency behavior.
+
+Evidence: [PX-03 specification](../specs/px-03-consistent-validation.md),
+[focused MVC/SQL tests](../../backend.Tests/RequestValidationTests.cs), and
+[shared-form tests](../../frontend/src/form-validation.test.tsx).
+
 Evidence: [startup error configuration](../../backend/Program.cs),
 [central handler](../../backend/Shared/Errors.cs), and
 [error contract/integration tests](../../backend.Tests/ApiTests.cs).

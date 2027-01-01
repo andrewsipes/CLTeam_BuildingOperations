@@ -23,6 +23,28 @@ existing local collection and filters. No router, token storage, dependency,
 deployment or authentication-authority change.
 See the [contract and verification criteria](../specs/px-01-server-list-queries.md).
 
+### PX-03 shared request validation (2026-12-30)
+
+API-backed `ActionForm` controls validate before the pending fieldset is disabled.
+Required/whitespace, length, format, declared bounds/patterns and numeric precision
+use messages generated from the API's OpenAPI policy. Native constraint
+attributes remain declarative inputs; `noValidate` suppresses browser bubbles.
+Cross-field callbacks supplement these checks. Full DTO field paths preserve
+array indexes; exact matching takes precedence over recognized request prefixes.
+Unknown nested errors remain visible globally instead of marking unrelated fields.
+Invalid submissions preserve drafts/files and focus the first rendered invalid
+control. Editing clears old feedback; pending guards and same-origin CSRF transport
+are unchanged. Email/phone checks preserve .NET's existing acceptance semantics.
+
+The API remains the validation and authorization authority. The public message
+dictionary introduces no submitted-value logging, browser storage, cache,
+destination, service or persistent data. The reviewed data model/dictionary,
+ERDs, indexes, query access patterns, normalization, transactions and pooling are
+unaffected because no SQL or domain persistence behavior changes. Standard
+request-error prose changes as documented in [API conventions](api-conventions.md);
+the [PX-03 spec](../specs/px-03-consistent-validation.md) defines acceptance.
+ADR 006 remains Proposed.
+
 ### Browser-fixture integration follow-up (2026-12-23)
 
 The M5 browser workflow and month-end signature scenario each need Aurora's

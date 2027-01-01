@@ -90,6 +90,41 @@ No active exceptions at this baseline. Keep a row per approved exception:
 | Finding and affected target/version | Approval and rationale | Owner | Expires (UTC) | Remediation / status |
 | --- | --- | --- | --- | --- |
 
+## PX-03 Git-history false-positive scope (2027-01-01)
+
+PR [#381](https://github.com/andrewsipes/CLTeam_BuildingOperations/pull/381)
+uses the existing pinned Gitleaks 8.30.1 Git-history gate. Its
+[configuration](../../.gitleaks.toml) extends all default rules and adds one
+`generic-api-key` allowlist with `condition = "AND"`: the secret must match
+`^px03-synthetic-csrf$` and the path must match exactly
+`frontend/e2e/data-view-states.spec.ts`. This value is an intercepted browser
+fixture's noncredential response, not a backend-issued antiforgery token.
+Changing the current fixture alone would leave the historical findings.
+
+Ryan explicitly authorized this exact scope in the PR follow-up on
+2027-01-01: "I authorize the ws@8.23.4 and js-yaml@4.3.3 overrides, and a
+Gitleaks exception limited to px03-synthetic-csrf in data-view-states.spec.ts,
+preserving all default rules." Earlier execution-policy denials remain
+historical evidence; the renewed request permitted the configuration edit.
+This approval does not accept real credential exposure, authorize broader
+exemptions, or waive human review.
+
+The agent used the same pinned scanner image as CI against disposable
+synthetic controls. Defaults detected all three controls; the scoped policy
+retained two findings: a different marker in the approved file and the approved
+marker in another file. A separate full-history run on source `9e457ad`
+with this configuration exited 0 with zero findings. Only counts and safe
+finding locations were displayed, not matched values or full scan logs.
+These are local results; CI on the published correction must be checked
+separately.
+
+No scanner version, history range, failure setting, vulnerability exception,
+image-secret rule or runtime antiforgery behavior changes. The maintainer must
+recheck this exact scope when the fixture or scanner changes and before
+release; remove it when the history scan no longer needs it. Unlike a timed
+vulnerability risk acceptance, this record classifies a fixed synthetic
+literal and does not grant an exemption to a live credential.
+
 ## Run the image gate locally
 
 With Trivy 0.70.0, Python 3 (standard library only; `python3`, `python`, or

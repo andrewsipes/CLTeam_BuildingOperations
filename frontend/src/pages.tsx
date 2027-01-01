@@ -619,10 +619,10 @@ function LeaseFields({ rentStep = '0.01' }: { rentStep?: string }) {
 }
 
 function LeaseTermsFields({ currency }: { currency?: string }) {
-  return <><Field label="Currency code"><input name="currency" defaultValue={currency} placeholder="EUR" pattern="[A-Za-z]{3}" maxLength={3} required /></Field>
-    <Field label="Agreed deposit (optional)"><input name="deposit" type="number" min="0" max="100000000" step="0.0001" /></Field>
+  return <><Field label="Currency code" errorKey="terms.currency"><input name="currency" defaultValue={currency} placeholder="EUR" pattern="[A-Za-z]{3}" maxLength={3} required /></Field>
+    <Field label="Agreed deposit (optional)" errorKey="terms.deposit"><input name="deposit" type="number" min="0" max="100000000" step="0.0001" /></Field>
     <p>The deposit uses the same currency as rent. Recording it does not collect or bill it.</p>
-    <Field label="Manager notes (optional)"><textarea name="notes" maxLength={1000} /></Field>
+    <Field label="Manager notes (optional)" errorKey="terms.notes"><textarea name="notes" maxLength={1000} /></Field>
     <p>Only managers for this building can read these notes. Do not include sensitive personal information.</p></>;
 }
 

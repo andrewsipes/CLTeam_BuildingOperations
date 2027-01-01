@@ -58,10 +58,11 @@ builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddControllers(options =>
 {
     var messages = options.ModelBindingMessageProvider;
-    messages.SetAttemptedValueIsInvalidAccessor((_, field) => $"Enter a valid value for {field}.");
-    messages.SetNonPropertyAttemptedValueIsInvalidAccessor(_ => "Enter a valid value.");
-    messages.SetValueIsInvalidAccessor(_ => "Enter a valid value.");
-    messages.SetValueMustNotBeNullAccessor(_ => "A value is required.");
+    messages.SetAttemptedValueIsInvalidAccessor((_, _) => RequestValidation.Messages["invalid"]);
+    messages.SetNonPropertyAttemptedValueIsInvalidAccessor(_ => RequestValidation.Messages["invalid"]);
+    messages.SetValueIsInvalidAccessor(_ => RequestValidation.Messages["invalid"]);
+    messages.SetValueMustNotBeNullAccessor(_ => RequestValidation.Messages["required"]);
+    options.ModelMetadataDetailsProviders.Add(new RequestValidationMetadataProvider());
 }).AddJsonOptions(options =>
 {
     options.AllowInputFormatterExceptionMessages = false;

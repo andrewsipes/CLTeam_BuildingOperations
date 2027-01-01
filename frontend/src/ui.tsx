@@ -1,19 +1,37 @@
 import React, { createContext, startTransition, useActionState, useContext, useEffect, useId, useRef, useState, type FormEvent,
 } from 'react';
 import { ApiError, type FieldErrors } from './api';
+import { fieldPath, resolveFieldErrors, unmappedMessages, validateControls } from './form-validation';
 import { Api } from './types';
 import { readPage, remove, type PagedPath, type PageItem, type VersionedDeletePath,
 } from './workspace-api';
 
-export function ErrorMessage({ error }: { error: unknown }) {
+export function ErrorMessage({
+  error,
+  details = [],
+}: {
+  error: unknown;
+  details?: readonly string[];
+}) {
   if (!error) return null;
   return (
     <div className="notice error" role="alert">
-    {error instanceof Error ? error.message : 'An unexpected error occurred.'}
-    {error instanceof ApiError && error.traceId && (
-        <details><summary>Technical details</summary><small>Reference: {error.traceId}</small></details>
+      {error instanceof Error ? error.message : "An unexpected error occurred."}
+      {details
+        .filter(
+          (message) =>
+            !(error instanceof Error && error.message.includes(message)),
+        )
+        .map((message, index) => (
+          <p key={index}>{message}</p>
+        ))}
+      {error instanceof ApiError && error.traceId && (
+        <details>
+          <summary>Technical details</summary>
+          <small>Reference: {error.traceId}</small>
+        </details>
       )}
-  </div>
+    </div>
   );
 }
 
@@ -59,50 +77,70 @@ export function useLoad<T>(load: () => Promise<T>, dependencies: React.Dependenc
 
 const FormErrors = createContext<FieldErrors | undefined>(undefined);
 
-function fieldKey(key: string) {
-  return key.split('.').at(-1)?.toLowerCase();
-}
-
-export function Field({ label, children, errorKey,
-}: { label: string; children: React.ReactNode; errorKey?: string;
+export function Field({
+  label,
+  children,
+  errorKey,
+}: {
+  label: string;
+  children: React.ReactNode;
+  errorKey?: string;
 }) {
   const errors = useContext(FormErrors);
   const id = useId();
-  const control = React.isValidElement<{ name?: string; 'aria-invalid'?: boolean; 'aria-describedby'?: string; 'aria-labelledby'?: string;
+  const control =
+    React.isValidElement<{
+      name?: string;
+      "aria-invalid"?: boolean;
+      "aria-describedby"?: string;
+      "aria-labelledby"?: string;
     }>(children) &&
-    (children.type === 'input' || children.type === 'select' || children.type === 'textarea') ? children : null;
-  const key = errorKey ?? control?.props.name;
-  const messages = key && errors ? Object.entries(errors).flatMap(([name, values]) =>
-    fieldKey(name) === fieldKey(key) ? values : [],
-        ) : [];
+    (children.type === "input" ||
+      children.type === "select" ||
+      children.type === "textarea")
+      ? children
+      : null;
+  const key = errorKey ?? (control ? control.props.name || id : undefined);
+  const messages =
+    key && errors
+      ? Object.entries(errors).flatMap(([name, values]) =>
+          fieldPath(name) === fieldPath(key) ? values : [],
+        )
+      : [];
   return (
-    <label className="field"><span id={`${id}-label`}>{label}</span>
+    <label className="field" data-field-key={key}>
+      <span id={`${id}-label`}>{label}</span>
       {control && messages.length > 0
         ? React.cloneElement(control, {
-            'aria-invalid': true,
-            'aria-labelledby':
-              control.props['aria-labelledby'] ?? `${id}-label`,
-            'aria-describedby': [control.props['aria-describedby'], id]
+            "aria-invalid": true,
+            "aria-labelledby":
+              control.props["aria-labelledby"] ?? `${id}-label`,
+            "aria-describedby": [control.props["aria-describedby"], id]
               .filter(Boolean)
-              .join(' '),
+              .join(" "),
           })
         : children}
       {messages.length > 0 && (
         <small id={id} className="field-error">
-          {messages.join(' ')}
+          {messages.join(" ")}
         </small>
       )}
     </label>
   );
 }
 
-type FormResult = { error?: unknown; fields?: FieldErrors; saved?: boolean };
+type FormResult = {
+  error?: unknown;
+  fields?: FieldErrors;
+  details?: readonly string[];
+  saved?: boolean;
+};
 
 export function ActionForm<T>({
   title,
   children,
   onSubmit,
-  submit = 'Save',
+  submit = "Save",
   submitDisabled = false,
   onSuccess,
   onError,
@@ -125,13 +163,18 @@ export function ActionForm<T>({
 }) {
   const form = useRef<HTMLFormElement>(null);
   const submitting = useRef(false);
+  const nativeErrors = useRef<FieldErrors>({});
   const [edited, setEdited] = useState(false);
+  function failure(error: unknown, errors: FieldErrors | undefined): FormResult {
+    const fields = resolveFieldErrors(errors, form.current);
+    return { error, fields, details: unmappedMessages(fields, form.current) };
+  }
   const [result, dispatch, pending] = useActionState<FormResult, FormData>(
     async (_, data) => {
       try {
-        const fields = validate?.(data);
-        if (fields && Object.keys(fields).length)
-          return { error: new Error('Check the highlighted fields.'), fields };
+        const fields = { ...validate?.(data), ...nativeErrors.current };
+        if (Object.keys(fields).length)
+          return failure(new Error("Check the highlighted fields."), fields);
         const value = await onSubmit(data);
         onSuccess?.(value);
         return { saved: true };
@@ -142,7 +185,7 @@ export function ActionForm<T>({
           onError(error);
           return {};
         }
-        return { error, fields };
+        return failure(error, fields);
       } finally {
         submitting.current = false;
         onPendingChange?.(false);
@@ -161,6 +204,7 @@ export function ActionForm<T>({
     event.preventDefault();
     if (pending || submitting.current) return;
     const data = new FormData(event.currentTarget);
+    nativeErrors.current = validateControls(event.currentTarget);
     submitting.current = true;
     onPendingChange?.(true);
     setEdited(false);
@@ -174,6 +218,7 @@ export function ActionForm<T>({
       <form
         ref={form}
         onSubmit={send}
+        noValidate
         aria-label={title}
         aria-busy={pending}
         onChange={() => {
@@ -185,15 +230,18 @@ export function ActionForm<T>({
           <fieldset disabled={pending}>
             {children}
             <button
-              className={destructive ? 'danger' : 'primary'}
+              className={destructive ? "danger" : "primary"}
               type="submit"
               disabled={submitDisabled}
             >
-              {pending ? 'Working...' : submit}
+              {pending ? "Working..." : submit}
             </button>
           </fieldset>
         </FormErrors.Provider>
-        <ErrorMessage error={visible.error} />
+        <ErrorMessage
+          error={visible.error}
+          details={visible.details}
+        />
         {visible.saved && (
           <p className="success" role="status">
             Completed successfully.

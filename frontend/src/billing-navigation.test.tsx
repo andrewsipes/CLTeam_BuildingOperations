@@ -170,6 +170,10 @@ test('a statement stays open until both concurrent financial actions finish', as
   fireEvent.click(await screen.findByRole('button', { name: 'View statement' }));
   const paymentForm = await screen.findByRole('form', { name: 'Record simulated payment' });
   const adjustmentForm = screen.getByRole('form', { name: 'Add statement adjustment' });
+  fireEvent.change(within(paymentForm).getByLabelText('Payment method'), { target: { value: 'Cash simulation' } });
+  fireEvent.change(within(paymentForm).getByLabelText('Payment reference'), { target: { value: 'Synthetic receipt' } });
+  fireEvent.change(within(adjustmentForm).getByLabelText('Adjustment amount'), { target: { value: '1' } });
+  fireEvent.change(within(adjustmentForm).getByLabelText('Adjustment reason'), { target: { value: 'Synthetic correction' } });
   fireEvent.submit(paymentForm); fireEvent.submit(adjustmentForm);
   await waitFor(() => expect(api.mock.calls.filter(([path]) =>
     path.endsWith('/simulated-payments') || path.endsWith('/adjustments'))).toHaveLength(2));
