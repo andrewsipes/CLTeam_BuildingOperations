@@ -1,5 +1,22 @@
 # DB-C05: query indexes and measured execution plans
 
+### M7-05 export admission (2027-01-01)
+
+The authorized CSV path now checks Buildings.Id through its existing primary
+key before querying work orders. The existing export still filters BuildingId,
+orders CreatedAt and reads at most 10,001 candidates. The unchanged nonunique
+WorkOrders `(BuildingId, Status, CreatedAt)` index supports its leading building
+predicate but does not guarantee CreatedAt ordering across statuses or cover
+the title projection; a sort/key lookup can remain. Model/snapshot and current
+dictionary definitions were compared; no key direction, uniqueness, INCLUDE,
+filter, constraint or migration changes.
+
+The existence probe adds one read; it adds no per-write index/storage cost,
+rollout DDL or transaction/pooling change. Real-SQL tests establish admission,
+isolation and exact row-limit behavior, not new measured execution plans or
+latency. Historical DB-C05 plans below remain dated evidence; no new index or
+performance claim is based on these checks.
+
 ### PX-01 read-path amendment (2026-12-29)
 
 This supersedes the older client-local date-filter statement below.

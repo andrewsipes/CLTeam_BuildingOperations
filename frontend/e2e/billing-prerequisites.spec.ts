@@ -168,12 +168,14 @@ test("selected M5 prerequisites persist through the real UI, API and SQL boundar
     await expect(manager.getByRole("dialog")).toHaveCount(0);
 
     const today = new Date();
+    const previous = new Date(runs.items[0].until);
     const month = new Date(
-      Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1),
+      Date.UTC(previous.getUTCFullYear(), previous.getUTCMonth() + 1, 1),
     );
-    const previous = new Date(
-      Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1),
-    );
+    expect(
+      month.getTime(),
+      "Seed the disposable billing fixture one month behind today so later readings remain unissued.",
+    ).toBeLessThanOrEqual(today.getTime() - 2 * 86_400_000);
     const iso = (date: Date) => date.toISOString().slice(0, 10);
     await manager
       .getByRole("button", { name: "Issue billing period", exact: true })

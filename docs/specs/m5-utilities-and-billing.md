@@ -1,5 +1,25 @@
 # Feature spec: M5 utilities, billing, and payments (retrospective)
 
+## Calendar-safe isolated CI fixture (2027-01-01, PR #382)
+
+The January 1 hosted browser run exposed a fixture conflict: it issued a month
+ending on the current day, then expected yesterday's new-meter reading to
+succeed. The API correctly returned 409 because readings at or before an issued
+building boundary are immutable. The isolated billing step now seeds its fresh
+disposable CI project with a reference date one month behind actual UTC today.
+The browser derives its next unissued monthly period from the latest seeded
+run's `until`, and explicitly checks that the period leaves the later reading
+scenarios unissued. Real reading/payment dates still use actual UTC today.
+
+The API period-boundary regression also keeps its deliberately invalid closing
+date in a completed historical month, so January 1 does not trigger
+`future_reading` before `invalid_reading_period`. No validation order, conflict,
+authorization, preview fingerprint, date/amount contract or UI action changes.
+The ordinary signature scenarios keep their current-date fixture; only the
+already-guarded, fresh billing CI fixture is reseeded. No retained/shared
+database is reset, assertion weakened or required browser scenario skipped.
+Verification and final hosted results belong to [PR #382](https://github.com/andrewsipes/CLTeam_BuildingOperations/pull/382).
+
 ## PX-01 collection amendment (2026-12-29)
 
 This supersedes the December 23 browser-aggregation implementation for the four

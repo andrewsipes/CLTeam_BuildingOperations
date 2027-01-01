@@ -17,6 +17,15 @@ An existing `.env` setting still overrides the default. The `ws`, `tldts`, and L
 overrides pin feed-available versions published more than seven days ago because
 the incoming lockfile referenced versions unavailable from CFS.
 
+**2027-01-01 security maintenance (PR #382).** The approved exact overrides
+`ws@8.23.4` and `js-yaml@4.3.3` patch the existing jsdom and ESLint/OpenAPI
+development-tool graphs without a scanner exception. Their artifact/license
+evidence is in the [vetting record](../docs/dependency-vetting.md#m7-05-ci-dependency-patches-2027-01-01).
+Lockfile generation uses the pinned Node 24.23.0 builder's verified bundled
+npm **11.21.3**. CI's Node 24.22.3 remains a separate validation pin; the offline
+helper's npm 11.19.1 remains a cache-tool pin. These versions are intentionally
+not claimed to match. No image, framework, CI Node or helper pin changes.
+
 ### Run the Compose stack when Docker cannot reach npm
 
 See the [Rancher startup guide](../docs/rancher-startup.md#offline-frontend-helpers)

@@ -831,6 +831,16 @@ with `playwright` and `playwright-core` at `1.65.2`, under the
 [Apache-2.0 license](https://github.com/microsoft/playwright/blob/v1.65.2/LICENSE).
 The browser and test tooling are not shipped in the runtime image.
 
+**Development transitive security patches (2027-01-01, PR #382).** The approved
+overrides pin [`ws@8.23.4`](https://www.npmjs.com/package/ws/v/8.23.4) and
+[`js-yaml@4.3.3`](https://www.npmjs.com/package/js-yaml/v/4.3.3) for the existing
+jsdom and ESLint/OpenAPI graphs. The exact published archives' SHA-512 digests
+and MIT license files were verified before installation; retain their copyright
+and permission notices if redistributing them. See the
+[identity, maintenance and approval record](docs/dependency-vetting.md#m7-05-ci-dependency-patches-2027-01-01).
+This supplements the dated direct-package inventory above, without changing its
+historical versions or claiming a complete released-image license review.
+
 **Backend.** Verified the exact installed package metadata in the NuGet
 archives for the [API](backend/backend.csproj) and [test project](backend.Tests/backend.Tests.csproj).
 

@@ -678,6 +678,28 @@ isolation and view-state changes. Operators still own cleanup, retention
 configuration and copy custody; no real-data approval, live erasure, or
 automated retention is claimed.
 
+#### M7-05 export boundary (2027-01-01)
+
+I1/I3 controls retain the work-order CSV's stored administrator or target
+building-manager grant before reading rows. The existence check runs only
+after that authorization, returning 404 for an authorized missing building
+without distinguishing missing buildings for denied callers. Real-SQL tests
+cover resident/technician/other-manager/disabled/anonymous denial, permitted
+manager/admin reads and cross-building row isolation. D2's existing 10,000-row
+limit is tested at both 10,000 and 10,001; bounded output is not a SQL CPU or
+memory benchmark.
+
+Quoted/formula-escaped titles and the fixed public columns remain unchanged;
+private notes, attachments and CSV bytes are not copied into the export audit.
+Success audit records retain actor, building and request correlation. Missing,
+denied and oversized exports cannot record a successful download. The
+[M7-05 evidence](../specs/m7-audit-and-reporting.md#m7-05-permission-aware-csv-contract-2027-01-01)
+is local and synthetic, not deployment approval or proof of all download
+clients. Authorized copies leave API control; backend and privacy/operations
+owners still own access-policy maintenance and download custody/retention
+guidance. No automatic file erasure, new role permission, stable threat-ID
+change or accepted residual risk is claimed.
+
 ### Denial of service
 
 **DB-C05 I1/D2 storage/worker assessment (2026-12-22):** two covering physical
@@ -727,6 +749,17 @@ frontend owners retain the I1/I2/D2 residual-risk ownership above.
 | E2 / High / A6, B7 | Malicious dependencies/actions/source or an overprivileged delivery identity substitutes trusted images or changes SQL firewall access. CI uses locked installs, pinned action commits, scanning gates and read-only default token permissions. The publish job verifies pulled images match the scanned pair. The opt-in hosted SQL probe requests OIDC only after successful publishing and uses a separate identity per target. E8. | Workflow code cannot prove live environment reviewers, federated subject restrictions, registry roles or artifact provenance/signatures. The probe's firewall role can change any rule on its assigned server, and any authorized workflow in the same GitHub environment can request that identity. Release/deployment owners must verify live grants, reviewer restrictions and firewall cleanup before enabling a probe. [SEC-08 #212](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/212), [SEC-09 #213](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/213), [SEC-14 #216](https://github.com/andrewsipes/CLTeam_BuildingOperations/issues/216). |
 
 ## 5. Cross-cutting controls and known limits
+
+- **M7-05 CI maintenance (2027-01-01, E2):** the approved `ws@8.23.4` and
+  `js-yaml@4.3.3` overrides patch five High findings in existing development
+  transitives. Exact artifact/license and approval evidence is recorded in
+  [dependency vetting](../dependency-vetting.md#m7-05-ci-dependency-patches-2027-01-01).
+  Locked installation and dev-inclusive High/Critical scanning remain required;
+  no finding is suppressed. The isolated billing fixture uses an older seed
+  reference without weakening issued-boundary rules or resetting retained data.
+  No new provider, delivery authority, identity, storage or data flow is added.
+  Release/deployment owners retain E2's supply-chain/provenance responsibilities;
+  final gate results are recorded in PR #382 rather than inferred from approval.
 
 - **Frontend runtime amendment (2026-12-22, E2/I3):** the approved pinned
   Alpine/musl base removes the frontend's vulnerable Debian glibc dependency.
