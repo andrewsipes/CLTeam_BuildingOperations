@@ -354,3 +354,50 @@ transaction/pooling and service boundaries remain valid without no-op edits.
 SEC-01's E2 controls remain in force; its supplemental maintenance evidence edit
 was denied, not applied. Stable threat IDs, trust boundaries and ADR decisions
 are unchanged. ADR006 remains Proposed.
+
+### Exact synthetic-fixture scanner correction (2027-01-01)
+
+At source `9e457ad351809716ab18cd242358b30905517e42`, PR #381 has six
+successful checks and the Git-history secret check alone failing in
+[run 53195931067](https://github.com/andrewsipes/CLTeam_BuildingOperations/actions/runs/53195931067).
+The renewed remediation request permitted the previously authorized
+[Gitleaks configuration](../../.gitleaks.toml). Earlier execution-policy
+denials above remain historical facts, not the current configuration state.
+No full secret-scan log retrieval or alternative authentication was used.
+
+The configuration extends all default rules and adds a `generic-api-key`
+allowlist requiring both the exact `px03-synthetic-csrf` noncredential marker
+and the exact `frontend/e2e/data-view-states.spec.ts` path. The browser's
+intercepted response and real runtime antiforgery controls remain unchanged.
+The [scan policy](../operations/security-scanning.md#px-03-git-history-false-positive-scope-2027-01-01)
+records Ryan's explicit approval and scope maintenance; SEC-01's I3/E2
+maintenance note records verified controls and remaining ownership.
+
+The agent ran disposable synthetic controls with CI's unchanged pinned image,
+`ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f`:
+
+| Local scanner command | Actual result |
+| --- | --- |
+| `gitleaks dir --redact --no-banner --log-level fatal --report-format json --report-path <report>` on synthetic controls with defaults | Exited 1; all three controls detected. |
+| Same command with `--config <repository .gitleaks.toml>` | Exited 1; exactly two controls retained: a different marker in the approved file and the approved marker in a different file. The exact approved pair is excluded. |
+| `gitleaks git --log-opts="--full-history -m HEAD" --redact --no-banner --log-level fatal --report-format json --report-path <report> --config <repository .gitleaks.toml>` on source `9e457ad` | Exited 0; zero findings. This is local full-history evidence, not CI on the published correction. |
+
+The initial alternate synthetic control was not detected by defaults, so it
+could not establish exception coverage. The agent replaced it with a marker
+that defaults demonstrably detect before rerunning both policies; the final
+three/two control counts above are the verified results.
+
+Checked targets remain Preview `01f6d71a5b117f862197ff38c86fb0bb167d9d28`
+and Main `ff238f44d617d909114a0ce756c59c028f24e952`. The board still lists
+#197 as Todo, assigned to the contributor; no status, hours or issue closure
+change is made. Applicable PX-03 validation behavior, PX-01 reads, PX-02
+view states and existing upload/billing regressions remain preserved.
+
+ARC-08 is unaffected by this scanner-only correction: no runtime route,
+parameter, response, error, header or date/money contract changes. No OpenAPI
+or generated-client change is needed. The reviewed data model/dictionary,
+ERDs, indexes/access paths, normalization and transaction/pooling boundaries
+are unchanged. No service or deployment boundary, dependency/toolchain pin or
+ADR decision changes; ADR006 remains Proposed. SEC-01 and the scan policy
+are maintained in this same change. Human review and published-head CI are
+still required; local scanner success does not establish AI-04 completion.

@@ -1,0 +1,14 @@
+title = "Building Operations secret scanning"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "Exact noncredential CSRF marker in the PX-03 intercepted browser fixture"
+condition = "AND"
+regexTarget = "secret"
+regexes = ['''^px03-synthetic-csrf$''']
+paths = ['''^frontend/e2e/data-view-states\.spec\.ts$''']
